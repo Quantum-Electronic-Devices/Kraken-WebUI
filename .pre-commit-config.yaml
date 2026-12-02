@@ -8,6 +8,7 @@ repos:
     -   id: check-shebang-scripts-are-executable
         # Check for invalid files
     -   id: check-toml
+    -   id: check-yaml
         # Check Python files
     -   id: end-of-file-fixer
         exclude: "^.*\\.bin$"
@@ -20,6 +21,7 @@ repos:
     rev: v3.22.0
     hooks:
     -   id: pyupgrade
+        args: [ --py313-plus ]
 -   repo: https://github.com/psf/black
     rev: 26.10.1
     hooks:
@@ -35,20 +37,6 @@ repos:
     -   id: isort
 -   repo: local
     hooks:
-    -   id: validate-product-catalog
-        name: validate product catalog
-        entry: python -m scripts.validate_product_catalog
-        language: python
-        additional_dependencies: [
-          "Django>=6.0.4,<6.2",
-          "Markdown>=3.7,<4",
-          "nh3>=0.3,<0.4",
-          "pydantic>=2.12,<3",
-          "python-slugify==9.0.0",
-        ]
-        files: ^core/models/product_catalog\.json$
-        pass_filenames: true
-        require_serial: true
     -   id: pylint
         name: pylint
         entry: pylint
@@ -60,10 +48,11 @@ repos:
     hooks:
     -   id: mypy
         additional_dependencies: [
+          "aiomqtt",
           "django",
           "django-stubs[compatible-mypy]",
-          "Markdown",
-          "nh3",
-          "types-Markdown",
+          "mongomock",
+          "pydantic",
+          "pymongo",
           "whitenoise",
         ]

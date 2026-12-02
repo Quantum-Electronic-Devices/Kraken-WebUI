@@ -1,0 +1,137 @@
+# Local development stack of Kraken-WebUI. Not meant for production, see README.md for a deployment example.
+#
+#   docker compose up --build                                 web interface, MongoDB (with example data), Mosquitto
+#   docker compose --profile demo up --build                  ... plus random sensor data for the live plots
+#   docker compose --profile daemon up --build                ... plus the Kraken sensor daemon
+#   docker compose exec webui python manage.py createsuperuser
+#
+# The web interface is served at http://localhost:8000. The source tree is mounted into the container and uvicorn
+# reloads on changes.
+
+name: kraken-webui
+
+x-webui-environment: &webui-environment
+  DJANGO_DEBUG: "true"
+  DJANGO_SECURE_COOKIES: "false"
+  DJANGO_ALLOWED_HOSTS: "localhost,127.0.0.1"
+  DJANGO_DATABASE_PATH: /data/webui.sqlite3
+  # A fixed key keeps the login across restarts. For development only.
+  DJANGO_SECRET_KEY: "insecure-development-key-do-not-use-in-production"
+  SENSORS_DATABASE_HOST: "mongodb://mongodb:27017/?replicaSet=rs0"
+  SENSORS_DATABASE_NAME: sensor_config
+  MQTT_HOST: mosquitto
+  MQTT_SUBSCRIBE_TOPICS: "sensors/#"
+  LOG_LEVEL: INFO
+  TZ: Europe/Berlin
+
+services:
+  webui:
+    build:
+      context: .
+      target: dev
+    image: kraken-webui:dev
+    restart: unless-stopped
+    environment: *webui-environment
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - .:/app
+      - webui-data:/data
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      mosquitto:
+        condition: service_started
+
+  # MongoDB as a single-node replica set: the Kraken sensor daemon watches the configuration with change streams,
+  # which require a replica set. The health check initiates the replica set on the first start.
+  # From the host, connect with mongodb://localhost:27017/?directConnection=true
+  mongodb:
+    image: mongo:8.0
+    restart: unless-stopped
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - mongodb-data:/data/db
+    healthcheck:
+      test:
+        - CMD
+        - mongosh
+        - --quiet
+        - --eval
+        - >-
+          try { rs.status().ok }
+          catch (e) { rs.initiate({_id: 'rs0', members: [{_id: 0, host: 'mongodb:27017'}]}).ok }
+      interval: 10s
+      timeout: 10s
+      start_period: 30s
+      start_interval: 2s
+      retries: 5
+
+  # Inserts the example configuration (docker/mongo/seed.js) once. Existing documents are not touched.
+  mongo-seed:
+    image: mongo:8.0
+    restart: "no"
+    command:
+      - mongosh
+      - --quiet
+      - "mongodb://mongodb:27017/sensor_config?replicaSet=rs0"
+      - /seed/seed.js
+    volumes:
+      - ./docker/mongo/seed.js:/seed/seed.js:ro
+    depends_on:
+      mongodb:
+        condition: service_healthy
+
+  mosquitto:
+    image: eclipse-mosquitto:2
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:1883:1883"
+    volumes:
+      - ./docker/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+
+  # Random sensor data in the format of the Kraken sensor daemon for the sensors of docker/mongo/seed.js.
+  # docker compose --profile demo up
+  fake-publisher:
+    profiles: ["demo"]
+    image: kraken-webui:dev
+    # Built by the webui service
+    pull_policy: never
+    restart: unless-stopped
+    init: true
+    entrypoint: []
+    command: ["python", "docker/fake_publisher.py"]
+    environment:
+      MQTT_HOST: mosquitto
+      FAKE_PUBLISHER_INTERVAL: "1"
+    volumes:
+      - .:/app:ro
+    depends_on:
+      webui:
+        condition: service_started
+      mosquitto:
+        condition: service_started
+
+  # The Kraken sensor daemon, configured with the example data. Without the example hardware it only logs connection
+  # errors, but it shows how changes made in the web interface reach the daemon.
+  # docker compose --profile daemon up
+  kraken:
+    profiles: ["daemon"]
+    image: ghcr.io/patrickbaus/sensordaemon:latest
+    restart: unless-stopped
+    environment:
+      SENSORS_DATABASE_HOST: "mongodb://mongodb:27017/?replicaSet=rs0"
+      MQTT_HOST: mosquitto
+      # The node id of the hosts in docker/mongo/seed.js
+      NODE_ID: a4777632-3de5-4682-a0a7-3f86d879c74d
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      mosquitto:
+        condition: service_started
+
+volumes:
+  webui-data:
+  mongodb-data:

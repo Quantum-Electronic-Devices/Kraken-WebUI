@@ -1,0 +1,387 @@
+name: CI/CD Pipeline
+
+on:
+  pull_request:
+    branches:
+      - master
+      - main
+
+  push:
+    branches:
+      - master
+      - main
+    # Publish pep440 tags as releases.
+    tags: [ '*.*.*' ]
+
+# Least privilege by default; jobs that need more declare it themselves.
+permissions:
+  contents: read
+
+# Serialize runs per ref so an older run cannot finish last and overwrite a tag
+# (e.g. :master) with an older image. PR runs are cancelled when superseded.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Use docker.io for Docker Hub if empty
+  REGISTRY: ghcr.io
+  # github.repository as <account>/<repo>
+  IMAGE_NAME: ${{ github.repository }}
+  # The packages checked by the linters
+  PACKAGES: config core configdb topology realtime
+
+jobs:
+  # Decides which of the jobs below have to run. The workflow itself must always start: the required status check
+  # ("Run smoke test") is satisfied by a skipped job, but not by a workflow that was never triggered, which is what
+  # a `paths-ignore` filter on the trigger would cause.
+  changes:
+    name: Detect changed files
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      # 'true' if anything changed that can affect the application, the image or this pipeline.
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+    - name: Checkout source repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+        # Full history: a push is compared against the commit the branch pointed to before.
+        fetch-depth: 0
+
+    - name: Classify changed files
+      id: filter
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        REF_TYPE: ${{ github.ref_type }}
+        BEFORE: ${{ github.event.before }}
+      run: |
+        set -euo pipefail
+
+        # When in doubt, run everything.
+        code=true
+
+        files=""
+        known=false
+        if [ "${EVENT_NAME}" = "pull_request" ]; then
+          # The checkout is the merge commit of the pull request: its first parent is the base branch.
+          if files="$(git diff --name-only HEAD^1 HEAD)"; then known=true; fi
+        elif [ "${REF_TYPE}" = "branch" ] && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+          if files="$(git diff --name-only "${BEFORE}" HEAD)"; then known=true; fi
+        fi
+
+        if [ "${known}" = "true" ]; then
+          code=false
+          while IFS= read -r file; do
+            [ -n "${file}" ] || continue
+            case "${file}" in
+              # This pipeline is tested by running it.
+              .github/workflows/ci.yml) code=true ;;
+              # Files that neither end up in the image nor are checked by the jobs below. The code blocks in the
+              # documentation are checked by the pre-commit hooks (blacken-docs).
+              *.md|*.rst|LICENSE|.gitignore|.pre-commit-config.yaml|.github/*|scripts/*) ;;
+              # The local development stack (docker-compose.yml) is not part of the image either.
+              docker-compose.yml|docker/mongo/*|docker/mosquitto/*|docker/fake_publisher.py) ;;
+              *) code=true ;;
+            esac
+          done <<< "${files}"
+          echo "Changed files:"
+          echo "${files}"
+        else
+          echo "Could not determine the changed files (tag, new branch or missing history): running everything."
+        fi
+
+        echo "code=${code}" >> "${GITHUB_OUTPUT}"
+        echo "Application, image or pipeline changed: **${code}**." >> "${GITHUB_STEP_SUMMARY}"
+
+  tests:
+    name: Run Python tests
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    strategy:
+      matrix:
+        python-version: [ "3.13", "3.14" ]
+
+    steps:
+    - name: Checkout source repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Set up python ${{ matrix.python-version }}
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        cache: 'pip' # caching pip dependencies
+        python-version: ${{ matrix.python-version }}
+
+    - name: Install dependencies for testing
+      # The same pinned versions as the Docker image, plus the test tools
+      run: |
+        python3 -m pip install --upgrade pip
+        python3 -m pip install --require-hashes -r requirements.txt
+        python3 -m pip install --no-deps .
+        python3 -m pip install --group test
+        python3 -m pip check
+
+    - name: Build static assets
+      run: |
+        python manage.py collectstatic --noinput
+
+    - name: Run tests
+      # pyproject.toml enforces 100 % test coverage
+      run: |
+        coverage run manage.py test
+        coverage report
+
+    - name: Run isort
+      # --check-only bails out on error but does not fix it
+      run: |
+        isort --check-only ${PACKAGES}
+
+    - name: Run Black
+      run: |
+        black --check ${PACKAGES}
+
+    - name: Run Pylint
+      run: |
+        # stop the build if there are Python syntax errors or undefined names
+        pylint --reports n ${PACKAGES}
+
+    - name: Run MyPy
+      run: |
+        mypy ${PACKAGES}
+
+  smoke-test:
+    name: Run smoke test
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+    - name: Checkout source repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Setup Docker buildx
+      uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+    # The image is built here once and its layers are saved to the GitHub Actions cache.
+    # The build job below reuses them, so it does not have to build the image again.
+    # The build runs the test suite (test stage), so a failing test fails this step.
+    - name: Build image
+      uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      with:
+        context: .
+        target: prod
+        load: true
+        tags: kraken-webui:prod
+        cache-from: type=gha
+        cache-to: type=gha,mode=max,ignore-error=true
+
+    # There is no MongoDB or MQTT broker here: the web interface must start, apply the migrations to the empty
+    # database on the volume and report healthy anyway.
+    - name: Start container
+      run: |
+        docker run -d -p 8000:8000 --name kraken-webui \
+            -e DJANGO_ALLOWED_HOSTS=kraken.example.com,localhost \
+            -e SENSORS_DATABASE_HOST=mongodb://127.0.0.1:27017 \
+            -e MQTT_HOST=127.0.0.1 \
+            kraken-webui:prod
+
+    - name: Smoke Test
+      run: |
+        if ! timeout 60s bash -c 'until [ "$(docker inspect -f "{{.State.Health.Status}}" kraken-webui)" = "healthy" ]; do sleep 2; done'; then
+          echo "::error::The container did not become healthy"
+          docker inspect -f '{{json .State.Health}}' kraken-webui
+          exit 1
+        fi
+        curl --fail --silent --show-error http://localhost:8000/health/
+
+    - name: Show container logs
+      if: always()
+      run: docker logs kraken-webui
+
+    - name: Cleanup
+      if: always()
+      run: docker rm -f kraken-webui
+
+  prepare:
+    needs: changes
+    # No new image for changes that do not end up in it.
+    if: github.event_name != 'pull_request' && needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Convert repository name to lowercase
+        id: set-variables
+        run: |
+          echo "image=${{ env.REGISTRY }}/${IMAGE_NAME,,}" >> "${GITHUB_OUTPUT}"
+
+      # Extract metadata (tags, labels) for Docker
+      # https://github.com/docker/metadata-action
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ steps.set-variables.outputs.image }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=pep440,pattern={{version}}
+            type=pep440,pattern={{major}}
+            type=pep440,pattern={{major}}.{{minor}}
+    outputs:
+      image: ${{ steps.set-variables.outputs.image }}
+      meta-json: ${{ steps.meta.outputs.json }}
+      meta-labels: ${{ steps.meta.outputs.labels }}
+      meta-version: ${{ steps.meta.outputs.version }}
+
+  build:
+    name: Build and push Docker images
+    needs:
+      - tests
+      - smoke-test
+      - prepare
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        platform:
+          - linux/amd64
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Log into registry ${{ env.REGISTRY }}
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up QEMU
+        if: matrix.platform != 'linux/amd64'
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      - name: Setup Docker buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Validate build configuration
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          call: check
+
+      # Build and push the Docker image with Buildx (don't tag it yet)
+      # The images are pushed by digest (push-by-digest=true)
+      # https://github.com/docker/build-push-action
+      - name: Build and push Docker image by digest
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          target: prod
+          provenance: mode=max
+          sbom: true
+          outputs: type=image,name=${{ needs.prepare.outputs.image }},push-by-digest=true,name-canonical=true,push=true
+          labels: ${{ needs.prepare.outputs.meta-labels }}
+          # Reuse the layers built and cached by the smoke-test job
+          cache-from: type=gha
+
+      - name: Export digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          mkdir -p /tmp/digests
+          touch "/tmp/digests/${DIGEST#sha256:}"
+        shell: bash
+
+      - name: Sanitize platform string
+        id: platform
+        env:
+          PLATFORM_STRING: ${{ matrix.platform }}
+        run: |
+          echo "value=${PLATFORM_STRING//\//_}" >> "${GITHUB_OUTPUT}"
+        shell: bash
+
+      - name: Upload digest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digest-${{ steps.platform.outputs.value }}
+          path: /tmp/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  tag:
+    name: Tag docker images for platforms
+    needs:
+      - build
+      - prepare
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      # To start the scan workflows below
+      actions: write
+      contents: read
+      packages: write
+    steps:
+      - name: Download digests
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: /tmp/digests
+          pattern: digest-*
+          merge-multiple: true
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log into registry ${{ env.REGISTRY }}
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Combine all platform images built above (digests) into one tag, so that each platform can pull e.g. the 'latest' tag.
+      - name: Create manifest list and tag
+        working-directory: /tmp/digests
+        env:
+          META_JSON: ${{ needs.prepare.outputs.meta-json }}
+          IMAGE: ${{ needs.prepare.outputs.image }}
+        run: |
+          docker buildx imagetools create \
+            $(jq -r '"-t " + (.tags | join(" -t "))' <<< "${META_JSON}") \
+            $(printf "${IMAGE}@sha256:%s " *)
+
+      - name: Inspect image
+        env:
+          IMAGE: ${{ needs.prepare.outputs.image }}
+          VERSION: ${{ needs.prepare.outputs.meta-version }}
+        run: |
+          docker buildx imagetools inspect "${IMAGE}:${VERSION}"
+
+      # The scans are started from here, after the image has been pushed, and not by a `workflow_run` trigger:
+      # that trigger fires for every run of this pipeline, including runs that did not build an image.
+      - name: Start the vulnerability scan and the SBOM generation for the new image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          gh workflow run trivy.yml --repo "${GITHUB_REPOSITORY}" --ref "${DEFAULT_BRANCH}"
+          # The SBOM describes the :master image, which a tag build does not change.
+          if [ "${GITHUB_REF}" = "refs/heads/${DEFAULT_BRANCH}" ]; then
+            gh workflow run SBOM.yml --repo "${GITHUB_REPOSITORY}" --ref "${DEFAULT_BRANCH}"
+          fi

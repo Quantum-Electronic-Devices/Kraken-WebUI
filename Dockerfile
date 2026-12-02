@@ -1,0 +1,167 @@
+# syntax=docker/dockerfile:1
+# The tag is pinned by digest, so a build always starts from the reviewed base image. Dependabot (docker ecosystem)
+# opens a pull request for a new Alpine release or a rebuilt image.
+FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS base
+ENV APP_USER=appuser \
+    APP_USER_ID=5556 \
+    WORK_DIR=/app \
+    DATA_DIR=/data \
+    VIRTUAL_ENV=/opt/venv \
+    PYTHON_VERSION=3.14.10 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+ENV PATH="$VIRTUAL_ENV/bin:$PATH"
+
+# Minimal Python from Alpine's repos (shared by all stages), frozen to the
+# PYTHON_VERSION minor series ("~=" is apk's fuzzy match, so 3.14 -> 3.14.x).
+# PYTHON_VERSION is bumped to the latest patch by the "Update Python version" workflow.
+# The venv symlinks to /usr/bin/python3, so every stage needs this same package.
+RUN apk --no-cache add "python3~=${PYTHON_VERSION}"
+
+# ============================================
+# Stage 1: Build stage
+# ============================================
+FROM base AS builder
+
+# Install build dependencies
+RUN apk --no-cache upgrade \
+    && apk add --no-cache py3-pip
+
+# Create virtual environment WITHOUT pip/setuptools. Packages are installed from
+# the builder's system pip via `pip --python`, so the venv never contains pip.
+RUN python3 -m venv --without-pip $VIRTUAL_ENV
+
+# Install the runtime dependencies first, so this layer stays cached as long as requirements.txt does not change.
+# They come from the hash-pinned requirements.txt (including the "prod" extra, uvicorn), so a build installs exactly
+# the reviewed files.
+COPY requirements.txt ${WORK_DIR}/
+WORKDIR ${WORK_DIR}
+RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
+    pip --python $VIRTUAL_ENV/bin/python install --require-hashes -r requirements.txt
+
+# Application code. The project itself is installed without resolving dependencies, and `pip check` fails the build
+# if requirements.txt no longer satisfies the ranges in pyproject.toml.
+COPY . ${WORK_DIR}
+RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
+    pip --python $VIRTUAL_ENV/bin/python install --no-deps . \
+    && pip --python $VIRTUAL_ENV/bin/python check
+
+# ============================================
+# Stage 2: Production builder stage
+# ============================================
+FROM builder AS builder_prod
+
+RUN python manage.py collectstatic --noinput
+
+# ============================================
+# Stage 3: Test stage
+# ============================================
+FROM builder_prod AS test
+
+# Test the code against a copy of the venv, so the test dependencies (coverage, mongomock, ...) never land in the
+# production image. pyproject.toml enforces 100 % test coverage. Runs once per target platform.
+RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
+    cp -a $VIRTUAL_ENV /tmp/venv-test \
+    && pip --python /tmp/venv-test/bin/python install --group test \
+    && /tmp/venv-test/bin/python -m coverage run manage.py test \
+    && /tmp/venv-test/bin/python -m coverage report \
+    && touch /tmp/tests-passed
+
+# ============================================
+# Stage 4: Production stage
+# ============================================
+FROM base AS prod
+LABEL description="Kraken-WebUI: web interface for the LabKraken sensor daemon."
+
+EXPOSE 8000
+
+# The SQLite database of the web interface (user accounts and sessions) lives on a volume.
+ENV DJANGO_DEBUG=false \
+    DJANGO_DATABASE_PATH=/data/webui.sqlite3
+
+# Install runtime deps. The unprivileged user has a fixed UID/GID, so that mounted volumes and secrets can be given
+# the right owner on the host.
+RUN apk --no-cache upgrade \
+    && apk add --no-cache curl \
+    && addgroup -g ${APP_USER_ID} ${APP_USER} \
+    && adduser -D -u ${APP_USER_ID} -G ${APP_USER} ${APP_USER} \
+    && install -d -o ${APP_USER} -g ${APP_USER} ${DATA_DIR}
+
+# Only build the production image if the tests passed
+COPY --from=test /tmp/tests-passed /tmp/tests-passed
+# Copy virtual environment from builder
+COPY --from=builder_prod $VIRTUAL_ENV $VIRTUAL_ENV
+# Copy application code (without tests and build leftovers). It stays owned by root, so the unprivileged runtime user
+# can read but not modify it.
+COPY --from=builder_prod \
+     --exclude=**/tests --exclude=build --exclude=*.egg-info --exclude=docker \
+     ${WORK_DIR} ${WORK_DIR}
+COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+COPY --chmod=755 docker/healthcheck.sh /usr/local/bin/docker-healthcheck.sh
+WORKDIR ${WORK_DIR}
+
+VOLUME ["/data"]
+
+# Switch to non-root user
+USER ${APP_USER}
+
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --start-interval=2s --retries=3 \
+    CMD ["docker-healthcheck.sh"]
+
+# The entrypoint applies the database migrations, then starts the command.
+ENTRYPOINT ["docker-entrypoint.sh"]
+# Exactly one worker: the live data hub (MQTT subscription and history buffer) lives in the process. The live data
+# streams (Server-Sent Events) never end by themselves, so a shutdown must not wait for them forever.
+# Behind a reverse proxy, set FORWARDED_ALLOW_IPS to the address of the proxy (read by uvicorn).
+CMD ["uvicorn", "config.asgi:application", \
+     "--host", "0.0.0.0", "--port", "8000", \
+     "--workers", "1", \
+     "--proxy-headers", \
+     "--no-server-header", \
+     "--timeout-graceful-shutdown", "5"]
+
+# ============================================
+# Stage 5: Development builder stage
+# ============================================
+FROM builder AS builder_dev
+
+RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
+    pip --python $VIRTUAL_ENV/bin/python install --group dev
+
+# ============================================
+# Stage 6: Development stage
+# ============================================
+FROM base AS dev
+EXPOSE 8000
+
+ENV DJANGO_DEBUG=true \
+    DJANGO_SECURE_COOKIES=false \
+    DJANGO_DATABASE_PATH=/data/webui.sqlite3
+
+RUN apk --no-cache upgrade \
+    && apk add --no-cache curl git \
+    && addgroup -g ${APP_USER_ID} ${APP_USER} \
+    && adduser -D -u ${APP_USER_ID} -G ${APP_USER} ${APP_USER} \
+    && install -d -o ${APP_USER} -g ${APP_USER} ${DATA_DIR}
+
+# Copy virtual environment from builder
+COPY --from=builder_dev $VIRTUAL_ENV $VIRTUAL_ENV
+# Copy application code
+COPY --chown=${APP_USER}:${APP_USER} --from=builder_dev ${WORK_DIR} ${WORK_DIR}
+COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+WORKDIR ${WORK_DIR}
+
+VOLUME ["/data"]
+
+# Switch to non-root user
+USER ${APP_USER}
+
+ENTRYPOINT ["docker-entrypoint.sh"]
+# uvicorn instead of runserver: the live data is served via ASGI. WhiteNoise serves the static files from the source
+# tree in debug mode.
+CMD ["uvicorn", "config.asgi:application", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+
+# ============================================
+# Default target: production
+# ============================================
+FROM prod

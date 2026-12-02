@@ -1,0 +1,248 @@
+[![CI workflow](https://img.shields.io/github/actions/workflow/status/Quantum-Electronic-Devices/kraken-webui/ci.yml?branch=master&label=ci&logo=github)](../../actions?workflow=ci)
+[![code style](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
+[![License: GPL v3](https://img.shields.io/badge/License-GPL%20v3-blue.svg)](LICENSE)
+[![Docker](https://img.shields.io/badge/docker-%230db7ed.svg?style=flat&logo=docker&logoColor=white)](../../pkgs/container/kraken-webui)
+# Kraken-WebUI
+
+A web interface for the [LabKraken sensor daemon](https://github.com/PatrickBaus/sensorDaemon).
+
+> **Status:** the backend (JSON API for the config database, topology graph and live data stream) is complete. The
+> browser frontend is being designed and has not been implemented yet.
+
+## Features
+
+- **Configuration editor**: edit the sensor hosts and sensors (generic SCPI/GPIB devices, Tinkerforge bricks and
+  bricklets, LabNodes) stored in the MongoDB configuration database of the daemon. The forms are generated from the
+  database schema of the daemon, so the editor validates the same fields the daemon does. The daemon watches the
+  database (change streams) and applies changes immediately.
+- **Topology graph**: an overview of which daemon node serves which hosts and which sensors are attached to them.
+- **Live data**: the web interface subscribes to the MQTT broker the daemon publishes to and streams the
+  measurements to the browser (Server-Sent Events) for live plots. A short history per channel is kept in memory, so
+  a freshly opened plot is not empty.
+- User accounts: viewing requires a login, changing the configuration requires a staff account.
+
+The web interface is a Django application served via ASGI by [uvicorn](https://www.uvicorn.org/). It runs as a single
+process, because the live data hub (MQTT subscription and history buffer) lives in the process. Its own SQLite
+database only holds the user accounts and sessions.
+
+## Project Structure
+
+- `config/`: Django settings, URL routing and the ASGI entry point
+- `core/`: shared views (health check) and API helpers
+- `configdb/`: the configuration editor (MongoDB of the daemon)
+- `topology/`: the topology graph
+- `realtime/`: the MQTT subscriber and the live data stream
+- `templates/`, `static/`: HTML templates and static assets
+- `docker/`: support files of the image (entrypoint, health check) and of the development stack (Mosquitto
+  configuration, example data, fake data publisher)
+
+## Deployment
+
+The image is published to the GitHub container registry. It expects an existing MongoDB (a replica set, as required
+by the daemon) and an MQTT broker, usually the ones used by the daemon.
+
+Basic example `docker-compose.yml`:
+
+```yaml
+services:
+  kraken-webui:
+    image: ghcr.io/quantum-electronic-devices/kraken-webui:latest
+    container_name: kraken-webui
+    restart: always
+    ports:
+      - "127.0.0.1:8000:8000"  # Put a reverse proxy with TLS in front of it
+    volumes:
+      - kraken-webui-data:/data  # The user database
+    environment:
+      - DJANGO_SECRET_KEY_FILE=/run/secrets/django_secret_key
+      - DJANGO_ALLOWED_HOSTS=kraken.example.com
+      - DJANGO_CSRF_TRUSTED_ORIGINS=https://kraken.example.com
+      - SENSORS_DATABASE_HOST=mongodb://database-server:27017/?replicaSet=rs0
+      - SENSORS_DATABASE_USERNAME=kraken
+      - SENSORS_DATABASE_PASSWORD_FILE=/run/secrets/sensors_database_password
+      - MQTT_HOST=mqtt-broker
+      - MQTT_SUBSCRIBE_TOPICS=sensors/#
+      - TZ=Europe/Berlin
+    secrets:
+      - django_secret_key
+      - sensors_database_password
+
+secrets:
+  django_secret_key:
+    file: ./secrets/django_secret_key
+  sensors_database_password:
+    file: ./secrets/sensors_database_password
+
+volumes:
+  kraken-webui-data:
+```
+
+Notes:
+
+- The container applies the database migrations at every start, then starts uvicorn on port 8000.
+- The user database is stored on the volume at `/data` (`DJANGO_DATABASE_PATH`). The container runs as the
+  unprivileged user `appuser` with the fixed UID/GID `5556`; a bind-mounted directory or a secret file must be
+  readable (and `/data` writable) by this user.
+- TLS is expected to be handled by a reverse proxy in front of the container (e.g. Traefik). Set
+  `DJANGO_CSRF_TRUSTED_ORIGINS` to the public URL, and `FORWARDED_ALLOW_IPS` to the address of the proxy, so uvicorn
+  trusts its `X-Forwarded-*` headers.
+- The Docker health check requests `/health/` with the first host name of `DJANGO_ALLOWED_HOSTS`.
+
+### Creating the first admin user
+
+There is no user after the first start. Create a superuser (a staff account that can change the configuration):
+
+```bash
+docker compose exec kraken-webui python manage.py createsuperuser
+```
+
+Further users can be created the same way or with `python manage.py shell`.
+
+### Environment Variables
+
+All secrets (marked with *) can also be passed as a file, following the Docker secrets convention: append `_FILE` to
+the name and pass the path of the file, e.g. `SENSORS_DATABASE_PASSWORD_FILE=/run/secrets/db_password`. The names
+of the daemon settings are the same as for the daemon, so both can share an environment file.
+
+| Variable                      | Default                     | Description                                                                                                                        |
+|-------------------------------|-----------------------------|------------------------------------------------------------------------------------------------------------------------------------|
+| `DJANGO_SECRET_KEY`*          | random key at each start    | Signs the sessions. Without a fixed key every restart logs out all users. See [Generating `DJANGO_SECRET_KEY`](#generating-django_secret_key) |
+| `DJANGO_ALLOWED_HOSTS`        | `localhost,127.0.0.1`       | Comma-separated host names the web interface is served under                                                                       |
+| `DJANGO_CSRF_TRUSTED_ORIGINS` | (empty)                     | Comma-separated origins, e.g. `https://kraken.example.com`. Required behind a TLS-terminating reverse proxy                         |
+| `DJANGO_DEBUG`                | `false`                     | Debug mode. Never enable it in production                                                                                          |
+| `DJANGO_SECURE_COOKIES`       | `true` (unless debug)       | Send the session and CSRF cookies only via HTTPS. Set to `false` when testing the image without TLS on another host than localhost |
+| `DJANGO_DATABASE_PATH`*       | `/data/webui.sqlite3`       | The SQLite database with the user accounts and sessions                                                                            |
+| `SENSORS_DATABASE_HOST`*      | `mongodb://localhost:27017` | MongoDB connection string of the daemon configuration database                                                                     |
+| `SENSORS_DATABASE_USERNAME`*  | (none)                      | MongoDB user name                                                                                                                  |
+| `SENSORS_DATABASE_PASSWORD`*  | (none)                      | MongoDB password                                                                                                                   |
+| `SENSORS_DATABASE_NAME`*      | `sensor_config`             | Name of the configuration database. The daemon uses `sensor_config`                                                                |
+| `MQTT_HOST`*                  | `localhost`                 | The MQTT broker(s) the daemon publishes to, `host[:port]`, comma-separated                                                         |
+| `MQTT_CLIENT_USER`*           | (none)                      | MQTT user name                                                                                                                     |
+| `MQTT_CLIENT_PASSWORD`*       | (none)                      | MQTT password                                                                                                                      |
+| `MQTT_SUBSCRIBE_TOPICS`       | `#`                         | Comma-separated topics (wildcards allowed) the live data view subscribes to                                                        |
+| `REALTIME_HISTORY_SIZE`*      | `1000`                      | Number of data points kept in memory per channel                                                                                   |
+| `LOG_LEVEL`*                  | `INFO`                      | Log level (`DEBUG`, `INFO`, `WARNING`, `ERROR`)                                                                                    |
+| `TZ`*                         | `UTC`                       | Time zone used to display dates                                                                                                    |
+| `FORWARDED_ALLOW_IPS`         | `127.0.0.1`                 | Read by uvicorn: comma-separated addresses of reverse proxies whose `X-Forwarded-*` headers are trusted                            |
+
+### Generating `DJANGO_SECRET_KEY`
+
+Any long random string works. Generate one with Python's standard library:
+
+```bash
+python3 -c "import secrets; print(secrets.token_urlsafe(50))"
+```
+
+The result only contains letters, digits, `-` and `_`, so it needs no quoting in shell commands, `.env` files or
+Compose files. Generate a separate key for each deployment and keep it out of the repository and the image (e.g. in
+the untracked `secrets/` folder). Changing the key logs out all users.
+
+## Local Development
+
+### With Docker Compose
+
+`docker-compose.yml` starts a complete development stack:
+
+- `webui`: the web interface (`dev` image target) at <http://localhost:8000>. The source tree is mounted into the
+  container and uvicorn reloads on changes. Debug mode is enabled and the cookies work without TLS.
+- `mongodb`: MongoDB as a single-node replica set (the daemon uses change streams, which need a replica set). The
+  replica set is initiated by the health check on the first start. From the host, connect with
+  `mongodb://localhost:27017/?directConnection=true`.
+- `mongo-seed`: inserts example configuration (`docker/mongo/seed.js`) once: a generic SCPI multimeter, a Tinkerforge
+  stack with a Humidity Bricklet 2.0 and a LabNode, all on the node `a4777632-3de5-4682-a0a7-3f86d879c74d`. Existing
+  documents are not changed.
+- `mosquitto`: an MQTT broker that allows anonymous access (`docker/mosquitto/mosquitto.conf`).
+- `fake-publisher` (profile `demo`): publishes random data in the format of the daemon for the example sensors, so the
+  live plots can be tried without hardware.
+- `kraken` (profile `daemon`): the Kraken sensor daemon with the example configuration. Without the hardware it only
+  reports connection errors, but it shows how configuration changes reach the daemon.
+
+```bash
+docker compose up --build                   # web interface, MongoDB with example data, Mosquitto
+docker compose --profile demo up --build    # ... plus random live data
+docker compose --profile daemon up --build  # ... plus the sensor daemon
+docker compose exec webui python manage.py createsuperuser
+docker compose down -v                      # stop and delete all data (user database, MongoDB)
+```
+
+The container runs as UID 5556, so the mounted source tree must be readable by all users. Commands that write to the
+source tree (e.g. `makemigrations`) are best run outside the container or with `docker compose exec -u root`.
+
+Run the tests in the development container:
+
+```bash
+docker compose exec -e COVERAGE_FILE=/tmp/.coverage webui sh -c "coverage run manage.py test && coverage report"
+```
+
+### Without Docker
+
+Install the project locally. The `--group` parameter requires [pip >= 25.1](https://ichard26.github.io/blog/2025/04/whats-new-in-pip-25.1/):
+
+```bash
+python -m pip install --require-hashes -r requirements.txt
+python -m pip install --group dev -e .
+pre-commit install  # Install pre-commit hooks
+```
+
+Start MongoDB and Mosquitto, e.g. with `docker compose up mongodb mongo-seed mosquitto`, then run the server with
+uvicorn (the live data needs ASGI):
+
+```bash
+export DJANGO_DEBUG=true DJANGO_DATABASE_PATH=data/webui.sqlite3
+export SENSORS_DATABASE_HOST="mongodb://localhost:27017/?directConnection=true" MQTT_HOST=localhost
+python manage.py migrate
+python manage.py createsuperuser
+uvicorn config.asgi:application --reload
+```
+
+### Tests and Linters
+
+100 % test coverage is enforced (`pyproject.toml`). The tests do not need MongoDB or an MQTT broker (MongoDB is
+replaced by `mongomock`):
+
+```bash
+python manage.py collectstatic --noinput  # The tests run with debug mode disabled
+coverage run manage.py test && coverage report
+isort --check-only config core configdb topology realtime
+black --check config core configdb topology realtime
+pylint config core configdb topology realtime
+mypy config core configdb topology realtime
+```
+
+## Docker Image
+
+The `Dockerfile` has the following targets:
+
+- `prod` (default): Alpine Linux with Python from the Alpine repositories, a virtual environment without pip, the
+  hash-pinned dependencies and the collected static files. The build runs the test suite with the coverage gate in a
+  separate stage (`test`) against a copy of the virtual environment, so the test dependencies never reach the image.
+- `dev`: the development image with the `dev` dependency group, started with `uvicorn --reload`.
+
+```bash
+docker build --target prod -t kraken-webui:prod .
+docker run --rm -p 127.0.0.1:8000:8000 -e DJANGO_SECURE_COOKIES=false kraken-webui:prod
+```
+
+## Dependencies
+
+Version ranges are declared in `pyproject.toml`. The Docker images install the exact, hash-checked versions listed
+in `requirements.txt`, so a build cannot pick up a package file that was not reviewed.
+
+`requirements.txt` is kept up to date automatically: the "Update requirements" workflow regenerates the file with the
+newest versions `pyproject.toml` allows and opens a pull request when something changed. It runs whenever
+`pyproject.toml` changes on the default branch (for example after a Dependabot pull request was merged), once a day
+for new releases within the existing ranges, and on demand from the Actions tab.
+
+After changing the dependencies in `pyproject.toml` yourself, regenerate the file in the same pull request with
+[uv](https://docs.astral.sh/uv/):
+
+```bash
+python -m pip install --group lock
+scripts/update-requirements.sh
+```
+
+The image build runs `pip check` and fails if `requirements.txt` does not satisfy `pyproject.toml`.
+
+## License
+
+This project is licensed under the GPL v3 license - see the [LICENSE](LICENSE) file for details.

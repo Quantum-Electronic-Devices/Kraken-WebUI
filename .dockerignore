@@ -1,0 +1,39 @@
+.git
+.github
+.gitignore
+**/__pycache__
+**/*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.venv/
+venv/
+env/
+ENV/
+.idea/
+.vscode/
+README.md
+/*.egg-info
+build
+.pre-commit-config.*
+.coverage
+.coverage.*
+htmlcov/
+
+# Ignore Docker-related files. Only the scripts used inside the image are needed.
+Dockerfile*
+.dockerignore
+docker-compose*.yml
+docker/*
+!docker/entrypoint.sh
+!docker/healthcheck.sh
+
+# Maintenance scripts that are not part of the application
+scripts/
+
+# Local data: the SQLite database and collected static files are created in the image or on a volume
+data/
+staticfiles/
+
+# Ignore secrets
+secrets/
+.env

@@ -1,0 +1,120 @@
+name: Update Python version
+
+on:
+  schedule:
+    - cron: "0 0 * * *"
+  workflow_dispatch:
+
+# The branch is pushed and the pull request is opened with QED_BOT_PAT, so the
+# workflow's own GITHUB_TOKEN only needs to read the repository.
+permissions:
+  contents: read
+
+concurrency:
+  group: update-python
+  cancel-in-progress: false
+
+env:
+  DOCKERFILE: Dockerfile
+
+jobs:
+  update-python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout source repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read Alpine version and current Python pin from Dockerfile
+        id: current
+        run: |
+          # alpine:edge is a rolling release: there is no Alpine vX.Y repo to look the version
+          # up in, so do not patch anything. This is not an error, the run just ends here.
+          if grep -qiE '^FROM[[:space:]].*alpine:edge' "$DOCKERFILE"; then
+            msg="$DOCKERFILE uses alpine:edge, which has no versioned repo to compare against. Skipping the Python update."
+            echo "::notice::$msg"
+            echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+            echo "supported=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          alpine=$(sed -nE 's/^FROM alpine:([0-9]+\.[0-9]+).*/\1/p' "$DOCKERFILE" | head -n1)
+          python=$(sed -nE 's/.*PYTHON_VERSION=([0-9][0-9.]*).*/\1/p' "$DOCKERFILE" | head -n1)
+          if [ -z "$alpine" ] || [ -z "$python" ]; then
+            echo "::error::Could not find 'FROM alpine:X.Y' and PYTHON_VERSION in $DOCKERFILE"
+            exit 1
+          fi
+          echo "supported=true" >> "$GITHUB_OUTPUT"
+          echo "alpine=$alpine" >> "$GITHUB_OUTPUT"
+          echo "python=$python" >> "$GITHUB_OUTPUT"
+          echo "Alpine $alpine, pinned Python $python"
+
+      - name: Look up latest python3 in the Alpine repo
+        id: latest
+        if: steps.current.outputs.supported == 'true'
+        env:
+          ALPINE: ${{ steps.current.outputs.alpine }}
+        run: |
+          dir=$(mktemp -d)
+          curl -fsSL "https://dl-cdn.alpinelinux.org/alpine/v${ALPINE}/main/x86_64/APKINDEX.tar.gz" \
+            | tar -xz -C "$dir" APKINDEX
+          # APKINDEX is paragraph-based: P: = package name, V: = version (e.g. 3.14.10-r1)
+          full=$(awk -v RS= -F'\n' '
+            { p=""; v=""
+              for (i=1; i<=NF; i++) {
+                if ($i ~ /^P:/) p=substr($i,3)
+                if ($i ~ /^V:/) v=substr($i,3)
+              }
+              if (p == "python3") print v }' "$dir/APKINDEX" | sort -V | tail -n1)
+          version="${full%%-r*}"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Unexpected python3 version '$full' in Alpine v${ALPINE} main"
+            exit 1
+          fi
+          echo "full=$full" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Latest in Alpine v${ALPINE}: $full"
+
+      - name: Compare versions
+        id: compare
+        if: steps.current.outputs.supported == 'true'
+        env:
+          CURRENT: ${{ steps.current.outputs.python }}
+          LATEST: ${{ steps.latest.outputs.version }}
+        run: |
+          highest=$(printf '%s\n%s\n' "$CURRENT" "$LATEST" | sort -V | tail -n1)
+          if [ "$CURRENT" != "$LATEST" ] && [ "$highest" = "$LATEST" ]; then
+            echo "update=true" >> "$GITHUB_OUTPUT"
+            echo "Newer Python available: $CURRENT -> $LATEST"
+          else
+            echo "update=false" >> "$GITHUB_OUTPUT"
+            echo "Already up to date ($CURRENT)"
+          fi
+
+      - name: Update Dockerfile
+        if: steps.compare.outputs.update == 'true'
+        env:
+          LATEST: ${{ steps.latest.outputs.version }}
+        run: |
+          sed -i -E "s/(PYTHON_VERSION=)[0-9][0-9.]*/\1${LATEST}/" "$DOCKERFILE"
+          git diff --stat
+
+      - name: Create pull request
+        if: steps.compare.outputs.update == 'true'
+        uses: Quantum-Electronic-Devices/create-pull-request@53004b9edc072770eb55f66e37d81eb8850b96ee # v1.0.1
+        with:
+          github-token: ${{ secrets.QED_BOT_PAT }}
+          branch: chore/update-python/${{ steps.latest.outputs.version }}
+          title: "[Docker] Bump Python to ${{ steps.latest.outputs.version }}"
+          body: |
+            Alpine v${{ steps.current.outputs.alpine }} now ships `python3` **${{ steps.latest.outputs.full }}**.
+
+            Updates `PYTHON_VERSION` in `${{ env.DOCKERFILE }}`:
+            `${{ steps.current.outputs.python }}` → `${{ steps.latest.outputs.version }}`
+
+            _Opened automatically by the "Update Python version" workflow._
+          labels: dependencies, docker, python
+          commit-user-name: qed-bot
+          commit-user-id: 279461323
