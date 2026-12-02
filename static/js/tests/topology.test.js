@@ -1,0 +1,582 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import { COLUMNS, edgePath, layoutForest, sparklinePoints } from "../topology/layout.js";
+import {
+  buildForest,
+  filterGraph,
+  formatUid,
+  isEmptyGraph,
+  liveMap,
+  matchesQuery,
+  neighbours,
+  prepareGraph,
+  receivingCount,
+  topicsOf,
+} from "../topology/model.js";
+import {
+  channelValueText,
+  isLiveEdge,
+  kindLabel,
+  nodeSubtitle,
+  nodeTitle,
+  nodeWarnings,
+  panelAlerts,
+  panelFields,
+  renderChannelValue,
+  renderColumnLabels,
+  renderEdges,
+  renderLegend,
+  renderNode,
+  renderPanel,
+  renderSparkline,
+  searchIcon,
+  statTile,
+} from "../topology/render.js";
+import { POLL_INTERVAL, autoMount, graphErrorMessage, mount } from "../pages/topology.js";
+import { ApiError } from "../lib/api.js";
+import { h } from "../lib/dom.js";
+import { fakeFetch, jsonResponse, tick } from "./helpers.js";
+
+// Generated with topology.graph.build_graph from sample documents: two Kraken nodes, four hosts (one disabled, one
+// without hostname), generic, Tinkerforge and LabNode sensors, an orphan, an invalid document and a topic conflict.
+const GRAPH_JSON = {"nodes":[{"id":"kraken:any","kind":"kraken","label":"Any node (unassigned)","enabled":true,"invalid":false,"flags":[],"data":{"node_id":null,"virtual":true},"ref":null},{"id":"kraken:a4777632-3de5-4682-a0a7-3f86d879c74d","kind":"kraken","label":"Kraken a4777632-3de5-4682-a0a7-3f86d879c74d","enabled":true,"invalid":false,"flags":[],"data":{"node_id":"a4777632-3de5-4682-a0a7-3f86d879c74d","virtual":false},"ref":null},{"id":"host:h-null","kind":"host","label":"h-null","enabled":true,"invalid":false,"flags":[],"data":{"hostname":null,"port":null,"pad":null,"sad":null,"driver":"generic_ethernet","node_id":null,"description":null,"reconnect_interval":null,"self_enabled":true},"ref":{"collection":"hosts","id":"h-null"}},{"id":"host:h-off","kind":"host","label":"Old bench","enabled":false,"invalid":false,"flags":["disabled"],"data":{"hostname":"10.0.0.5","port":5025,"pad":null,"sad":null,"driver":"generic_ethernet","node_id":null,"description":null,"reconnect_interval":null,"self_enabled":false},"ref":{"collection":"hosts","id":"h-off"}},{"id":"host:h-gpib","kind":"host","label":"Prologix GPIB","enabled":true,"invalid":false,"flags":[],"data":{"hostname":"192.168.1.40","port":1234,"pad":22,"sad":0,"driver":"prologix_gpib","node_id":"a4777632-3de5-4682-a0a7-3f86d879c74d","description":"GPIB bridge","reconnect_interval":null,"self_enabled":true},"ref":{"collection":"hosts","id":"h-gpib"}},{"id":"host:h-tf","kind":"host","label":"Tinkerforge lab","enabled":true,"invalid":false,"flags":[],"data":{"hostname":"192.168.1.60","port":4223,"pad":null,"sad":null,"driver":"tinkerforge","node_id":"a4777632-3de5-4682-a0a7-3f86d879c74d","description":null,"reconnect_interval":null,"self_enabled":true},"ref":{"collection":"hosts","id":"h-tf"}},{"id":"discovery:labnode","kind":"discovery","label":"LabNode devices — matched by UID at runtime","enabled":false,"invalid":false,"flags":["no_hosts"],"data":{"driver":"labnode","collection":"labnode-sensors","hosts":0},"ref":null},{"id":"discovery:tinkerforge","kind":"discovery","label":"Tinkerforge devices — matched by UID at runtime","enabled":true,"invalid":false,"flags":[],"data":{"driver":"tinkerforge","collection":"tinkerforge-sensors","hosts":1},"ref":null},{"id":"orphans","kind":"orphans","label":"Missing host","enabled":false,"invalid":false,"flags":[],"data":{},"ref":null},{"id":"sensor:tinkerforge:s-bad","kind":"sensor","label":"Broken bricklet","enabled":true,"invalid":true,"flags":["invalid"],"data":{"subkind":"tinkerforge","self_enabled":true,"description":null,"uid":"bad","channels":0},"ref":{"collection":"tinkerforge-sensors","id":"s-bad"}},{"id":"sensor:generic:s-dmm","kind":"sensor","label":"HP 3458A DMM","enabled":true,"invalid":false,"flags":[],"data":{"subkind":"generic","self_enabled":true,"description":"Voltage reference","driver":"hp3458a","host":"h-gpib","interval":1.0,"topic":"lab/dmm","unit":"V"},"ref":{"collection":"generic-sensors","id":"s-dmm"}},{"id":"sensor:tinkerforge:s-tf","kind":"sensor","label":"Humidity bricklet","enabled":true,"invalid":false,"flags":[],"data":{"subkind":"tinkerforge","self_enabled":true,"description":"Next to the table","uid":125633,"channels":2},"ref":{"collection":"tinkerforge-sensors","id":"s-tf"}},{"id":"sensor:generic:s-orphan","kind":"sensor","label":"Lost DMM","enabled":false,"invalid":false,"flags":["orphan"],"data":{"subkind":"generic","self_enabled":true,"description":null,"driver":"keithley","host":"missing","interval":null,"topic":"lab/dmm","unit":"V"},"ref":{"collection":"generic-sensors","id":"s-orphan"}},{"id":"sensor:generic:s-old","kind":"sensor","label":"Old sensor","enabled":false,"invalid":false,"flags":[],"data":{"subkind":"generic","self_enabled":true,"description":null,"driver":null,"host":"h-off","interval":null,"topic":"lab/old","unit":null},"ref":{"collection":"generic-sensors","id":"s-old"}},{"id":"sensor:labnode:s-ln","kind":"sensor","label":"PID controller","enabled":false,"invalid":false,"flags":["disabled"],"data":{"subkind":"labnode","self_enabled":false,"description":null,"uid":3,"channels":1},"ref":{"collection":"labnode-sensors","id":"s-ln"}},{"id":"channel:lab/dmm","kind":"channel","label":"lab/dmm","enabled":true,"invalid":false,"flags":["conflict"],"data":{"topic":"lab/dmm","unit":"V","sid":null,"interval":1.0,"sensor":"s-dmm","description":"Voltage reference","publishers":[{"sensor":"s-dmm","node":"sensor:generic:s-dmm","sid":null,"interval":1.0,"unit":"V"},{"sensor":"s-orphan","node":"sensor:generic:s-orphan","sid":null,"interval":null,"unit":"V"}]},"ref":null},{"id":"channel:lab/humidity","kind":"channel","label":"lab/humidity","enabled":true,"invalid":false,"flags":[],"data":{"topic":"lab/humidity","unit":"%","sid":"0","interval":1.0,"sensor":"s-tf","description":null,"publishers":[{"sensor":"s-tf","node":"sensor:tinkerforge:s-tf","sid":"0","interval":1.0,"unit":"%"}]},"ref":null},{"id":"channel:lab/old","kind":"channel","label":"lab/old","enabled":false,"invalid":false,"flags":[],"data":{"topic":"lab/old","unit":null,"sid":null,"interval":null,"sensor":"s-old","description":null,"publishers":[{"sensor":"s-old","node":"sensor:generic:s-old","sid":null,"interval":null,"unit":null}]},"ref":null},{"id":"channel:lab/pid","kind":"channel","label":"lab/pid","enabled":false,"invalid":false,"flags":[],"data":{"topic":"lab/pid","unit":null,"sid":"0","interval":1000,"sensor":"s-ln","description":null,"publishers":[{"sensor":"s-ln","node":"sensor:labnode:s-ln","sid":"0","interval":1000,"unit":null}]},"ref":null},{"id":"channel:lab/temp","kind":"channel","label":"lab/temp","enabled":true,"invalid":false,"flags":[],"data":{"topic":"lab/temp","unit":"°C","sid":"1","interval":1.0,"sensor":"s-tf","description":null,"publishers":[{"sensor":"s-tf","node":"sensor:tinkerforge:s-tf","sid":"1","interval":1.0,"unit":"°C"}]},"ref":null}],"edges":[{"id":"connects:host:h-gpib->sensor:generic:s-dmm","source":"host:h-gpib","target":"sensor:generic:s-dmm","kind":"connects"},{"id":"connects:host:h-off->sensor:generic:s-old","source":"host:h-off","target":"sensor:generic:s-old","kind":"connects"},{"id":"connects:orphans->sensor:generic:s-orphan","source":"orphans","target":"sensor:generic:s-orphan","kind":"connects"},{"id":"contains:discovery:labnode->sensor:labnode:s-ln","source":"discovery:labnode","target":"sensor:labnode:s-ln","kind":"contains"},{"id":"contains:discovery:tinkerforge->sensor:tinkerforge:s-bad","source":"discovery:tinkerforge","target":"sensor:tinkerforge:s-bad","kind":"contains"},{"id":"contains:discovery:tinkerforge->sensor:tinkerforge:s-tf","source":"discovery:tinkerforge","target":"sensor:tinkerforge:s-tf","kind":"contains"},{"id":"may_discover:host:h-tf->discovery:tinkerforge","source":"host:h-tf","target":"discovery:tinkerforge","kind":"may_discover"},{"id":"publishes:sensor:generic:s-dmm->channel:lab/dmm","source":"sensor:generic:s-dmm","target":"channel:lab/dmm","kind":"publishes"},{"id":"publishes:sensor:generic:s-old->channel:lab/old","source":"sensor:generic:s-old","target":"channel:lab/old","kind":"publishes"},{"id":"publishes:sensor:generic:s-orphan->channel:lab/dmm","source":"sensor:generic:s-orphan","target":"channel:lab/dmm","kind":"publishes"},{"id":"publishes:sensor:labnode:s-ln->channel:lab/pid","source":"sensor:labnode:s-ln","target":"channel:lab/pid","kind":"publishes"},{"id":"publishes:sensor:tinkerforge:s-tf->channel:lab/humidity","source":"sensor:tinkerforge:s-tf","target":"channel:lab/humidity","kind":"publishes"},{"id":"publishes:sensor:tinkerforge:s-tf->channel:lab/temp","source":"sensor:tinkerforge:s-tf","target":"channel:lab/temp","kind":"publishes"},{"id":"serves:kraken:a4777632-3de5-4682-a0a7-3f86d879c74d->host:h-gpib","source":"kraken:a4777632-3de5-4682-a0a7-3f86d879c74d","target":"host:h-gpib","kind":"serves"},{"id":"serves:kraken:a4777632-3de5-4682-a0a7-3f86d879c74d->host:h-tf","source":"kraken:a4777632-3de5-4682-a0a7-3f86d879c74d","target":"host:h-tf","kind":"serves"},{"id":"serves:kraken:any->host:h-null","source":"kraken:any","target":"host:h-null","kind":"serves"},{"id":"serves:kraken:any->host:h-off","source":"kraken:any","target":"host:h-off","kind":"serves"}],"stats":{"kraken_nodes":1,"hosts":4,"sensors":6,"channels":5,"disabled":7,"invalid":1,"orphans":1,"conflicts":1,"nodes":20,"edges":17}};
+
+const graph = () => structuredClone(GRAPH_JSON);
+const KRAKEN = "kraken:a4777632-3de5-4682-a0a7-3f86d879c74d";
+const TF = "sensor:tinkerforge:s-tf";
+const DMM = "sensor:generic:s-dmm";
+const LN = "sensor:labnode:s-ln";
+const byIdOf = (prepared) => new Map(prepared.nodes.map((node) => [node.id, node]));
+
+describe("topology model", () => {
+  it("replaces discovery groups by runtime edges and annotates nodes", () => {
+    const prepared = prepareGraph(graph());
+    assert.equal(prepared.nodes.some((node) => node.kind === "discovery"), false);
+    assert.equal(prepared.edges.some((edge) => edge.kind === "may_discover" || edge.kind === "contains"), false);
+    const runtime = prepared.edges.filter((edge) => edge.kind === "runtime");
+    assert.deepEqual(runtime.map((edge) => edge.id).sort(), [`runtime:host:h-tf->sensor:tinkerforge:s-bad`, `runtime:host:h-tf->${TF}`]);
+    const byId = byIdOf(prepared);
+    assert.equal(byId.get(TF).runtime, "tinkerforge");
+    assert.equal(byId.get(TF).column, 2);
+    assert.equal(byId.get(LN).noHosts, true);
+    assert.equal(byId.get(DMM).runtime, null);
+    assert.equal(byId.get(DMM).noHosts, false);
+    assert.equal(byId.get(KRAKEN).hostCount, 2);
+    assert.equal(byId.get("kraken:any").hostCount, 2);
+    assert.equal(byId.get(DMM).hostCount, null);
+    assert.deepEqual(prepared.nodes.map((node) => node.order), prepared.nodes.map((_, index) => index));
+  });
+
+  it("counts Kraken nodes without hosts as zero", () => {
+    const prepared = prepareGraph({ nodes: [{ id: "kraken:any", kind: "kraken", label: "Any", enabled: true, flags: [], data: {} }], edges: [], stats: {} });
+    assert.equal(prepared.nodes[0].hostCount, 0);
+  });
+
+  it("detects empty graphs", () => {
+    assert.equal(isEmptyGraph({ stats: { hosts: 0, sensors: 0 } }), true);
+    assert.equal(isEmptyGraph({ stats: { hosts: 0, sensors: 1 } }), false);
+    assert.equal(isEmptyGraph(graph()), false);
+  });
+
+  it("filters channels and disabled nodes with their edges", () => {
+    const prepared = prepareGraph(graph());
+    assert.equal(filterGraph(prepared).nodes.length, prepared.nodes.length);
+    const noChannels = filterGraph(prepared, { channels: false });
+    assert.equal(noChannels.nodes.some((node) => node.kind === "channel"), false);
+    assert.equal(noChannels.edges.some((edge) => edge.kind === "publishes"), false);
+    const enabledOnly = filterGraph(prepared, { disabled: false });
+    assert.ok(enabledOnly.nodes.every((node) => node.enabled));
+    assert.ok(enabledOnly.nodes.some((node) => node.id === "kraken:any"));
+    assert.equal(enabledOnly.nodes.some((node) => node.id === "orphans"), false);
+  });
+
+  it("builds the forest in tree order, placing shared children under their first parent", () => {
+    const forest = buildForest(prepareGraph(graph()));
+    assert.deepEqual(forest.map((root) => root.id), ["kraken:any", KRAKEN, "orphans", LN]);
+    const kraken = forest[1];
+    assert.deepEqual(kraken.children.map((child) => child.id), ["host:h-gpib", "host:h-tf"]);
+    const dmm = kraken.children[0].children[0];
+    assert.equal(dmm.id, DMM);
+    assert.deepEqual(dmm.children.map((child) => child.id), ["channel:lab/dmm"]);
+    // The conflicting topic is published by the orphan too, but only placed once.
+    const orphan = forest[2].children[0];
+    assert.deepEqual(orphan.children, []);
+  });
+
+  it("formats UIDs", () => {
+    assert.equal(formatUid(125633, "tinkerforge"), "125633 (Dm6)");
+    assert.equal(formatUid("bad", "tinkerforge"), "bad");
+    assert.equal(formatUid(3, "labnode"), "3");
+    assert.equal(formatUid(null, "tinkerforge"), "–");
+    assert.equal(formatUid(undefined, "labnode"), "–");
+  });
+
+  it("matches the search query against label, topic, hostname and UID", () => {
+    const byId = byIdOf(prepareGraph(graph()));
+    assert.equal(matchesQuery(byId.get(TF), "  "), true);
+    assert.equal(matchesQuery(byId.get(TF), "HUMID"), true);
+    assert.equal(matchesQuery(byId.get(TF), "dm6"), true);
+    assert.equal(matchesQuery(byId.get(TF), "125633"), true);
+    assert.equal(matchesQuery(byId.get("channel:lab/temp"), "lab/te"), true);
+    assert.equal(matchesQuery(byId.get("host:h-gpib"), "192.168.1.40"), true);
+    assert.equal(matchesQuery(byId.get(DMM), "dm6"), false);
+    assert.equal(matchesQuery(byId.get(LN), "3"), true);
+  });
+
+  it("collects the topics below a node and its neighbours", () => {
+    const prepared = prepareGraph(graph());
+    assert.deepEqual(topicsOf(TF, prepared), ["lab/humidity", "lab/temp"]);
+    assert.deepEqual(topicsOf("channel:lab/dmm", prepared), ["lab/dmm"]);
+    assert.deepEqual(topicsOf(KRAKEN, prepared), ["lab/dmm", "lab/humidity", "lab/temp"]);
+    assert.deepEqual(topicsOf("host:h-null", prepared), []);
+    const { parents, children } = neighbours("channel:lab/dmm", prepared);
+    assert.deepEqual(parents.map((node) => node.id), [DMM, "sensor:generic:s-orphan"]);
+    assert.deepEqual(children, []);
+    assert.deepEqual(neighbours(TF, prepared).children.map((node) => node.id), ["channel:lab/humidity", "channel:lab/temp"]);
+  });
+
+  it("indexes live channels and counts receiving channels", () => {
+    const prepared = prepareGraph(graph());
+    const live = liveMap([{ topic: "lab/temp", value: 21 }, { topic: "lab/pid", value: 1 }, { topic: "other", value: 2 }]);
+    assert.equal(live.get("lab/temp").value, 21);
+    assert.equal(liveMap(null).size, 0);
+    assert.equal(receivingCount(prepared.nodes, live), 2);
+  });
+});
+
+describe("topology layout", () => {
+  const leaf = (id, column) => ({ id, column, children: [] });
+
+  it("centres parents on their children, column by column", () => {
+    const tree = { id: "k", column: 0, children: [{ id: "h", column: 1, children: [{ id: "s", column: 2, children: [leaf("c1", 3), leaf("c2", 3)] }] }] };
+    const { positions, width, height, columns } = layoutForest([tree]);
+    assert.deepEqual(positions.c1, { x: COLUMNS[3].x, y: 44, width: COLUMNS[3].width, height: 40, column: 3 });
+    assert.equal(positions.c2.y, 44 + 40 + 20);
+    const centre = (pos) => pos.y + pos.height / 2;
+    assert.equal(centre(positions.s), (centre(positions.c1) + centre(positions.c2)) / 2);
+    assert.equal(centre(positions.h), centre(positions.s));
+    assert.equal(centre(positions.k), centre(positions.s));
+    assert.equal(width, COLUMNS[3].x + COLUMNS[3].width + 24);
+    assert.equal(height, positions.c2.y + 40 + 24);
+    assert.deepEqual(columns, [0, 1, 2, 3]);
+  });
+
+  it("moves a subtree down instead of overlapping, and stacks root trees", () => {
+    // Two hosts with one channel each: the channels are closer than the host height, so the second host moves down.
+    const host = (id) => ({ id, column: 1, children: [{ id: `${id}s`, column: 2, children: [leaf(`${id}c`, 3)] }] });
+    const { positions } = layoutForest([{ id: "k", column: 0, children: [host("a"), host("b")] }, leaf("any", 0)]);
+    assert.ok(positions.b.y >= positions.a.y + 64 + 20);
+    assert.equal(positions.bc.y + 20, positions.bs.y + 28);
+    assert.ok(positions.any.y >= positions.bc.y + 40 + 28);
+    // The same input always gives the same layout.
+    assert.deepEqual(layoutForest([{ id: "k", column: 0, children: [host("a"), host("b")] }, leaf("any", 0)]).positions, positions);
+  });
+
+  it("places leaves below deeper columns and handles an empty forest", () => {
+    const { positions, columns, width } = layoutForest([{ id: "h", column: 1, children: [{ id: "s1", column: 2, children: [leaf("c", 3)] }, leaf("s2", 2)] }]);
+    // s1 would start above the top, so it and its channel move down by 8 px.
+    assert.equal(positions.s1.y, 44);
+    assert.equal(positions.c.y, 52);
+    assert.equal(positions.s2.y, Math.max(positions.s1.y + 56, positions.c.y + 40) + 20);
+    assert.deepEqual(columns, [1, 2, 3]);
+    assert.equal(width, COLUMNS[3].x + COLUMNS[3].width + 24);
+    const empty = layoutForest([], { top: 10, gap: 5, padding: 0 });
+    assert.deepEqual(empty, { positions: {}, width: 0, height: 5, columns: [] });
+  });
+
+  it("draws cubic edges from the right to the left side", () => {
+    assert.equal(edgePath({ x: 0, y: 0, width: 100, height: 40 }, { x: 200, y: 100, width: 10, height: 20 }), "M100 20 C 150 20, 150 110, 200 110");
+  });
+
+  it("computes sparkline points", () => {
+    assert.equal(sparklinePoints([1, null, Number.NaN]), null);
+    assert.equal(sparklinePoints([0, 1, 2], 100, 10, 0), "0,10 50,5 100,0");
+    assert.equal(sparklinePoints([5, 5], 10, 10, 2), "0,8 10,8");
+    assert.equal(sparklinePoints([0, 1]), "0,31 300,3");
+  });
+});
+
+describe("topology rendering", () => {
+  const prepared = prepareGraph(graph());
+  const byId = byIdOf(prepared);
+  const node = (id) => byId.get(id);
+  const pos = { x: 10, y: 20, width: 100, height: 40 };
+
+  it("collects warnings", () => {
+    assert.deepEqual(nodeWarnings(node("kraken:any")), ["Unassigned: every running Kraken node will serve this host"]);
+    assert.deepEqual(nodeWarnings(node("sensor:tinkerforge:s-bad")), ["Invalid: the document failed schema validation"]);
+    assert.deepEqual(nodeWarnings(node("channel:lab/dmm")), ["Conflict: 2 publishers share this topic"]);
+    assert.deepEqual(nodeWarnings(node(LN)), ["No Labnode host: no host can discover this sensor"]);
+    assert.deepEqual(nodeWarnings(node(DMM)), []);
+  });
+
+  it("builds hover texts", () => {
+    assert.equal(nodeTitle(node(TF)), "Tinkerforge · matched by UID at runtime");
+    assert.equal(nodeTitle(node(LN)), "Disabled · Labnode, matched by UID at runtime");
+    assert.equal(nodeTitle(node("host:h-off")), "Disabled");
+    assert.equal(nodeTitle(node("sensor:generic:s-old")), "Disabled: it depends on a disabled entry");
+    assert.equal(nodeTitle(node("orphans")), "Missing host: these sensors reference a host that does not exist");
+    assert.equal(nodeTitle(node("sensor:generic:s-orphan")), "Disabled: it depends on a disabled entry · Missing host: the configured host does not exist");
+    assert.equal(nodeTitle(node(DMM)), "HP 3458A DMM");
+  });
+
+  it("builds subtitles", () => {
+    assert.equal(nodeSubtitle(node("kraken:any")), "unassigned hosts");
+    assert.equal(nodeSubtitle(node(KRAKEN)), "2 hosts");
+    assert.equal(nodeSubtitle({ ...node(KRAKEN), hostCount: 1 }), "1 host");
+    assert.equal(nodeSubtitle(node("host:h-gpib")), "192.168.1.40:1234 · pad 22");
+    assert.equal(nodeSubtitle(node("host:h-tf")), "192.168.1.60:4223");
+    assert.equal(nodeSubtitle(node("host:h-null")), "generic_ethernet");
+    assert.equal(nodeSubtitle({ ...node("host:h-null"), data: { hostname: null } }), "");
+    assert.equal(nodeSubtitle({ ...node("host:h-null"), data: {} }), "");
+    assert.equal(nodeSubtitle(node("orphans")), "host not found");
+    assert.equal(nodeSubtitle(node(TF)), "UID 125633 (Dm6) · 2 ch");
+    assert.equal(nodeSubtitle(node(LN)), "UID 3 · labnode");
+    assert.equal(nodeSubtitle(node(DMM)), "generic · hp3458a");
+    assert.equal(nodeSubtitle(node("sensor:generic:s-old")), "generic · –");
+  });
+
+  it("renders channel values", () => {
+    const live = liveMap([{ topic: "lab/temp", value: 22.41, unit: "°C" }, { topic: "lab/humidity", value: 41.2, unit: null }, { topic: "lab/old", value: 1, unit: null }]);
+    assert.equal(renderChannelValue(node("channel:lab/temp"), live).textContent, "22.41 °C");
+    assert.equal(renderChannelValue(node("channel:lab/humidity"), live).textContent, "41.2 %");
+    assert.equal(renderChannelValue(node("channel:lab/old"), live).textContent, "1");
+    const none = renderChannelValue(node("channel:lab/dmm"), live);
+    assert.equal(none.textContent, "no data");
+    assert.match(none.className, /topo-node__value--none/);
+    assert.equal(channelValueText(node("channel:lab/temp"), live), "22.41 °C");
+    assert.equal(channelValueText(node("channel:lab/humidity"), live), "41.2 %");
+    assert.equal(channelValueText(node("channel:lab/old"), live), "1");
+    assert.equal(channelValueText(node("channel:lab/dmm"), live), "no data");
+  });
+
+  it("renders nodes as positioned buttons with corner icons", () => {
+    let selected = null;
+    const live = new Map();
+    const tf = renderNode(node(TF), pos, { live, onSelect: (id) => (selected = id) });
+    assert.equal(tf.tagName, "BUTTON");
+    assert.equal(tf.type, "button");
+    assert.equal(tf.style.left, "10px");
+    assert.equal(tf.style.height, "40px");
+    assert.equal(tf.hasAttribute("style"), true); // set through CSSOM, which the CSP allows
+    assert.ok(tf.querySelector(".topo-node__corner--runtime .icon--runtime"));
+    assert.match(tf.className, /topo-node--cornered/);
+    assert.equal(tf.querySelector(".topo-node__sub").textContent, "UID 125633 (Dm6) · 2 ch");
+    tf.dispatchEvent(new Event("click"));
+    assert.equal(selected, TF);
+
+    const ln = renderNode(node(LN), pos, { live, onSelect: () => {} });
+    assert.match(ln.className, /topo-node--disabled/);
+    assert.ok(ln.querySelector(".topo-node__corner--disabled .icon--cross"));
+    assert.equal(ln.querySelector(".icon--runtime"), null);
+    assert.ok(ln.querySelector(".warning-icon"));
+
+    const any = renderNode(node("kraken:any"), pos, { live, onSelect: () => {} });
+    assert.match(any.className, /topo-node--virtual/);
+    assert.equal(any.querySelector(".warning-icon").title, "Unassigned: every running Kraken node will serve this host");
+    assert.equal(any.querySelector(".topo-node__sub").classList.contains("mono"), false);
+    assert.equal(any.querySelector(".topo-node__corner"), null);
+    assert.equal(any.textContent.includes("a4777632"), false);
+
+    const orphans = renderNode(node("orphans"), pos, { live, onSelect: () => {} });
+    assert.equal(orphans.classList.contains("topo-node--disabled"), false);
+    assert.equal(orphans.querySelector(".topo-node__corner"), null);
+
+    const dmm = renderNode(node("channel:lab/dmm"), pos, { live, onSelect: () => {} });
+    assert.ok(dmm.querySelector(".topo-node__topic .warning-icon"));
+    assert.equal(dmm.querySelector(".topo-node__value").textContent, "no data");
+    const pid = renderNode(node("channel:lab/pid"), pos, { live, onSelect: () => {} });
+    assert.match(pid.className, /topo-node--disabled/);
+    assert.equal(pid.querySelector(".topo-node__corner"), null);
+  });
+
+  it("renders edges, live state, labels, legend and tiles", () => {
+    const live = liveMap([{ topic: "lab/temp", value: 1 }, { topic: "lab/pid", value: 1 }]);
+    const edges = [
+      { id: "a", source: TF, target: "channel:lab/temp", kind: "publishes" },
+      { id: "b", source: LN, target: "channel:lab/pid", kind: "publishes" },
+      { id: "c", source: "host:h-tf", target: TF, kind: "runtime" },
+      { id: "d", source: TF, target: "channel:lab/humidity", kind: "publishes" },
+    ];
+    assert.equal(isLiveEdge(edges[0], byId, live), true);
+    assert.equal(isLiveEdge(edges[1], byId, live), false);
+    assert.equal(isLiveEdge(edges[2], byId, live), false);
+    assert.equal(isLiveEdge(edges[3], byId, live), false);
+    const positions = Object.fromEntries([TF, LN, "host:h-tf", "channel:lab/temp", "channel:lab/pid", "channel:lab/humidity"].map((id) => [id, pos]));
+    const svg = renderEdges(edges, positions, { width: 300, height: 200 }, { byId, live });
+    assert.equal(svg.getAttribute("width"), "300");
+    const paths = [...svg.children];
+    assert.equal(paths.length, 4);
+    assert.match(paths[0].getAttribute("class"), /topo-edge--live/);
+    assert.match(paths[2].getAttribute("class"), /topo-edge--runtime/);
+    assert.equal(paths[0].getAttribute("d"), "M110 40 C 60 40, 60 40, 10 40");
+    assert.deepEqual(renderColumnLabels([0, 3]).map((el) => [el.textContent, el.style.left]), [["Kraken nodes", "24px"], ["Channels (MQTT topic)", `${COLUMNS[3].x}px`]]);
+    const legend = renderLegend();
+    assert.match(legend.textContent, /Linked at runtime \(UID\)/);
+    assert.ok(legend.querySelector("line.topo-edge--runtime"));
+    assert.ok(legend.querySelector(".topo-legend__swatch--disabled"));
+    assert.equal(statTile("Hosts", "3").className, "stat");
+    assert.equal(statTile("Receiving data", "1 / 2", true).className, "stat stat--accent");
+    assert.equal(searchIcon().querySelectorAll("circle").length, 1);
+  });
+
+  it("renders sparklines", () => {
+    assert.equal(renderSparkline([1]).textContent, "No recent data");
+    const svg = renderSparkline([1, 2, 3]);
+    assert.equal(svg.querySelector("polyline").getAttribute("points"), "0,31 150,17 300,3");
+  });
+
+  it("labels kinds", () => {
+    assert.equal(kindLabel(node(KRAKEN)), "Kraken node");
+    assert.equal(kindLabel(node("host:h-gpib")), "Host · prologix_gpib");
+    assert.equal(kindLabel({ ...node("host:h-gpib"), data: {} }), "Host · unknown driver");
+    assert.equal(kindLabel(node("orphans")), "Missing host");
+    assert.equal(kindLabel(node(TF)), "Sensor · Tinkerforge");
+    assert.equal(kindLabel(node(DMM)), "Sensor · Generic");
+    assert.equal(kindLabel(node("channel:lab/temp")), "Channel (MQTT topic)");
+  });
+
+  it("lists the key fields", () => {
+    const fields = (id, parents = []) => Object.fromEntries(panelFields(node(id), parents).map((el) => [el.querySelector("dt").textContent, el.querySelector("dd").textContent]));
+    assert.deepEqual(fields(KRAKEN), { "Node ID": "a4777632-3de5-4682-a0a7-3f86d879c74d", Hosts: "2" });
+    assert.deepEqual(fields("kraken:any"), { "Node ID": "Any (unassigned)", Hosts: "2" });
+    assert.deepEqual(fields("host:h-gpib"), { Address: "192.168.1.40:1234", Driver: "prologix_gpib", "PAD / SAD": "22 / 0", "Kraken node": "a4777632-3de5-4682-a0a7-3f86d879c74d", Enabled: "Yes", Modified: "…" });
+    assert.deepEqual(fields("host:h-off"), { Address: "10.0.0.5:5025", Driver: "generic_ethernet", "Kraken node": "Any (unassigned)", Enabled: "No", Modified: "…" });
+    assert.equal(fields("host:h-null").Address, "–");
+    assert.equal(panelFields({ ...node("host:h-null"), data: { pad: 1 } }, [])[0].textContent, "Address–");
+    assert.equal(fields({ ...node("host:h-gpib") }.id).Driver, "prologix_gpib");
+    assert.deepEqual(panelFields(node("orphans"), []), []);
+    assert.deepEqual(fields(TF, [node("host:h-tf")]), { UID: "125633 (Dm6)", Enabled: "Yes", "Seen on": "Tinkerforge lab", Modified: "…" });
+    assert.deepEqual(fields(DMM, [node("host:h-gpib")]), { Driver: "hp3458a", Enabled: "Yes", Host: "Prologix GPIB", Modified: "…" });
+    assert.equal(fields(LN).Enabled, "No");
+    assert.equal(fields(LN)["Seen on"], "–");
+    assert.equal(fields("sensor:generic:s-old").Driver, "–");
+    assert.deepEqual(fields("channel:lab/temp", [node(TF)]), { Unit: "°C", Interval: "1 s", Enabled: "Yes", Publishers: "Humidity bricklet" });
+    assert.deepEqual(fields("channel:lab/old", [node("sensor:generic:s-old")]), { Unit: "–", Interval: "–", Enabled: "No", Publishers: "Old sensor" });
+    assert.ok(panelFields(node(TF), [])[1].querySelector(".state-icon--enabled"));
+  });
+
+  it("shows alerts for problems", () => {
+    assert.deepEqual(panelAlerts(node(DMM)), []);
+    assert.equal(panelAlerts(node("kraken:any"))[0].className, "alert alert--warning");
+    assert.equal(panelAlerts(node("orphans"))[0].className, "alert alert--error");
+    assert.match(panelAlerts(node("sensor:generic:s-orphan"))[0].textContent, /does not exist/);
+  });
+
+  it("renders the panel with channels and actions", () => {
+    const urls = { liveUrl: "/live/", configUrl: "/config/" };
+    const live = liveMap([{ topic: "lab/temp", value: 22.41, unit: "°C" }]);
+    const channels = [node("channel:lab/humidity"), node("channel:lab/temp")];
+    const parts = renderPanel(node(TF), { parents: [node("host:h-tf")], channels, topics: ["lab/humidity", "lab/temp"], editRef: node(TF).ref, live, urls });
+    const panel = h("aside", {}, parts);
+    assert.equal(panel.querySelector(".topo-panel__kicker").textContent, "Sensor · Tinkerforge");
+    assert.equal(panel.querySelector("h2").textContent, "Humidity bricklet");
+    assert.equal(panel.querySelector(".topo-panel__description").textContent, "Next to the table");
+    assert.deepEqual([...panel.querySelectorAll(".topo-panel__channel-head .mono:first-child")].map((el) => el.textContent), ["sid 0 · lab/humidity", "sid 1 · lab/temp"]);
+    assert.equal(panel.querySelector("[data-value='lab/temp']").textContent, "22.41 °C");
+    assert.ok(panel.querySelector("[data-sparkline='lab/humidity']"));
+    const [plot, edit] = panel.querySelectorAll(".topo-panel__actions a");
+    assert.equal(plot.getAttribute("href"), "/live/?topic=lab%2Fhumidity&topic=lab%2Ftemp");
+    assert.equal(plot.textContent, "Plot live data");
+    assert.equal(edit.getAttribute("href"), "/config/tinkerforge-sensors/s-tf/");
+
+    const generic = h("aside", {}, renderPanel(node("channel:lab/dmm"), { parents: [], channels: [node("channel:lab/dmm")], topics: ["lab/dmm"], editRef: null, live, urls }));
+    assert.equal(generic.querySelector(".topo-panel__channel-head .mono").textContent, "lab/dmm");
+    assert.equal(generic.querySelectorAll(".topo-panel__actions a").length, 1);
+    assert.equal(generic.querySelector(".topo-panel__description").textContent, "Voltage reference");
+
+    const any = h("aside", {}, renderPanel(node("kraken:any"), { parents: [], channels: [], topics: [], editRef: null, live, urls }));
+    assert.equal(any.querySelector(".topo-panel__description").textContent, "Unassigned: every running Kraken node will serve this host");
+    assert.equal(any.querySelector(".topo-panel__actions"), null);
+    assert.equal(any.querySelector(".topo-panel__channels"), null);
+    const orphans = h("aside", {}, renderPanel(node("orphans"), { parents: [], channels: [], topics: [], editRef: null, live, urls }));
+    assert.equal(orphans.querySelector("dl"), null);
+    const kraken = h("aside", {}, renderPanel(node(KRAKEN), { parents: [], channels: [], topics: [], editRef: null, live, urls }));
+    assert.equal(kraken.querySelector(".topo-panel__description"), null);
+  });
+});
+
+describe("topology page", () => {
+  const URLS = { graphUrl: "/g", channelsUrl: "/c", historyUrl: "/hist", liveUrl: "/live/", configUrl: "/config/", documentUrl: "/doc/" };
+  const makeRoot = () => h("div", { id: "topology", dataset: URLS }, h("p", {}, "Loading"));
+  const LIVE = [
+    { topic: "lab/temp", value: 22.41, unit: "°C" },
+    { topic: "lab/humidity", value: 41.2, unit: "%" },
+  ];
+
+  async function setup(routes = {}) {
+    const root = makeRoot();
+    let live = LIVE;
+    const timers = [];
+    const cleared = [];
+    const redirects = [];
+    const fetchFn = fakeFetch({
+      "/g": graph(),
+      "/c": () => jsonResponse(live),
+      "/hist": (url) =>
+        url.includes("humidity") ? jsonResponse([{ topic: "lab/humidity", timestamps: [1, 2, 3], values: [40, 41, 42] }]) : jsonResponse([{ topic: "other", values: [1, 2] }]),
+      "/doc/tinkerforge-sensors/s-tf/": { id: "s-tf", date_modified: "2026-11-28T14:02:00Z" },
+      ...routes,
+    });
+    const controller = await mount(root, {
+      fetchFn,
+      setIntervalFn: (fn, ms) => (timers.push({ fn, ms }), 42),
+      clearIntervalFn: (id) => cleared.push(id),
+      redirect: () => redirects.push(true),
+    });
+    return { root, controller, fetchFn, timers, cleared, redirects, setLive: (value) => (live = value) };
+  }
+
+  const nodeEl = (root, id) => [...root.querySelectorAll(".topo-node")].find((el) => el.dataset.id === id) ?? null;
+
+  it("renders stats, nodes, edges and live values and polls every 5 s", async () => {
+    const { root, timers, setLive } = await setup();
+    assert.equal(root.querySelector("h1").textContent, "Sensor topology");
+    assert.equal(root.querySelector("#topology > p"), null);
+    const tiles = [...root.querySelectorAll(".stat")].map((tile) => tile.textContent);
+    assert.deepEqual(tiles, ["Kraken nodes1", "Hosts4", "Sensors6", "Channels5", "Receiving data2 / 5"]);
+    assert.equal(root.querySelectorAll(".topo-node").length, 18);
+    assert.equal(root.querySelectorAll(".topo-node--discovery").length, 0);
+    assert.equal(root.querySelectorAll(".topo-edges .topo-edge--runtime").length, 2);
+    assert.equal(root.querySelectorAll(".topo-edge--live").length, 2);
+    assert.equal(nodeEl(root, "channel:lab/temp").querySelector(".topo-node__value").textContent, "22.41 °C");
+    assert.equal(nodeEl(root, "channel:lab/dmm").querySelector(".topo-node__value").textContent, "no data");
+    const stage = root.querySelector(".topo-stage");
+    assert.match(stage.style.width, /^\d+px$/);
+    assert.equal(root.querySelectorAll(".topo-column-label").length, 4);
+    assert.equal(timers[0].ms, POLL_INTERVAL);
+    assert.equal(POLL_INTERVAL, 5000);
+    assert.match(root.querySelector(".topo-panel").textContent, /Click a node/);
+
+    setLive([{ topic: "lab/dmm", value: 9.99987, unit: "V" }]);
+    await timers[0].fn();
+    assert.equal(nodeEl(root, "channel:lab/temp").querySelector(".topo-node__value").textContent, "no data");
+    assert.equal(nodeEl(root, "channel:lab/dmm").querySelector(".topo-node__value").textContent, "9.99987 V");
+    assert.equal(root.querySelectorAll(".topo-edge--live").length, 2); // both publishers of the conflicting topic
+    assert.equal(root.querySelector(".stat--accent .stat__value").textContent, "1 / 5");
+  });
+
+  it("dims nodes that do not match the search", async () => {
+    const { root } = await setup();
+    const search = root.querySelector(".topo-search__input");
+    search.value = "dm6";
+    search.dispatchEvent(new Event("input"));
+    assert.equal(nodeEl(root, TF).classList.contains("topo-node--dim"), false);
+    assert.equal(nodeEl(root, DMM).classList.contains("topo-node--dim"), true);
+    assert.ok(root.querySelectorAll(".topo-edge--dim").length > 0);
+    search.value = "";
+    search.dispatchEvent(new Event("input"));
+    assert.equal(root.querySelectorAll(".topo-node--dim, .topo-edge--dim").length, 0);
+  });
+
+  it("hides channels and disabled nodes and keeps the selection", async () => {
+    const { root, controller } = await setup();
+    await controller.select(TF);
+    const [channels, disabled] = root.querySelectorAll(".topo-toggle input");
+    channels.checked = false;
+    channels.dispatchEvent(new Event("change"));
+    assert.equal(root.querySelectorAll(".topo-node--channel").length, 0);
+    assert.equal(root.querySelectorAll(".topo-column-label").length, 3);
+    assert.ok(nodeEl(root, TF).classList.contains("topo-node--selected"));
+    disabled.checked = false;
+    disabled.dispatchEvent(new Event("change"));
+    assert.equal(root.querySelectorAll(".topo-node--disabled").length, 0);
+    assert.equal(nodeEl(root, "orphans"), null);
+    channels.checked = true;
+    channels.dispatchEvent(new Event("change"));
+    assert.equal(nodeEl(root, "channel:lab/pid"), null);
+    assert.ok(nodeEl(root, "channel:lab/temp"));
+  });
+
+  it("shows the details of a selected sensor with sparklines and the modified date", async () => {
+    const { root, controller, setLive } = await setup();
+    nodeEl(root, TF).click();
+    assert.equal(controller.state.selected, TF);
+    assert.equal(nodeEl(root, TF).getAttribute("aria-pressed"), "true");
+    assert.equal(nodeEl(root, DMM).getAttribute("aria-pressed"), "false");
+    await controller.select(TF);
+    const panel = root.querySelector(".topo-panel");
+    assert.equal(panel.querySelector("h2").textContent, "Humidity bricklet");
+    assert.match(panel.querySelector("[data-field='modified']").textContent, /^2026-11-2\d \d\d:02$/);
+    assert.ok(panel.querySelector("[data-sparkline='lab/humidity'] polyline"));
+    assert.equal(panel.querySelector("[data-sparkline='lab/temp']").textContent, "No recent data");
+    assert.equal(panel.querySelector(".button--primary").getAttribute("href"), "/live/?topic=lab%2Fhumidity&topic=lab%2Ftemp");
+    assert.equal(panel.querySelector(".topo-panel__actions a:last-child").getAttribute("href"), "/config/tinkerforge-sensors/s-tf/");
+    assert.equal(panel.querySelector("[data-value='lab/temp']").textContent, "22.41 °C");
+    setLive([]);
+    await controller.poll();
+    assert.equal(panel.querySelector("[data-value='lab/temp']").textContent, "no data");
+  });
+
+  it("handles failing detail requests and nodes without documents", async () => {
+    const { root, controller } = await setup({ "/hist": () => jsonResponse(undefined, 200), "/doc/hosts/h-tf/": () => jsonResponse({ error: "down" }, 503) });
+    await controller.select("host:h-tf");
+    const panel = root.querySelector(".topo-panel");
+    assert.equal(panel.querySelector("[data-field='modified']").textContent, "–");
+    assert.equal(panel.querySelector(".button--primary").getAttribute("href"), "/live/?topic=lab%2Fhumidity&topic=lab%2Ftemp");
+    await controller.select("channel:lab/dmm");
+    assert.equal(panel.querySelector("[data-sparkline='lab/dmm']").textContent, "No recent data");
+    assert.equal(panel.querySelector(".topo-panel__actions a:last-child").getAttribute("href"), "/config/generic-sensors/s-dmm/");
+    const { root: other, controller: second } = await setup({ "/hist": () => jsonResponse({ error: "x" }, 500) });
+    await second.select("channel:lab/temp");
+    assert.equal(other.querySelector("[data-sparkline='lab/temp']").textContent, "No recent data");
+    assert.deepEqual(await second.select(KRAKEN), []);
+    assert.equal(other.querySelector(".topo-panel .button--primary").textContent, "Plot live data");
+    assert.equal(other.querySelector(".topo-panel__kicker").textContent, "Kraken node");
+  });
+
+  it("stops polling and redirects on 401, ignores other polling errors", async () => {
+    let status = 500;
+    const { root, timers, cleared, redirects } = await setup({ "/c": () => jsonResponse({ error: "x" }, status) });
+    assert.equal(root.querySelector(".stat--accent .stat__value").textContent, "0 / 5");
+    assert.deepEqual(cleared, []);
+    status = 401;
+    await timers[0].fn();
+    assert.deepEqual(cleared, [42]);
+    assert.equal(redirects.length, 1);
+  });
+
+  it("shows errors and the empty state", async () => {
+    const unavailable = await setup({ "/g": () => jsonResponse({ error: "The configuration database is unavailable." }, 503) });
+    assert.equal(unavailable.controller, null);
+    const alert = unavailable.root.querySelector(".alert.alert--error");
+    assert.match(alert.textContent, /database is unavailable\. The topology is shown again/);
+    assert.equal(unavailable.root.querySelector(".topo-toolbar").hidden, true);
+    assert.deepEqual(unavailable.timers, []);
+
+    const broken = await setup({ "/g": () => jsonResponse("<html>", 500) });
+    assert.match(broken.root.querySelector(".alert--error").textContent, /Could not load the topology: Request failed \(500\)/);
+
+    const expired = await setup({ "/g": () => jsonResponse({ error: "Login required" }, 401) });
+    assert.equal(expired.redirects.length, 1);
+    assert.equal(expired.root.querySelector(".alert"), null);
+
+    const empty = await setup({ "/g": { nodes: [], edges: [], stats: { hosts: 0, sensors: 0, channels: 0 } } });
+    assert.equal(empty.controller, null);
+    assert.match(empty.root.querySelector(".topo-empty").textContent, /No hosts or sensors configured yet/);
+    assert.equal(empty.root.querySelector(".topo-empty a").getAttribute("href"), "/config/hosts/new/");
+  });
+
+  it("formats graph errors", () => {
+    assert.equal(graphErrorMessage(new ApiError("Down.", 503)), "Down. The topology is shown again as soon as the database is reachable.");
+    assert.equal(graphErrorMessage(new TypeError("Failed to fetch")), "Could not load the topology: Failed to fetch");
+  });
+
+  it("mounts automatically only when the mount element is present", async () => {
+    assert.equal(autoMount(undefined), null);
+    assert.equal(autoMount({ querySelector: () => null }), null);
+    const originals = { fetch: globalThis.fetch, setInterval: globalThis.setInterval };
+    globalThis.fetch = fakeFetch({ "/g": graph(), "/c": [] });
+    globalThis.setInterval = () => 9;
+    try {
+      const controller = await autoMount({ querySelector: () => makeRoot() });
+      assert.equal(controller.state.timer, 9);
+      controller.stop();
+    } finally {
+      globalThis.fetch = originals.fetch;
+      globalThis.setInterval = originals.setInterval;
+    }
+    await tick();
+  });
+});

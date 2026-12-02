@@ -1,0 +1,318 @@
+/** DOM builders of the topology page: graph nodes, edges, toolbar parts and the detail panel. Safe DOM only. */
+
+import { h, icon, s, stateBadge, warningIcon } from "../lib/dom.js";
+import { formatValue } from "../lib/format.js";
+import { COLUMNS, edgePath, sparklinePoints } from "./layout.js";
+import { RUNTIME_DRIVERS, formatUid } from "./model.js";
+
+export const ANY_NODE_ID = "kraken:any";
+export const UNASSIGNED_TEXT = "Unassigned: every running Kraken node will serve this host";
+
+/** The warnings of a node (amber triangle), each a sentence for the tooltip. */
+export function nodeWarnings(node) {
+  const warnings = [];
+  if (node.id === ANY_NODE_ID) {
+    warnings.push(UNASSIGNED_TEXT);
+  }
+  if (node.invalid) {
+    warnings.push("Invalid: the document failed schema validation");
+  }
+  if (node.flags.includes("conflict")) {
+    warnings.push(`Conflict: ${node.data.publishers.length} publishers share this topic`);
+  }
+  if (node.noHosts) {
+    warnings.push(`No ${RUNTIME_DRIVERS[node.runtime]} host: no host can discover this sensor`);
+  }
+  return warnings;
+}
+
+/** The hover text of a node: disabled state, runtime matching and missing host. Falls back to the label. */
+export function nodeTitle(node) {
+  const parts = [];
+  if (node.kind === "orphans") {
+    parts.push("Missing host: these sensors reference a host that does not exist");
+  } else if (!node.enabled) {
+    parts.push(node.flags.includes("disabled") ? "Disabled" : "Disabled: it depends on a disabled entry");
+  }
+  if (node.runtime) {
+    const driver = RUNTIME_DRIVERS[node.runtime];
+    parts.push(parts.length ? `${driver}, matched by UID at runtime` : `${driver} · matched by UID at runtime`);
+  }
+  if (node.flags.includes("orphan")) {
+    parts.push("Missing host: the configured host does not exist");
+  }
+  return parts.length ? parts.join(" · ") : node.label;
+}
+
+/** The second line of a box node. */
+export function nodeSubtitle(node) {
+  const data = node.data;
+  switch (node.kind) {
+    case "kraken":
+      return node.id === ANY_NODE_ID ? "unassigned hosts" : `${node.hostCount} host${node.hostCount === 1 ? "" : "s"}`;
+    case "host": {
+      const address = data.hostname === null || data.hostname === undefined ? (data.driver ?? "") : `${data.hostname}:${data.port}`;
+      return data.pad === null || data.pad === undefined ? address : `${address} · pad ${data.pad}`;
+    }
+    case "orphans":
+      return "host not found";
+    default:
+      if (data.subkind === "tinkerforge") {
+        return `UID ${formatUid(data.uid, "tinkerforge")} · ${data.channels} ch`;
+      }
+      if (data.subkind === "labnode") {
+        return `UID ${formatUid(data.uid, "labnode")} · labnode`;
+      }
+      return `generic · ${data.driver ?? "–"}`;
+  }
+}
+
+/** The latest value of a channel pill: green dot plus value and unit, or "no data". */
+export function renderChannelValue(node, live) {
+  const entry = live.get(node.data.topic);
+  if (!entry) {
+    return h("span", { class: "topo-node__value topo-node__value--none" }, "no data");
+  }
+  return h("span", { class: "topo-node__value" }, formatValue(entry.value, entry.unit ?? node.data.unit ?? ""));
+}
+
+function cornerIcon(node) {
+  if (!node.enabled && node.kind !== "orphans" && node.kind !== "channel") {
+    return h("span", { class: "topo-node__corner topo-node__corner--disabled" }, icon("cross"));
+  }
+  if (node.runtime) {
+    return h("span", { class: "topo-node__corner topo-node__corner--runtime" }, icon("runtime"));
+  }
+  return null;
+}
+
+/** A graph node as a focusable button, absolutely positioned at `pos`. */
+export function renderNode(node, pos, { live, onSelect }) {
+  const warnings = nodeWarnings(node);
+  const warning = warnings.length ? warningIcon(warnings.join("; ")) : null;
+  const corner = cornerIcon(node);
+  const classes = [
+    "topo-node",
+    `topo-node--${node.kind}`,
+    node.id === ANY_NODE_ID && "topo-node--virtual",
+    !node.enabled && node.kind !== "orphans" && "topo-node--disabled",
+    corner && "topo-node--cornered",
+  ];
+  const content =
+    node.kind === "channel"
+      ? [h("span", { class: "topo-node__topic" }, warning, h("span", { class: "topo-node__text" }, node.label)), renderChannelValue(node, live)]
+      : [
+          corner,
+          h("span", { class: "topo-node__label" }, warning, h("span", { class: "topo-node__text" }, node.label)),
+          h("span", { class: ["topo-node__sub", node.kind !== "kraken" && "mono"] }, nodeSubtitle(node)),
+        ];
+  return h(
+    "button",
+    {
+      type: "button",
+      class: classes,
+      title: nodeTitle(node),
+      dataset: { id: node.id },
+      aria: { pressed: "false" },
+      style: { left: `${pos.x}px`, top: `${pos.y}px`, width: `${pos.width}px`, height: `${pos.height}px` },
+      on: { click: () => onSelect(node.id) },
+    },
+    content,
+  );
+}
+
+/** True if the edge leads to a channel that is enabled and receiving data. */
+export function isLiveEdge(edge, byId, live) {
+  const target = byId.get(edge.target);
+  return edge.kind === "publishes" && target.enabled && live.has(target.data.topic);
+}
+
+/** The SVG layer with one cubic curve per edge. */
+export function renderEdges(edges, positions, size, { byId, live }) {
+  const paths = edges.map((edge) =>
+    s("path", {
+      class: ["topo-edge", `topo-edge--${edge.kind}`, isLiveEdge(edge, byId, live) && "topo-edge--live"],
+      d: edgePath(positions[edge.source], positions[edge.target]),
+      dataset: { source: edge.source, target: edge.target },
+    }),
+  );
+  return s("svg", { class: "topo-edges", width: size.width, height: size.height, aria: { hidden: "true" } }, paths);
+}
+
+/** The column captions above the graph. */
+export function renderColumnLabels(columns) {
+  return columns.map((index) => h("div", { class: "topo-column-label", style: { left: `${COLUMNS[index].x}px` } }, COLUMNS[index].label));
+}
+
+/** The magnifier of the search field. */
+export function searchIcon() {
+  return s(
+    "svg",
+    { class: "icon icon--search", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2", aria: { hidden: "true" } },
+    s("circle", { cx: "11", cy: "11", r: "7" }),
+    s("path", { d: "M21 21l-4.3-4.3" }),
+  );
+}
+
+/** The legend below the graph. */
+export function renderLegend() {
+  const swatch = (kind, text) => h("span", { class: "topo-legend__item" }, h("span", { class: `topo-legend__swatch topo-legend__swatch--${kind}` }), text);
+  return h(
+    "div",
+    { class: "topo-legend" },
+    swatch("kraken", "Kraken node"),
+    swatch("host", "Host"),
+    swatch("sensor", "Sensor"),
+    swatch("channel", "Channel"),
+    h(
+      "span",
+      { class: "topo-legend__item" },
+      s("svg", { class: "topo-legend__line", width: "28", height: "4", aria: { hidden: "true" } }, s("line", { class: "topo-edge topo-edge--runtime", x1: "0", y1: "2", x2: "28", y2: "2" })),
+      "Linked at runtime (UID)",
+    ),
+    swatch("disabled", "Disabled"),
+  );
+}
+
+/** A stat tile. */
+export function statTile(label, value, accent = false) {
+  return h("div", { class: ["stat", accent && "stat--accent"] }, h("div", { class: "stat__label" }, label), h("div", { class: "stat__value" }, value));
+}
+
+/** The sparkline of a channel's buffered history, or a muted note if there is too little data. */
+export function renderSparkline(values) {
+  const points = sparklinePoints(values);
+  if (!points) {
+    return h("span", { class: "topo-panel__nodata" }, "No recent data");
+  }
+  return s(
+    "svg",
+    { class: "topo-sparkline", viewBox: "0 0 300 34", preserveAspectRatio: "none", aria: { hidden: "true" } },
+    s("polyline", { points }),
+  );
+}
+
+const SENSOR_KINDS = { generic: "Generic", tinkerforge: "Tinkerforge", labnode: "Labnode" };
+
+/** The caption above the panel title. */
+export function kindLabel(node) {
+  switch (node.kind) {
+    case "kraken":
+      return "Kraken node";
+    case "host":
+      return `Host · ${node.data.driver ?? "unknown driver"}`;
+    case "orphans":
+      return "Missing host";
+    case "sensor":
+      return `Sensor · ${SENSOR_KINDS[node.data.subkind]}`;
+    default:
+      return "Channel (MQTT topic)";
+  }
+}
+
+function field(label, value, { mono = false, id = null } = {}) {
+  return h("div", { class: "topo-panel__field" }, h("dt", {}, label), h("dd", { class: mono && "mono", dataset: id ? { field: id } : undefined }, value));
+}
+
+const text = (value) => (value === null || value === undefined || value === "" ? "–" : String(value));
+
+/** The key fields of a node, as <div><dt/><dd/></div> entries. `parents` are the nodes linked to it. */
+export function panelFields(node, parents) {
+  const data = node.data;
+  const enabled = field("Enabled", stateBadge(data.self_enabled ?? node.enabled));
+  const modified = field("Modified", "…", { id: "modified" });
+  switch (node.kind) {
+    case "kraken":
+      return [field("Node ID", data.node_id ?? "Any (unassigned)", { mono: true }), field("Hosts", String(node.hostCount))];
+    case "host":
+      return [
+        field("Address", data.hostname === null || data.hostname === undefined ? "–" : `${data.hostname}:${data.port}`, { mono: true }),
+        field("Driver", text(data.driver), { mono: true }),
+        ...(data.pad === null || data.pad === undefined ? [] : [field("PAD / SAD", `${data.pad} / ${text(data.sad)}`, { mono: true })]),
+        field("Kraken node", data.node_id ?? "Any (unassigned)", { mono: true }),
+        enabled,
+        modified,
+      ];
+    case "orphans":
+      return [];
+    case "sensor":
+      return [
+        data.subkind === "generic" ? field("Driver", text(data.driver), { mono: true }) : field("UID", formatUid(data.uid, data.subkind), { mono: true }),
+        enabled,
+        field(node.runtime ? "Seen on" : "Host", parents.length ? parents.map((parent) => parent.label).join(", ") : "–"),
+        modified,
+      ];
+    default:
+      return [
+        field("Unit", text(data.unit), { mono: true }),
+        field("Interval", data.interval === null || data.interval === undefined ? "–" : `${data.interval} s`, { mono: true }),
+        enabled,
+        field("Publishers", parents.map((parent) => parent.label).join(", ")),
+      ];
+  }
+}
+
+/** The problems of a node shown as alerts in the panel. */
+export function panelAlerts(node) {
+  const alerts = nodeWarnings(node).map((warning) => h("div", { class: "alert alert--warning", role: "note" }, icon("warning"), h("span", {}, warning)));
+  if (node.kind === "orphans" || node.flags.includes("orphan")) {
+    alerts.push(h("div", { class: "alert alert--error", role: "note" }, icon("cross"), h("span", {}, "The configured host does not exist. Assign an existing host in the configuration.")));
+  }
+  return alerts;
+}
+
+/**
+ * The detail panel content of a node.
+ *
+ * `channels` are the channel nodes to list with a sparkline slot each, `topics` the topics of the "Plot live data"
+ * link, `editRef` the configuration document to edit. Sparkline slots carry data-sparkline=<topic>, the latest values
+ * data-value=<topic>, so the page can fill and update them.
+ */
+export function renderPanel(node, { parents, channels, topics, editRef, live, urls }) {
+  const description = node.kind === "kraken" && node.id === ANY_NODE_ID ? UNASSIGNED_TEXT : node.data.description;
+  const fields = panelFields(node, parents);
+  const channelList = channels.length
+    ? h(
+        "div",
+        { class: "topo-panel__channels" },
+        h("div", { class: "topo-panel__heading" }, "Channels"),
+        channels.map((channel) =>
+          h(
+            "div",
+            { class: "topo-panel__channel" },
+            h(
+              "div",
+              { class: "topo-panel__channel-head" },
+              h("span", { class: "topo-panel__topic mono", title: channel.data.topic }, channel.data.sid === null || channel.data.sid === undefined ? channel.data.topic : `sid ${channel.data.sid} · ${channel.data.topic}`),
+              h("span", { class: "topo-panel__value mono", dataset: { value: channel.data.topic } }, channelValueText(channel, live)),
+            ),
+            h("div", { class: "topo-panel__spark", dataset: { sparkline: channel.data.topic } }),
+          ),
+        ),
+      )
+    : null;
+  const query = new URLSearchParams(topics.map((topic) => ["topic", topic])).toString();
+  const actions = [
+    topics.length ? h("a", { class: "button button--primary", href: `${urls.liveUrl}?${query}` }, "Plot live data") : null,
+    editRef ? h("a", { class: "button", href: `${urls.configUrl}${editRef.collection}/${editRef.id}/` }, "Edit config") : null,
+  ];
+  return [
+    h(
+      "div",
+      {},
+      h("div", { class: "topo-panel__kicker" }, kindLabel(node)),
+      h("h2", { class: "topo-panel__title" }, node.label),
+      description ? h("p", { class: "topo-panel__description" }, description) : null,
+    ),
+    panelAlerts(node),
+    fields.length ? h("dl", { class: "topo-panel__fields" }, fields) : null,
+    channelList,
+    actions.some(Boolean) ? h("div", { class: "topo-panel__actions" }, actions) : null,
+  ];
+}
+
+/** The latest value of a channel as text for the panel. */
+export function channelValueText(channel, live) {
+  const entry = live.get(channel.data.topic);
+  return entry ? formatValue(entry.value, entry.unit ?? channel.data.unit ?? "") : "no data";
+}

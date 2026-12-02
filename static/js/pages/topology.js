@@ -1,0 +1,238 @@
+/**
+ * The topology page: Kraken nodes -> hosts -> sensors -> channels, with live values and a detail panel.
+ *
+ * The mount element (#topology) carries the URLs in data-* attributes: graphUrl, channelsUrl, historyUrl, liveUrl,
+ * configUrl (the configuration pages) and documentUrl (the configdb JSON API, used for the "Modified" date).
+ */
+
+import { getJSON, loginRedirect } from "../lib/api.js";
+import { clear, h, icon } from "../lib/dom.js";
+import { formatDateTime } from "../lib/format.js";
+import { layoutForest } from "../topology/layout.js";
+import { buildForest, filterGraph, isEmptyGraph, liveMap, matchesQuery, neighbours, prepareGraph, receivingCount, topicsOf } from "../topology/model.js";
+import {
+  channelValueText,
+  isLiveEdge,
+  renderChannelValue,
+  renderColumnLabels,
+  renderEdges,
+  renderLegend,
+  renderNode,
+  renderPanel,
+  renderSparkline,
+  searchIcon,
+  statTile,
+} from "../topology/render.js";
+
+export const POLL_INTERVAL = 5000;
+
+const LEAD = "Kraken nodes → hosts → sensors → data channels, built from the config database. Click a node for details.";
+const PANEL_HINT = "Click a node to see its details.";
+
+/** A human-readable message for a failed graph request. */
+export function graphErrorMessage(error) {
+  if (error.status === 503) {
+    return `${error.message} The topology is shown again as soon as the database is reachable.`;
+  }
+  return `Could not load the topology: ${error.message}`;
+}
+
+function errorAlert(message) {
+  return h("div", { class: "alert alert--error", role: "alert" }, icon("cross"), h("span", {}, message));
+}
+
+function emptyState(urls) {
+  return h(
+    "div",
+    { class: "card topo-empty" },
+    h("h2", {}, "No hosts or sensors configured yet"),
+    h("p", { class: "muted" }, "The topology is built from the configuration database. Add a sensor host first, then the sensors connected to it."),
+    h("a", { class: "button button--primary", href: `${urls.configUrl}hosts/new/` }, "Add a host"),
+  );
+}
+
+/**
+ * Render the page into `root`, load the graph and poll the live values every POLL_INTERVAL ms.
+ *
+ * Resolves to a controller {state, select(id), poll(), stop()} or to null if there is no graph to show.
+ */
+export async function mount(
+  root,
+  { fetchFn = globalThis.fetch, setIntervalFn = globalThis.setInterval, clearIntervalFn = globalThis.clearInterval, redirect = loginRedirect } = {},
+) {
+  const urls = { ...root.dataset };
+  const state = { prepared: null, stats: null, live: new Map(), byId: new Map(), selected: null, query: "", channels: true, disabled: true, nodes: new Map(), edges: [], timer: null };
+
+  const search = h("input", { class: "topo-search__input", type: "search", placeholder: "Search label, topic, UID…" });
+  const toggle = (name, label) => {
+    const input = h("input", { type: "checkbox", checked: true, dataset: { filter: name } });
+    return h("label", { class: "topo-toggle" }, input, label);
+  };
+  const toolbar = h(
+    "div",
+    { class: "topo-toolbar" },
+    h("label", { class: "topo-search" }, searchIcon(), h("span", { class: "visually-hidden" }, "Search"), search),
+    toggle("channels", "Channels"),
+    toggle("disabled", "Disabled"),
+  );
+  const body = h("div", { class: "topo-body" });
+  const panel = h("aside", { class: "split__side card card--accent topo-panel", aria: { label: "Selected node", live: "polite" } }, h("p", { class: "muted" }, PANEL_HINT));
+  clear(root).append(
+    h(
+      "section",
+      { class: "split__main" },
+      h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "Sensor topology"), h("p", { class: "page-head__lead" }, LEAD)), toolbar),
+      body,
+    ),
+  );
+
+  let graph;
+  try {
+    graph = await getJSON(urls.graphUrl, { fetchFn });
+  } catch (error) {
+    if (error.status === 401) {
+      redirect();
+    } else {
+      toolbar.hidden = true;
+      body.append(errorAlert(graphErrorMessage(error)));
+    }
+    return null;
+  }
+  if (isEmptyGraph(graph)) {
+    toolbar.hidden = true;
+    body.append(emptyState(urls));
+    return null;
+  }
+
+  state.prepared = prepareGraph(graph);
+  state.stats = graph.stats;
+  state.byId = new Map(state.prepared.nodes.map((node) => [node.id, node]));
+  const receiving = h("div", { class: "stat__value" }, `0 / ${graph.stats.channels}`);
+  const stats = h(
+    "div",
+    { class: "stat-grid topo-stats" },
+    statTile("Kraken nodes", String(graph.stats.kraken_nodes)),
+    statTile("Hosts", String(graph.stats.hosts)),
+    statTile("Sensors", String(graph.stats.sensors)),
+    statTile("Channels", String(graph.stats.channels)),
+    h("div", { class: "stat stat--accent" }, h("div", { class: "stat__label" }, "Receiving data"), receiving),
+  );
+  const stage = h("div", { class: "topo-stage" });
+  body.append(stats, h("div", { class: "topo-canvas" }, stage), renderLegend());
+  root.append(panel);
+
+  const applySelection = () => {
+    for (const [id, el] of state.nodes) {
+      el.classList.toggle("topo-node--selected", id === state.selected);
+      el.setAttribute("aria-pressed", String(id === state.selected));
+    }
+  };
+
+  const applySearch = () => {
+    const matched = new Set([...state.nodes.keys()].filter((id) => matchesQuery(state.byId.get(id), state.query)));
+    for (const [id, el] of state.nodes) {
+      el.classList.toggle("topo-node--dim", !matched.has(id));
+    }
+    for (const { edge, el } of state.edges) {
+      el.classList.toggle("topo-edge--dim", !(matched.has(edge.source) && matched.has(edge.target)));
+    }
+  };
+
+  const updateLive = () => {
+    receiving.textContent = `${receivingCount(state.prepared.nodes, state.live)} / ${graph.stats.channels}`;
+    for (const [id, el] of state.nodes) {
+      const node = state.byId.get(id);
+      if (node.kind === "channel") {
+        el.querySelector(".topo-node__value").replaceWith(renderChannelValue(node, state.live));
+      }
+    }
+    for (const { edge, el } of state.edges) {
+      el.classList.toggle("topo-edge--live", isLiveEdge(edge, state.byId, state.live));
+    }
+    for (const el of panel.querySelectorAll("[data-value]")) {
+      el.textContent = channelValueText(state.byId.get(`channel:${el.dataset.value}`), state.live);
+    }
+  };
+
+  const select = (id) => {
+    state.selected = id;
+    applySelection();
+    const node = state.byId.get(id);
+    const { parents, children } = neighbours(id, state.prepared);
+    const channels = node.kind === "sensor" ? children : node.kind === "channel" ? [node] : [];
+    const editRef = node.ref ?? (node.kind === "channel" ? parents[0].ref : null);
+    const content = renderPanel(node, { parents, channels, topics: topicsOf(id, state.prepared), editRef, live: state.live, urls });
+    panel.replaceChildren(...content.flat().filter(Boolean));
+    const loads = [];
+    const modified = panel.querySelector("[data-field='modified']");
+    if (modified) {
+      loads.push(
+        getJSON(`${urls.documentUrl}${node.ref.collection}/${node.ref.id}/`, { fetchFn })
+          .then((doc) => formatDateTime(doc.date_modified))
+          .catch(() => "–")
+          .then((value) => (modified.textContent = value)),
+      );
+    }
+    for (const slot of panel.querySelectorAll("[data-sparkline]")) {
+      const topic = slot.dataset.sparkline;
+      loads.push(
+        getJSON(`${urls.historyUrl}?topic=${encodeURIComponent(topic)}`, { fetchFn })
+          .then((list) => (list ?? []).find((entry) => entry.topic === topic)?.values ?? [])
+          .catch(() => [])
+          .then((values) => slot.replaceChildren(renderSparkline(values))),
+      );
+    }
+    return Promise.all(loads);
+  };
+
+  const renderStage = () => {
+    const visible = filterGraph(state.prepared, { channels: state.channels, disabled: state.disabled });
+    const layout = layoutForest(buildForest(visible));
+    stage.style.width = `${layout.width}px`;
+    stage.style.height = `${layout.height}px`;
+    const svg = renderEdges(visible.edges, layout.positions, layout, { byId: state.byId, live: state.live });
+    state.edges = visible.edges.map((edge, index) => ({ edge, el: svg.children[index] }));
+    state.nodes = new Map(visible.nodes.map((node) => [node.id, renderNode(node, layout.positions[node.id], { live: state.live, onSelect: select })]));
+    stage.replaceChildren(svg, ...renderColumnLabels(layout.columns), ...state.nodes.values());
+    applySelection();
+    applySearch();
+  };
+
+  const stop = () => clearIntervalFn(state.timer);
+
+  const poll = async () => {
+    try {
+      state.live = liveMap(await getJSON(urls.channelsUrl, { fetchFn }));
+    } catch (error) {
+      if (error.status === 401) {
+        stop();
+        redirect();
+      }
+      return;
+    }
+    updateLive();
+  };
+
+  search.addEventListener("input", () => {
+    state.query = search.value;
+    applySearch();
+  });
+  for (const input of toolbar.querySelectorAll("input[type='checkbox']")) {
+    input.addEventListener("change", () => {
+      state[input.dataset.filter] = input.checked;
+      renderStage();
+    });
+  }
+
+  renderStage();
+  await poll();
+  state.timer = setIntervalFn(poll, POLL_INTERVAL);
+  return { state, select, poll, stop };
+}
+
+export function autoMount(doc = globalThis.document) {
+  const root = doc?.querySelector("#topology");
+  return root ? mount(root) : null;
+}
+
+autoMount();

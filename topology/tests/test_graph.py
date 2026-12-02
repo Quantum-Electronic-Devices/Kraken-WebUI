@@ -282,6 +282,15 @@ class FullGraphTests(GraphTestCase):
             },
         )
 
+    def test_daemon_tinkerforge_driver_name(self):
+        """The daemon names its Tinkerforge host driver "tinkerforge2"; such hosts discover Tinkerforge sensors."""
+        self.hosts[0] = host(HOST_TF, "tinkerforge2", node_id=NODE_A)
+        graph = self.build()
+        edges = {(edge["source"], edge["target"], edge["kind"]) for edge in graph["edges"]}
+        self.assertIn((f"host:{HOST_TF}", "discovery:tinkerforge", "may_discover"), edges)
+        group = next(node for node in graph["nodes"] if node["id"] == "discovery:tinkerforge")
+        self.assertNotIn("no_hosts", group["flags"])
+
     def test_deterministic(self):
         """The result does not depend on the order of the input."""
         expected = self.build()

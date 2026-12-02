@@ -1,0 +1,171 @@
+/**
+ * Pure helpers that turn the graph of GET /api/topology/graph/ (see topology/graph.py) into what the page draws.
+ *
+ * Discovery groups are not drawn: each `may_discover` + `contains` pair becomes a direct `runtime` edge from every host
+ * of that driver to the sensor ("linked at runtime, matched by UID").
+ */
+
+import { base58 } from "../lib/format.js";
+
+/** The column of each node kind: Kraken nodes, hosts, sensors, channels. */
+export const COLUMN_OF_KIND = { kraken: 0, host: 1, orphans: 1, sensor: 2, channel: 3 };
+
+/** Display names of the drivers whose sensors are matched by UID at runtime. */
+export const RUNTIME_DRIVERS = { tinkerforge: "Tinkerforge", labnode: "Labnode" };
+
+/**
+ * Replace the discovery groups by runtime edges and annotate the nodes.
+ *
+ * Returns {nodes, edges}. Each node gains `order` (its index, i.e. the API order), `column`, `runtime` (the driver
+ * if it is matched at runtime, else null), `noHosts` (no host can discover it) and `hostCount` (Kraken nodes only).
+ */
+export function prepareGraph(graph) {
+  const groups = new Map();
+  for (const node of graph.nodes) {
+    if (node.kind === "discovery") {
+      groups.set(node.id, { node, hosts: [] });
+    }
+  }
+  const served = new Map();
+  for (const edge of graph.edges) {
+    if (edge.kind === "may_discover") {
+      groups.get(edge.target).hosts.push(edge.source);
+    } else if (edge.kind === "serves") {
+      served.set(edge.source, (served.get(edge.source) ?? 0) + 1);
+    }
+  }
+  const edges = [];
+  const runtimeGroup = new Map();
+  for (const edge of graph.edges) {
+    if (edge.kind === "contains") {
+      const group = groups.get(edge.source);
+      runtimeGroup.set(edge.target, group.node);
+      for (const host of group.hosts) {
+        edges.push({ id: `runtime:${host}->${edge.target}`, source: host, target: edge.target, kind: "runtime" });
+      }
+    } else if (edge.kind !== "may_discover") {
+      edges.push(edge);
+    }
+  }
+  const nodes = graph.nodes
+    .filter((node) => node.kind !== "discovery")
+    .map((node, order) => {
+      const group = runtimeGroup.get(node.id);
+      return {
+        ...node,
+        order,
+        column: COLUMN_OF_KIND[node.kind],
+        runtime: group ? group.data.driver : null,
+        noHosts: group ? group.flags.includes("no_hosts") : false,
+        hostCount: node.kind === "kraken" ? (served.get(node.id) ?? 0) : null,
+      };
+    });
+  return { nodes, edges };
+}
+
+/** True if the graph holds nothing worth drawing (no hosts and no sensors). */
+export function isEmptyGraph(graph) {
+  return graph.stats.hosts === 0 && graph.stats.sensors === 0;
+}
+
+/** Drop the channels and/or disabled nodes, and the edges touching them. */
+export function filterGraph({ nodes, edges }, { channels = true, disabled = true } = {}) {
+  const visible = nodes.filter((node) => (channels || node.kind !== "channel") && (disabled || node.enabled));
+  const ids = new Set(visible.map((node) => node.id));
+  return { nodes: visible, edges: edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target)) };
+}
+
+/**
+ * Build the layout forest: every node is placed under its first parent in tree order, the other edges are only drawn.
+ * Roots are the nodes without a visible parent, in API order. Returns [{id, column, children: [...]}, ...].
+ */
+export function buildForest({ nodes, edges }) {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const children = new Map(nodes.map((node) => [node.id, []]));
+  const hasParent = new Set();
+  for (const edge of edges) {
+    children.get(edge.source).push(byId.get(edge.target));
+    hasParent.add(edge.target);
+  }
+  const visited = new Set();
+  const visit = (node) => {
+    visited.add(node.id);
+    const tree = { id: node.id, column: node.column, children: [] };
+    for (const child of children.get(node.id).sort((a, b) => a.order - b.order)) {
+      if (!visited.has(child.id)) {
+        tree.children.push(visit(child));
+      }
+    }
+    return tree;
+  };
+  return nodes.filter((node) => !hasParent.has(node.id)).map(visit);
+}
+
+/** A Tinkerforge UID as "125633 (Dm6)"; other UIDs verbatim. Invalid UIDs are shown as they are. */
+export function formatUid(uid, subkind) {
+  if (uid === null || uid === undefined) {
+    return "–";
+  }
+  if (subkind === "tinkerforge") {
+    try {
+      return `${uid} (${base58(uid)})`;
+    } catch {
+      return String(uid);
+    }
+  }
+  return String(uid);
+}
+
+/** True if the node matches the search query (label, topic, hostname or UID, also in base58). */
+export function matchesQuery(node, query) {
+  const needle = query.trim().toLowerCase();
+  if (!needle) {
+    return true;
+  }
+  const fields = [node.label, node.data.topic, node.data.hostname];
+  if (node.data.uid !== undefined) {
+    fields.push(formatUid(node.data.uid, node.data.subkind));
+  }
+  return fields.some((field) => typeof field === "string" && field.toLowerCase().includes(needle));
+}
+
+/** The MQTT topics of a node: its own (channel) or those of all channels below it. */
+export function topicsOf(nodeId, { nodes, edges }) {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const seen = new Set([nodeId]);
+  const queue = [nodeId];
+  const topics = [];
+  while (queue.length) {
+    const node = byId.get(queue.shift());
+    if (node.kind === "channel") {
+      topics.push(node.data.topic);
+    }
+    for (const edge of edges) {
+      if (edge.source === node.id && !seen.has(edge.target)) {
+        seen.add(edge.target);
+        queue.push(edge.target);
+      }
+    }
+  }
+  return topics.sort();
+}
+
+/** The nodes directly connected to a node: {parents, children}, in API order. */
+export function neighbours(nodeId, { nodes, edges }) {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const order = (a, b) => a.order - b.order;
+  return {
+    parents: edges.filter((edge) => edge.target === nodeId).map((edge) => byId.get(edge.source)).sort(order),
+    children: edges.filter((edge) => edge.source === nodeId).map((edge) => byId.get(edge.target)).sort(order),
+  };
+}
+
+/** Index the response of GET /api/live/channels/ by topic. */
+export function liveMap(channels) {
+  return new Map((channels ?? []).map((channel) => [channel.topic, channel]));
+}
+
+/** The number of channel nodes currently receiving data. */
+export function receivingCount(nodes, live) {
+  return nodes.filter((node) => node.kind === "channel" && live.has(node.data.topic)).length;
+}

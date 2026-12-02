@@ -118,6 +118,13 @@ DISCOVERY_DRIVERS = {
     "labnode": "LabNode devices — matched by UID at runtime",
 }
 
+# The host driver names of each discovery driver. The sensor daemon registers its Tinkerforge transport as
+# "tinkerforge2" (sensors/transports/tinkerforge.py); the plain name is accepted as well.
+DISCOVERY_HOST_DRIVERS = {
+    "tinkerforge": frozenset({"tinkerforge", "tinkerforge2"}),
+    "labnode": frozenset({"labnode"}),
+}
+
 
 def _normalize_uuid(value: Any) -> str | None:
     """
@@ -501,7 +508,7 @@ def _add_discovery_group(
     dict or None
         The group node or None if the driver is not used at all.
     """
-    hosts = [host for host in host_nodes.values() if host["data"]["driver"] == driver]
+    hosts = [host for host in host_nodes.values() if host["data"]["driver"] in DISCOVERY_HOST_DRIVERS[driver]]
     if not hosts and not has_sensors:
         return None
     group = graph.add_node(
