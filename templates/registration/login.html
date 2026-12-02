@@ -1,0 +1,34 @@
+{% extends "base.html" %}{% load static %}
+{% block title %}Sign in{% endblock %}
+{% block header %}{% endblock %}
+{% block scripts %}{% endblock %}
+{% block body %}
+<main class="login">
+    <div class="login__brand">
+        <img class="login__logo" src="{% static 'img/kraken-logo.svg' %}" alt="Kraken logo" width="116" height="120">
+        <h1 class="login__title">Kraken</h1>
+        <div class="laser" aria-hidden="true"></div>
+        <p class="muted">Sign in to configure sensors and watch live data.</p>
+    </div>
+    <form class="card card--accent login__card" method="post" action="{% url 'login' %}">
+        {% csrf_token %}
+        {% if form.errors %}
+        <div class="alert alert--error" role="alert">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M7 7L17 17M17 7L7 17"></path></svg>
+            <span>Please enter a correct username and password. Both fields may be case-sensitive.</span>
+        </div>
+        {% endif %}
+        <label class="field">Username
+            <input class="input login__input" type="text" name="username" autocomplete="username" autocapitalize="none" required autofocus value="{{ form.username.value|default:'' }}">
+        </label>
+        <label class="field">Password
+            <input class="input login__input" type="password" name="password" autocomplete="current-password" required>
+        </label>
+        <label class="checkbox"><input type="checkbox" name="remember_me" value="1">Keep me signed in on this computer</label>
+        <input type="hidden" name="next" value="{{ next }}">
+        <button class="button button--primary login__submit" type="submit">Sign in</button>
+        <p class="login__note">No account or forgot your password? Ask a Kraken admin.</p>
+    </form>
+    <div class="login__footer"><span>Kraken WebUI {{ version }}</span></div>
+</main>
+{% endblock %}

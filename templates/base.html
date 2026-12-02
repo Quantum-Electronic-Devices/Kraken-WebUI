@@ -1,0 +1,21 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}Kraken{% endblock %} · Kraken</title>
+    <link rel="icon" href="{% static 'img/favicon.svg' %}" type="image/svg+xml">
+    <link rel="stylesheet" href="{% static 'css/kraken.css' %}">
+    {% block head %}{% endblock %}
+</head>
+<body>
+{% block header %}{% include "components/site_header.html" %}{% endblock %}
+{% block body %}
+<main class="page{% block page_class %}{% endblock %}">
+    {% if breadcrumbs %}{% include "components/breadcrumbs.html" %}{% endif %}
+    {% block content %}{% endblock %}
+</main>
+{% endblock %}
+{% block scripts %}{% if user.is_authenticated %}<script type="module" src="{% static 'js/pages/header.js' %}"></script>{% endif %}{% endblock %}
+</body>
+</html>

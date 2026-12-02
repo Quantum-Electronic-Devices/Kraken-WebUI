@@ -1,0 +1,124 @@
+/**
+ * Safe DOM construction helpers. Never use innerHTML: labels, topics and descriptions come from the database.
+ *
+ * h("a", {class: "tag", href: "/x", dataset: {id: 1}, on: {click: fn}, aria: {label: "x"}}, "text", child)
+ * Attributes with the value null, undefined or false are skipped, true sets an empty attribute.
+ * Styles must be set via `style: {width: "10px"}` (CSSOM), never as a style attribute (blocked by the CSP).
+ */
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function apply(el, attrs) {
+  for (const [key, value] of Object.entries(attrs ?? {})) {
+    if (value === null || value === undefined || value === false) {
+      continue;
+    }
+    if (key === "class") {
+      el.setAttribute("class", Array.isArray(value) ? value.filter(Boolean).join(" ") : value);
+    } else if (key === "text") {
+      el.textContent = String(value);
+    } else if (key === "dataset") {
+      Object.assign(el.dataset, value);
+    } else if (key === "style") {
+      Object.assign(el.style, value);
+    } else if (key === "on") {
+      for (const [event, handler] of Object.entries(value)) {
+        el.addEventListener(event, handler);
+      }
+    } else if (key === "aria") {
+      for (const [name, ariaValue] of Object.entries(value)) {
+        el.setAttribute(`aria-${name}`, String(ariaValue));
+      }
+    } else {
+      el.setAttribute(key, value === true ? "" : String(value));
+    }
+  }
+  return el;
+}
+
+function append(el, children, doc) {
+  for (const child of children.flat(Infinity)) {
+    if (child === null || child === undefined || child === false) {
+      continue;
+    }
+    el.append(typeof child === "object" ? child : doc.createTextNode(String(child)));
+  }
+  return el;
+}
+
+/** Create an HTML element. */
+export function h(tag, attrs = {}, ...children) {
+  const doc = globalThis.document;
+  return append(apply(doc.createElement(tag), attrs), children, doc);
+}
+
+/** Create an SVG element. */
+export function s(tag, attrs = {}, ...children) {
+  const doc = globalThis.document;
+  return append(apply(doc.createElementNS(SVG_NS, tag), attrs), children, doc);
+}
+
+/** Remove all children of an element. */
+export function clear(el) {
+  el.replaceChildren();
+  return el;
+}
+
+const ICON_PATHS = {
+  check: [{ d: "M5 12.5l4.5 4.5L19 7", "stroke-width": "3" }],
+  cross: [{ d: "M7 7L17 17M17 7L7 17", "stroke-width": "2.8" }],
+  warning: [{ d: "M12 3l10 18H2z", "stroke-width": "2.2" }, { d: "M12 10v4M12 17.5v.5", "stroke-width": "2.2" }],
+};
+
+/**
+ * Inline stroke icons shared by all pages: check (enabled), cross (disabled), warning (unassigned / schema warning),
+ * runtime (split arrow: matched by UID at runtime).
+ */
+export function icon(name, { label = null } = {}) {
+  const attrs = label ? { role: "img", aria: { label } } : { aria: { hidden: "true" } };
+  const root = s("svg", { viewBox: "0 0 24 24", class: `icon icon--${name}`, ...attrs });
+  if (name === "runtime") {
+    root.append(
+      s("path", {
+        d: "M12 18V14.5C12 11.5 10 9 7 9M12 14.5C12 11.5 14 9 17 9",
+        fill: "none",
+        stroke: "currentColor",
+        "stroke-width": "2.6",
+        "stroke-linecap": "round",
+      }),
+      s("path", { d: "M2 9L8 4.5V13.5Z M22 9L16 4.5V13.5Z", fill: "currentColor" }),
+    );
+    return root;
+  }
+  const paths = ICON_PATHS[name];
+  if (!paths) {
+    throw new Error(`Unknown icon ${name}`);
+  }
+  for (const path of paths) {
+    root.append(
+      s("path", {
+        fill: "none",
+        stroke: "currentColor",
+        "stroke-linecap": "round",
+        "stroke-linejoin": "round",
+        ...path,
+      }),
+    );
+  }
+  return root;
+}
+
+/** The enabled/disabled marker: green check "Yes" or red cross "No". */
+export function stateBadge(enabled) {
+  return h(
+    "span",
+    { class: ["state-icon", enabled ? "state-icon--enabled" : "state-icon--disabled"] },
+    icon(enabled ? "check" : "cross"),
+    enabled ? "Yes" : "No",
+  );
+}
+
+/** The amber warning triangle with a tooltip. */
+export function warningIcon(title) {
+  return h("span", { class: "warning-icon", title }, icon("warning", { label: `Warning: ${title}` }));
+}

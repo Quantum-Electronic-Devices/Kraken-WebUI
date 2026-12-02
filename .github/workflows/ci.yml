@@ -29,7 +29,7 @@ env:
   # github.repository as <account>/<repo>
   IMAGE_NAME: ${{ github.repository }}
   # The packages checked by the linters
-  PACKAGES: config core configdb topology realtime
+  PACKAGES: config core configdb topology realtime web
 
 jobs:
   # Decides which of the jobs below have to run. The workflow itself must always start: the required status check
@@ -155,6 +155,33 @@ jobs:
       run: |
         mypy ${PACKAGES}
 
+  js-tests:
+    name: Run JavaScript tests
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+    - name: Checkout source repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    # Node is only used to unit test the browser JavaScript; it is not part of the Docker image.
+    - name: Set up Node
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: "22"
+        cache: npm
+
+    - name: Install test dependencies
+      run: npm ci
+
+    - name: Run tests
+      # package.json enforces 100 % line, branch and function coverage
+      run: npm test
+
   smoke-test:
     name: Run smoke test
     needs: changes
@@ -246,6 +273,7 @@ jobs:
     name: Build and push Docker images
     needs:
       - tests
+      - js-tests
       - smoke-test
       - prepare
     if: github.event_name != 'pull_request'

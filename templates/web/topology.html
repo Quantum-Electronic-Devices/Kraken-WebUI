@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% load static %}
+{% block title %}Topology{% endblock %}
+{% block page_class %} page--wide{% endblock %}
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>Sensor topology</h1>
+        <p class="page-head__lead">Kraken nodes → hosts → sensors → data channels, built from the config database.</p>
+    </div>
+</div>
+<div id="topology"
+     data-graph-url="{% url 'topology:graph' %}"
+     data-channels-url="{% url 'realtime:channels' %}"
+     data-live-url="{% url 'web:live' %}"
+     data-config-url="{% url 'web:config' %}"></div>
+{% endblock %}
+{% block scripts %}{{ block.super }}<script type="module" src="{% static 'js/pages/topology.js' %}"></script>{% endblock %}

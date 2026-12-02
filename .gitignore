@@ -126,3 +126,9 @@ secrets/
 
 # Ignore build files
 staticfiles/
+
+# Node (only used to run the JavaScript unit tests)
+node_modules/
+
+# The browser JavaScript helpers (the Python template above ignores lib/)
+!static/js/lib/

@@ -48,7 +48,7 @@ max-line-length = 120
 disable = ["too-few-public-methods"]
 
 [tool.setuptools]
-packages = [ "config", "core", "configdb", "topology", "realtime" ]
+packages = [ "config", "core", "configdb", "topology", "realtime", "web" ]
 
 [tool.setuptools.package-data]
 "*" = ["*.html", "*.css", "*.js", "*.json"]
@@ -56,7 +56,7 @@ packages = [ "config", "core", "configdb", "topology", "realtime" ]
 # 100 % test coverage is enforced: `coverage run manage.py test && coverage report`
 [tool.coverage.run]
 branch = true
-source = ["config", "core", "configdb", "topology", "realtime"]
+source = ["config", "core", "configdb", "topology", "realtime", "web"]
 omit = ["*/tests/*", "*/migrations/*"]
 concurrency = ["thread"]
 

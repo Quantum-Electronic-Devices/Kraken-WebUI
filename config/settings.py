@@ -1,5 +1,6 @@
 """Django settings for the Kraken web interface."""
 
+import sys
 from pathlib import Path
 
 from django.core.management.utils import get_random_secret_key
@@ -28,6 +29,7 @@ INSTALLED_APPS = [
     "configdb",
     "topology",
     "realtime",
+    "web",
 ]
 
 MIDDLEWARE = [
@@ -117,7 +119,8 @@ STORAGES = {
     "staticfiles": {
         "BACKEND": (
             "django.contrib.staticfiles.storage.StaticFilesStorage"
-            if DEBUG
+            # The test runner must not depend on a prior collectstatic run (hashed manifest).
+            if DEBUG or sys.argv[1:2] == ["test"]
             else "whitenoise.storage.CompressedManifestStaticFilesStorage"
         ),
     },

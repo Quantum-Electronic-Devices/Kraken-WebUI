@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% load static %}
+{% block title %}{{ spec.label }}{% endblock %}
+{% block content %}
+<div id="config-edit"
+     data-slug="{{ spec.slug }}"
+     data-doc-id="{{ doc_id|default_if_none:'' }}"
+     data-schema-url="{% url 'configdb:schema' %}"
+     data-collection-url="{% url 'configdb:collection' spec.slug %}"
+     data-list-url="{% url 'web:config-list' spec.slug %}"
+     data-config-url="{% url 'web:config' %}"
+     data-can-edit="{{ user.is_staff|yesno:'true,false' }}"></div>
+{% endblock %}
+{% block scripts %}{{ block.super }}<script type="module" src="{% static 'js/pages/config_edit.js' %}"></script>{% endblock %}

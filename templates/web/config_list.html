@@ -1,0 +1,23 @@
+{% extends "base.html" %}{% load static %}
+{% block title %}{{ spec.label }}{% endblock %}
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>Configuration</h1>
+        <p class="page-head__lead">Changes are written to MongoDB. The running Kraken nodes pick them up immediately.</p>
+    </div>
+    {% if user.is_staff %}<a class="button button--primary" href="{% url 'web:config-new' spec.slug %}">New {{ spec.label|lower }}</a>{% endif %}
+</div>
+<nav class="tabs" aria-label="Collections">
+    {% for collection in collections %}<a class="tabs__tab" href="{{ collection.url }}"{% if collection.slug == spec.slug %} aria-current="page"{% endif %} data-collection="{{ collection.slug }}">{{ collection.label }}</a>
+    {% endfor %}
+</nav>
+<div id="config-list"
+     data-slug="{{ spec.slug }}"
+     data-schema-url="{% url 'configdb:schema' %}"
+     data-collection-url="{% url 'configdb:collection' spec.slug %}"
+     data-config-url="{% url 'web:config' %}"
+     data-topology-url="{% url 'web:topology' %}"
+     data-can-edit="{{ user.is_staff|yesno:'true,false' }}"></div>
+{% endblock %}
+{% block scripts %}{{ block.super }}<script type="module" src="{% static 'js/pages/config_list.js' %}"></script>{% endblock %}

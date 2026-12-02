@@ -32,6 +32,8 @@ database only holds the user accounts and sessions.
 - `configdb/`: the configuration editor (MongoDB of the daemon)
 - `topology/`: the topology graph
 - `realtime/`: the MQTT subscriber and the live data stream
+- `web/`: the page shells (login, topology, live data, configuration); the pages are filled by the JavaScript
+  modules in `static/js/pages/` from the JSON API
 - `templates/`, `static/`: HTML templates and static assets
 - `docker/`: support files of the image (entrypoint, health check) and of the development stack (Mosquitto
   configuration, example data, fake data publisher)
@@ -201,12 +203,19 @@ uvicorn config.asgi:application --reload
 replaced by `mongomock`):
 
 ```bash
-python manage.py collectstatic --noinput  # The tests run with debug mode disabled
 coverage run manage.py test && coverage report
-isort --check-only config core configdb topology realtime
-black --check config core configdb topology realtime
-pylint config core configdb topology realtime
-mypy config core configdb topology realtime
+isort --check-only config core configdb topology realtime web
+black --check config core configdb topology realtime web
+pylint config core configdb topology realtime web
+mypy config core configdb topology realtime web
+```
+
+The browser JavaScript has its own unit tests, also with 100 % line, branch and function coverage (`package.json`).
+They run with Node 22 and jsdom. Node is only needed for these tests, not for running the web interface:
+
+```bash
+npm ci
+npm test
 ```
 
 ## Docker Image

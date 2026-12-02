@@ -1,0 +1,136 @@
+"""Tests of the page shells and the login view."""
+
+from importlib.metadata import PackageNotFoundError
+from unittest import mock
+from uuid import uuid4
+
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from django.urls import reverse
+
+from web import views
+
+
+class PageTests(TestCase):
+    """The pages render for logged-in users only and carry the API URLs."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = get_user_model().objects.create_user("alice", password="pw-123456!")
+        cls.staff = get_user_model().objects.create_user("bob", password="pw-123456!", is_staff=True)
+
+    def test_pages_require_login(self):
+        """Anonymous users are redirected to the login page."""
+        for url in (
+            reverse("web:topology"),
+            reverse("web:live"),
+            reverse("web:config"),
+            reverse("web:config-list", args=["hosts"]),
+            reverse("web:config-new", args=["hosts"]),
+            reverse("web:config-edit", args=["hosts", uuid4()]),
+        ):
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 302, url)
+            self.assertTrue(response["Location"].startswith(reverse("login")), url)
+
+    def test_topology(self):
+        """The topology page links the graph API and marks the navigation."""
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("web:topology"))
+        self.assertContains(response, 'data-graph-url="/api/topology/graph/"')
+        self.assertContains(response, 'aria-current="page">Topology')
+        self.assertContains(response, "js/pages/topology.js")
+        self.assertContains(response, "js/pages/header.js")
+        self.assertNotContains(response, "· staff")
+
+    def test_live(self):
+        """The live page passes preselected topics as JSON."""
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("web:live"), {"topic": ["a/b", "c"]})
+        self.assertContains(response, 'data-stream-url="/api/live/stream/"')
+        self.assertContains(response, '<script id="live-selected-topics" type="application/json">["a/b", "c"]</script>')
+        self.assertContains(response, "uPlot.min.css")
+
+    def test_config_redirects_to_first_collection(self):
+        """/config/ opens the first collection."""
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("web:config"))
+        self.assertRedirects(response, reverse("web:config-list", args=["hosts"]))
+
+    def test_config_list(self):
+        """The list shows the collection tabs; only staff can create documents."""
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("web:config-list", args=["tinkerforge-sensors"]))
+        self.assertContains(response, 'data-collection="tinkerforge-sensors"')
+        self.assertContains(response, 'data-can-edit="false"')
+        self.assertNotContains(response, reverse("web:config-new", args=["tinkerforge-sensors"]))
+        self.client.force_login(self.staff)
+        response = self.client.get(reverse("web:config-list", args=["tinkerforge-sensors"]))
+        self.assertContains(response, 'data-can-edit="true"')
+        self.assertContains(response, reverse("web:config-new", args=["tinkerforge-sensors"]))
+        self.assertContains(response, "· staff")
+
+    def test_config_edit(self):
+        """The editor gets the document id (empty for new documents) and breadcrumbs."""
+        self.client.force_login(self.staff)
+        doc_id = uuid4()
+        response = self.client.get(reverse("web:config-edit", args=["hosts", doc_id]))
+        self.assertContains(response, f'data-doc-id="{doc_id}"')
+        self.assertContains(response, 'class="breadcrumbs__item breadcrumbs__item--current" aria-current="page">Edit')
+        response = self.client.get(reverse("web:config-new", args=["hosts"]))
+        self.assertContains(response, 'data-doc-id=""')
+        self.assertContains(response, 'aria-current="page">New')
+
+    def test_unknown_collection(self):
+        """Unknown collections are a 404."""
+        self.client.force_login(self.user)
+        self.assertEqual(self.client.get(reverse("web:config-list", args=["nope"])).status_code, 404)
+        self.assertEqual(self.client.get(reverse("web:config-new", args=["nope"])).status_code, 404)
+
+
+class LoginTests(TestCase):
+    """The login page and the "keep me signed in" option."""
+
+    @classmethod
+    def setUpTestData(cls):
+        get_user_model().objects.create_user("alice", password="pw-123456!")
+
+    def test_login_page(self):
+        """The login page renders without the site header."""
+        response = self.client.get(reverse("login"))
+        self.assertContains(response, "Keep me signed in")
+        self.assertNotContains(response, "site-header")
+        self.assertNotContains(response, "alert--error")
+
+    def test_wrong_password(self):
+        """Wrong credentials show the error banner."""
+        response = self.client.post(reverse("login"), {"username": "alice", "password": "wrong"})
+        self.assertContains(response, "alert--error")
+
+    def test_session_ends_with_browser(self):
+        """Without "keep me signed in" the session expires when the browser closes."""
+        response = self.client.post(reverse("login"), {"username": "alice", "password": "pw-123456!"})
+        self.assertRedirects(response, "/", fetch_redirect_response=False)
+        self.assertTrue(self.client.session.get_expire_at_browser_close())
+
+    def test_remember_me(self):
+        """With "keep me signed in" the default session age applies."""
+        self.client.post(reverse("login"), {"username": "alice", "password": "pw-123456!", "remember_me": "1"})
+        self.assertFalse(self.client.session.get_expire_at_browser_close())
+
+    def test_logout(self):
+        """Signing out returns to the login page."""
+        self.client.post(reverse("login"), {"username": "alice", "password": "pw-123456!"})
+        response = self.client.post(reverse("logout"))
+        self.assertRedirects(response, reverse("login"))
+
+
+class VersionTests(TestCase):
+    """The version shown on the login page."""
+
+    def test_version(self):
+        """The installed version is used, or "dev" in a source checkout."""
+        with mock.patch.object(views, "version", return_value="1.2.3"):
+            self.assertEqual(views.app_version(), "1.2.3")
+        with mock.patch.object(views, "version", side_effect=PackageNotFoundError):
+            self.assertEqual(views.app_version(), "dev")

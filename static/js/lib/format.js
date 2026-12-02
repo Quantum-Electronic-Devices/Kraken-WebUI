@@ -1,0 +1,51 @@
+/** Formatting helpers shared by all pages. */
+
+// Tinkerforge encodes UIDs in base58 with this alphabet (no 0, O, I, l), as shown by Brick Viewer.
+const TINKERFORGE_ALPHABET = "123456789abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ";
+
+/** Encode a Tinkerforge UID (non-negative integer) in Tinkerforge's base58. */
+export function base58(uid) {
+  let value = BigInt(uid);
+  if (value < 0n) {
+    throw new RangeError("UID must not be negative");
+  }
+  if (value === 0n) {
+    return TINKERFORGE_ALPHABET[0];
+  }
+  let out = "";
+  while (value > 0n) {
+    out = TINKERFORGE_ALPHABET[Number(value % 58n)] + out;
+    value /= 58n;
+  }
+  return out;
+}
+
+/** Format a measured value with up to `digits` significant digits. null/NaN/undefined become an en dash. */
+export function formatValue(value, unit = "", digits = 6) {
+  if (value === null || value === undefined || (typeof value === "number" && !Number.isFinite(value))) {
+    return "–";
+  }
+  const text = typeof value === "number" ? Number(value.toPrecision(digits)).toString() : String(value);
+  return unit ? `${text} ${unit}` : text;
+}
+
+/** Format an ISO 8601 date-time or a unix timestamp (seconds) as "YYYY-MM-DD HH:MM" in local time. */
+export function formatDateTime(value) {
+  if (value === null || value === undefined || value === "") {
+    return "–";
+  }
+  const date = typeof value === "number" ? new Date(value * 1000) : new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return "–";
+  }
+  const pad = (number) => String(number).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+/** A message rate in Hz as "12 msg/s" or "0.2 msg/s". */
+export function formatRate(rate) {
+  if (rate === null || rate === undefined || !Number.isFinite(rate)) {
+    return "–";
+  }
+  return `${rate >= 10 ? Math.round(rate) : Number(rate.toPrecision(2))} msg/s`;
+}
