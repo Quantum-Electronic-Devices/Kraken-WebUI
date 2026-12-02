@@ -1,0 +1,60 @@
+"""
+Helpers shared by the JSON API views of all apps.
+
+Conventions of the API:
+ * Every endpoint requires a logged-in user. Anonymous requests get ``401`` (not a redirect to the login page).
+ * Endpoints that change the sensor configuration additionally require a staff user, otherwise ``403``.
+ * Errors are returned as ``{"error": "<message>"}`` with an optional ``"details"`` key.
+"""
+
+import json
+from collections.abc import Callable
+from functools import wraps
+from typing import Any
+
+from django.http import HttpRequest, HttpResponse, JsonResponse
+
+
+def error_response(message: str, status: int, details: Any = None) -> JsonResponse:
+    """Create the JSON error response used throughout the API."""
+    body: dict[str, Any] = {"error": message}
+    if details is not None:
+        body["details"] = details
+    return JsonResponse(body, status=status)
+
+
+def api_login_required(view: Callable[..., HttpResponse]) -> Callable[..., HttpResponse]:
+    """Return 401 instead of redirecting to the login page for anonymous API requests. Works for sync views only."""
+
+    @wraps(view)
+    def wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
+        if not request.user.is_authenticated:
+            return error_response("Authentication required.", status=401)
+        return view(request, *args, **kwargs)
+
+    return wrapper
+
+
+def staff_required_for_writes(request: HttpRequest) -> JsonResponse | None:
+    """Return a 403 response if a non-staff user tries to modify data, otherwise None."""
+    if request.method not in ("GET", "HEAD", "OPTIONS") and not request.user.is_staff:
+        return error_response("Only staff users may change the configuration.", status=403)
+    return None
+
+
+def parse_json_body(request: HttpRequest) -> dict[str, Any]:
+    """
+    Parse the JSON object sent in the request body.
+
+    Raises
+    ------
+    ValueError
+        If the body is not valid JSON or not a JSON object.
+    """
+    try:
+        data = json.loads(request.body or b"null")
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Invalid JSON: {exc.msg}") from None
+    if not isinstance(data, dict):
+        raise ValueError("The request body must be a JSON object.")
+    return data

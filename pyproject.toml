@@ -1,0 +1,92 @@
+[build-system]
+requires = [ "setuptools>=82.0.1" ]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kraken-webui"
+version = "0.1.0"
+description = "Web interface for the LabKraken sensor daemon: configuration, topology and live data."
+license = "GPL-3.0-or-later"
+requires-python = ">=3.13"
+dependencies = [
+    "aiomqtt>=2.4,<3",
+    "Django>=6.0.4,<6.2",
+    "pydantic>=2.12,<3",
+    "pymongo>=4.13,<5",
+    "whitenoise[brotli]>=6.12.0,<7",
+]
+
+[project.optional-dependencies]
+prod = [
+    "uvicorn>=0.35,<1",
+]
+
+[tool.black]
+line-length = 120
+target-version = ["py313"]
+
+[tool.isort]
+line_length = 120
+profile = "black"
+
+[tool.mypy]
+exclude = '^(build|dist)/'
+plugins = ["mypy_django_plugin.main"]
+ignore_missing_imports = true
+
+[tool.django-stubs]
+django_settings_module = "config.settings"
+
+[tool.pylint.main]
+load-plugins = ["pylint_django"]
+django-settings-module = "config.settings"
+
+[tool.pylint.format]
+max-line-length = 120
+
+[tool.pylint."messages control"]
+disable = ["too-few-public-methods"]
+
+[tool.setuptools]
+packages = [ "config", "core", "configdb", "topology", "realtime" ]
+
+[tool.setuptools.package-data]
+"*" = ["*.html", "*.css", "*.js", "*.json"]
+
+# 100 % test coverage is enforced: `coverage run manage.py test && coverage report`
+[tool.coverage.run]
+branch = true
+source = ["config", "core", "configdb", "topology", "realtime"]
+omit = ["*/tests/*", "*/migrations/*"]
+concurrency = ["thread"]
+
+[tool.coverage.report]
+fail_under = 100
+show_missing = true
+skip_covered = true
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+]
+
+[dependency-groups]
+lock = [
+    "uv>=0.13,<0.14",
+]
+dev = [
+    "pre_commit>=4.5.1,<4.8.0",
+    {include-group = "test"},
+]
+lint = [
+    "django-stubs[compatible-mypy]>=6.0.2,<6.2.0",
+    "mypy>=1.20.1,<2.5.0",
+    "pylint>=4.0.5,<4.2.0",
+    "pylint-django>=2.7,<2.9",
+]
+test = [
+    "black>=26.3.1,<26.11.0",
+    "coverage[toml]>=7.10,<8",
+    "isort>=8.0.1,<9.1.0",
+    "mongomock>=4.3,<5",
+    {include-group = "lint"},
+]
