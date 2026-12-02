@@ -54,11 +54,18 @@ function emptyState(urls) {
 /**
  * Render the page into `root`, load the graph and poll the live values every POLL_INTERVAL ms.
  *
+ * `query` (default: location.search) may preselect a node with ?collection=<slug>&id=<document id>.
  * Resolves to a controller {state, select(id), poll(), stop()} or to null if there is no graph to show.
  */
 export async function mount(
   root,
-  { fetchFn = globalThis.fetch, setIntervalFn = globalThis.setInterval, clearIntervalFn = globalThis.clearInterval, redirect = loginRedirect } = {},
+  {
+    fetchFn = globalThis.fetch,
+    setIntervalFn = globalThis.setInterval,
+    clearIntervalFn = globalThis.clearInterval,
+    redirect = loginRedirect,
+    query = globalThis.location.search,
+  } = {},
 ) {
   const urls = { ...root.dataset };
   const state = { prepared: null, stats: null, live: new Map(), byId: new Map(), selected: null, query: "", channels: true, disabled: true, nodes: new Map(), edges: [], timer: null };
@@ -225,6 +232,13 @@ export async function mount(
   }
 
   renderStage();
+  // "Show in graph" links from the configuration pages: ?collection=<slug>&id=<document id> selects that node.
+  const params = new URLSearchParams(query);
+  const linked = state.prepared.nodes.find((node) => node.ref && node.ref.collection === params.get("collection") && node.ref.id === params.get("id"));
+  if (linked) {
+    select(linked.id);
+    state.nodes.get(linked.id).focus(); // nothing is filtered yet, so the node is rendered
+  }
   await poll();
   state.timer = setIntervalFn(poll, POLL_INTERVAL);
   return { state, select, poll, stop };

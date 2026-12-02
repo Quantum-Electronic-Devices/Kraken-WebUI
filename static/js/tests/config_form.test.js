@@ -1,0 +1,478 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import { applyClientErrors, applyErrors, fieldMessage, locText, relevantErrors } from "../config/errors.js";
+import { buildControl, buildForm, clearMarks, markControl } from "../config/form.js";
+import { fieldTitle } from "../config/present.js";
+import { NODE_ID, collectionOf, data, documentsOf, fakeCollection, field, schema } from "./config_fixtures.js";
+
+const SERVER_FIELDS = ["id", "date_created", "date_modified"];
+const strip = (doc) => Object.fromEntries(Object.entries(doc).filter(([key]) => !SERVER_FIELDS.includes(key) && key !== "_invalid"));
+const ctx = (extra = {}) => ({ readOnly: false, references: {}, nodeIds: [], onChange: () => {}, slug: "things", unique: new Set(), ...extra });
+
+/** Set the value of an input and fire the input event (like typing). */
+function type(input, value) {
+  input.value = value;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+function select(el, value) {
+  el.value = value;
+  el.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+const click = (el) => el.dispatchEvent(new Event("click", { bubbles: true }));
+const labels = (el) => [...el.querySelectorAll(".config-field__title, .checkbox")].map((node) => node.textContent);
+
+/** Build a single control and read its value: [value, errors]. */
+function readOne(desc, value, extra) {
+  const control = buildControl(desc, value, ctx(extra));
+  const errors = [];
+  return { control, value: control.read(errors, [desc.name]), errors, input: control.el.querySelector("input, select, textarea") };
+}
+
+describe("config form: real collections", () => {
+  for (const collection of schema().collections) {
+    it(`round-trips the ${collection.slug} documents`, () => {
+      for (const doc of data().documents[collection.slug].documents.filter((item) => !item._invalid)) {
+        const form = buildForm(collection, doc, { references: { hosts: documentsOf("hosts") }, nodeIds: [NODE_ID] });
+        const { value, errors } = form.read();
+        assert.deepEqual(errors, []);
+        assert.deepEqual(value, strip(doc));
+      }
+    });
+  }
+
+  it("renders the Tinkerforge sensor like the design", () => {
+    const form = buildForm(collectionOf("tinkerforge-sensors"), documentsOf("tinkerforge-sensors")[0]);
+    const legends = [...form.el.querySelectorAll("legend")].map((node) => node.firstChild.textContent);
+    assert.deepEqual(legends, ["General", "Channels", "On connect"]);
+    assert.deepEqual(labels(form.el.querySelector(".config-general")), ["Label", "UID", "Description", "Enabled"]);
+    assert.equal(form.el.querySelector(".config-general").children[1].querySelector(".field__hint").textContent, "integer · required · unique · base58 Dm6");
+    const [channel] = form.el.querySelectorAll(".config-item");
+    assert.deepEqual(labels(channel), ["Interval", "Topic", "Unit", "Description", "Only on change"]);
+    assert.equal(channel.querySelector("label").textContent, "sid (key)");
+    assert.equal(channel.querySelector("[name=interval]").closest(".field").querySelector(".field__hint").textContent, "0 … 4 294 967.295");
+    assert.equal(form.el.querySelector(".config-add").textContent, "+ Add channel");
+    // Read-only fields are not part of the form
+    assert.equal(form.el.querySelector("[name=id], [name=date_created]"), null);
+  });
+
+  it("updates the base58 hint while typing", () => {
+    const form = buildForm(collectionOf("tinkerforge-sensors"), null);
+    const uid = form.el.querySelector("[name=uid]");
+    const hint = uid.closest(".field").querySelector(".field__hint");
+    assert.equal(hint.textContent, "integer · required · unique");
+    type(uid, "125633");
+    assert.equal(hint.textContent, "integer · required · unique · base58 Dm6");
+    assert.equal(hint.querySelector(".mono").textContent, "Dm6");
+  });
+
+  it("uses the defaults for new documents", () => {
+    const form = buildForm(collectionOf("hosts"), null);
+    const { value, errors } = form.read();
+    assert.deepEqual(value, { hostname: "", port: "", pad: null, sad: null, driver: "", node_id: "00000000-0000-0000-0000-000000000000", reconnect_interval: null, enabled: true, label: null, description: "" });
+    assert.deepEqual(errors.map((error) => error.path), [["hostname"], ["port"]]);
+  });
+
+  it("calls onChange on input and keeps keys that are not described", () => {
+    let changes = 0;
+    const form = buildForm(collectionOf("hosts"), { ...documentsOf("hosts")[0], legacy: 1, _invalid: [] }, { onChange: () => changes++ });
+    type(form.el.querySelector("[name=driver]"), "x");
+    select(form.el.querySelector("[name=node_id]"), "");
+    form.el.dispatchEvent(new Event("submit", { cancelable: true }));
+    assert.equal(changes, 2);
+    assert.equal(form.read().value.legacy, 1);
+    assert.equal("_invalid" in form.read().value, false);
+    globalThis.document.body.append(form.el);
+    form.focus();
+    assert.equal(globalThis.document.activeElement, form.el.querySelector("input"));
+    form.el.remove();
+  });
+
+  it("is read-only for non-staff users", () => {
+    const form = buildForm(collectionOf("tinkerforge-sensors"), documentsOf("tinkerforge-sensors")[0], { readOnly: true });
+    assert.equal(form.el.querySelector(".config-form__lock").disabled, true);
+    assert.equal(form.el.querySelector(".config-add, .config-tool"), null);
+  });
+
+  it("renders a collection without top level scalars", () => {
+    const form = buildForm(fakeCollection([{ ...field("tags", "list"), items: field(null, "text") }]), null);
+    assert.equal(form.el.querySelector(".config-general"), null);
+    assert.deepEqual(form.read().value, { tags: [] });
+  });
+});
+
+describe("config form: a new field of every widget renders without code changes", () => {
+  const extra = [
+    field("new_text", "text"),
+    field("new_integer", "integer", { constraints: { minimum: 0 } }),
+    field("new_number", "number"),
+    field("new_checkbox", "checkbox"),
+    field("new_select", "select", { choices: ["a", "b"] }),
+    field("new_uuid", "uuid"),
+    field("new_datetime", "datetime"),
+    field("new_union", "int-or-string"),
+    field("new_reference", "reference", { reference: "hosts" }),
+    { ...field("new_fieldset", "fieldset"), fields: [field("inner", "text")] },
+    { ...field("new_list", "list"), items: field(null, "integer", { title: "Number" }) },
+    { ...field("new_map", "keyed-map"), values: field(null, "text", { title: "Value" }) },
+    field("new_json", "json", { type: "object" }),
+    field("new_widget", "colour-picker"),
+  ];
+  const collection = collectionOf("hosts");
+  collection.form.fields.push(...extra);
+  const value = {
+    ...documentsOf("hosts")[0],
+    new_text: "t",
+    new_integer: 3,
+    new_number: 1.5,
+    new_checkbox: true,
+    new_select: "b",
+    new_uuid: NODE_ID,
+    new_datetime: "2026-01-01T00:00:00Z",
+    new_union: 7,
+    new_reference: documentsOf("hosts")[1].id,
+    new_fieldset: { inner: "i" },
+    new_list: [1, 2],
+    new_map: { a: "x" },
+    new_json: { k: [1] },
+    new_widget: "#fff",
+  };
+
+  it("renders and reads all of them", () => {
+    const form = buildForm(collection, value, { references: { hosts: documentsOf("hosts") } });
+    for (const item of extra) {
+      assert.ok(form.el.textContent.includes(fieldTitle(item)), item.name);
+    }
+    const { value: read, errors } = form.read();
+    assert.deepEqual(errors, []);
+    assert.deepEqual(read, strip(value));
+  });
+
+  it("has the right inputs", () => {
+    const form = buildForm(collection, value, { references: { hosts: documentsOf("hosts") } });
+    assert.equal(form.el.querySelector("[name=new_checkbox]").type, "checkbox");
+    assert.equal(form.el.querySelector("[name=new_select]").tagName, "SELECT");
+    assert.equal(form.el.querySelector("[name=new_reference]").tagName, "SELECT");
+    assert.equal(form.el.querySelector("[name=new_json]").tagName, "TEXTAREA");
+    assert.equal(form.el.querySelector("[name=new_widget]").tagName, "TEXTAREA");
+    assert.equal(form.el.querySelectorAll("[name='new_map.key']").length, 1);
+  });
+});
+
+describe("config form: scalar widgets", () => {
+  it("reads text", () => {
+    assert.equal(readOne(field("t", "text"), "a").value, "a");
+    const required = readOne(field("t", "text"), "");
+    assert.deepEqual([required.value, required.errors], ["", []]);
+    assert.equal(readOne(field("t", "text", { nullable: true }), "").value, null);
+    assert.equal(readOne(field("t", "text", { nullable: true, has_default: true, default: "" }), "").value, "");
+    assert.equal(readOne(field("t", "text", { required: false }), null).value, undefined);
+    assert.equal(readOne(field("description", "text"), "x", {}).input.tagName, "INPUT");
+    assert.equal(buildControl(field("description", "text"), "x", ctx(), { topLevel: true }).el.querySelector("textarea").value, "x");
+  });
+
+  it("parses integers and numbers", () => {
+    const integer = readOne(field("i", "integer"), 5);
+    assert.equal(integer.value, 5);
+    assert.equal(integer.input.getAttribute("inputmode"), "numeric");
+    type(integer.input, "1.5");
+    const errors = [];
+    assert.equal(integer.control.read(errors, ["i"]), "1.5");
+    assert.equal(errors[0].message, "Not an integer");
+    type(integer.input, "");
+    assert.equal(integer.control.read([], ["i"]), "");
+    const number = readOne(field("n", "number", { nullable: true }), "abc");
+    assert.equal(number.errors[0].message, "Not a number");
+    assert.equal(number.input.getAttribute("placeholder"), "none");
+    type(number.input, " ");
+    assert.equal(number.control.read([], ["n"]), null);
+    type(number.input, "-2.5e1");
+    assert.equal(number.control.read([], ["n"]), -25);
+  });
+
+  it("parses int-or-string, uuid and date-time", () => {
+    assert.equal(readOne(field("h", "int-or-string"), "42").value, 42);
+    assert.equal(readOne(field("h", "int-or-string"), "host").value, "host");
+    assert.equal(readOne(field("u", "uuid"), NODE_ID).value, NODE_ID);
+    assert.equal(readOne(field("u", "uuid"), "nope").errors[0].message, "Not a valid UUID");
+    assert.equal(readOne(field("d", "datetime"), "2026-01-01T00:00:00Z").value, "2026-01-01T00:00:00Z");
+    const bad = readOne(field("d", "datetime"), "yesterday");
+    assert.equal(bad.errors[0].message, "Not a valid ISO 8601 date-time");
+    assert.equal(bad.input.getAttribute("placeholder"), "2026-01-31T12:00:00Z");
+  });
+
+  it("reads checkboxes", () => {
+    const box = readOne(field("c", "checkbox"), true);
+    assert.equal(box.value, true);
+    box.input.checked = false;
+    assert.equal(box.control.read([], ["c"]), false);
+    assert.equal(box.control.locate([]), box.control);
+    box.control.invalid("Bad");
+    assert.equal(box.input.getAttribute("aria-invalid"), "true");
+    box.control.focus();
+  });
+
+  it("selects choices", () => {
+    const desc = field("s", "select", { choices: [1, "two", { x: 1 }] });
+    assert.deepEqual(readOne(desc, { x: 1 }).value, { x: 1 });
+    const unknown = readOne(desc, "three");
+    assert.equal(unknown.value, "three");
+    assert.match(unknown.input.textContent, /"three" \(unknown\)/);
+    const optional = readOne({ ...desc, nullable: true }, null);
+    assert.equal(optional.input.options[0].textContent, "—");
+    assert.equal(optional.value, null);
+    assert.equal(readOne(desc, undefined).value, 1);
+  });
+
+  it("selects references by label", () => {
+    const hosts = documentsOf("hosts");
+    const desc = field("host", "reference", { reference: "hosts" });
+    const control = readOne(desc, hosts[0].id, { references: { hosts } });
+    assert.equal(control.value, hosts[0].id);
+    assert.deepEqual([...control.input.options].map((option) => option.textContent), ["Select …", ...hosts.map((host) => host.label)]);
+    select(control.input, "");
+    const errors = [];
+    control.control.read(errors, ["host"]);
+    assert.equal(errors[0].message, "This field is required");
+    const missing = readOne(desc, "deadbeef", {});
+    assert.match(missing.input.textContent, /"deadbeef" \(unknown\)/);
+    assert.equal(readOne({ ...desc, nullable: true }, null, { references: { hosts: [{ id: "x", label: "" }] } }).input.textContent, "— none —x");
+  });
+
+  it("parses JSON", () => {
+    const json = readOne(field("args", "json", { type: "array", nullable: true }), [1, "a"]);
+    assert.equal(json.input.value, '[1,"a"]');
+    assert.deepEqual(json.value, [1, "a"]);
+    type(json.input, "[1,");
+    const errors = [];
+    assert.equal(json.control.read(errors, ["args"]), "[1,");
+    assert.match(errors[0].message, /^Invalid JSON: /);
+    type(json.input, "");
+    assert.equal(json.control.read([], ["args"]), null);
+    assert.equal(readOne(field("args", "json"), undefined).input.value, "");
+  });
+
+  it("shows descriptions and marks invalid inputs", () => {
+    const { control, input } = readOne(field("t", "text", { description: "Help" }), "a");
+    assert.equal(control.el.lastChild.textContent, "Help");
+    assert.equal(control.locate(["x"]), control);
+    markControl(control, "Wrong");
+    assert.equal(input.getAttribute("aria-invalid"), "true");
+    assert.equal(control.el.querySelector(".field__error").textContent, "Wrong");
+    clearMarks(control.el);
+    assert.equal(input.hasAttribute("aria-invalid"), false);
+    assert.equal(control.el.querySelector(".field__error"), null);
+    control.focus();
+  });
+});
+
+describe("config form: Kraken node", () => {
+  const desc = collectionOf("hosts").form.fields.find((item) => item.name === "node_id");
+
+  it("offers any node, the known nodes and other", () => {
+    const { control, input, value } = readOne(desc, null, { nodeIds: [NODE_ID, NODE_ID, "00000000-0000-0000-0000-000000000000"] });
+    assert.deepEqual([...input.options].map((option) => option.value), ["", NODE_ID, "__other__"]);
+    assert.equal(input.options[1].textContent, `a4777632 · ${NODE_ID}`);
+    assert.equal(value, "00000000-0000-0000-0000-000000000000");
+    const warning = control.el.querySelector(".warning-icon");
+    const other = control.el.querySelector("input");
+    assert.equal(warning.hidden, false);
+    assert.equal(other.hidden, true);
+    select(input, NODE_ID);
+    assert.equal(warning.hidden, true);
+    assert.equal(control.read([], ["node_id"]), NODE_ID);
+    select(input, "__other__");
+    assert.equal(other.hidden, false);
+    type(other, "nope");
+    const errors = [];
+    control.read(errors, ["node_id"]);
+    assert.equal(errors[0].message, "Not a valid UUID");
+    control.invalid("Bad");
+    assert.equal(other.getAttribute("aria-invalid"), "true");
+    control.focus();
+    type(other, " 11111111-2222-3333-4444-555555555555 ");
+    assert.equal(control.read([], ["node_id"]), "11111111-2222-3333-4444-555555555555");
+  });
+
+  it("shows unknown nodes as other", () => {
+    const { control, input, value } = readOne(desc, "11111111-2222-3333-4444-555555555555", {});
+    assert.equal(input.value, "__other__");
+    assert.equal(value, "11111111-2222-3333-4444-555555555555");
+    control.invalid("Bad");
+    assert.equal(control.el.querySelector("input").getAttribute("aria-invalid"), "true");
+  });
+
+  it("sends null for any node without a default", () => {
+    assert.equal(readOne({ ...desc, has_default: false }, null).value, null);
+    const { control, input } = readOne(desc, NODE_ID, { nodeIds: [NODE_ID] });
+    control.invalid("Bad");
+    assert.equal(input.getAttribute("aria-invalid"), "true");
+  });
+});
+
+describe("config form: lists and keyed maps", () => {
+  const tf = () => collectionOf("tinkerforge-sensors");
+
+  it("adds, moves and removes list items", () => {
+    let changes = 0;
+    const form = buildForm(tf(), documentsOf("tinkerforge-sensors")[0], { onChange: () => changes++ });
+    globalThis.document.body.append(form.el);
+    const list = [...form.el.querySelectorAll(".config-group")].find((node) => node.textContent.includes("On connect"));
+    click(list.querySelector(".config-add"));
+    assert.equal(changes, 1);
+    let items = list.querySelectorAll(".config-item");
+    assert.equal(items.length, 2);
+    assert.equal(globalThis.document.activeElement, items[1].querySelector("[name=function]"));
+    type(items[1].querySelector("[name=function]"), "second");
+    assert.equal(items[0].querySelector("[aria-label='Move function call up']").disabled, true);
+    assert.equal(items[1].querySelector("[aria-label='Move function call down']").disabled, true);
+    click(items[1].querySelector("[aria-label='Move function call up']"));
+    assert.deepEqual(form.read().value.on_connect.map((call) => call.function), ["second", "set_moving_average_configuration"]);
+    items = list.querySelectorAll(".config-item");
+    click(items[0].querySelector("[aria-label='Move function call down']"));
+    assert.deepEqual(form.read().value.on_connect.map((call) => call.function), ["set_moving_average_configuration", "second"]);
+    click(list.querySelectorAll(".config-item")[0].querySelector("[aria-label='Remove function call']"));
+    assert.deepEqual(form.read().value.on_connect, [{ function: "second", args: [], kwargs: {}, timeout: null }]);
+    click(list.querySelector("[aria-label='Remove function call']"));
+    assert.equal(list.querySelector(".config-items").hidden, true);
+    form.el.remove();
+  });
+
+  it("adds map entries with the next free key and checks the keys", () => {
+    const form = buildForm(tf(), documentsOf("tinkerforge-sensors")[0]);
+    click(form.el.querySelector(".config-groups .config-add"));
+    const keys = [...form.el.querySelectorAll("[name='config.key']")];
+    assert.deepEqual(keys.map((input) => input.value), ["0", "1", "2"]);
+    type(keys[2], "0");
+    type(keys[1], " ");
+    const { value, errors } = form.read();
+    assert.deepEqual(errors.map((error) => [error.path.join("."), error.message]), [
+      ["config.", "The key is required"],
+      ["config.0", "Duplicate key"],
+      ["config.0.interval", "This field is required"],
+    ]);
+    assert.deepEqual(Object.keys(value.config), ["0", ""]);
+    applyClientErrors(errors);
+    assert.equal(keys[1].getAttribute("aria-invalid"), "true");
+    assert.equal(keys[1].closest(".config-item").classList.contains("fieldset--invalid"), true);
+    errors[0].control.focus();
+    click(form.el.querySelector("[aria-label='Remove channel']"));
+    assert.equal(form.el.querySelectorAll("[name='config.key']").length, 2);
+  });
+
+  it("supports lists of scalars and nullable composites", () => {
+    const tags = { ...field("tags", "list", { nullable: true }), items: field(null, "integer", { title: "Number" }) };
+    const map = { ...field("extra", "keyed-map", { nullable: true }), values: field(null, "text", { title: "Value" }) };
+    const nested = { ...field("nested", "fieldset", { nullable: true }), fields: [field("a", "text")] };
+    const collection = fakeCollection([tags, map, nested]);
+    const form = buildForm(collection, { tags: [1, "x"], extra: null, nested: null });
+    const { value, errors } = form.read();
+    assert.deepEqual(value, { tags: [1, "x"], extra: null, nested: null });
+    assert.deepEqual(errors.map((error) => error.path), [["tags", 1]]);
+    const toggles = form.el.querySelectorAll(".config-legend__toggle input");
+    assert.equal(toggles.length, 3);
+    for (const toggle of toggles) {
+      toggle.checked = true;
+      toggle.dispatchEvent(new Event("change"));
+    }
+    assert.deepEqual(form.read().value, { tags: [1, "x"], extra: {}, nested: { a: "" } });
+    assert.equal(form.locate(["nested"]).el.tagName, "FIELDSET");
+    assert.deepEqual(buildForm(collection, { tags: "bad", extra: "bad", nested: "bad" }).read().value, { tags: [], extra: {}, nested: { a: "" } });
+    assert.deepEqual(buildForm(collection, { tags: null }).read().value, { tags: null, extra: null, nested: null });
+  });
+});
+
+describe("config form: error mapping", () => {
+  it("cleans locations", () => {
+    assert.equal(locText(["on_connect", "list[FunctionCall]", 0, "timeout"]), "on_connect.0.timeout");
+    assert.equal(locText(["hostname", "int"]), "hostname");
+    assert.equal(locText(["int"]), "int");
+    assert.equal(locText([]), "document");
+  });
+
+  it("drops the errors of the list[None] alternative", () => {
+    const { details } = data().errors["tinkerforge-sensors"];
+    assert.equal(relevantErrors(details).length, 2);
+    const only = details.filter((error) => error.loc.includes("list[none]"));
+    assert.equal(relevantErrors(only).length, 1);
+    assert.deepEqual(relevantErrors(null), []);
+    assert.deepEqual(relevantErrors([null, { loc: "x" }]), []);
+  });
+
+  it("shortens messages", () => {
+    assert.equal(fieldMessage({ type: "greater_than_equal", msg: "m", ctx: { ge: 0 } }), "Must be ≥ 0");
+    assert.equal(fieldMessage({ type: "greater_than", msg: "m", ctx: { gt: 0 } }), "Must be > 0");
+    assert.equal(fieldMessage({ type: "less_than_equal", msg: "m", ctx: { le: 1 } }), "Must be ≤ 1");
+    assert.equal(fieldMessage({ type: "less_than", msg: "m", ctx: { lt: 1 } }), "Must be < 1");
+    assert.equal(fieldMessage({ type: "missing", msg: "m" }), "This field is required");
+    assert.equal(fieldMessage({ type: "greater_than", msg: "m" }), "m");
+    assert.equal(fieldMessage({ type: "other", msg: "m" }), "m");
+  });
+
+  it("maps the Tinkerforge errors to the channel and the function call", () => {
+    const form = buildForm(collectionOf("tinkerforge-sensors"), documentsOf("tinkerforge-sensors")[0]);
+    const entries = applyErrors(form, data().errors["tinkerforge-sensors"].details);
+    assert.deepEqual(entries.map((entry) => entry.path), ["config.1.interval", "on_connect.0.timeout"]);
+    const invalid = [...form.el.querySelectorAll("[aria-invalid=true]")].map((input) => input.name);
+    assert.deepEqual(invalid, ["interval", "timeout"]);
+    const items = form.el.querySelectorAll(".config-item");
+    assert.deepEqual([...items].map((item) => item.classList.contains("fieldset--invalid")), [false, true, true]);
+    assert.equal(items[1].querySelector(".field__error").textContent, "Must be ≥ 0");
+  });
+
+  it("maps union errors of the host to one field", () => {
+    const form = buildForm(collectionOf("hosts"), documentsOf("hosts")[0]);
+    const entries = applyErrors(form, data().errors.hosts.details);
+    assert.deepEqual(entries.map((entry) => entry.path), ["hostname", "hostname", "port", "sad"]);
+    const hostname = form.el.querySelector("[name=hostname]").closest(".field");
+    assert.equal(hostname.querySelectorAll(".field__error").length, 1);
+    assert.match(hostname.querySelector(".field__error").textContent, /valid integer.* or Input should be a valid string/);
+    assert.equal(form.el.querySelector("[name=port]").closest(".field").querySelector(".field__error").textContent, "Must be ≥ 1");
+  });
+
+  it("maps errors of nested objects, list items and unknown locations", () => {
+    const form = buildForm(collectionOf("generic-sensors"), documentsOf("generic-sensors")[0]);
+    const entries = applyErrors(form, [
+      ...data().errors["generic-sensors"].details,
+      { type: "x", loc: ["on_connect", "list[FunctionCall]", 1], msg: "Item" },
+      { type: "x", loc: ["on_connect", "list[FunctionCall]", 5, "function"], msg: "No item" },
+      { type: "x", loc: ["on_read", "x", "y"], msg: "Deep" },
+      { type: "x", loc: ["on_read", "unknown"], msg: "Object" },
+      { type: "x", loc: [], msg: "Root" },
+      { type: "x", loc: ["unknown"], msg: "Unknown" },
+      { type: "x", loc: ["on_connect", "list[FunctionCall]", 1, "unknown"], msg: "Item field" },
+    ]);
+    assert.deepEqual(entries.map((entry) => Boolean(entry.control)), [true, true, true, true, true, true, false, false, true]);
+    const onRead = form.locate(["on_read"]);
+    assert.equal(onRead.el.classList.contains("fieldset--invalid"), true);
+    assert.equal(onRead.el.querySelector(".config-group-error").textContent, "Deep or Object");
+    const second = form.el.querySelectorAll(".config-item")[1];
+    assert.equal(second.querySelector(".config-group-error").textContent, "Item or Item field");
+    entries[3].control.focus();
+    entries[2].control.focus();
+    form.locate(["on_connect", 0]).focus();
+    form.locate(["on_connect"]).focus();
+    form.locate(["on_read"]).focus();
+    assert.equal(form.locate(["on_connect", "list[FunctionCall]"]), form.locate(["on_connect"]));
+    clearMarks(form.el);
+    assert.equal(form.el.querySelector(".fieldset--invalid, .field__error, [aria-invalid]"), null);
+  });
+
+  it("maps errors of keyed map entries", () => {
+    const form = buildForm(collectionOf("labnode-sensors"), documentsOf("labnode-sensors")[1]);
+    const entries = applyErrors(form, documentsOf("labnode-sensors")[1]._invalid.concat([{ type: "x", loc: ["config", "0"], msg: "Entry" }, { type: "x", loc: ["config", "9", "x"], msg: "Map" }]));
+    assert.equal(entries.length, 3);
+    assert.equal(form.el.querySelector(".config-item .config-group-error").textContent, "Entry");
+    assert.equal(form.locate(["config"]).el.querySelector(":scope > .config-group-error").textContent, "Map");
+  });
+
+  it("maps errors inside lists of scalars", () => {
+    const collection = fakeCollection([{ ...field("tags", "list"), items: field(null, "integer", { title: "Number" }) }]);
+    const form = buildForm(collection, { tags: [1, 2] });
+    applyErrors(form, [{ type: "x", loc: ["tags", 1], msg: "Bad" }]);
+    assert.equal(form.el.querySelectorAll(".config-item")[1].querySelector("input").getAttribute("aria-invalid"), "true");
+    assert.equal(form.locate(["tags", 1, "deeper"]), form.locate(["tags", 1]));
+  });
+});

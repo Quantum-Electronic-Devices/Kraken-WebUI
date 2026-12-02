@@ -405,7 +405,7 @@ describe("topology page", () => {
     { topic: "lab/humidity", value: 41.2, unit: "%" },
   ];
 
-  async function setup(routes = {}) {
+  async function setup(routes = {}, query = "") {
     const root = makeRoot();
     let live = LIVE;
     const timers = [];
@@ -424,6 +424,7 @@ describe("topology page", () => {
       setIntervalFn: (fn, ms) => (timers.push({ fn, ms }), 42),
       clearIntervalFn: (id) => cleared.push(id),
       redirect: () => redirects.push(true),
+      query,
     });
     return { root, controller, fetchFn, timers, cleared, redirects, setLive: (value) => (live = value) };
   }
@@ -455,6 +456,14 @@ describe("topology page", () => {
     assert.equal(nodeEl(root, "channel:lab/dmm").querySelector(".topo-node__value").textContent, "9.99987 V");
     assert.equal(root.querySelectorAll(".topo-edge--live").length, 2); // both publishers of the conflicting topic
     assert.equal(root.querySelector(".stat--accent .stat__value").textContent, "1 / 5");
+  });
+
+  it("preselects the node linked by ?collection=&id=", async () => {
+    const { root, controller } = await setup({}, "?collection=tinkerforge-sensors&id=s-tf");
+    assert.equal(controller.state.selected, TF);
+    assert.equal(nodeEl(root, TF).getAttribute("aria-pressed"), "true");
+    const other = await setup({}, "?collection=hosts&id=does-not-exist");
+    assert.equal(other.controller.state.selected, null);
   });
 
   it("dims nodes that do not match the search", async () => {

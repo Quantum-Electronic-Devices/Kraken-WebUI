@@ -1,0 +1,852 @@
+{
+ "documents": {
+  "hosts": {
+   "documents": [
+    {
+     "hostname": "192.168.1.50",
+     "port": 5025,
+     "pad": null,
+     "sad": null,
+     "driver": "generic_ethernet2",
+     "node_id": "a4777632-3de5-4682-a0a7-3f86d879c74d",
+     "reconnect_interval": 5.0,
+     "id": "6b1f2f0e-3c39-4c1e-9a49-0d6f4c2a7b11",
+     "date_created": "2026-03-11T09:14:00Z",
+     "date_modified": "2026-11-28T14:02:00Z",
+     "enabled": true,
+     "label": "DMM lab 101",
+     "description": "Keysight 34465A digital multimeter, connected via LAN (SCPI raw socket)"
+    },
+    {
+     "hostname": "192.168.1.60",
+     "port": 4223,
+     "pad": null,
+     "sad": null,
+     "driver": "tinkerforge2",
+     "node_id": "a4777632-3de5-4682-a0a7-3f86d879c74d",
+     "reconnect_interval": 3.0,
+     "id": "3c0a51e4-2f1d-4f6a-8d2b-5e9c7a1b3d22",
+     "date_created": "2026-03-11T09:14:00Z",
+     "date_modified": "2026-11-28T14:02:00Z",
+     "enabled": true,
+     "label": "Tinkerforge lab 101",
+     "description": "Master Brick with Ethernet Extension"
+    },
+    {
+     "hostname": "192.168.1.40",
+     "port": 1234,
+     "pad": 22,
+     "sad": null,
+     "driver": "prologix_gpib",
+     "node_id": "a4777632-3de5-4682-a0a7-3f86d879c74d",
+     "reconnect_interval": 3.0,
+     "id": "8d3e1a2b-4c5d-4e6f-9a0b-1c2d3e4f5a66",
+     "date_created": "2026-03-11T09:14:00Z",
+     "date_modified": "2026-11-28T14:02:00Z",
+     "enabled": true,
+     "label": "Prologix GPIB",
+     "description": "GPIB-Ethernet adapter, DMM bench"
+    },
+    {
+     "hostname": "10.0.0.5",
+     "port": 4223,
+     "pad": null,
+     "sad": null,
+     "driver": "labnode",
+     "node_id": "00000000-0000-0000-0000-000000000000",
+     "reconnect_interval": 3.0,
+     "id": "e2d7c4b1-9a3f-4d5e-8c6b-1f0a2e3d4c44",
+     "date_created": "2026-03-11T09:14:00Z",
+     "date_modified": "2026-11-28T14:02:00Z",
+     "enabled": false,
+     "label": "LabNode bus",
+     "description": "PID controllers, laser table"
+    }
+   ]
+  },
+  "generic-sensors": {
+   "documents": [
+    {
+     "id": "0d2f6f7e-8a5b-4b8e-b0c1-7f3e2d1c9a01",
+     "date_created": "2026-03-11T09:14:00Z",
+     "date_modified": "2026-11-28T14:02:00Z",
+     "enabled": true,
+     "label": "DMM lab 101 voltage",
+     "description": "DC voltage reference measurement",
+     "host": "6b1f2f0e-3c39-4c1e-9a49-0d6f4c2a7b11",
+     "driver": "generic_scpi2",
+     "interval": 1.0,
+     "on_connect": [
+      {
+       "function": "write",
+       "args": [
+        "*RST"
+       ],
+       "kwargs": {},
+       "timeout": 1.0
+      },
+      {
+       "function": "write",
+       "args": [
+        "CONF:VOLT:DC 10"
+       ],
+       "kwargs": {},
+       "timeout": 1.0
+      }
+     ],
+     "on_read": {
+      "function": "query_number",
+      "args": [
+       "READ?"
+      ],
+      "kwargs": {},
+      "timeout": 2.0
+     },
+     "on_after_read": [],
+     "on_disconnect": [],
+     "topic": "sensors/lab101/dmm/voltage",
+     "unit": "V"
+    }
+   ]
+  },
+  "tinkerforge-sensors": {
+   "documents": [
+    {
+     "id": "9f4e8b2a-6c1d-4e3f-a5b7-2d8c0e1f4a33",
+     "date_created": "2026-03-11T09:14:00Z",
+     "date_modified": "2026-11-28T14:02:00Z",
+     "enabled": true,
+     "label": "Humidity Bricklet 2.0 lab 101",
+     "description": "Air humidity and temperature next to the optical table",
+     "uid": 125633,
+     "config": {
+      "0": {
+       "interval": 1.0,
+       "trigger_only_on_change": false,
+       "description": "Relative humidity",
+       "topic": "sensors/lab101/humidity",
+       "unit": "%rH"
+      },
+      "1": {
+       "interval": 1.0,
+       "trigger_only_on_change": false,
+       "description": "Ambient temperature",
+       "topic": "sensors/lab101/temperature",
+       "unit": "°C"
+      }
+     },
+     "on_connect": [
+      {
+       "function": "set_moving_average_configuration",
+       "args": [
+        5,
+        5
+       ],
+       "kwargs": {},
+       "timeout": 1.0
+      }
+     ]
+    }
+   ]
+  },
+  "labnode-sensors": {
+   "documents": [
+    {
+     "id": "5a8c3e1f-7b2d-4c9a-9e0f-3b6d8a2c1e55",
+     "date_created": "2026-03-11T09:14:00Z",
+     "date_modified": "2026-11-28T14:02:00Z",
+     "enabled": true,
+     "label": "LabNode lab 101",
+     "description": "Temperature controller of the laser table",
+     "uid": 1,
+     "config": {
+      "0": {
+       "interval": 1000,
+       "description": "Board temperature",
+       "topic": "sensors/lab101/labnode/temperature",
+       "unit": "K",
+       "timeout": 1.0
+      },
+      "17": {
+       "interval": 1000,
+       "description": "PID output",
+       "topic": "sensors/lab101/labnode/output",
+       "unit": "",
+       "timeout": 1.0
+      }
+     },
+     "on_connect": []
+    },
+    {
+     "uid": 2,
+     "config": {
+      "0": {
+       "interval": -5,
+       "description": "Broken",
+       "topic": "sensors/lab102/labnode/temperature",
+       "unit": "K",
+       "timeout": 1.0
+      }
+     },
+     "on_connect": [],
+     "enabled": true,
+     "label": "LabNode lab 102",
+     "description": "Spare controller",
+     "date_created": "2026-03-11T09:14:00Z",
+     "date_modified": "2026-11-28T14:02:00Z",
+     "id": "7b9d4f2a-1c3e-4a5b-8d6f-0e2a4c6e8a77",
+     "_invalid": [
+      {
+       "type": "greater_than_equal",
+       "loc": [
+        "config",
+        "0",
+        "interval"
+       ],
+       "msg": "Input should be greater than or equal to 0",
+       "input": -5,
+       "ctx": {
+        "ge": 0
+       }
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "errors": {
+  "tinkerforge-sensors": {
+   "error": "The document is invalid.",
+   "details": [
+    {
+     "type": "greater_than_equal",
+     "loc": [
+      "config",
+      "1",
+      "interval"
+     ],
+     "msg": "Input should be greater than or equal to 0",
+     "input": -1,
+     "ctx": {
+      "ge": 0.0
+     }
+    },
+    {
+     "type": "greater_than_equal",
+     "loc": [
+      "on_connect",
+      "list[FunctionCall]",
+      0,
+      "timeout"
+     ],
+     "msg": "Input should be greater than or equal to 0",
+     "input": -2,
+     "ctx": {
+      "ge": 0.0
+     }
+    },
+    {
+     "type": "none_required",
+     "loc": [
+      "on_connect",
+      "list[none]",
+      0
+     ],
+     "msg": "Input should be None",
+     "input": {
+      "function": "f",
+      "args": [],
+      "kwargs": {},
+      "timeout": -2
+     }
+    }
+   ]
+  },
+  "hosts": {
+   "error": "The document is invalid.",
+   "details": [
+    {
+     "type": "int_from_float",
+     "loc": [
+      "hostname",
+      "int"
+     ],
+     "msg": "Input should be a valid integer, got a number with a fractional part",
+     "input": 1.5
+    },
+    {
+     "type": "string_type",
+     "loc": [
+      "hostname",
+      "str"
+     ],
+     "msg": "Input should be a valid string",
+     "input": 1.5
+    },
+    {
+     "type": "greater_than_equal",
+     "loc": [
+      "port"
+     ],
+     "msg": "Input should be greater than or equal to 1",
+     "input": 0,
+     "ctx": {
+      "ge": 1
+     }
+    },
+    {
+     "type": "value_error",
+     "loc": [
+      "sad"
+     ],
+     "msg": "Value error, Invalid secondary address. Address must either be 0 or in the range (0x60, 0x7E)",
+     "input": 5,
+     "ctx": {
+      "error": "Invalid secondary address. Address must either be 0 or in the range (0x60, 0x7E)"
+     }
+    }
+   ]
+  },
+  "generic-sensors": {
+   "error": "The document is invalid.",
+   "details": [
+    {
+     "type": "list_type",
+     "loc": [
+      "on_read",
+      "args"
+     ],
+     "msg": "Input should be a valid list",
+     "input": "nope"
+    },
+    {
+     "type": "string_type",
+     "loc": [
+      "on_after_read",
+      "list[FunctionCall]",
+      0,
+      "function"
+     ],
+     "msg": "Input should be a valid string",
+     "input": 1
+    },
+    {
+     "type": "none_required",
+     "loc": [
+      "on_after_read",
+      "list[none]",
+      0
+     ],
+     "msg": "Input should be None",
+     "input": {
+      "function": 1,
+      "timeout": 1
+     }
+    }
+   ]
+  }
+ },
+ "duplicate": {
+  "error": "A document with the same uid already exists.",
+  "details": {
+   "fields": [
+    "uid"
+   ]
+  }
+ },
+ "graph": {
+  "nodes": [
+   {
+    "id": "kraken:any",
+    "kind": "kraken",
+    "label": "Any node (unassigned)",
+    "enabled": true,
+    "invalid": false,
+    "flags": [],
+    "data": {
+     "node_id": null,
+     "virtual": true
+    },
+    "ref": null
+   },
+   {
+    "id": "kraken:a4777632-3de5-4682-a0a7-3f86d879c74d",
+    "kind": "kraken",
+    "label": "Kraken a4777632-3de5-4682-a0a7-3f86d879c74d",
+    "enabled": true,
+    "invalid": false,
+    "flags": [],
+    "data": {
+     "node_id": "a4777632-3de5-4682-a0a7-3f86d879c74d",
+     "virtual": false
+    },
+    "ref": null
+   },
+   {
+    "id": "host:6b1f2f0e-3c39-4c1e-9a49-0d6f4c2a7b11",
+    "kind": "host",
+    "label": "DMM lab 101",
+    "enabled": true,
+    "invalid": false,
+    "flags": [],
+    "data": {
+     "hostname": "192.168.1.50",
+     "port": 5025,
+     "pad": null,
+     "sad": null,
+     "driver": "generic_ethernet2",
+     "node_id": "a4777632-3de5-4682-a0a7-3f86d879c74d",
+     "description": "Keysight 34465A digital multimeter, connected via LAN (SCPI raw socket)",
+     "reconnect_interval": 5.0,
+     "self_enabled": true
+    },
+    "ref": {
+     "collection": "hosts",
+     "id": "6b1f2f0e-3c39-4c1e-9a49-0d6f4c2a7b11"
+    }
+   },
+   {
+    "id": "host:e2d7c4b1-9a3f-4d5e-8c6b-1f0a2e3d4c44",
+    "kind": "host",
+    "label": "LabNode bus",
+    "enabled": false,
+    "invalid": false,
+    "flags": [
+     "disabled"
+    ],
+    "data": {
+     "hostname": "10.0.0.5",
+     "port": 4223,
+     "pad": null,
+     "sad": null,
+     "driver": "labnode",
+     "node_id": "00000000-0000-0000-0000-000000000000",
+     "description": "PID controllers, laser table",
+     "reconnect_interval": 3.0,
+     "self_enabled": false
+    },
+    "ref": {
+     "collection": "hosts",
+     "id": "e2d7c4b1-9a3f-4d5e-8c6b-1f0a2e3d4c44"
+    }
+   },
+   {
+    "id": "host:8d3e1a2b-4c5d-4e6f-9a0b-1c2d3e4f5a66",
+    "kind": "host",
+    "label": "Prologix GPIB",
+    "enabled": true,
+    "invalid": false,
+    "flags": [],
+    "data": {
+     "hostname": "192.168.1.40",
+     "port": 1234,
+     "pad": 22,
+     "sad": null,
+     "driver": "prologix_gpib",
+     "node_id": "a4777632-3de5-4682-a0a7-3f86d879c74d",
+     "description": "GPIB-Ethernet adapter, DMM bench",
+     "reconnect_interval": 3.0,
+     "self_enabled": true
+    },
+    "ref": {
+     "collection": "hosts",
+     "id": "8d3e1a2b-4c5d-4e6f-9a0b-1c2d3e4f5a66"
+    }
+   },
+   {
+    "id": "host:3c0a51e4-2f1d-4f6a-8d2b-5e9c7a1b3d22",
+    "kind": "host",
+    "label": "Tinkerforge lab 101",
+    "enabled": true,
+    "invalid": false,
+    "flags": [],
+    "data": {
+     "hostname": "192.168.1.60",
+     "port": 4223,
+     "pad": null,
+     "sad": null,
+     "driver": "tinkerforge2",
+     "node_id": "a4777632-3de5-4682-a0a7-3f86d879c74d",
+     "description": "Master Brick with Ethernet Extension",
+     "reconnect_interval": 3.0,
+     "self_enabled": true
+    },
+    "ref": {
+     "collection": "hosts",
+     "id": "3c0a51e4-2f1d-4f6a-8d2b-5e9c7a1b3d22"
+    }
+   },
+   {
+    "id": "discovery:labnode",
+    "kind": "discovery",
+    "label": "LabNode devices — matched by UID at runtime",
+    "enabled": false,
+    "invalid": false,
+    "flags": [],
+    "data": {
+     "driver": "labnode",
+     "collection": "labnode-sensors",
+     "hosts": 1
+    },
+    "ref": null
+   },
+   {
+    "id": "discovery:tinkerforge",
+    "kind": "discovery",
+    "label": "Tinkerforge devices — matched by UID at runtime",
+    "enabled": false,
+    "invalid": false,
+    "flags": [
+     "no_hosts"
+    ],
+    "data": {
+     "driver": "tinkerforge",
+     "collection": "tinkerforge-sensors",
+     "hosts": 0
+    },
+    "ref": null
+   },
+   {
+    "id": "sensor:generic:0d2f6f7e-8a5b-4b8e-b0c1-7f3e2d1c9a01",
+    "kind": "sensor",
+    "label": "DMM lab 101 voltage",
+    "enabled": true,
+    "invalid": false,
+    "flags": [],
+    "data": {
+     "subkind": "generic",
+     "self_enabled": true,
+     "description": "DC voltage reference measurement",
+     "driver": "generic_scpi2",
+     "host": "6b1f2f0e-3c39-4c1e-9a49-0d6f4c2a7b11",
+     "interval": 1.0,
+     "topic": "sensors/lab101/dmm/voltage",
+     "unit": "V"
+    },
+    "ref": {
+     "collection": "generic-sensors",
+     "id": "0d2f6f7e-8a5b-4b8e-b0c1-7f3e2d1c9a01"
+    }
+   },
+   {
+    "id": "sensor:tinkerforge:9f4e8b2a-6c1d-4e3f-a5b7-2d8c0e1f4a33",
+    "kind": "sensor",
+    "label": "Humidity Bricklet 2.0 lab 101",
+    "enabled": false,
+    "invalid": false,
+    "flags": [],
+    "data": {
+     "subkind": "tinkerforge",
+     "self_enabled": true,
+     "description": "Air humidity and temperature next to the optical table",
+     "uid": 125633,
+     "channels": 2
+    },
+    "ref": {
+     "collection": "tinkerforge-sensors",
+     "id": "9f4e8b2a-6c1d-4e3f-a5b7-2d8c0e1f4a33"
+    }
+   },
+   {
+    "id": "sensor:labnode:5a8c3e1f-7b2d-4c9a-9e0f-3b6d8a2c1e55",
+    "kind": "sensor",
+    "label": "LabNode lab 101",
+    "enabled": false,
+    "invalid": false,
+    "flags": [],
+    "data": {
+     "subkind": "labnode",
+     "self_enabled": true,
+     "description": "Temperature controller of the laser table",
+     "uid": 1,
+     "channels": 2
+    },
+    "ref": {
+     "collection": "labnode-sensors",
+     "id": "5a8c3e1f-7b2d-4c9a-9e0f-3b6d8a2c1e55"
+    }
+   },
+   {
+    "id": "sensor:labnode:7b9d4f2a-1c3e-4a5b-8d6f-0e2a4c6e8a77",
+    "kind": "sensor",
+    "label": "LabNode lab 102",
+    "enabled": false,
+    "invalid": true,
+    "flags": [
+     "invalid"
+    ],
+    "data": {
+     "subkind": "labnode",
+     "self_enabled": true,
+     "description": "Spare controller",
+     "uid": 2,
+     "channels": 1
+    },
+    "ref": {
+     "collection": "labnode-sensors",
+     "id": "7b9d4f2a-1c3e-4a5b-8d6f-0e2a4c6e8a77"
+    }
+   },
+   {
+    "id": "channel:sensors/lab101/dmm/voltage",
+    "kind": "channel",
+    "label": "sensors/lab101/dmm/voltage",
+    "enabled": true,
+    "invalid": false,
+    "flags": [],
+    "data": {
+     "topic": "sensors/lab101/dmm/voltage",
+     "unit": "V",
+     "sid": null,
+     "interval": 1.0,
+     "sensor": "0d2f6f7e-8a5b-4b8e-b0c1-7f3e2d1c9a01",
+     "description": "DC voltage reference measurement",
+     "publishers": [
+      {
+       "sensor": "0d2f6f7e-8a5b-4b8e-b0c1-7f3e2d1c9a01",
+       "node": "sensor:generic:0d2f6f7e-8a5b-4b8e-b0c1-7f3e2d1c9a01",
+       "sid": null,
+       "interval": 1.0,
+       "unit": "V"
+      }
+     ]
+    },
+    "ref": null
+   },
+   {
+    "id": "channel:sensors/lab101/humidity",
+    "kind": "channel",
+    "label": "sensors/lab101/humidity",
+    "enabled": false,
+    "invalid": false,
+    "flags": [],
+    "data": {
+     "topic": "sensors/lab101/humidity",
+     "unit": "%rH",
+     "sid": "0",
+     "interval": 1.0,
+     "sensor": "9f4e8b2a-6c1d-4e3f-a5b7-2d8c0e1f4a33",
+     "description": "Relative humidity",
+     "publishers": [
+      {
+       "sensor": "9f4e8b2a-6c1d-4e3f-a5b7-2d8c0e1f4a33",
+       "node": "sensor:tinkerforge:9f4e8b2a-6c1d-4e3f-a5b7-2d8c0e1f4a33",
+       "sid": "0",
+       "interval": 1.0,
+       "unit": "%rH"
+      }
+     ]
+    },
+    "ref": null
+   },
+   {
+    "id": "channel:sensors/lab101/labnode/output",
+    "kind": "channel",
+    "label": "sensors/lab101/labnode/output",
+    "enabled": false,
+    "invalid": false,
+    "flags": [],
+    "data": {
+     "topic": "sensors/lab101/labnode/output",
+     "unit": "",
+     "sid": "17",
+     "interval": 1000,
+     "sensor": "5a8c3e1f-7b2d-4c9a-9e0f-3b6d8a2c1e55",
+     "description": "PID output",
+     "publishers": [
+      {
+       "sensor": "5a8c3e1f-7b2d-4c9a-9e0f-3b6d8a2c1e55",
+       "node": "sensor:labnode:5a8c3e1f-7b2d-4c9a-9e0f-3b6d8a2c1e55",
+       "sid": "17",
+       "interval": 1000,
+       "unit": ""
+      }
+     ]
+    },
+    "ref": null
+   },
+   {
+    "id": "channel:sensors/lab101/labnode/temperature",
+    "kind": "channel",
+    "label": "sensors/lab101/labnode/temperature",
+    "enabled": false,
+    "invalid": false,
+    "flags": [],
+    "data": {
+     "topic": "sensors/lab101/labnode/temperature",
+     "unit": "K",
+     "sid": "0",
+     "interval": 1000,
+     "sensor": "5a8c3e1f-7b2d-4c9a-9e0f-3b6d8a2c1e55",
+     "description": "Board temperature",
+     "publishers": [
+      {
+       "sensor": "5a8c3e1f-7b2d-4c9a-9e0f-3b6d8a2c1e55",
+       "node": "sensor:labnode:5a8c3e1f-7b2d-4c9a-9e0f-3b6d8a2c1e55",
+       "sid": "0",
+       "interval": 1000,
+       "unit": "K"
+      }
+     ]
+    },
+    "ref": null
+   },
+   {
+    "id": "channel:sensors/lab101/temperature",
+    "kind": "channel",
+    "label": "sensors/lab101/temperature",
+    "enabled": false,
+    "invalid": false,
+    "flags": [],
+    "data": {
+     "topic": "sensors/lab101/temperature",
+     "unit": "°C",
+     "sid": "1",
+     "interval": 1.0,
+     "sensor": "9f4e8b2a-6c1d-4e3f-a5b7-2d8c0e1f4a33",
+     "description": "Ambient temperature",
+     "publishers": [
+      {
+       "sensor": "9f4e8b2a-6c1d-4e3f-a5b7-2d8c0e1f4a33",
+       "node": "sensor:tinkerforge:9f4e8b2a-6c1d-4e3f-a5b7-2d8c0e1f4a33",
+       "sid": "1",
+       "interval": 1.0,
+       "unit": "°C"
+      }
+     ]
+    },
+    "ref": null
+   },
+   {
+    "id": "channel:sensors/lab102/labnode/temperature",
+    "kind": "channel",
+    "label": "sensors/lab102/labnode/temperature",
+    "enabled": false,
+    "invalid": false,
+    "flags": [],
+    "data": {
+     "topic": "sensors/lab102/labnode/temperature",
+     "unit": "K",
+     "sid": "0",
+     "interval": -5,
+     "sensor": "7b9d4f2a-1c3e-4a5b-8d6f-0e2a4c6e8a77",
+     "description": "Broken",
+     "publishers": [
+      {
+       "sensor": "7b9d4f2a-1c3e-4a5b-8d6f-0e2a4c6e8a77",
+       "node": "sensor:labnode:7b9d4f2a-1c3e-4a5b-8d6f-0e2a4c6e8a77",
+       "sid": "0",
+       "interval": -5,
+       "unit": "K"
+      }
+     ]
+    },
+    "ref": null
+   }
+  ],
+  "edges": [
+   {
+    "id": "connects:host:6b1f2f0e-3c39-4c1e-9a49-0d6f4c2a7b11->sensor:generic:0d2f6f7e-8a5b-4b8e-b0c1-7f3e2d1c9a01",
+    "source": "host:6b1f2f0e-3c39-4c1e-9a49-0d6f4c2a7b11",
+    "target": "sensor:generic:0d2f6f7e-8a5b-4b8e-b0c1-7f3e2d1c9a01",
+    "kind": "connects"
+   },
+   {
+    "id": "contains:discovery:labnode->sensor:labnode:5a8c3e1f-7b2d-4c9a-9e0f-3b6d8a2c1e55",
+    "source": "discovery:labnode",
+    "target": "sensor:labnode:5a8c3e1f-7b2d-4c9a-9e0f-3b6d8a2c1e55",
+    "kind": "contains"
+   },
+   {
+    "id": "contains:discovery:labnode->sensor:labnode:7b9d4f2a-1c3e-4a5b-8d6f-0e2a4c6e8a77",
+    "source": "discovery:labnode",
+    "target": "sensor:labnode:7b9d4f2a-1c3e-4a5b-8d6f-0e2a4c6e8a77",
+    "kind": "contains"
+   },
+   {
+    "id": "contains:discovery:tinkerforge->sensor:tinkerforge:9f4e8b2a-6c1d-4e3f-a5b7-2d8c0e1f4a33",
+    "source": "discovery:tinkerforge",
+    "target": "sensor:tinkerforge:9f4e8b2a-6c1d-4e3f-a5b7-2d8c0e1f4a33",
+    "kind": "contains"
+   },
+   {
+    "id": "may_discover:host:e2d7c4b1-9a3f-4d5e-8c6b-1f0a2e3d4c44->discovery:labnode",
+    "source": "host:e2d7c4b1-9a3f-4d5e-8c6b-1f0a2e3d4c44",
+    "target": "discovery:labnode",
+    "kind": "may_discover"
+   },
+   {
+    "id": "publishes:sensor:generic:0d2f6f7e-8a5b-4b8e-b0c1-7f3e2d1c9a01->channel:sensors/lab101/dmm/voltage",
+    "source": "sensor:generic:0d2f6f7e-8a5b-4b8e-b0c1-7f3e2d1c9a01",
+    "target": "channel:sensors/lab101/dmm/voltage",
+    "kind": "publishes"
+   },
+   {
+    "id": "publishes:sensor:labnode:5a8c3e1f-7b2d-4c9a-9e0f-3b6d8a2c1e55->channel:sensors/lab101/labnode/output",
+    "source": "sensor:labnode:5a8c3e1f-7b2d-4c9a-9e0f-3b6d8a2c1e55",
+    "target": "channel:sensors/lab101/labnode/output",
+    "kind": "publishes"
+   },
+   {
+    "id": "publishes:sensor:labnode:5a8c3e1f-7b2d-4c9a-9e0f-3b6d8a2c1e55->channel:sensors/lab101/labnode/temperature",
+    "source": "sensor:labnode:5a8c3e1f-7b2d-4c9a-9e0f-3b6d8a2c1e55",
+    "target": "channel:sensors/lab101/labnode/temperature",
+    "kind": "publishes"
+   },
+   {
+    "id": "publishes:sensor:labnode:7b9d4f2a-1c3e-4a5b-8d6f-0e2a4c6e8a77->channel:sensors/lab102/labnode/temperature",
+    "source": "sensor:labnode:7b9d4f2a-1c3e-4a5b-8d6f-0e2a4c6e8a77",
+    "target": "channel:sensors/lab102/labnode/temperature",
+    "kind": "publishes"
+   },
+   {
+    "id": "publishes:sensor:tinkerforge:9f4e8b2a-6c1d-4e3f-a5b7-2d8c0e1f4a33->channel:sensors/lab101/humidity",
+    "source": "sensor:tinkerforge:9f4e8b2a-6c1d-4e3f-a5b7-2d8c0e1f4a33",
+    "target": "channel:sensors/lab101/humidity",
+    "kind": "publishes"
+   },
+   {
+    "id": "publishes:sensor:tinkerforge:9f4e8b2a-6c1d-4e3f-a5b7-2d8c0e1f4a33->channel:sensors/lab101/temperature",
+    "source": "sensor:tinkerforge:9f4e8b2a-6c1d-4e3f-a5b7-2d8c0e1f4a33",
+    "target": "channel:sensors/lab101/temperature",
+    "kind": "publishes"
+   },
+   {
+    "id": "serves:kraken:a4777632-3de5-4682-a0a7-3f86d879c74d->host:3c0a51e4-2f1d-4f6a-8d2b-5e9c7a1b3d22",
+    "source": "kraken:a4777632-3de5-4682-a0a7-3f86d879c74d",
+    "target": "host:3c0a51e4-2f1d-4f6a-8d2b-5e9c7a1b3d22",
+    "kind": "serves"
+   },
+   {
+    "id": "serves:kraken:a4777632-3de5-4682-a0a7-3f86d879c74d->host:6b1f2f0e-3c39-4c1e-9a49-0d6f4c2a7b11",
+    "source": "kraken:a4777632-3de5-4682-a0a7-3f86d879c74d",
+    "target": "host:6b1f2f0e-3c39-4c1e-9a49-0d6f4c2a7b11",
+    "kind": "serves"
+   },
+   {
+    "id": "serves:kraken:a4777632-3de5-4682-a0a7-3f86d879c74d->host:8d3e1a2b-4c5d-4e6f-9a0b-1c2d3e4f5a66",
+    "source": "kraken:a4777632-3de5-4682-a0a7-3f86d879c74d",
+    "target": "host:8d3e1a2b-4c5d-4e6f-9a0b-1c2d3e4f5a66",
+    "kind": "serves"
+   },
+   {
+    "id": "serves:kraken:any->host:e2d7c4b1-9a3f-4d5e-8c6b-1f0a2e3d4c44",
+    "source": "kraken:any",
+    "target": "host:e2d7c4b1-9a3f-4d5e-8c6b-1f0a2e3d4c44",
+    "kind": "serves"
+   }
+  ],
+  "stats": {
+   "kraken_nodes": 1,
+   "hosts": 4,
+   "sensors": 4,
+   "channels": 6,
+   "disabled": 11,
+   "invalid": 1,
+   "orphans": 0,
+   "conflicts": 0,
+   "nodes": 18,
+   "edges": 15
+  }
+ }
+}

@@ -1,0 +1,578 @@
+/**
+ * Generate an editable form from a form descriptor tree (see configdb/schema_ui.py).
+ *
+ * Every descriptor becomes a *control*:
+ *
+ *     {
+ *       el,                    // the element to insert
+ *       read(errors, path),    // the current value; client-side problems are pushed to `errors` as {path, message, control}
+ *       locate(loc),           // the control matching a (pydantic) error location below this control
+ *       invalid(message),      // mark the control as invalid
+ *       focus(),
+ *     }
+ *
+ * `read()` returns `undefined` for an empty optional field that does not accept null: the key is left out and the
+ * server applies the default. Client-side checks are cheap only: required values (an empty string is a valid string),
+ * number, UUID, date and JSON syntax.
+ * Nothing in here knows individual fields, apart from the hints of the presentation map (present.js).
+ */
+
+import { h, warningIcon } from "../lib/dom.js";
+import { SCALAR_WIDGETS, editableFields, initialValue, isComposite } from "./descriptors.js";
+import { hintParts } from "./hints.js";
+import { UNASSIGNED_WARNING, isUnassigned, nodeDisplay } from "./nodes.js";
+import { FIRST_FIELDS, MONO_FIELDS, MULTILINE_FIELDS, WIDE_FIELDS, fieldTitle, listLabels, liveHint, mapLabels } from "./present.js";
+
+const UUID_PATTERN = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
+const OTHER = "__other__";
+const MONO_WIDGETS = new Set(["uuid", "datetime", "int-or-string", "integer", "number"]);
+const FOCUSABLE = "input, select, textarea";
+let lastId = 0;
+
+function nextId() {
+  lastId += 1;
+  return `cfg-${lastId}`;
+}
+
+/** The value of an empty input: null if allowed, left out if optional, otherwise an error. */
+function emptyResult(desc) {
+  if (desc.nullable) {
+    return [desc.has_default && desc.default === "" ? "" : null, null];
+  }
+  if (!desc.required) {
+    return [undefined, null];
+  }
+  return ["", "This field is required"];
+}
+
+/** Show an error message below an input and mark it invalid. */
+function markInput(input, container, message) {
+  input.setAttribute("aria-invalid", "true");
+  container.append(h("span", { class: "field__error" }, message));
+}
+
+/** Mark a group (fieldset, list item, map entry) as invalid, with a message below `anchor`. */
+function markGroup(el, anchor, message) {
+  el.classList.add("fieldset--invalid");
+  anchor.after(h("p", { class: "field__error config-group-error" }, message));
+}
+
+function inputText(value) {
+  return value === null || value === undefined ? "" : String(value);
+}
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// ---- Scalar widgets: each returns {input, read() -> [value, error or null]} and optionally wrapper, extra, target() ----
+
+const PARSERS = {
+  integer: (text) => (/^[-+]?\d+$/.test(text) ? [Number(text), null] : [text, "Not an integer"]),
+  number: (text) => (Number.isFinite(Number(text)) ? [Number(text), null] : [text, "Not a number"]),
+  "int-or-string": (text) => (/^-?\d+$/.test(text) ? [Number(text), null] : [text, null]),
+  uuid: (text) => (UUID_PATTERN.test(text) ? [text, null] : [text, "Not a valid UUID"]),
+  datetime: (text) => (Number.isNaN(Date.parse(text)) ? [text, "Not a valid ISO 8601 date-time"] : [text, null]),
+  text: (text, raw) => [raw, null],
+};
+
+function textInput(desc, value, opts) {
+  const multiline = opts.topLevel && MULTILINE_FIELDS.has(desc.name);
+  const mono = MONO_FIELDS.has(desc.name) || MONO_WIDGETS.has(desc.widget);
+  const attrs = { id: opts.id, class: ["input", mono && "input--mono"], name: opts.path };
+  const input = multiline ? h("textarea", { ...attrs, rows: 2 }) : h("input", { ...attrs, type: "text" });
+  input.value = inputText(value);
+  const inputModes = { integer: "numeric", number: "decimal" };
+  if (inputModes[desc.widget]) {
+    input.setAttribute("inputmode", inputModes[desc.widget]);
+  }
+  if (desc.nullable && desc.widget !== "text") {
+    input.setAttribute("placeholder", "none");
+  } else if (desc.widget === "datetime") {
+    input.setAttribute("placeholder", "2026-01-31T12:00:00Z");
+  }
+  const read = () => {
+    if (input.value.trim() !== "") {
+      return PARSERS[desc.widget](input.value.trim(), input.value);
+    }
+    // An empty string is a valid value of a required string
+    return desc.widget === "text" && desc.required && !desc.nullable ? [input.value, null] : emptyResult(desc);
+  };
+  return { input, read };
+}
+
+/** A <select>. `entries` are [option value, label, value]; the option value "" is the empty choice. */
+function selectInput(desc, value, opts, entries) {
+  const select = h("select", { id: opts.id, class: "input", name: opts.path });
+  const empty = value === null || value === undefined || value === "";
+  const all = empty || entries.some((entry) => same(entry[2], value)) ? entries : [...entries, ["unknown", `${JSON.stringify(value)} (unknown)`, value]];
+  for (const [optionValue, label] of all) {
+    select.append(h("option", { value: optionValue }, label));
+  }
+  const selected = all.find((entry) => same(entry[2], value)) ?? all[0];
+  select.value = selected[0];
+  const read = () => {
+    const entry = all.find((item) => item[0] === select.value);
+    return entry[0] === "" ? emptyResult(desc) : [entry[2], null];
+  };
+  return { input: select, read };
+}
+
+function choiceInput(desc, value, opts) {
+  const entries = desc.choices.map((choice, index) => [String(index), String(choice), choice]);
+  if (desc.nullable || !desc.required) {
+    entries.unshift(["", "—", null]);
+  }
+  return selectInput(desc, value, opts, entries);
+}
+
+function referenceInput(desc, value, opts, ctx) {
+  const documents = ctx.references[desc.reference] ?? [];
+  const entries = [["", desc.nullable ? "— none —" : "Select …", null]];
+  for (const doc of documents) {
+    entries.push([doc.id, doc.label || doc.id, doc.id]);
+  }
+  return selectInput(desc, value, opts, entries);
+}
+
+/** The Kraken node of a host: "Any node", one of the known nodes, or "Other…" with a free UUID. */
+function nodeInput(desc, value, opts, ctx) {
+  const select = h("select", { id: opts.id, class: "input", name: opts.path });
+  const ids = [...new Set(ctx.nodeIds)].filter((id) => !isUnassigned(id));
+  select.append(h("option", { value: "" }, "Any node"));
+  for (const id of ids) {
+    const display = nodeDisplay(id);
+    select.append(h("option", { value: id, title: display.title }, `${display.text} · ${id}`));
+  }
+  select.append(h("option", { value: OTHER }, "Other…"));
+  const other = h("input", { type: "text", class: "input input--mono", placeholder: "UUID of the Kraken node", aria: { label: `${fieldTitle(desc)} UUID` } });
+  const warning = warningIcon(UNASSIGNED_WARNING);
+  const assigned = !isUnassigned(value);
+  const listed = ids.includes(value);
+  select.value = !assigned ? "" : listed ? value : OTHER;
+  other.value = assigned && !listed ? value : "";
+  const sync = () => {
+    other.hidden = select.value !== OTHER;
+    warning.hidden = select.value !== "";
+  };
+  select.addEventListener("change", sync);
+  sync();
+  const read = () => {
+    if (select.value === "") {
+      return [desc.has_default ? desc.default : null, null];
+    }
+    if (select.value !== OTHER) {
+      return [select.value, null];
+    }
+    return PARSERS.uuid(other.value.trim());
+  };
+  const target = () => (select.value === OTHER ? other : select);
+  return { input: select, wrapper: h("span", { class: "config-node" }, warning, select), extra: other, read, target };
+}
+
+function jsonInput(desc, value, opts) {
+  const multiline = opts.topLevel;
+  const attrs = { id: opts.id, class: "input input--mono", name: opts.path, spellcheck: "false" };
+  const input = multiline ? h("textarea", { ...attrs, rows: 4 }) : h("input", { ...attrs, type: "text" });
+  input.value = value === undefined ? "" : JSON.stringify(value, null, multiline ? 2 : undefined);
+  const read = () => {
+    if (input.value.trim() === "") {
+      return emptyResult(desc);
+    }
+    try {
+      return [JSON.parse(input.value), null];
+    } catch (error) {
+      return [input.value, `Invalid JSON: ${error.message}`];
+    }
+  };
+  return { input, read };
+}
+
+function checkboxControl(desc, value, opts) {
+  const input = h("input", { type: "checkbox", id: opts.id, name: opts.path });
+  input.checked = Boolean(value);
+  const el = h("div", { class: "config-field config-field--checkbox" }, h("label", { class: "checkbox", for: opts.id }, input, fieldTitle(desc)));
+  const control = {
+    el,
+    read: () => input.checked,
+    locate: () => control,
+    invalid: (message) => markInput(input, el, message),
+    focus: () => input.focus(),
+  };
+  return control;
+}
+
+function scalarWidget(desc, value, opts, ctx) {
+  if (desc.hint === "kraken-node-id") {
+    return nodeInput(desc, value, opts, ctx);
+  }
+  if (desc.widget === "select") {
+    return choiceInput(desc, value, opts);
+  }
+  if (desc.widget === "reference") {
+    return referenceInput(desc, value, opts, ctx);
+  }
+  if (desc.widget === "json") {
+    return jsonInput(desc, value, opts);
+  }
+  return textInput(desc, value, opts);
+}
+
+/** A single value: a label with title and hint, the input, the description and (later) an error message. */
+function scalarControl(desc, value, opts, ctx) {
+  if (desc.widget === "checkbox") {
+    return checkboxControl(desc, value, opts);
+  }
+  const widget = scalarWidget(desc, value, opts, ctx);
+  const parts = hintParts(desc, { compact: !opts.topLevel, unique: opts.topLevel && ctx.unique.has(desc.name) });
+  const hint = h("span", { class: "field__hint" });
+  const live = liveHint(ctx.slug, desc);
+  const updateHint = () => {
+    const items = parts.map((part) => [part]);
+    const extra = live ? live(widget.input.value) : [];
+    if (extra.length) {
+      items.push(extra);
+    }
+    hint.replaceChildren(...items.flatMap((item, index) => (index ? [" · ", ...item] : item)));
+  };
+  updateHint();
+  if (live) {
+    widget.input.addEventListener("input", updateHint);
+  }
+  const wide = WIDE_FIELDS.has(desc.name) || (opts.topLevel && desc.widget === "json");
+  const wideClass = wide && (opts.topLevel ? "form-grid__wide" : "config-span-2");
+  const label = h("label", { class: "config-field__label", for: opts.id }, h("span", { class: "config-field__title" }, fieldTitle(desc)), " ", hint);
+  const description = desc.description ? h("span", { class: "field__hint" }, desc.description) : null;
+  const el = h("div", { class: ["field", "config-field", wideClass] }, label, widget.wrapper ?? widget.input, widget.extra, description);
+  const target = widget.target ?? (() => widget.input);
+  const control = {
+    el,
+    read: (errors, path) => {
+      const [result, message] = widget.read();
+      if (message) {
+        errors.push({ path, message, control });
+      }
+      return result;
+    },
+    locate: () => control,
+    invalid: (message) => markInput(target(), el, message),
+    focus: () => target().focus(),
+  };
+  return control;
+}
+
+// ---- Composite widgets ----
+
+function legend(title, sub) {
+  return h("legend", {}, title, sub ? h("span", { class: "config-legend__sub" }, sub) : null);
+}
+
+/** A nullable fieldset, list or map gets a "set" checkbox in its legend. Returns isSet() (always true otherwise). */
+function nullToggle(desc, value, head, body) {
+  if (!desc.nullable) {
+    return () => true;
+  }
+  const input = h("input", { type: "checkbox", aria: { label: `Set ${fieldTitle(desc)}` } });
+  input.checked = value !== null && value !== undefined;
+  const sync = () => {
+    body.hidden = !input.checked;
+  };
+  input.addEventListener("change", sync);
+  sync();
+  head.append(h("label", { class: "checkbox config-legend__toggle" }, input, "set"));
+  return () => input.checked;
+}
+
+/**
+ * The fields of an object descriptor, appended to `grid`. Returns {read, locate}; errors that do not match a field are
+ * located at `owner`.
+ */
+function objectFields(desc, value, grid, ctx, owner) {
+  const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  const children = new Map();
+  // Required values first, checkboxes last, otherwise in the order of the schema
+  const rank = (field) => (field.widget === "checkbox" ? 2 : field.required && !field.nullable ? 0 : 1);
+  for (const field of editableFields(desc).sort((a, b) => rank(a) - rank(b))) {
+    const control = buildControl(field, Object.hasOwn(source, field.name) ? source[field.name] : initialValue(field), ctx);
+    children.set(field.name, control);
+    grid.append(control.el);
+  }
+  const object = {
+    read(errors, path) {
+      const out = {};
+      for (const [name, control] of children) {
+        const result = control.read(errors, [...path, name]);
+        if (result !== undefined) {
+          out[name] = result;
+        }
+      }
+      return out;
+    },
+    locate(loc) {
+      const [head, ...rest] = loc;
+      if (children.has(head)) {
+        return children.get(head).locate(rest);
+      }
+      // The members of a union are tagged in the location, e.g. ["hostname", "int"]: skip the tag.
+      return rest.length ? object.locate(rest) : owner;
+    },
+  };
+  return object;
+}
+
+function fieldsetControl(desc, value, ctx) {
+  const grid = h("div", { class: "form-grid" });
+  const head = legend(fieldTitle(desc), desc.description);
+  const el = h("fieldset", { class: "fieldset config-group form-grid__wide" }, head, grid);
+  const control = {
+    el,
+    read: (errors, path) => (isSet() ? object.read(errors, path) : null),
+    locate: (loc) => object.locate(loc),
+    invalid: (message) => markGroup(el, head, message),
+    focus: () => el.querySelector(FOCUSABLE).focus(),
+  };
+  const object = objectFields(desc, value, grid, ctx, control);
+  const isSet = nullToggle(desc, value, head, grid);
+  return control;
+}
+
+function toolButton(label, title, onClick) {
+  return h("button", { type: "button", class: "button button--small config-tool", title, aria: { label: title }, on: { click: onClick } }, label);
+}
+
+/** The first unused integer key ("0", "1", ...) of a keyed map. */
+function nextKey(items) {
+  const used = new Set(items.map((item) => item.keyInput.value.trim()));
+  let key = 0;
+  while (used.has(String(key))) {
+    key += 1;
+  }
+  return String(key);
+}
+
+/**
+ * Lists and keyed maps: a fieldset of item boxes with buttons to add and remove items, and to reorder list items.
+ * `entries` are [key, value] pairs (the key is null for lists), or null if the value is null.
+ */
+function collectionControl(desc, entries, ctx, { labels, childDesc, keyed }) {
+  const itemsEl = h("div", { class: "config-items" });
+  const head = legend(labels.legend, labels.sub);
+  const body = h("div", { class: "config-group__body" }, itemsEl);
+  const el = h("fieldset", { class: "fieldset config-group form-grid__wide" }, head, body);
+  const isSet = nullToggle(desc, entries, head, body);
+  const items = [];
+
+  const render = () => {
+    itemsEl.replaceChildren(...items.map((item) => item.el));
+    items.forEach((item, index) => {
+      if (item.up) {
+        item.up.disabled = index === 0;
+        item.down.disabled = index === items.length - 1;
+      }
+    });
+    itemsEl.hidden = items.length === 0;
+  };
+  const changed = () => {
+    render();
+    ctx.onChange();
+  };
+  const move = (item, delta) => {
+    const index = items.indexOf(item);
+    items.splice(index, 1);
+    items.splice(index + delta, 0, item);
+    changed();
+  };
+  const remove = (item) => {
+    items.splice(items.indexOf(item), 1);
+    changed();
+  };
+
+  const makeItem = (value, key) => {
+    const grid = h("div", { class: "config-item__grid" });
+    const tools = h("div", { class: "config-item__tools" });
+    const item = { el: h("div", { class: "config-item" }, tools, grid) };
+    const invalid = (message) => {
+      item.el.classList.add("fieldset--invalid");
+      grid.prepend(h("p", { class: "field__error config-group-error config-span-all" }, message));
+    };
+    item.control = { el: item.el, invalid, focus: () => item.el.querySelector(FOCUSABLE).focus() };
+    if (keyed) {
+      const id = nextId();
+      item.keyInput = h("input", { id, type: "text", class: "input input--mono", name: `${desc.name}.key` });
+      item.keyInput.value = key;
+      const keyField = h("div", { class: "field config-field" }, h("label", { class: "config-field__label", for: id }, `${labels.key} (key)`), item.keyInput);
+      item.keyControl = { el: keyField, invalid: (message) => markInput(item.keyInput, keyField, message), focus: () => item.keyInput.focus() };
+      grid.append(keyField);
+    }
+    if (childDesc.widget === "fieldset") {
+      item.body = objectFields(childDesc, value, grid, ctx, item.control);
+    } else {
+      item.body = buildControl(childDesc, value, ctx);
+      grid.append(item.body.el);
+    }
+    if (!ctx.readOnly) {
+      if (!keyed) {
+        item.up = toolButton("↑", `Move ${labels.item} up`, () => move(item, -1));
+        item.down = toolButton("↓", `Move ${labels.item} down`, () => move(item, 1));
+        tools.append(item.up, item.down);
+      }
+      tools.append(toolButton("✕", `Remove ${labels.item}`, () => remove(item)));
+    }
+    return item;
+  };
+
+  for (const [key, value] of entries ?? []) {
+    items.push(makeItem(value, key));
+  }
+  if (!ctx.readOnly) {
+    const add = () => {
+      const item = makeItem(initialValue(childDesc), keyed ? nextKey(items) : null);
+      items.push(item);
+      changed();
+      item.el.querySelector(FOCUSABLE).focus();
+    };
+    body.append(h("button", { type: "button", class: "button button--small config-add", on: { click: add } }, `+ Add ${labels.item}`));
+  }
+  render();
+
+  const control = {
+    el,
+    read(errors, path) {
+      if (!isSet()) {
+        return null;
+      }
+      if (!keyed) {
+        return items.map((item, index) => item.body.read(errors, [...path, index]));
+      }
+      const out = {};
+      for (const item of items) {
+        const key = item.keyInput.value.trim();
+        if (key === "" || Object.hasOwn(out, key)) {
+          errors.push({ path: [...path, key], message: key === "" ? "The key is required" : "Duplicate key", control: item.keyControl });
+        }
+        out[key] = item.body.read(errors, [...path, key]);
+      }
+      return out;
+    },
+    locate(loc) {
+      const [head2, ...rest] = loc;
+      const index = keyed ? items.findIndex((item) => item.keyInput.value.trim() === String(head2)) : items.findIndex((item, i) => i === head2);
+      if (index >= 0) {
+        return rest.length || childDesc.widget !== "fieldset" ? items[index].body.locate(rest) : items[index].control;
+      }
+      // Skip the tag of a union member, e.g. ["on_connect", "list[FunctionCall]", 0, "timeout"]
+      return !keyed && typeof head2 === "string" && rest.length ? control.locate(rest) : control;
+    },
+    invalid: (message) => markGroup(el, head, message),
+    focus: () => el.querySelector(`${FOCUSABLE}, button`).focus(),
+  };
+  return control;
+}
+
+function listControl(desc, value, ctx) {
+  const entries = Array.isArray(value) ? value.map((item) => [null, item]) : value === null ? null : [];
+  return collectionControl(desc, entries, ctx, { labels: listLabels(desc), childDesc: desc.items, keyed: false });
+}
+
+function mapControl(desc, value, ctx) {
+  const entries = value && typeof value === "object" ? Object.entries(value) : value === null ? null : [];
+  return collectionControl(desc, entries, ctx, { labels: mapLabels(desc), childDesc: desc.values, keyed: true });
+}
+
+/** Build the control of any descriptor. Widgets unknown to this version fall back to JSON editing. */
+export function buildControl(desc, value, ctx, { topLevel = false } = {}) {
+  if (desc.widget === "fieldset") {
+    return fieldsetControl(desc, value, ctx);
+  }
+  if (desc.widget === "list") {
+    return listControl(desc, value, ctx);
+  }
+  if (desc.widget === "keyed-map") {
+    return mapControl(desc, value, ctx);
+  }
+  const known = SCALAR_WIDGETS.has(desc.widget) || desc.widget === "json";
+  return scalarControl(known ? desc : { ...desc, widget: "json" }, value, { topLevel, id: nextId(), path: desc.name ?? "value" }, ctx);
+}
+
+/** The order of the top level fields in the "General" fieldset: FIRST_FIELDS, then the schema order, wide fields and checkboxes last. */
+function generalRank(field) {
+  const first = FIRST_FIELDS.indexOf(field.name);
+  if (first >= 0) {
+    return first - FIRST_FIELDS.length;
+  }
+  return field.widget === "checkbox" ? 2 : WIDE_FIELDS.has(field.name) ? 1 : 0;
+}
+
+/**
+ * Build the form of a document.
+ *
+ * `collection` is an entry of `GET schema/`, `doc` the document (null for a new one, then the defaults are used) and
+ * `options` the context {readOnly, references: {slug: [documents]}, nodeIds: [uuid], onChange()}.
+ *
+ * Returns {el, read() -> {value, errors}, locate(loc) -> control or null, focus()}. Top level scalars are grouped in a
+ * "General" fieldset; nested objects, lists and maps get a fieldset of their own. Keys of the document that are not
+ * described by the schema are kept as they are.
+ */
+export function buildForm(collection, doc, options = {}) {
+  const ctx = { readOnly: false, references: {}, nodeIds: [], onChange: () => {}, ...options, slug: collection.slug, unique: new Set(collection.unique_fields) };
+  const fields = editableFields(collection.form);
+  const value = doc ?? Object.fromEntries(fields.map((field) => [field.name, initialValue(field)]));
+  const general = h("div", { class: "form-grid config-general" });
+  const groups = h("div", { class: "config-groups" });
+  const children = new Map();
+  for (const field of fields) {
+    const control = buildControl(field, Object.hasOwn(value, field.name) ? value[field.name] : initialValue(field), ctx, { topLevel: true });
+    children.set(field.name, control);
+    if (isComposite(field)) {
+      groups.append(control.el);
+    }
+  }
+  const scalars = fields.filter((field) => !isComposite(field)).sort((a, b) => generalRank(a) - generalRank(b));
+  general.append(...scalars.map((field) => children.get(field.name).el));
+  const generalSet = scalars.length ? h("fieldset", { class: "fieldset config-group" }, h("legend", {}, "General"), general) : null;
+  const lock = h("fieldset", { class: "config-form__lock", disabled: ctx.readOnly }, generalSet, groups);
+  const onChange = () => ctx.onChange();
+  const el = h("form", { class: "config-form", novalidate: true, on: { submit: (event) => event.preventDefault(), input: onChange, change: onChange } }, lock);
+  const described = new Set(collection.form.fields.map((field) => field.name));
+  const extras = Object.fromEntries(Object.entries(value).filter(([key]) => !described.has(key) && key !== "_invalid"));
+  return {
+    el,
+    read() {
+      const errors = [];
+      const out = { ...extras };
+      for (const [name, control] of children) {
+        const result = control.read(errors, [name]);
+        if (result !== undefined) {
+          out[name] = result;
+        }
+      }
+      return { value: out, errors };
+    },
+    locate(loc) {
+      const [head, ...rest] = loc;
+      return children.has(head) ? children.get(head).locate(rest) : null;
+    },
+    focus: () => el.querySelector(FOCUSABLE)?.focus(),
+  };
+}
+
+/** Remove all error marks of a form. */
+export function clearMarks(el) {
+  for (const node of el.querySelectorAll("[aria-invalid]")) {
+    node.removeAttribute("aria-invalid");
+  }
+  for (const node of el.querySelectorAll(".field__error")) {
+    node.remove();
+  }
+  for (const node of el.querySelectorAll(".fieldset--invalid")) {
+    node.classList.remove("fieldset--invalid");
+  }
+}
+
+/** Mark a control as invalid, and with it the enclosing list items and map entries (.fieldset--invalid). */
+export function markControl(control, message) {
+  control.invalid(message);
+  for (let node = control.el; node; node = node.parentElement) {
+    if (node.classList.contains("config-item")) {
+      node.classList.add("fieldset--invalid");
+    }
+  }
+}

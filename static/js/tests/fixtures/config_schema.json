@@ -1,0 +1,1923 @@
+{
+ "collections": [
+  {
+   "slug": "hosts",
+   "collection": "SensorHost",
+   "label": "Sensor hosts",
+   "description": "Ethernet connected hosts, e.g. GPIB or SCPI gateways, that generic sensors are attached to.",
+   "unique_fields": [
+    "hostname",
+    "port"
+   ],
+   "form": {
+    "name": null,
+    "title": "SensorHostModel",
+    "description": "An ethernet connected sensor host (inherited from the HostBaseModel).",
+    "required": true,
+    "nullable": false,
+    "read_only": false,
+    "has_default": false,
+    "constraints": {},
+    "type": "object",
+    "widget": "fieldset",
+    "fields": [
+     {
+      "name": "hostname",
+      "title": "Hostname",
+      "description": null,
+      "required": true,
+      "nullable": false,
+      "read_only": false,
+      "has_default": false,
+      "type": "union",
+      "types": [
+       "integer",
+       "string"
+      ],
+      "widget": "int-or-string",
+      "constraints": {}
+     },
+     {
+      "name": "port",
+      "title": "Port",
+      "description": null,
+      "required": true,
+      "nullable": false,
+      "read_only": false,
+      "has_default": false,
+      "constraints": {
+       "minimum": 1,
+       "maximum": 65535
+      },
+      "type": "integer",
+      "widget": "integer"
+     },
+     {
+      "name": "pad",
+      "title": "Pad",
+      "description": null,
+      "required": true,
+      "nullable": true,
+      "read_only": false,
+      "has_default": false,
+      "constraints": {
+       "minimum": 0,
+       "maximum": 30
+      },
+      "type": "integer",
+      "widget": "integer"
+     },
+     {
+      "name": "sad",
+      "title": "Sad",
+      "description": null,
+      "required": false,
+      "nullable": true,
+      "read_only": false,
+      "has_default": true,
+      "default": null,
+      "constraints": {},
+      "type": "integer",
+      "widget": "integer"
+     },
+     {
+      "name": "driver",
+      "title": "Driver",
+      "description": null,
+      "required": true,
+      "nullable": false,
+      "read_only": false,
+      "has_default": false,
+      "constraints": {},
+      "type": "string",
+      "widget": "text"
+     },
+     {
+      "name": "node_id",
+      "title": "Node Id",
+      "description": null,
+      "required": false,
+      "nullable": true,
+      "read_only": false,
+      "has_default": true,
+      "default": "00000000-0000-0000-0000-000000000000",
+      "constraints": {},
+      "type": "string",
+      "widget": "uuid",
+      "hint": "kraken-node-id"
+     },
+     {
+      "name": "reconnect_interval",
+      "title": "Reconnect Interval",
+      "description": null,
+      "required": true,
+      "nullable": true,
+      "read_only": false,
+      "has_default": false,
+      "constraints": {
+       "minimum": 0
+      },
+      "type": "number",
+      "widget": "number"
+     },
+     {
+      "name": "id",
+      "title": "Id",
+      "description": null,
+      "required": false,
+      "nullable": false,
+      "read_only": true,
+      "has_default": false,
+      "constraints": {},
+      "type": "string",
+      "widget": "uuid"
+     },
+     {
+      "name": "date_created",
+      "title": "Date Created",
+      "description": null,
+      "required": false,
+      "nullable": false,
+      "read_only": true,
+      "has_default": false,
+      "constraints": {},
+      "type": "string",
+      "widget": "datetime"
+     },
+     {
+      "name": "date_modified",
+      "title": "Date Modified",
+      "description": null,
+      "required": false,
+      "nullable": false,
+      "read_only": true,
+      "has_default": false,
+      "constraints": {},
+      "type": "string",
+      "widget": "datetime"
+     },
+     {
+      "name": "enabled",
+      "title": "Enabled",
+      "description": null,
+      "required": false,
+      "nullable": false,
+      "read_only": false,
+      "has_default": true,
+      "default": true,
+      "constraints": {},
+      "type": "boolean",
+      "widget": "checkbox"
+     },
+     {
+      "name": "label",
+      "title": "Label",
+      "description": null,
+      "required": true,
+      "nullable": true,
+      "read_only": false,
+      "has_default": false,
+      "constraints": {},
+      "type": "string",
+      "widget": "text"
+     },
+     {
+      "name": "description",
+      "title": "Description",
+      "description": null,
+      "required": false,
+      "nullable": true,
+      "read_only": false,
+      "has_default": true,
+      "default": "",
+      "constraints": {},
+      "type": "string",
+      "widget": "text"
+     }
+    ]
+   },
+   "json_schema": {
+    "description": "An ethernet connected sensor host (inherited from the HostBaseModel).",
+    "properties": {
+     "hostname": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "title": "Hostname"
+     },
+     "port": {
+      "maximum": 65535,
+      "minimum": 1,
+      "title": "Port",
+      "type": "integer"
+     },
+     "pad": {
+      "anyOf": [
+       {
+        "maximum": 30,
+        "minimum": 0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Pad"
+     },
+     "sad": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Sad"
+     },
+     "driver": {
+      "title": "Driver",
+      "type": "string"
+     },
+     "node_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": "00000000-0000-0000-0000-000000000000",
+      "title": "Node Id"
+     },
+     "reconnect_interval": {
+      "anyOf": [
+       {
+        "minimum": 0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reconnect Interval"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "date_created": {
+      "format": "date-time",
+      "title": "Date Created",
+      "type": "string"
+     },
+     "date_modified": {
+      "format": "date-time",
+      "title": "Date Modified",
+      "type": "string"
+     },
+     "enabled": {
+      "default": true,
+      "title": "Enabled",
+      "type": "boolean"
+     },
+     "label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Label"
+     },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": "",
+      "title": "Description"
+     }
+    },
+    "required": [
+     "hostname",
+     "port",
+     "pad",
+     "driver",
+     "reconnect_interval",
+     "label"
+    ],
+    "title": "SensorHostModel",
+    "type": "object"
+   }
+  },
+  {
+   "slug": "generic-sensors",
+   "collection": "GenericSensor",
+   "label": "Generic sensors",
+   "description": "GPIB and SCPI instruments, read out through a sensor host.",
+   "unique_fields": [
+    "host"
+   ],
+   "form": {
+    "name": null,
+    "title": "GenericSensorModel",
+    "description": "Generic driver config. Used by the GPIB/SCPI devices.",
+    "required": true,
+    "nullable": false,
+    "read_only": false,
+    "has_default": false,
+    "constraints": {},
+    "type": "object",
+    "widget": "fieldset",
+    "fields": [
+     {
+      "name": "id",
+      "title": "Id",
+      "description": null,
+      "required": false,
+      "nullable": false,
+      "read_only": true,
+      "has_default": false,
+      "constraints": {},
+      "type": "string",
+      "widget": "uuid"
+     },
+     {
+      "name": "date_created",
+      "title": "Date Created",
+      "description": null,
+      "required": false,
+      "nullable": false,
+      "read_only": true,
+      "has_default": false,
+      "constraints": {},
+      "type": "string",
+      "widget": "datetime"
+     },
+     {
+      "name": "date_modified",
+      "title": "Date Modified",
+      "description": null,
+      "required": false,
+      "nullable": false,
+      "read_only": true,
+      "has_default": false,
+      "constraints": {},
+      "type": "string",
+      "widget": "datetime"
+     },
+     {
+      "name": "enabled",
+      "title": "Enabled",
+      "description": null,
+      "required": false,
+      "nullable": false,
+      "read_only": false,
+      "has_default": true,
+      "default": true,
+      "constraints": {},
+      "type": "boolean",
+      "widget": "checkbox"
+     },
+     {
+      "name": "label",
+      "title": "Label",
+      "description": null,
+      "required": true,
+      "nullable": true,
+      "read_only": false,
+      "has_default": false,
+      "constraints": {},
+      "type": "string",
+      "widget": "text"
+     },
+     {
+      "name": "description",
+      "title": "Description",
+      "description": null,
+      "required": false,
+      "nullable": true,
+      "read_only": false,
+      "has_default": true,
+      "default": "",
+      "constraints": {},
+      "type": "string",
+      "widget": "text"
+     },
+     {
+      "name": "host",
+      "title": "Host",
+      "description": null,
+      "required": true,
+      "nullable": false,
+      "read_only": false,
+      "has_default": false,
+      "constraints": {},
+      "type": "string",
+      "widget": "reference",
+      "reference": "hosts"
+     },
+     {
+      "name": "driver",
+      "title": "Driver",
+      "description": null,
+      "required": true,
+      "nullable": false,
+      "read_only": false,
+      "has_default": false,
+      "constraints": {},
+      "type": "string",
+      "widget": "text"
+     },
+     {
+      "name": "interval",
+      "title": "Interval",
+      "description": null,
+      "required": true,
+      "nullable": false,
+      "read_only": false,
+      "has_default": false,
+      "constraints": {
+       "minimum": 0
+      },
+      "type": "number",
+      "widget": "number"
+     },
+     {
+      "name": "on_connect",
+      "title": "On Connect",
+      "description": null,
+      "required": false,
+      "nullable": false,
+      "read_only": false,
+      "has_default": true,
+      "default": [],
+      "constraints": {},
+      "type": "array",
+      "widget": "list",
+      "items": {
+       "name": null,
+       "title": "FunctionCall",
+       "description": "Abstracted function call that can be called on a sensor.",
+       "required": false,
+       "nullable": false,
+       "read_only": false,
+       "has_default": false,
+       "constraints": {},
+       "type": "object",
+       "widget": "fieldset",
+       "fields": [
+        {
+         "name": "function",
+         "title": "Function",
+         "description": null,
+         "required": true,
+         "nullable": false,
+         "read_only": false,
+         "has_default": false,
+         "constraints": {},
+         "type": "string",
+         "widget": "text"
+        },
+        {
+         "name": "args",
+         "title": "Args",
+         "description": null,
+         "required": false,
+         "nullable": true,
+         "read_only": false,
+         "has_default": true,
+         "default": [],
+         "constraints": {},
+         "type": "array",
+         "widget": "json"
+        },
+        {
+         "name": "kwargs",
+         "title": "Kwargs",
+         "description": null,
+         "required": false,
+         "nullable": true,
+         "read_only": false,
+         "has_default": true,
+         "default": {},
+         "constraints": {},
+         "type": "object",
+         "widget": "json"
+        },
+        {
+         "name": "timeout",
+         "title": "Timeout",
+         "description": null,
+         "required": true,
+         "nullable": true,
+         "read_only": false,
+         "has_default": false,
+         "constraints": {
+          "minimum": 0
+         },
+         "type": "number",
+         "widget": "number"
+        }
+       ]
+      }
+     },
+     {
+      "name": "on_read",
+      "title": "On Read",
+      "description": "Abstracted function call that can be called on a sensor.",
+      "required": true,
+      "nullable": false,
+      "read_only": false,
+      "has_default": false,
+      "constraints": {},
+      "type": "object",
+      "widget": "fieldset",
+      "fields": [
+       {
+        "name": "function",
+        "title": "Function",
+        "description": null,
+        "required": true,
+        "nullable": false,
+        "read_only": false,
+        "has_default": false,
+        "constraints": {},
+        "type": "string",
+        "widget": "text"
+       },
+       {
+        "name": "args",
+        "title": "Args",
+        "description": null,
+        "required": false,
+        "nullable": true,
+        "read_only": false,
+        "has_default": true,
+        "default": [],
+        "constraints": {},
+        "type": "array",
+        "widget": "json"
+       },
+       {
+        "name": "kwargs",
+        "title": "Kwargs",
+        "description": null,
+        "required": false,
+        "nullable": true,
+        "read_only": false,
+        "has_default": true,
+        "default": {},
+        "constraints": {},
+        "type": "object",
+        "widget": "json"
+       },
+       {
+        "name": "timeout",
+        "title": "Timeout",
+        "description": null,
+        "required": true,
+        "nullable": true,
+        "read_only": false,
+        "has_default": false,
+        "constraints": {
+         "minimum": 0
+        },
+        "type": "number",
+        "widget": "number"
+       }
+      ]
+     },
+     {
+      "name": "on_after_read",
+      "title": "On After Read",
+      "description": null,
+      "required": true,
+      "nullable": false,
+      "read_only": false,
+      "has_default": false,
+      "constraints": {},
+      "type": "array",
+      "widget": "list",
+      "items": {
+       "name": null,
+       "title": "FunctionCall",
+       "description": "Abstracted function call that can be called on a sensor.",
+       "required": false,
+       "nullable": false,
+       "read_only": false,
+       "has_default": false,
+       "constraints": {},
+       "type": "object",
+       "widget": "fieldset",
+       "fields": [
+        {
+         "name": "function",
+         "title": "Function",
+         "description": null,
+         "required": true,
+         "nullable": false,
+         "read_only": false,
+         "has_default": false,
+         "constraints": {},
+         "type": "string",
+         "widget": "text"
+        },
+        {
+         "name": "args",
+         "title": "Args",
+         "description": null,
+         "required": false,
+         "nullable": true,
+         "read_only": false,
+         "has_default": true,
+         "default": [],
+         "constraints": {},
+         "type": "array",
+         "widget": "json"
+        },
+        {
+         "name": "kwargs",
+         "title": "Kwargs",
+         "description": null,
+         "required": false,
+         "nullable": true,
+         "read_only": false,
+         "has_default": true,
+         "default": {},
+         "constraints": {},
+         "type": "object",
+         "widget": "json"
+        },
+        {
+         "name": "timeout",
+         "title": "Timeout",
+         "description": null,
+         "required": true,
+         "nullable": true,
+         "read_only": false,
+         "has_default": false,
+         "constraints": {
+          "minimum": 0
+         },
+         "type": "number",
+         "widget": "number"
+        }
+       ]
+      }
+     },
+     {
+      "name": "on_disconnect",
+      "title": "On Disconnect",
+      "description": null,
+      "required": false,
+      "nullable": false,
+      "read_only": false,
+      "has_default": true,
+      "default": [],
+      "constraints": {},
+      "type": "array",
+      "widget": "list",
+      "items": {
+       "name": null,
+       "title": "FunctionCall",
+       "description": "Abstracted function call that can be called on a sensor.",
+       "required": false,
+       "nullable": false,
+       "read_only": false,
+       "has_default": false,
+       "constraints": {},
+       "type": "object",
+       "widget": "fieldset",
+       "fields": [
+        {
+         "name": "function",
+         "title": "Function",
+         "description": null,
+         "required": true,
+         "nullable": false,
+         "read_only": false,
+         "has_default": false,
+         "constraints": {},
+         "type": "string",
+         "widget": "text"
+        },
+        {
+         "name": "args",
+         "title": "Args",
+         "description": null,
+         "required": false,
+         "nullable": true,
+         "read_only": false,
+         "has_default": true,
+         "default": [],
+         "constraints": {},
+         "type": "array",
+         "widget": "json"
+        },
+        {
+         "name": "kwargs",
+         "title": "Kwargs",
+         "description": null,
+         "required": false,
+         "nullable": true,
+         "read_only": false,
+         "has_default": true,
+         "default": {},
+         "constraints": {},
+         "type": "object",
+         "widget": "json"
+        },
+        {
+         "name": "timeout",
+         "title": "Timeout",
+         "description": null,
+         "required": true,
+         "nullable": true,
+         "read_only": false,
+         "has_default": false,
+         "constraints": {
+          "minimum": 0
+         },
+         "type": "number",
+         "widget": "number"
+        }
+       ]
+      }
+     },
+     {
+      "name": "topic",
+      "title": "Topic",
+      "description": null,
+      "required": true,
+      "nullable": false,
+      "read_only": false,
+      "has_default": false,
+      "constraints": {},
+      "type": "string",
+      "widget": "text"
+     },
+     {
+      "name": "unit",
+      "title": "Unit",
+      "description": null,
+      "required": true,
+      "nullable": false,
+      "read_only": false,
+      "has_default": false,
+      "constraints": {},
+      "type": "string",
+      "widget": "text"
+     }
+    ]
+   },
+   "json_schema": {
+    "$defs": {
+     "FunctionCall": {
+      "description": "Abstracted function call that can be called on a sensor.",
+      "properties": {
+       "function": {
+        "title": "Function",
+        "type": "string"
+       },
+       "args": {
+        "anyOf": [
+         {
+          "items": {},
+          "type": "array"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": [],
+        "title": "Args"
+       },
+       "kwargs": {
+        "anyOf": [
+         {
+          "additionalProperties": true,
+          "type": "object"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": {},
+        "title": "Kwargs"
+       },
+       "timeout": {
+        "anyOf": [
+         {
+          "minimum": 0,
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Timeout"
+       }
+      },
+      "required": [
+       "function",
+       "timeout"
+      ],
+      "title": "FunctionCall",
+      "type": "object"
+     }
+    },
+    "description": "Generic driver config. Used by the GPIB/SCPI devices.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "date_created": {
+      "format": "date-time",
+      "title": "Date Created",
+      "type": "string"
+     },
+     "date_modified": {
+      "format": "date-time",
+      "title": "Date Modified",
+      "type": "string"
+     },
+     "enabled": {
+      "default": true,
+      "title": "Enabled",
+      "type": "boolean"
+     },
+     "label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Label"
+     },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": "",
+      "title": "Description"
+     },
+     "host": {
+      "format": "uuid",
+      "title": "Host",
+      "type": "string"
+     },
+     "driver": {
+      "title": "Driver",
+      "type": "string"
+     },
+     "interval": {
+      "minimum": 0,
+      "title": "Interval",
+      "type": "number"
+     },
+     "on_connect": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/$defs/FunctionCall"
+        },
+        "type": "array"
+       },
+       {
+        "items": {
+         "type": "null"
+        },
+        "type": "array"
+       }
+      ],
+      "default": [],
+      "title": "On Connect"
+     },
+     "on_read": {
+      "$ref": "#/$defs/FunctionCall"
+     },
+     "on_after_read": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/$defs/FunctionCall"
+        },
+        "type": "array"
+       },
+       {
+        "items": {
+         "type": "null"
+        },
+        "type": "array"
+       }
+      ],
+      "title": "On After Read"
+     },
+     "on_disconnect": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/$defs/FunctionCall"
+        },
+        "type": "array"
+       },
+       {
+        "items": {
+         "type": "null"
+        },
+        "type": "array"
+       }
+      ],
+      "default": [],
+      "title": "On Disconnect"
+     },
+     "topic": {
+      "title": "Topic",
+      "type": "string"
+     },
+     "unit": {
+      "title": "Unit",
+      "type": "string"
+     }
+    },
+    "required": [
+     "label",
+     "host",
+     "driver",
+     "interval",
+     "on_read",
+     "on_after_read",
+     "topic",
+     "unit"
+    ],
+    "title": "GenericSensorModel",
+    "type": "object"
+   }
+  },
+  {
+   "slug": "tinkerforge-sensors",
+   "collection": "TinkerforgeSensor",
+   "label": "Tinkerforge sensors",
+   "description": "Tinkerforge bricklets, identified by their uid. Each sensor (sid) is configured separately.",
+   "unique_fields": [
+    "uid"
+   ],
+   "form": {
+    "name": null,
+    "title": "TinkerforgeSensorModel",
+    "description": "The configuration of a sensor node, which is called a stack by Tinkerforge.",
+    "required": true,
+    "nullable": false,
+    "read_only": false,
+    "has_default": false,
+    "constraints": {},
+    "type": "object",
+    "widget": "fieldset",
+    "fields": [
+     {
+      "name": "id",
+      "title": "Id",
+      "description": null,
+      "required": false,
+      "nullable": false,
+      "read_only": true,
+      "has_default": false,
+      "constraints": {},
+      "type": "string",
+      "widget": "uuid"
+     },
+     {
+      "name": "date_created",
+      "title": "Date Created",
+      "description": null,
+      "required": false,
+      "nullable": false,
+      "read_only": true,
+      "has_default": false,
+      "constraints": {},
+      "type": "string",
+      "widget": "datetime"
+     },
+     {
+      "name": "date_modified",
+      "title": "Date Modified",
+      "description": null,
+      "required": false,
+      "nullable": false,
+      "read_only": true,
+      "has_default": false,
+      "constraints": {},
+      "type": "string",
+      "widget": "datetime"
+     },
+     {
+      "name": "enabled",
+      "title": "Enabled",
+      "description": null,
+      "required": false,
+      "nullable": false,
+      "read_only": false,
+      "has_default": true,
+      "default": true,
+      "constraints": {},
+      "type": "boolean",
+      "widget": "checkbox"
+     },
+     {
+      "name": "label",
+      "title": "Label",
+      "description": null,
+      "required": true,
+      "nullable": true,
+      "read_only": false,
+      "has_default": false,
+      "constraints": {},
+      "type": "string",
+      "widget": "text"
+     },
+     {
+      "name": "description",
+      "title": "Description",
+      "description": null,
+      "required": false,
+      "nullable": true,
+      "read_only": false,
+      "has_default": true,
+      "default": "",
+      "constraints": {},
+      "type": "string",
+      "widget": "text"
+     },
+     {
+      "name": "uid",
+      "title": "Uid",
+      "description": null,
+      "required": true,
+      "nullable": false,
+      "read_only": false,
+      "has_default": false,
+      "constraints": {},
+      "type": "integer",
+      "widget": "integer"
+     },
+     {
+      "name": "config",
+      "title": "Config",
+      "description": null,
+      "required": true,
+      "nullable": false,
+      "read_only": false,
+      "has_default": false,
+      "constraints": {},
+      "type": "object",
+      "widget": "keyed-map",
+      "values": {
+       "name": null,
+       "title": "TinkerforgeSensorConfigModel",
+       "description": "The configuration of a sensor made by Tinkerforge GmbH.",
+       "required": false,
+       "nullable": false,
+       "read_only": false,
+       "has_default": false,
+       "constraints": {},
+       "type": "object",
+       "widget": "fieldset",
+       "fields": [
+        {
+         "name": "interval",
+         "title": "Interval",
+         "description": null,
+         "required": true,
+         "nullable": false,
+         "read_only": false,
+         "has_default": false,
+         "constraints": {
+          "minimum": 0,
+          "maximum": 4294967.295
+         },
+         "type": "number",
+         "widget": "number"
+        },
+        {
+         "name": "trigger_only_on_change",
+         "title": "Trigger Only On Change",
+         "description": null,
+         "required": false,
+         "nullable": true,
+         "read_only": false,
+         "has_default": true,
+         "default": true,
+         "constraints": {},
+         "type": "boolean",
+         "widget": "checkbox"
+        },
+        {
+         "name": "description",
+         "title": "Description",
+         "description": null,
+         "required": false,
+         "nullable": true,
+         "read_only": false,
+         "has_default": true,
+         "default": "",
+         "constraints": {},
+         "type": "string",
+         "widget": "text"
+        },
+        {
+         "name": "topic",
+         "title": "Topic",
+         "description": null,
+         "required": true,
+         "nullable": false,
+         "read_only": false,
+         "has_default": false,
+         "constraints": {},
+         "type": "string",
+         "widget": "text"
+        },
+        {
+         "name": "unit",
+         "title": "Unit",
+         "description": null,
+         "required": true,
+         "nullable": false,
+         "read_only": false,
+         "has_default": false,
+         "constraints": {},
+         "type": "string",
+         "widget": "text"
+        }
+       ]
+      }
+     },
+     {
+      "name": "on_connect",
+      "title": "On Connect",
+      "description": null,
+      "required": false,
+      "nullable": false,
+      "read_only": false,
+      "has_default": true,
+      "default": [],
+      "constraints": {},
+      "type": "array",
+      "widget": "list",
+      "items": {
+       "name": null,
+       "title": "FunctionCall",
+       "description": "Abstracted function call that can be called on a sensor.",
+       "required": false,
+       "nullable": false,
+       "read_only": false,
+       "has_default": false,
+       "constraints": {},
+       "type": "object",
+       "widget": "fieldset",
+       "fields": [
+        {
+         "name": "function",
+         "title": "Function",
+         "description": null,
+         "required": true,
+         "nullable": false,
+         "read_only": false,
+         "has_default": false,
+         "constraints": {},
+         "type": "string",
+         "widget": "text"
+        },
+        {
+         "name": "args",
+         "title": "Args",
+         "description": null,
+         "required": false,
+         "nullable": true,
+         "read_only": false,
+         "has_default": true,
+         "default": [],
+         "constraints": {},
+         "type": "array",
+         "widget": "json"
+        },
+        {
+         "name": "kwargs",
+         "title": "Kwargs",
+         "description": null,
+         "required": false,
+         "nullable": true,
+         "read_only": false,
+         "has_default": true,
+         "default": {},
+         "constraints": {},
+         "type": "object",
+         "widget": "json"
+        },
+        {
+         "name": "timeout",
+         "title": "Timeout",
+         "description": null,
+         "required": true,
+         "nullable": true,
+         "read_only": false,
+         "has_default": false,
+         "constraints": {
+          "minimum": 0
+         },
+         "type": "number",
+         "widget": "number"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "json_schema": {
+    "$defs": {
+     "FunctionCall": {
+      "description": "Abstracted function call that can be called on a sensor.",
+      "properties": {
+       "function": {
+        "title": "Function",
+        "type": "string"
+       },
+       "args": {
+        "anyOf": [
+         {
+          "items": {},
+          "type": "array"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": [],
+        "title": "Args"
+       },
+       "kwargs": {
+        "anyOf": [
+         {
+          "additionalProperties": true,
+          "type": "object"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": {},
+        "title": "Kwargs"
+       },
+       "timeout": {
+        "anyOf": [
+         {
+          "minimum": 0,
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Timeout"
+       }
+      },
+      "required": [
+       "function",
+       "timeout"
+      ],
+      "title": "FunctionCall",
+      "type": "object"
+     },
+     "TinkerforgeSensorConfigModel": {
+      "description": "The configuration of a sensor made by Tinkerforge GmbH.",
+      "properties": {
+       "interval": {
+        "maximum": 4294967.295,
+        "minimum": 0,
+        "title": "Interval",
+        "type": "number"
+       },
+       "trigger_only_on_change": {
+        "anyOf": [
+         {
+          "type": "boolean"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": true,
+        "title": "Trigger Only On Change"
+       },
+       "description": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": "",
+        "title": "Description"
+       },
+       "topic": {
+        "title": "Topic",
+        "type": "string"
+       },
+       "unit": {
+        "title": "Unit",
+        "type": "string"
+       }
+      },
+      "required": [
+       "interval",
+       "topic",
+       "unit"
+      ],
+      "title": "TinkerforgeSensorConfigModel",
+      "type": "object"
+     }
+    },
+    "description": "The configuration of a sensor node, which is called a stack by Tinkerforge.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "date_created": {
+      "format": "date-time",
+      "title": "Date Created",
+      "type": "string"
+     },
+     "date_modified": {
+      "format": "date-time",
+      "title": "Date Modified",
+      "type": "string"
+     },
+     "enabled": {
+      "default": true,
+      "title": "Enabled",
+      "type": "boolean"
+     },
+     "label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Label"
+     },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": "",
+      "title": "Description"
+     },
+     "uid": {
+      "title": "Uid",
+      "type": "integer"
+     },
+     "config": {
+      "additionalProperties": {
+       "$ref": "#/$defs/TinkerforgeSensorConfigModel"
+      },
+      "title": "Config",
+      "type": "object"
+     },
+     "on_connect": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/$defs/FunctionCall"
+        },
+        "type": "array"
+       },
+       {
+        "items": {
+         "type": "null"
+        },
+        "type": "array"
+       }
+      ],
+      "default": [],
+      "title": "On Connect"
+     }
+    },
+    "required": [
+     "label",
+     "uid",
+     "config"
+    ],
+    "title": "TinkerforgeSensorModel",
+    "type": "object"
+   }
+  },
+  {
+   "slug": "labnode-sensors",
+   "collection": "LabnodeSensor",
+   "label": "LabNode sensors",
+   "description": "LabNode devices, identified by their uid. Each sensor id (sid) is configured separately.",
+   "unique_fields": [
+    "uid"
+   ],
+   "form": {
+    "name": null,
+    "title": "LabnodeSensorModel",
+    "description": "Labnode driver config",
+    "required": true,
+    "nullable": false,
+    "read_only": false,
+    "has_default": false,
+    "constraints": {},
+    "type": "object",
+    "widget": "fieldset",
+    "fields": [
+     {
+      "name": "id",
+      "title": "Id",
+      "description": null,
+      "required": false,
+      "nullable": false,
+      "read_only": true,
+      "has_default": false,
+      "constraints": {},
+      "type": "string",
+      "widget": "uuid"
+     },
+     {
+      "name": "date_created",
+      "title": "Date Created",
+      "description": null,
+      "required": false,
+      "nullable": false,
+      "read_only": true,
+      "has_default": false,
+      "constraints": {},
+      "type": "string",
+      "widget": "datetime"
+     },
+     {
+      "name": "date_modified",
+      "title": "Date Modified",
+      "description": null,
+      "required": false,
+      "nullable": false,
+      "read_only": true,
+      "has_default": false,
+      "constraints": {},
+      "type": "string",
+      "widget": "datetime"
+     },
+     {
+      "name": "enabled",
+      "title": "Enabled",
+      "description": null,
+      "required": false,
+      "nullable": false,
+      "read_only": false,
+      "has_default": true,
+      "default": true,
+      "constraints": {},
+      "type": "boolean",
+      "widget": "checkbox"
+     },
+     {
+      "name": "label",
+      "title": "Label",
+      "description": null,
+      "required": true,
+      "nullable": true,
+      "read_only": false,
+      "has_default": false,
+      "constraints": {},
+      "type": "string",
+      "widget": "text"
+     },
+     {
+      "name": "description",
+      "title": "Description",
+      "description": null,
+      "required": false,
+      "nullable": true,
+      "read_only": false,
+      "has_default": true,
+      "default": "",
+      "constraints": {},
+      "type": "string",
+      "widget": "text"
+     },
+     {
+      "name": "uid",
+      "title": "Uid",
+      "description": null,
+      "required": true,
+      "nullable": false,
+      "read_only": false,
+      "has_default": false,
+      "constraints": {},
+      "type": "integer",
+      "widget": "integer"
+     },
+     {
+      "name": "config",
+      "title": "Config",
+      "description": null,
+      "required": true,
+      "nullable": false,
+      "read_only": false,
+      "has_default": false,
+      "constraints": {},
+      "type": "object",
+      "widget": "keyed-map",
+      "values": {
+       "name": null,
+       "title": "LabnodeSensorConfigModel",
+       "description": "The configuration of a LabNode sensor.",
+       "required": false,
+       "nullable": false,
+       "read_only": false,
+       "has_default": false,
+       "constraints": {},
+       "type": "object",
+       "widget": "fieldset",
+       "fields": [
+        {
+         "name": "interval",
+         "title": "Interval",
+         "description": null,
+         "required": true,
+         "nullable": false,
+         "read_only": false,
+         "has_default": false,
+         "constraints": {
+          "minimum": 0,
+          "maximum": 4294967295
+         },
+         "type": "integer",
+         "widget": "integer"
+        },
+        {
+         "name": "description",
+         "title": "Description",
+         "description": null,
+         "required": false,
+         "nullable": true,
+         "read_only": false,
+         "has_default": true,
+         "default": "",
+         "constraints": {},
+         "type": "string",
+         "widget": "text"
+        },
+        {
+         "name": "topic",
+         "title": "Topic",
+         "description": null,
+         "required": true,
+         "nullable": false,
+         "read_only": false,
+         "has_default": false,
+         "constraints": {},
+         "type": "string",
+         "widget": "text"
+        },
+        {
+         "name": "unit",
+         "title": "Unit",
+         "description": null,
+         "required": true,
+         "nullable": false,
+         "read_only": false,
+         "has_default": false,
+         "constraints": {},
+         "type": "string",
+         "widget": "text"
+        },
+        {
+         "name": "timeout",
+         "title": "Timeout",
+         "description": null,
+         "required": true,
+         "nullable": true,
+         "read_only": false,
+         "has_default": false,
+         "constraints": {
+          "minimum": 0
+         },
+         "type": "number",
+         "widget": "number"
+        }
+       ]
+      }
+     },
+     {
+      "name": "on_connect",
+      "title": "On Connect",
+      "description": null,
+      "required": false,
+      "nullable": false,
+      "read_only": false,
+      "has_default": true,
+      "default": [],
+      "constraints": {},
+      "type": "array",
+      "widget": "list",
+      "items": {
+       "name": null,
+       "title": "FunctionCall",
+       "description": "Abstracted function call that can be called on a sensor.",
+       "required": false,
+       "nullable": false,
+       "read_only": false,
+       "has_default": false,
+       "constraints": {},
+       "type": "object",
+       "widget": "fieldset",
+       "fields": [
+        {
+         "name": "function",
+         "title": "Function",
+         "description": null,
+         "required": true,
+         "nullable": false,
+         "read_only": false,
+         "has_default": false,
+         "constraints": {},
+         "type": "string",
+         "widget": "text"
+        },
+        {
+         "name": "args",
+         "title": "Args",
+         "description": null,
+         "required": false,
+         "nullable": true,
+         "read_only": false,
+         "has_default": true,
+         "default": [],
+         "constraints": {},
+         "type": "array",
+         "widget": "json"
+        },
+        {
+         "name": "kwargs",
+         "title": "Kwargs",
+         "description": null,
+         "required": false,
+         "nullable": true,
+         "read_only": false,
+         "has_default": true,
+         "default": {},
+         "constraints": {},
+         "type": "object",
+         "widget": "json"
+        },
+        {
+         "name": "timeout",
+         "title": "Timeout",
+         "description": null,
+         "required": true,
+         "nullable": true,
+         "read_only": false,
+         "has_default": false,
+         "constraints": {
+          "minimum": 0
+         },
+         "type": "number",
+         "widget": "number"
+        }
+       ]
+      }
+     }
+    ]
+   },
+   "json_schema": {
+    "$defs": {
+     "FunctionCall": {
+      "description": "Abstracted function call that can be called on a sensor.",
+      "properties": {
+       "function": {
+        "title": "Function",
+        "type": "string"
+       },
+       "args": {
+        "anyOf": [
+         {
+          "items": {},
+          "type": "array"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": [],
+        "title": "Args"
+       },
+       "kwargs": {
+        "anyOf": [
+         {
+          "additionalProperties": true,
+          "type": "object"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": {},
+        "title": "Kwargs"
+       },
+       "timeout": {
+        "anyOf": [
+         {
+          "minimum": 0,
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Timeout"
+       }
+      },
+      "required": [
+       "function",
+       "timeout"
+      ],
+      "title": "FunctionCall",
+      "type": "object"
+     },
+     "LabnodeSensorConfigModel": {
+      "description": "The configuration of a LabNode sensor.",
+      "properties": {
+       "interval": {
+        "maximum": 4294967295,
+        "minimum": 0,
+        "title": "Interval",
+        "type": "integer"
+       },
+       "description": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": "",
+        "title": "Description"
+       },
+       "topic": {
+        "title": "Topic",
+        "type": "string"
+       },
+       "unit": {
+        "title": "Unit",
+        "type": "string"
+       },
+       "timeout": {
+        "anyOf": [
+         {
+          "minimum": 0,
+          "type": "number"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Timeout"
+       }
+      },
+      "required": [
+       "interval",
+       "topic",
+       "unit",
+       "timeout"
+      ],
+      "title": "LabnodeSensorConfigModel",
+      "type": "object"
+     }
+    },
+    "description": "Labnode driver config",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "date_created": {
+      "format": "date-time",
+      "title": "Date Created",
+      "type": "string"
+     },
+     "date_modified": {
+      "format": "date-time",
+      "title": "Date Modified",
+      "type": "string"
+     },
+     "enabled": {
+      "default": true,
+      "title": "Enabled",
+      "type": "boolean"
+     },
+     "label": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Label"
+     },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": "",
+      "title": "Description"
+     },
+     "uid": {
+      "title": "Uid",
+      "type": "integer"
+     },
+     "config": {
+      "additionalProperties": {
+       "$ref": "#/$defs/LabnodeSensorConfigModel"
+      },
+      "title": "Config",
+      "type": "object"
+     },
+     "on_connect": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/$defs/FunctionCall"
+        },
+        "type": "array"
+       },
+       {
+        "items": {
+         "type": "null"
+        },
+        "type": "array"
+       }
+      ],
+      "default": [],
+      "title": "On Connect"
+     }
+    },
+    "required": [
+     "label",
+     "uid",
+     "config"
+    ],
+    "title": "LabnodeSensorModel",
+    "type": "object"
+   }
+  }
+ ]
+}

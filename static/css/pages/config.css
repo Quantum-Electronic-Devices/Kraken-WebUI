@@ -1,0 +1,86 @@
+/* Configuration pages: collection list (config_list.js) and document editor (config_edit.js). */
+
+/* ---- List ---- */
+.config-table { min-width: 860px; }
+.config-link { color: var(--muted); }
+.config-link:hover { color: var(--text); }
+.table__title.config-link { color: var(--text); }
+.table__title.config-link:hover { color: var(--text); text-decoration: underline; }
+.is-disabled .table__title.config-link { color: var(--muted); }
+.config-table td.mono { font-size: 0.75rem; }
+.config-table .tag { white-space: nowrap; }
+.config-table .warning-icon { vertical-align: -2px; cursor: help; }
+.config-date { color: var(--muted); white-space: nowrap; }
+.config-node { display: inline-flex; align-items: center; gap: 6px; }
+.config-node-id { cursor: help; }
+.config-empty { color: var(--muted); text-align: center; padding: 28px 12px; }
+.config-note { margin: 0; font-size: 0.75rem; color: var(--muted); }
+.config-invalid .mono { font-size: 0.78rem; }
+.count--current { background: rgba(255, 45, 33, 0.18); color: var(--accent-text); }
+
+/* ---- Editor ---- */
+.config-head { align-items: center; }
+.config-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.config-status { font-size: 0.8rem; color: var(--ok); }
+.config-status:empty { display: none; }
+.config-form { display: flex; flex-direction: column; }
+.config-form__lock { margin: 0; padding: 0; border: 0; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.config-groups { display: flex; flex-direction: column; gap: 16px; }
+.config-general { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.config-group .form-grid { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+.config-general.form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.config-legend__sub { margin-left: 8px; font-weight: 400; font-size: 0.75rem; color: var(--muted); }
+.config-legend__toggle { display: inline-flex; min-height: 0; margin-left: 10px; font-weight: 400; color: var(--muted); }
+.config-field__label { display: block; line-height: 1.5; }
+.config-field__title { margin-right: 4px; }
+.config-field--checkbox { align-self: end; }
+.config-field--checkbox .field__error { display: block; }
+.config-group__body { display: flex; flex-direction: column; gap: 12px; }
+.config-items { display: flex; flex-direction: column; gap: 12px; }
+.config-item { border: 1px solid #2a2a2a; border-radius: 8px; padding: 14px; display: flex; gap: 12px; align-items: flex-start; }
+.config-item > .config-item__grid { flex: 1 1 auto; min-width: 0; }
+.config-span-all { grid-column: 1 / -1; }
+.config-item.fieldset--invalid { border-color: var(--danger); }
+.config-item__grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; align-items: start; }
+.config-item__grid > .config-field--checkbox { align-self: start; margin-top: 22px; }
+.config-span-2 { grid-column: span 2; }
+.config-item__grid > .config-group { grid-column: 1 / -1; }
+.config-item__tools { order: 2; flex: none; display: flex; gap: 4px; margin-top: 24px; }
+.config-item__tools:empty { display: none; }
+.config-tool { min-height: 26px; min-width: 28px; padding: 0 8px; color: var(--muted); }
+.config-tool:disabled { opacity: 0.35; cursor: default; }
+.config-add { align-self: flex-start; border-color: var(--border-grey); color: var(--text-soft); }
+.config-group-error { margin: 0; }
+.config-node .input { flex: 1 1 auto; min-width: 0; }
+.config-uid { color: var(--secondary-text); }
+.config-form__lock:disabled .input { color: var(--text-soft); background: var(--surface-sunken); }
+.config-form__lock:disabled .config-add, .config-form__lock:disabled .config-tool { display: none; }
+
+@media (max-width: 760px) {
+    .config-general.form-grid, .config-item__grid { grid-template-columns: minmax(0, 1fr); }
+    .config-span-2 { grid-column: auto; }
+}
+
+/* Side panel */
+.config-panel { display: flex; flex-direction: column; gap: 10px; }
+.config-panel h2, .config-summary h2, .config-json h2 { font-size: 0.875rem; }
+.config-dl { margin: 0; display: flex; flex-direction: column; gap: 8px; font-size: 0.75rem; }
+.config-dl dt { color: var(--muted); }
+.config-dl dd { margin: 2px 0 0; word-break: break-all; }
+.config-summary { background: var(--danger-tint); border: 1px solid var(--danger); border-radius: 10px; padding: 14px 16px; font-size: 0.82rem; color: var(--danger-text); display: flex; flex-direction: column; gap: 6px; }
+.config-summary[hidden] { display: none; }
+.config-summary__note { margin: 0; }
+.config-summary__list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.config-summary .link-button { color: var(--danger-text); font-size: 0.75rem; }
+.config-summary .mono { font-size: 0.75rem; }
+.config-json { background: var(--surface-sunken); border: 1px solid var(--border); color: var(--text-soft); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.config-json__head { display: flex; justify-content: space-between; align-items: center; }
+.config-json__head h2 { color: var(--text); }
+.config-json__toggle { min-height: 0; padding: 4px 8px; font-size: 0.75rem; border-color: var(--border-grey); background: transparent; color: var(--text-soft); border-radius: 4px; }
+.config-json__preview { margin: 0; font-family: var(--mono); font-size: 0.7rem; line-height: 1.5; white-space: pre-wrap; word-break: break-word; color: #d4d4d4; max-height: 60vh; overflow: auto; }
+.config-json__raw { font-size: 0.72rem; line-height: 1.5; min-height: 320px; }
+.config-json [hidden] { display: none; }
+
+/* The mount elements stack their content like the page */
+#config-list, #config-edit { display: flex; flex-direction: column; gap: 16px; }
+.config-table td.mono, .config-table .config-node { white-space: nowrap; }
