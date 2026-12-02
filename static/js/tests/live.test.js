@@ -1,0 +1,773 @@
+import assert from "node:assert/strict";
+import { afterEach, beforeEach, describe, it } from "node:test";
+
+import { fakeFetch, jsonResponse, tick } from "./helpers.js";
+import {
+  CHANNEL_POLL_INTERVAL,
+  CHART_HEIGHT,
+  DEFAULT_WINDOW,
+  MAX_AGE,
+  TICK_INTERVAL,
+  autoMount,
+  formatTime,
+  loadUPlot,
+  mount,
+  readSelectedTopics,
+  topicQuery,
+} from "../pages/live.js";
+
+const NOW = 1_800_000_000; // seconds
+
+class FakeEventSource {
+  static instances = [];
+
+  constructor(url) {
+    this.url = url;
+    this.readyState = 0;
+    this.listeners = {};
+    this.closed = false;
+    FakeEventSource.instances.push(this);
+  }
+
+  addEventListener(type, fn) {
+    (this.listeners[type] ??= []).push(fn);
+  }
+
+  emit(type, data) {
+    const event = data === undefined ? {} : { data: JSON.stringify(data) };
+    for (const fn of this.listeners[type] ?? []) {
+      fn(event);
+    }
+  }
+
+  close() {
+    this.closed = true;
+    this.readyState = 2;
+  }
+}
+
+class FakeUPlot {
+  static instances = [];
+
+  constructor(opts, data, el) {
+    this.opts = opts;
+    this.data = data;
+    this.el = el;
+    this.setDataCalls = 0;
+    this.sizes = [];
+    this.destroyed = false;
+    this.scales = { y0: { min: 0, max: 1 }, y1: { min: 9.999865, max: 9.999871 } };
+    FakeUPlot.instances.push(this);
+  }
+
+  setData(data) {
+    this.data = data;
+    this.setDataCalls += 1;
+  }
+
+  setSize(size) {
+    this.sizes.push(size);
+  }
+
+  destroy() {
+    this.destroyed = true;
+  }
+}
+
+const GRAPH = {
+  nodes: [
+    { id: "sensor:dmm", kind: "sensor", label: "HP 3458A DMM", enabled: true },
+    { id: "sensor:hum", kind: "sensor", label: "Humidity bricklet", enabled: true },
+    { id: "sensor:pid", kind: "sensor", label: "PID controller 1", enabled: false },
+    { id: "channel:lab1/dmm/voltage", kind: "channel", label: "v", enabled: true, data: { topic: "lab1/dmm/voltage" } },
+    { id: "channel:lab1/humidity", kind: "channel", label: "h", enabled: true, data: { topic: "lab1/humidity" } },
+    { id: "channel:lab1/temperature", kind: "channel", label: "t", enabled: true, data: { topic: "lab1/temperature" } },
+    { id: "channel:lab1/pid/output", kind: "channel", label: "o", enabled: false, data: { topic: "lab1/pid/output" } },
+    { id: "channel:lab1/pid/setpoint", kind: "channel", label: "s", enabled: false, data: { topic: "lab1/pid/setpoint" } },
+  ],
+  edges: [
+    { source: "sensor:dmm", target: "channel:lab1/dmm/voltage", kind: "publishes" },
+    { source: "sensor:hum", target: "channel:lab1/humidity", kind: "publishes" },
+    { source: "sensor:hum", target: "channel:lab1/temperature", kind: "publishes" },
+    { source: "sensor:pid", target: "channel:lab1/pid/output", kind: "publishes" },
+    { source: "sensor:pid", target: "channel:lab1/pid/setpoint", kind: "publishes" },
+  ],
+};
+
+const channel = (topic, unit, value, timestamp, rate = 1) => ({ topic, unit, value, timestamp, rate, uuid: "u", sid: 0, message_count: 1 });
+
+const CHANNELS = [
+  channel("lab1/temperature", "°C", 22.41, NOW - 1),
+  channel("lab1/humidity", "%", 41.2, NOW - 1),
+  channel("lab1/dmm/voltage", "V", 9.99987, NOW - 0.5, 2),
+  channel("lab1/pid/setpoint", "°C", 22.5, NOW - 30, 0.1),
+  channel("lab2/pressure", "hPa", 1013.2, NOW - 2, 0.5),
+];
+
+const HISTORY = {
+  "lab1/temperature": { unit: "°C", timestamps: [NOW - 100, NOW - 50, NOW - 2], values: [22.3, 22.5, 22.4] },
+  "lab1/humidity": { unit: "%", timestamps: [NOW - 90, NOW - 3], values: [41, null] },
+  "lab1/dmm/voltage": { unit: "V", timestamps: [NOW - 4000, NOW - 10], values: [9.99986, 9.99988] },
+  "lab2/pressure": { unit: "hPa", timestamps: [NOW - 5], values: [1013] },
+};
+
+function historyRoute(history = HISTORY) {
+  return (url) => {
+    const params = new URL(url, "http://localhost").searchParams;
+    const since = Number(params.get("since") ?? -Infinity);
+    const items = params
+      .getAll("topic")
+      .filter((topic) => history[topic])
+      .map((topic) => {
+        const { unit, timestamps, values } = history[topic];
+        const keep = timestamps.map((t, i) => i).filter((i) => timestamps[i] > since);
+        return { topic, unit, timestamps: keep.map((i) => timestamps[i]), values: keep.map((i) => values[i]) };
+      });
+    return jsonResponse(items);
+  };
+}
+
+function setupDom(preset) {
+  document.body.replaceChildren();
+  if (preset !== undefined) {
+    const script = document.createElement("script");
+    script.id = "live-selected-topics";
+    script.type = "application/json";
+    script.textContent = JSON.stringify(preset);
+    document.body.append(script);
+  }
+  const root = document.createElement("div");
+  root.id = "live";
+  Object.assign(root.dataset, {
+    streamUrl: "/api/live/stream/",
+    channelsUrl: "/api/live/channels/",
+    historyUrl: "/api/live/history/",
+    graphUrl: "/api/topology/graph/",
+  });
+  document.body.append(root);
+  return root;
+}
+
+async function setup({ preset = [], routes = {}, nowMs = NOW * 1000 } = {}) {
+  const root = setupDom(preset);
+  const frames = [];
+  const intervals = [];
+  const timeouts = [];
+  const urls = [];
+  const listeners = {};
+  const clock = { ms: nowMs };
+  const unauthorized = [];
+  const fetchFn = fakeFetch({
+    "/api/live/channels/": CHANNELS,
+    "/api/topology/graph/": GRAPH,
+    "/api/live/history/": historyRoute(),
+    ...routes,
+  });
+  const win = {
+    location: { pathname: "/live/" },
+    history: { replaceState: (state, title, url) => urls.push(url) },
+    addEventListener: (type, fn) => (listeners[type] = fn),
+    removeEventListener: (type, fn) => listeners[type] === fn && delete listeners[type],
+  };
+  const page = mount(root, {
+    fetchFn,
+    EventSourceClass: FakeEventSource,
+    uPlot: FakeUPlot,
+    setIntervalFn: (fn, ms) => intervals.push({ fn, ms }),
+    clearIntervalFn: (id) => intervals.splice(id - 1, 1, null),
+    setTimeoutFn: (fn, ms) => timeouts.push({ fn, ms }),
+    requestFrame: (fn) => frames.push(fn),
+    now: () => clock.ms,
+    doc: document,
+    win,
+    onUnauthorized: () => unauthorized.push(true),
+    capacity: 100,
+  });
+  await page.ready;
+  await settle();
+  const flush = () => {
+    for (const fn of frames.splice(0)) {
+      fn();
+    }
+  };
+  flush();
+  return { root, page, frames, flush, intervals, timeouts, urls, listeners, clock, fetchFn, unauthorized, win };
+}
+
+async function settle() {
+  for (let i = 0; i < 5; i++) {
+    await tick();
+  }
+}
+
+const lastSource = () => FakeEventSource.instances.at(-1);
+const rowOf = (root, topic) => [...root.querySelectorAll(".live-channel")].find((row) => row.textContent.includes(topic));
+const statsRows = (root) => [...root.querySelectorAll(".live-stats tbody tr")].map((tr) => [...tr.children].map((cell) => cell.textContent));
+
+beforeEach(() => {
+  FakeEventSource.instances = [];
+  FakeUPlot.instances = [];
+});
+
+afterEach(() => {
+  document.body.replaceChildren();
+});
+
+describe("live page helpers", () => {
+  it("builds topic queries", () => {
+    assert.equal(topicQuery([]), "");
+    assert.equal(topicQuery(["a/b", "c"]), "topic=a%2Fb&topic=c");
+    assert.equal(topicQuery(["a"], 12.5), "topic=a&since=12.5");
+  });
+
+  it("formats timestamps", () => {
+    assert.equal(formatTime(null), "–");
+    assert.equal(formatTime(undefined), "–");
+    assert.equal(formatTime(new Date(2026, 11, 2, 9, 4, 5).getTime() / 1000), "2026-12-02 09:04:05");
+  });
+
+  it("reads the preselected topics", () => {
+    setupDom(["a", "b"]);
+    assert.deepEqual(readSelectedTopics(document), ["a", "b"]);
+    setupDom();
+    assert.deepEqual(readSelectedTopics(document), []);
+  });
+});
+
+describe("live page sidebar", () => {
+  it("groups channels by sensor and marks disabled ones", async () => {
+    const { root } = await setup();
+    const groups = [...root.querySelectorAll(".live-group__label")].map((el) => el.textContent);
+    assert.deepEqual(groups, ["HP 3458A DMM", "Humidity bricklet", "PID controller 1", "Not in config database"]);
+    const output = rowOf(root, "lab1/pid/output");
+    assert.ok(output.classList.contains("is-disabled"));
+    assert.ok(output.querySelector(".state-icon--disabled svg[aria-label='Sensor disabled']"));
+    assert.equal(output.querySelector(".live-swatch"), null);
+    assert.equal(output.querySelector(".live-channel__value").textContent, "no data");
+    assert.ok(output.querySelector(".live-channel__value--empty"));
+    const pressure = rowOf(root, "lab2/pressure");
+    assert.ok(!pressure.classList.contains("is-disabled"));
+    assert.equal(pressure.querySelector(".live-channel__value").textContent, "1013.2 hPa");
+    assert.match(pressure.title, /^Rate: 0\.5 msg\/s · Last: \d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/);
+    assert.equal(root.querySelector(".live-side__count").textContent, "6 known · 3 plotted");
+  });
+
+  it("preselects up to three enabled channels with data and writes the URL", async () => {
+    const { page, urls, root } = await setup();
+    assert.deepEqual(page.selected, ["lab1/dmm/voltage", "lab1/humidity", "lab1/temperature"]);
+    assert.equal(urls.at(-1), "/live/?topic=lab1%2Fdmm%2Fvoltage&topic=lab1%2Fhumidity&topic=lab1%2Ftemperature");
+    const voltage = rowOf(root, "lab1/dmm/voltage");
+    assert.equal(voltage.querySelector("input").checked, true);
+    assert.equal(voltage.querySelector(".live-swatch").style.background, "rgb(255, 45, 33)");
+    assert.ok(voltage.querySelector(".live-swatch--on"));
+    assert.equal(rowOf(root, "lab2/pressure").querySelector(".live-swatch--on"), null);
+  });
+
+  it("uses the preselected topics, including unknown ones", async () => {
+    const { page, root } = await setup({ preset: ["lab9/unknown", "lab1/humidity"] });
+    assert.deepEqual(page.selected, ["lab9/unknown", "lab1/humidity"]);
+    assert.equal(rowOf(root, "lab9/unknown").querySelector(".live-channel__value").textContent, "no data");
+    assert.equal(lastSource().url, "/api/live/stream/?topic=lab9%2Funknown&topic=lab1%2Fhumidity");
+  });
+
+  it("toggles channels with the checkboxes", async () => {
+    const { page, root, urls, flush } = await setup();
+    const first = lastSource();
+    const pressure = rowOf(root, "lab2/pressure").querySelector("input");
+    pressure.checked = true;
+    pressure.dispatchEvent(new Event("change"));
+    assert.ok(first.closed);
+    assert.deepEqual(page.selected.at(-1), "lab2/pressure");
+    assert.equal(page.colours.get("lab2/pressure"), "#ff8a82");
+    const humidity = rowOf(root, "lab1/humidity").querySelector("input");
+    humidity.checked = false;
+    humidity.dispatchEvent(new Event("change"));
+    assert.deepEqual(page.selected, ["lab1/dmm/voltage", "lab1/temperature", "lab2/pressure"]);
+    assert.equal(page.buffers.has("lab1/humidity"), false);
+    assert.match(urls.at(-1), /topic=lab2%2Fpressure$/);
+    flush();
+    assert.equal(rowOf(root, "lab1/humidity").querySelector("input").checked, false);
+  });
+
+  it("filters the channels and hides empty groups", async () => {
+    const { root } = await setup();
+    const input = root.querySelector("input[type=search]");
+    input.value = "pid";
+    input.dispatchEvent(new Event("input"));
+    const visible = [...root.querySelectorAll(".live-channel")].filter((row) => !row.hidden).map((row) => row.textContent);
+    assert.equal(visible.length, 2);
+    const hiddenGroups = [...root.querySelectorAll(".live-group")].filter((group) => group.hidden);
+    assert.equal(hiddenGroups.length, 3);
+    input.value = "humidity bricklet";
+    input.dispatchEvent(new Event("input"));
+    assert.equal([...root.querySelectorAll(".live-channel")].filter((row) => !row.hidden).length, 2);
+  });
+
+  it("polls the channels and adds new topics", async () => {
+    let channels = CHANNELS;
+    const { root, intervals, flush } = await setup({ routes: { "/api/live/channels/": () => jsonResponse(channels) } });
+    const poll = intervals.find((entry) => entry.ms === CHANNEL_POLL_INTERVAL);
+    channels = [...CHANNELS.slice(0, 4), channel("lab2/pressure", "hPa", 1000.5, NOW, 3)];
+    await poll.fn();
+    flush();
+    assert.equal(rowOf(root, "lab2/pressure").querySelector(".live-channel__value").textContent, "1000.5 hPa");
+    channels = [...channels, channel("lab3/new", "A", 1, NOW)];
+    await poll.fn();
+    assert.ok(rowOf(root, "lab3/new"));
+    assert.equal(root.querySelector(".live-side__count").textContent, "7 known · 3 plotted");
+  });
+});
+
+describe("live page data flow", () => {
+  it("opens one stream for the selection and pre-fills the buffers from the history", async () => {
+    const { page, fetchFn } = await setup();
+    assert.equal(FakeEventSource.instances.length, 1);
+    assert.equal(lastSource().url, "/api/live/stream/?topic=lab1%2Fdmm%2Fvoltage&topic=lab1%2Fhumidity&topic=lab1%2Ftemperature");
+    const history = fetchFn.calls.filter((call) => call.url.startsWith("/api/live/history/"));
+    assert.equal(history.length, 1);
+    assert.doesNotMatch(history[0].url, /since/);
+    assert.deepEqual(page.buffers.get("lab1/temperature").range(-Infinity, Infinity).values, [22.3, 22.5, 22.4]);
+    assert.deepEqual(page.buffers.get("lab1/humidity").range(-Infinity, Infinity).values, [41, null]);
+    assert.equal(page.status, "connecting");
+    assert.equal(page.statusEl.textContent, "Connecting…");
+  });
+
+  it("merges stream points with the history without duplicates", async () => {
+    const { page, root, flush, clock } = await setup();
+    const source = lastSource();
+    source.emit("open");
+    assert.equal(page.statusEl.textContent, "Streaming from MQTT");
+    assert.ok(page.statusEl.classList.contains("status-dot--ok"));
+    clock.ms = (NOW + 1) * 1000;
+    source.emit("data", [
+      { topic: "lab1/temperature", timestamp: NOW - 2, value: 99, unit: "°C" },
+      { topic: "lab1/temperature", timestamp: NOW + 0.5, value: 22.45, unit: "°C" },
+      { topic: "lab1/humidity", timestamp: NOW + 0.5, value: null, unit: "%" },
+      { topic: "lab1/other", timestamp: NOW + 0.5, value: 1, unit: "" },
+    ]);
+    assert.deepEqual(page.buffers.get("lab1/temperature").range(-Infinity, Infinity).values, [22.3, 22.5, 22.4, 22.45]);
+    assert.equal(page.offset, -0.5);
+    source.emit("data", []);
+    assert.equal(page.offset, -0.5);
+    flush();
+    assert.equal(rowOf(root, "lab1/temperature").querySelector(".live-channel__value").textContent, "22.45 °C");
+    assert.equal(rowOf(root, "lab1/humidity").querySelector(".live-channel__value").textContent, "–");
+  });
+
+  it("shows reconnects and fills the gap from the history afterwards", async () => {
+    const { page, fetchFn } = await setup();
+    const source = lastSource();
+    source.emit("open");
+    source.emit("error");
+    assert.equal(page.statusEl.textContent, "Reconnecting…");
+    assert.ok(page.statusEl.classList.contains("status-dot--error"));
+    const before = fetchFn.calls.length;
+    source.emit("open");
+    await settle();
+    const urls = fetchFn.calls.slice(before).map((call) => call.url);
+    assert.equal(urls.length, 1);
+    assert.match(urls[0], new RegExp(`since=${NOW - 10}$`));
+    source.emit("open"); // a plain open does not reload
+    assert.equal(fetchFn.calls.length, before + 1);
+    source.readyState = 2;
+    source.emit("error");
+    assert.equal(page.statusEl.textContent, "Stream closed");
+  });
+
+  it("requests fresh topics without since and known topics with since", async () => {
+    const { page, root, fetchFn } = await setup({ preset: ["lab1/temperature", "lab9/none"] });
+    const before = fetchFn.calls.length;
+    const pressure = rowOf(root, "lab2/pressure").querySelector("input");
+    pressure.checked = true;
+    pressure.dispatchEvent(new Event("change"));
+    await settle();
+    const urls = fetchFn.calls.slice(before).map((call) => call.url);
+    assert.deepEqual(urls, [
+      "/api/live/history/?topic=lab9%2Fnone&topic=lab2%2Fpressure",
+      `/api/live/history/?topic=lab1%2Ftemperature&since=${NOW - 2}`,
+    ]);
+    assert.equal(page.unitOf("lab2/pressure"), "hPa");
+    assert.equal(page.unitOf("lab9/none"), null);
+  });
+
+  it("shows overflow notices and reloads the history", async () => {
+    const { root, fetchFn } = await setup();
+    const alert = root.querySelector(".alert--warning");
+    lastSource().emit("overflow", { dropped: 0 });
+    assert.equal(alert.hidden, true);
+    const before = fetchFn.calls.length;
+    lastSource().emit("overflow", { dropped: 1500 });
+    lastSource().emit("overflow", { dropped: 2000 });
+    assert.equal(alert.hidden, false);
+    assert.equal(alert.textContent, "3\u202f500 points dropped, the browser is too slow.");
+    assert.ok(fetchFn.calls.length > before);
+    rowOf(root, "lab1/humidity").querySelector("input").dispatchEvent(new Event("change"));
+    assert.equal(alert.hidden, true);
+  });
+
+  it("drops old points every tick", async () => {
+    const { page, intervals, clock } = await setup();
+    const tickEntry = intervals.find((entry) => entry.ms === TICK_INTERVAL);
+    clock.ms = (NOW + MAX_AGE - 50) * 1000;
+    tickEntry.fn();
+    assert.deepEqual(page.buffers.get("lab1/temperature").range(-Infinity, Infinity).values, [22.5, 22.4]);
+  });
+
+  it("closes the stream when nothing is selected", async () => {
+    const { page, root, flush } = await setup({ preset: ["lab1/humidity"] });
+    const input = rowOf(root, "lab1/humidity").querySelector("input");
+    input.checked = false;
+    input.dispatchEvent(new Event("change"));
+    assert.ok(lastSource().closed);
+    assert.equal(page.source, null);
+    assert.equal(page.statusEl.textContent, "No channels selected");
+    assert.equal(page.exportButton.disabled, true);
+    flush();
+    assert.equal(root.querySelector(".live-empty").hidden, false);
+    assert.deepEqual(statsRows(root), [["No channels selected."]]);
+    assert.ok(FakeUPlot.instances.every((chart) => chart.destroyed));
+  });
+
+  it("redirects to the login page on 401 and stops", async () => {
+    const unauthorizedRoute = () => jsonResponse({ error: "Authentication required." }, 401);
+    const { unauthorized, intervals } = await setup({ routes: { "/api/live/channels/": unauthorizedRoute, "/api/topology/graph/": unauthorizedRoute } });
+    assert.equal(unauthorized.length, 1);
+    assert.equal(intervals.length, 0);
+    assert.equal(FakeEventSource.instances.length, 0);
+  });
+
+  it("redirects once when a poll gets a 401", async () => {
+    let status = 200;
+    const route = () => (status === 200 ? jsonResponse(CHANNELS) : jsonResponse({ error: "x" }, 401));
+    const { unauthorized, intervals } = await setup({ routes: { "/api/live/channels/": route } });
+    status = 401;
+    await intervals[0].fn();
+    await intervals[0].fn();
+    assert.equal(unauthorized.length, 1);
+  });
+
+  it("shows load errors and works without the configuration database", async () => {
+    const down = () => jsonResponse({ error: "MongoDB is not reachable." }, 503);
+    const { root, page } = await setup({ routes: { "/api/topology/graph/": down, "/api/live/history/": down } });
+    const [overflow, config, error] = root.querySelectorAll(".alert");
+    assert.equal(overflow.hidden, true);
+    assert.equal(config.hidden, false);
+    assert.equal(config.textContent, "Channels are not grouped by sensor, the configuration could not be loaded: MongoDB is not reachable.");
+    assert.equal(error.textContent, "Could not load the history: MongoDB is not reachable.");
+    const groups = [...root.querySelectorAll(".live-group__label")].map((el) => el.textContent);
+    assert.deepEqual(groups, ["Not in config database"]);
+    assert.deepEqual(page.selected, ["lab1/dmm/voltage", "lab1/humidity", "lab1/pid/setpoint"]);
+  });
+
+  it("starts with an empty list if the channels cannot be loaded", async () => {
+    const { root, page } = await setup({ routes: { "/api/live/channels/": () => jsonResponse("", 500) } });
+    assert.equal(root.querySelectorAll(".alert--error")[0].textContent, "Could not load the channels: Request failed (500)");
+    assert.deepEqual(page.selected, []);
+    assert.equal(root.querySelectorAll(".live-channel").length, 5);
+  });
+});
+
+describe("live page plots", () => {
+  it("draws one chart per unit pair with the theme and palette", async () => {
+    const { root } = await setup({ preset: ["lab1/temperature", "lab1/humidity", "lab1/dmm/voltage"] });
+    assert.equal(FakeUPlot.instances.length, 2);
+    const [first, second] = FakeUPlot.instances;
+    assert.deepEqual(
+      first.opts.series.slice(1).map((series) => [series.label, series.scale, series.stroke]),
+      [
+        ["lab1/temperature", "y0", "#ff2d21"],
+        ["lab1/humidity", "y1", "#ffffff"],
+      ],
+    );
+    assert.equal(first.opts.series[1].spanGaps, false);
+    assert.equal(first.opts.axes.length, 3);
+    assert.equal(first.opts.axes[2].side, 1);
+    assert.equal(first.opts.axes[2].grid.show, false);
+    assert.equal(first.opts.height, CHART_HEIGHT);
+    assert.equal(first.opts.width, 300);
+    assert.equal(second.opts.series[1].stroke, "#ffbc40");
+    const titles = [...root.querySelectorAll(".live-chart__title")].map((el) => el.textContent);
+    assert.deepEqual(titles, ["°C (left axis) & % (right axis)", "V"]);
+    assert.equal(first.el.getAttribute("role"), "img");
+    assert.match(first.el.getAttribute("aria-label"), /lab1\/temperature, lab1\/humidity/);
+    // Data: aligned timestamps, null gaps of the humidity
+    assert.deepEqual(first.data[0], [NOW - 100, NOW - 90, NOW - 50, NOW - 3, NOW - 2]);
+    assert.deepEqual(first.data[2], [undefined, 41, undefined, null, undefined]);
+    // The x range is the visible window
+    assert.deepEqual(first.opts.scales.x.range(), [NOW - DEFAULT_WINDOW, NOW]);
+  });
+
+  it("formats axes, legend values and the offset note", async () => {
+    const { root } = await setup({ preset: ["lab1/temperature", "lab1/dmm/voltage"] });
+    const chart = FakeUPlot.instances[0];
+    const note = root.querySelector(".live-chart__note");
+    const [xAxis, left, right] = chart.opts.axes;
+    assert.equal(xAxis.values(chart, [0, 60]).length, 2);
+    assert.deepEqual(left.values(chart, [0, 0.5, 1]), ["0.0", "0.5", "1.0"]);
+    assert.equal(note.textContent, "auto-scale");
+    assert.deepEqual(right.values(chart, [9.99987, 9.99988]), ["-130", "-120"]);
+    assert.equal(note.textContent, "right: offset 10 V · µV scale");
+    right.values(chart, [9.99987, 9.99988]);
+    chart.scales.y0 = { min: 9.999865, max: 9.999871 };
+    left.values(chart, [9.99987]);
+    assert.equal(note.textContent, "offset 10 °C · µ°C scale · right: offset 10 V · µV scale");
+    chart.scales.y1 = { min: 0, max: 1 };
+    right.values(chart, [0, 1]);
+    assert.equal(note.textContent, "offset 10 °C · µ°C scale");
+    chart.scales.y0 = { min: 0, max: 1 };
+    left.values(chart, [0, 1]);
+    assert.equal(note.textContent, "auto-scale");
+    assert.equal(left.size(chart, ["-130"]), 44);
+    assert.equal(chart.opts.series[0].value(chart, NOW), formatTime(NOW));
+    assert.equal(chart.opts.series[1].value(chart, 22.4), "22.4 °C");
+    assert.equal(chart.opts.series[1].value(chart, null), "–");
+  });
+
+  it("labels charts of channels without unit", async () => {
+    const { root, flush } = await setup({ preset: ["lab9/none"] });
+    assert.equal(root.querySelector(".live-chart__title").textContent, "no unit");
+    const chart = FakeUPlot.instances[0];
+    assert.equal(chart.opts.series[1].value(chart, 3), "3");
+    chart.scales.y0 = { min: 9.999865, max: 9.999871 };
+    chart.opts.axes[1].values(chart, [9.99987]);
+    assert.equal(root.querySelector(".live-chart__note").textContent, "offset 10 · ×1e-6 scale");
+    lastSource().emit("data", [{ topic: "lab9/none", timestamp: NOW, value: 3, unit: null }]);
+    flush();
+    assert.equal(rowOf(root, "lab9/none").querySelector(".live-channel__value").textContent, "3");
+  });
+
+  it("throttles redraws to one per animation frame", async () => {
+    const { frames, flush } = await setup();
+    const chart = FakeUPlot.instances[0];
+    const calls = chart.setDataCalls;
+    for (let i = 1; i <= 5; i++) {
+      lastSource().emit("data", [{ topic: "lab1/dmm/voltage", timestamp: NOW + i, value: 9.99987, unit: "V" }]);
+    }
+    assert.equal(frames.length, 1);
+    flush();
+    assert.equal(chart.setDataCalls, calls + 1);
+    assert.equal(chart.data[0].at(-1), NOW + 5);
+    flush();
+    assert.equal(chart.setDataCalls, calls + 1);
+  });
+
+  it("rebuilds the charts when the units change and keeps the chart order", async () => {
+    const { root, flush } = await setup({ preset: ["lab9/none", "lab1/temperature"] });
+    assert.equal(FakeUPlot.instances.length, 1);
+    lastSource().emit("data", [{ topic: "lab9/none", timestamp: NOW, value: 1, unit: "A" }]);
+    flush(); // the unit of lab9/none is known now: the chart is rebuilt
+    assert.equal(FakeUPlot.instances.length, 2);
+    assert.ok(FakeUPlot.instances[0].destroyed);
+    const pressure = rowOf(root, "lab2/pressure").querySelector("input");
+    pressure.checked = true;
+    pressure.dispatchEvent(new Event("change"));
+    const humidity = rowOf(root, "lab1/humidity").querySelector("input");
+    humidity.checked = true;
+    humidity.dispatchEvent(new Event("change"));
+    flush();
+    const titles = [...root.querySelectorAll(".live-chart__title")].map((el) => el.textContent);
+    assert.deepEqual(titles, ["A (left axis) & °C (right axis)", "hPa (left axis) & % (right axis)"]);
+    humidity.checked = false;
+    humidity.dispatchEvent(new Event("change"));
+    const first = root.querySelector(".live-chart__title");
+    const temperature = rowOf(root, "lab9/none").querySelector("input");
+    temperature.checked = false;
+    temperature.dispatchEvent(new Event("change"));
+    flush();
+    const after = [...root.querySelectorAll(".live-chart__title")].map((el) => el.textContent);
+    assert.deepEqual(after, ["°C (left axis) & hPa (right axis)"]);
+    assert.ok(!root.contains(first));
+  });
+
+  it("keeps the chart order when an earlier chart is rebuilt", async () => {
+    const { root, flush } = await setup({ preset: ["lab1/temperature", "lab1/humidity", "lab1/dmm/voltage", "lab2/pressure"] });
+    const later = root.querySelectorAll(".live-chart")[1];
+    const setpoint = rowOf(root, "lab1/pid/setpoint").querySelector("input");
+    setpoint.checked = true;
+    setpoint.dispatchEvent(new Event("change"));
+    flush();
+    const charts = [...root.querySelectorAll(".live-chart")];
+    assert.equal(charts[1], later);
+    assert.deepEqual(
+      charts.map((el) => el.querySelector(".live-chart__title").textContent),
+      ["°C (left axis) & % (right axis)", "V (left axis) & hPa (right axis)"],
+    );
+    assert.equal(FakeUPlot.instances.at(-1).opts.series.length, 4);
+  });
+
+  it("switches the time window", async () => {
+    const { root, flush } = await setup({ preset: ["lab1/dmm/voltage"] });
+    const buttons = [...root.querySelectorAll(".button-group button")];
+    assert.deepEqual(
+      buttons.map((button) => button.getAttribute("aria-pressed")),
+      ["false", "true", "false", "false"],
+    );
+    assert.equal(root.querySelector(".live-stats caption").textContent, "Statistics over the 5 min window");
+    buttons[3].click();
+    flush();
+    assert.deepEqual(
+      buttons.map((button) => button.getAttribute("aria-pressed")),
+      ["false", "false", "false", "true"],
+    );
+    assert.equal(root.querySelector(".live-stats caption").textContent, "Statistics over the 1 h window");
+    assert.deepEqual(FakeUPlot.instances[0].opts.scales.x.range(), [NOW - 3600, NOW]);
+  });
+
+  it("freezes the plots while paused but keeps buffering", async () => {
+    const { page, root, flush, clock, intervals } = await setup({ preset: ["lab1/dmm/voltage"] });
+    const chart = FakeUPlot.instances[0];
+    const pause = root.querySelector(".live-pause");
+    assert.equal(pause.getAttribute("aria-label"), "Pause plots");
+    pause.click();
+    assert.equal(pause.getAttribute("aria-pressed"), "true");
+    assert.equal(pause.textContent, "Resume");
+    flush();
+    const calls = chart.setDataCalls;
+    assert.match(root.querySelector(".live-stats caption").textContent, /\(paused\)$/);
+    clock.ms = (NOW + 10) * 1000;
+    lastSource().emit("data", [{ topic: "lab1/dmm/voltage", timestamp: NOW + 9, value: 1, unit: "V" }]);
+    intervals.find((entry) => entry.ms === TICK_INTERVAL).fn();
+    flush();
+    assert.equal(chart.setDataCalls, calls);
+    assert.equal(page.buffers.get("lab1/dmm/voltage").newest, NOW + 9);
+    assert.equal(rowOf(root, "lab1/dmm/voltage").querySelector(".live-channel__value").textContent, "1 V");
+    root.querySelector(".button-group button").click(); // a window change redraws the frozen window
+    flush();
+    assert.equal(chart.setDataCalls, calls + 1);
+    assert.deepEqual(chart.opts.scales.x.range(), [NOW - 60, NOW]);
+    pause.click();
+    assert.equal(pause.getAttribute("aria-pressed"), "false");
+    assert.equal(pause.textContent, "Pause");
+    flush();
+    assert.equal(chart.setDataCalls, calls + 2);
+    assert.deepEqual(chart.opts.scales.x.range(), [NOW + 9 - 60, NOW + 9]);
+  });
+
+  it("resizes the charts on window resize", async () => {
+    const { listeners, flush, page, win } = await setup();
+    listeners.resize();
+    listeners.resize();
+    flush();
+    assert.deepEqual(FakeUPlot.instances[0].sizes, [{ width: 300, height: CHART_HEIGHT }]);
+    page.destroy();
+    assert.equal(listeners.resize, undefined);
+    assert.ok(FakeUPlot.instances.every((chart) => chart.destroyed));
+    assert.ok(lastSource().closed);
+    assert.ok(win);
+  });
+
+  it("shows the statistics of the visible window", async () => {
+    const { root } = await setup({ preset: ["lab1/temperature", "lab1/humidity", "lab1/dmm/voltage"] });
+    assert.deepEqual(statsRows(root), [
+      ["lab1/temperature °C", "22.4", "22.4", "0.1", "22.3", "22.5", "3"],
+      ["lab1/humidity %", "–", "41", "–", "41", "41", "2"],
+      ["lab1/dmm/voltage V", "9.99988", "9.99988", "–", "9.99988", "9.99988", "1"],
+    ]);
+    const swatch = root.querySelector(".live-stats tbody .live-swatch");
+    assert.equal(swatch.style.background, "rgb(255, 45, 33)");
+  });
+
+  it("shows the stream rate", async () => {
+    const { root } = await setup({ preset: ["lab1/dmm/voltage", "lab1/humidity", "lab9/none"] });
+    const lead = root.querySelector(".page-head__lead");
+    assert.equal(lead.textContent, "Connecting… · 3 msg/s · plots grouped by unit · plots paused");
+    assert.equal(lead.lastChild.hidden, true);
+  });
+});
+
+describe("live page CSV export", () => {
+  it("downloads the visible window", async () => {
+    const { page, root, timeouts } = await setup({ preset: ["lab1/temperature", "lab9/none"] });
+    const blobs = [];
+    const revoked = [];
+    const clicks = [];
+    page.deps.BlobClass = class {
+      constructor(parts, options) {
+        blobs.push({ parts, options });
+      }
+    };
+    page.deps.urlApi = { createObjectURL: () => "blob:1", revokeObjectURL: (url) => revoked.push(url) };
+    const button = [...root.querySelectorAll("button")].find((el) => el.textContent === "Export CSV");
+    assert.equal(button.disabled, false);
+    const originalClick = HTMLElement.prototype.click;
+    HTMLElement.prototype.click = function click() {
+      if (this.tagName === "A") {
+        clicks.push([this.getAttribute("href"), this.getAttribute("download"), this.isConnected]);
+      } else {
+        originalClick.call(this);
+      }
+    };
+    try {
+      button.click();
+    } finally {
+      HTMLElement.prototype.click = originalClick;
+    }
+    assert.equal(clicks.length, 1);
+    assert.equal(clicks[0][0], "blob:1");
+    assert.match(clicks[0][1], /^kraken-live-\d{8}-\d{6}\.csv$/);
+    assert.equal(clicks[0][2], true);
+    assert.equal(document.querySelector("a[download]"), null);
+    assert.equal(blobs[0].options.type, "text/csv;charset=utf-8");
+    const lines = blobs[0].parts[0].trim().split("\r\n");
+    assert.equal(lines[0], "timestamp,topic,value,unit");
+    assert.equal(lines.length, 4);
+    assert.match(lines[1], /,lab1\/temperature,22.3,°C$/);
+    timeouts[0].fn();
+    assert.deepEqual(revoked, ["blob:1"]);
+  });
+});
+
+async function withGlobals(globals, fn) {
+  const saved = {};
+  for (const [key, value] of Object.entries(globals)) {
+    saved[key] = globalThis[key];
+    globalThis[key] = value;
+  }
+  try {
+    return await fn();
+  } finally {
+    Object.assign(globalThis, saved);
+  }
+}
+
+const emptyApi = () => fakeFetch({ "/api/live/channels/": [], "/api/topology/graph/": { nodes: [], edges: [] } });
+
+describe("live page mounting", () => {
+  it("uses the browser globals by default", async () => {
+    const win = {
+      location: { pathname: "/live/", search: "", assign: (url) => (win.assigned = url) },
+      history: { replaceState: () => {} },
+      addEventListener: () => {},
+    };
+    await withGlobals({ fetch: emptyApi(), EventSource: FakeEventSource, requestAnimationFrame: (fn) => fn() }, async () => {
+      const page = mount(setupDom([]), { uPlot: FakeUPlot, win, setIntervalFn: () => 0 });
+      await page.ready;
+      assert.equal(page.deps.fetchFn, globalThis.fetch);
+      assert.ok(page.deps.now() > 0);
+      page.deps.onUnauthorized();
+      assert.equal(win.assigned, "/accounts/login/?next=%2Flive%2F");
+      const defaults = mount(setupDom([]), { uPlot: FakeUPlot, setIntervalFn: () => 0 });
+      await defaults.ready;
+      assert.equal(defaults.deps.win, globalThis.window);
+      defaults.destroy();
+    });
+  });
+
+  it("mounts automatically only when the page is present", async () => {
+    document.body.replaceChildren();
+    assert.equal(await autoMount(document), null);
+    assert.equal(await autoMount(undefined), null);
+    setupDom([]);
+    await withGlobals({ fetch: emptyApi(), requestAnimationFrame: (fn) => fn() }, async () => {
+      const page = await autoMount(document, async () => FakeUPlot);
+      assert.equal(page.deps.uPlot, FakeUPlot);
+      await page.ready;
+      page.destroy();
+    });
+  });
+
+  it("loads the vendored uPlot", async () => {
+    const uPlot = await withGlobals({ devicePixelRatio: 1, matchMedia: () => ({ addEventListener() {}, removeEventListener() {} }) }, loadUPlot);
+    assert.equal(typeof uPlot, "function");
+  });
+});

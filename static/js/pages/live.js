@@ -1,0 +1,791 @@
+/**
+ * Live data page: the channel sidebar, one uPlot chart per unit pair, the statistics table and the CSV export.
+ *
+ * Data flow: on every selection change one EventSource is (re)opened, filtered to the selected topics, and then the
+ * ring buffers are pre-filled from the history API. Stream and history points are merged by timestamp, so the order
+ * of arrival does not matter and nothing is duplicated. After a reconnect or an overflow the history is fetched again
+ * with `since` = the oldest "newest point" of the buffers, which fills the gap. Redraws are throttled to one per
+ * animation frame; while paused the buffers keep filling but the plots and the statistics are frozen.
+ */
+
+import { getJSON, loginRedirect } from "../lib/api.js";
+import { h, icon, s } from "../lib/dom.js";
+import { formatRate, formatValue } from "../lib/format.js";
+import { DEFAULT_CAPACITY, RingBuffer } from "../live/buffer.js";
+import { defaultSelection, groupTopics, indexGraph, matchesFilter } from "../live/channels.js";
+import { csvFilename, toCSV } from "../live/csv.js";
+import { THEME, axisOffset, axisSize, groupCharts, joinSeries, nextColour, offsetNote, tickLabels, timeTickLabels } from "../live/plots.js";
+import { computeStats, formatCount, formatStat, formatStd, statDecimals } from "../live/stats.js";
+
+export const WINDOWS = [
+  { label: "1 min", seconds: 60 },
+  { label: "5 min", seconds: 300 },
+  { label: "15 min", seconds: 900 },
+  { label: "1 h", seconds: 3600 },
+];
+export const DEFAULT_WINDOW = 300;
+/** Points older than the largest window are dropped from the buffers. */
+export const MAX_AGE = 3600;
+export const CHANNEL_POLL_INTERVAL = 5000;
+export const TICK_INTERVAL = 1000;
+export const CHART_HEIGHT = 220;
+const EVENTSOURCE_CLOSED = 2;
+
+const STATUS = {
+  idle: ["No channels selected", null],
+  connecting: ["Connecting…", null],
+  connected: ["Streaming from MQTT", "status-dot--ok"],
+  reconnecting: ["Reconnecting…", "status-dot--error"],
+  closed: ["Stream closed", "status-dot--error"],
+};
+
+/** Load the vendored uPlot (not imported statically: it needs a browser with devicePixelRatio). */
+export async function loadUPlot() {
+  return (await import("../../vendor/uplot/uPlot.esm.js")).default;
+}
+
+/** The topics preselected by the server (the ?topic= parameters). */
+export function readSelectedTopics(doc) {
+  const el = doc.getElementById("live-selected-topics");
+  return el ? JSON.parse(el.textContent) : [];
+}
+
+/** The query string ?topic=a&topic=b[&since=t] (without "?"). */
+export function topicQuery(topics, since = null) {
+  const params = new URLSearchParams();
+  for (const topic of topics) {
+    params.append("topic", topic);
+  }
+  if (since !== null) {
+    params.set("since", String(since));
+  }
+  return params.toString();
+}
+
+/** A Unix timestamp as local "YYYY-MM-DD HH:MM:SS", or an en dash. */
+export function formatTime(timestamp) {
+  if (timestamp === null || timestamp === undefined) {
+    return "–";
+  }
+  const date = new Date(timestamp * 1000);
+  const pad = (number) => String(number).padStart(2, "0");
+  return (
+    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
+    `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+  );
+}
+
+const unitLabel = (unit) => unit || "no unit";
+
+function searchIcon() {
+  return s(
+    "svg",
+    { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2", aria: { hidden: "true" } },
+    s("circle", { cx: "11", cy: "11", r: "7" }),
+    s("path", { d: "M21 21l-4.3-4.3" }),
+  );
+}
+
+function pauseIcon(paused) {
+  const shapes = paused
+    ? [s("path", { d: "M6 4l14 8-14 8z" })]
+    : [s("rect", { x: "5", y: "4", width: "5", height: "16" }), s("rect", { x: "14", y: "4", width: "5", height: "16" })];
+  return s("svg", { viewBox: "0 0 24 24", fill: "currentColor", class: "live-pause__icon", aria: { hidden: "true" } }, shapes);
+}
+
+export class LivePage {
+  constructor(root, deps) {
+    this.root = root;
+    this.deps = deps;
+    this.urls = {
+      stream: root.dataset.streamUrl,
+      channels: root.dataset.channelsUrl,
+      history: root.dataset.historyUrl,
+      graph: root.dataset.graphUrl,
+    };
+    this.meta = new Map(); // topic -> {unit, value, timestamp, rate} from the channels API
+    this.index = new Map(); // topic -> {group, enabled} from the topology graph
+    this.groups = [];
+    this.selected = [];
+    this.colours = new Map();
+    this.buffers = new Map();
+    this.rows = new Map();
+    this.groupEls = [];
+    this.charts = new Map();
+    this.windowSeconds = DEFAULT_WINDOW;
+    this.paused = false;
+    this.frozenEnd = null;
+    this.offset = 0; // server clock minus browser clock in seconds, from the newest streamed point
+    this.viewRange = { start: 0, end: 0 };
+    this.source = null;
+    this.hadError = false;
+    this.dropped = 0;
+    this.frame = null;
+    this.pendingPlots = false;
+    this.pendingResize = false;
+    this.unauthorized = false;
+    this.timers = [];
+    this.onResize = () => {
+      this.pendingResize = true;
+      this.schedule();
+    };
+    this.build();
+  }
+
+  // ---- DOM ----
+
+  build() {
+    this.countEl = h("span", { class: "live-side__count" });
+    this.filterInput = h("input", {
+      type: "search",
+      class: "live-filter__input",
+      placeholder: "Filter topics…",
+      on: { input: () => this.applyFilter() },
+    });
+    this.groupsEl = h("div", { class: "live-groups" });
+    const aside = h(
+      "aside",
+      { class: "card live-side", aria: { label: "Channels" } },
+      h("div", { class: "live-side__head" }, h("h2", {}, "Channels"), this.countEl),
+      h("label", { class: "live-filter" }, searchIcon(), h("span", { class: "visually-hidden" }, "Filter channels"), this.filterInput),
+      this.groupsEl,
+      h("p", { class: "live-side__note" }, "Channels also appear here when data arrives for a topic that is not in the config database."),
+    );
+
+    this.statusEl = h("span", { class: "status-dot", role: "status" });
+    this.rateEl = h("span");
+    this.pausedEl = h("span", { hidden: true }, " · plots paused");
+    this.windowButtons = WINDOWS.map((option) =>
+      h(
+        "button",
+        {
+          type: "button",
+          class: "button button--small",
+          aria: { pressed: String(option.seconds === this.windowSeconds) },
+          on: { click: () => this.setWindow(option.seconds) },
+        },
+        option.label,
+      ),
+    );
+    this.pauseLabel = h("span", {}, "Pause");
+    this.pauseButton = h(
+      "button",
+      {
+        type: "button",
+        class: "button button--small live-pause",
+        aria: { pressed: "false", label: "Pause plots" },
+        on: { click: () => this.togglePause() },
+      },
+      pauseIcon(false),
+      this.pauseLabel,
+    );
+    this.exportButton = h(
+      "button",
+      { type: "button", class: "button button--small", disabled: true, on: { click: () => this.exportCSV() } },
+      "Export CSV",
+    );
+    const head = h(
+      "div",
+      { class: "page-head live-head" },
+      h(
+        "div",
+        {},
+        h("h1", {}, "Live data"),
+        h("p", { class: "page-head__lead" }, this.statusEl, " · ", this.rateEl, " · plots grouped by unit", this.pausedEl),
+      ),
+      h(
+        "div",
+        { class: "live-toolbar" },
+        h("div", { class: "button-group", role: "group", aria: { label: "Time window" } }, this.windowButtons),
+        this.pauseButton,
+        this.exportButton,
+      ),
+    );
+
+    const alert = (kind, role) => {
+      const text = h("span");
+      const el = h("div", { class: `alert alert--${kind}`, role, hidden: true }, icon("warning"), text);
+      return { el, text };
+    };
+    this.overflowAlert = alert("warning", "status");
+    this.configAlert = alert("warning", "status");
+    this.errorAlert = alert("error", "alert");
+
+    this.plotsEl = h("div", { class: "live-plots" });
+    this.emptyEl = h("div", { class: "card live-empty" }, "Select one or more channels to plot them.");
+    this.captionEl = h("caption", {});
+    this.statsBody = h("tbody");
+    const columns = ["Channel", "Last", "Mean", "Std dev", "Min", "Max", "Points"];
+    const table = h(
+      "table",
+      { class: "table live-stats" },
+      this.captionEl,
+      h("thead", {}, h("tr", {}, columns.map((column) => h("th", { scope: "col" }, column)))),
+      this.statsBody,
+    );
+    const main = h(
+      "section",
+      { class: "live-main", aria: { label: "Plots" } },
+      head,
+      this.overflowAlert.el,
+      this.configAlert.el,
+      this.errorAlert.el,
+      this.plotsEl,
+      this.emptyEl,
+      h("div", { class: "card card--flush" }, table),
+    );
+    this.root.classList.add("live");
+    this.root.replaceChildren(aside, main);
+  }
+
+  showAlert(alert, message) {
+    alert.text.textContent = message;
+    alert.el.hidden = !message;
+  }
+
+  setStatus(state) {
+    const [text, modifier] = STATUS[state];
+    this.status = state;
+    this.statusEl.textContent = text;
+    this.statusEl.classList.toggle("status-dot--ok", modifier === "status-dot--ok");
+    this.statusEl.classList.toggle("status-dot--error", modifier === "status-dot--error");
+  }
+
+  // ---- Loading ----
+
+  async start() {
+    const [channels, graph] = await Promise.all([
+      this.load(this.urls.channels, this.errorAlert, "Could not load the channels:"),
+      this.load(this.urls.graph, this.configAlert, "Channels are not grouped by sensor, the configuration could not be loaded:"),
+    ]);
+    if (this.unauthorized) {
+      return;
+    }
+    this.index = indexGraph(graph);
+    this.updateMeta(channels ?? []);
+    const preset = readSelectedTopics(this.deps.doc);
+    this.rebuildSidebar();
+    const selection = preset.length ? preset : defaultSelection(this.groups, (t) => this.isEnabled(t), (t) => this.hasData(t));
+    this.setSelection(selection);
+    const { setIntervalFn, win } = this.deps;
+    this.timers.push(setIntervalFn(() => this.pollChannels(), CHANNEL_POLL_INTERVAL));
+    this.timers.push(setIntervalFn(() => this.tick(), TICK_INTERVAL));
+    win.addEventListener("resize", this.onResize);
+  }
+
+  /** GET JSON. Errors are shown in the alert (401 redirects to the login page) and give null. */
+  async load(url, alert, message) {
+    try {
+      const data = await getJSON(url, { fetchFn: this.deps.fetchFn });
+      this.showAlert(alert, "");
+      return data;
+    } catch (error) {
+      if (error.status === 401) {
+        if (!this.unauthorized) {
+          this.unauthorized = true;
+          this.deps.onUnauthorized();
+        }
+      } else {
+        this.showAlert(alert, `${message} ${error.message}`);
+      }
+      return null;
+    }
+  }
+
+  ensureMeta(topic) {
+    if (!this.meta.has(topic)) {
+      this.meta.set(topic, { unit: null, value: null, timestamp: null, rate: null });
+    }
+    return this.meta.get(topic);
+  }
+
+  /** Store the channel list of the API. Returns true if there are new topics. */
+  updateMeta(channels) {
+    let added = false;
+    for (const channel of channels) {
+      added ||= !this.rows.has(channel.topic);
+      this.meta.set(channel.topic, { unit: channel.unit, value: channel.value, timestamp: channel.timestamp, rate: channel.rate });
+    }
+    return added;
+  }
+
+  async pollChannels() {
+    const channels = await this.load(this.urls.channels, this.errorAlert, "Could not load the channels:");
+    if (channels) {
+      if (this.updateMeta(channels)) {
+        this.rebuildSidebar();
+      }
+      this.updateRate();
+      this.schedule();
+    }
+  }
+
+  async backfill() {
+    const fresh = [];
+    const known = [];
+    let since = Infinity;
+    for (const topic of this.selected) {
+      const newest = this.buffers.get(topic).newest;
+      if (newest === null) {
+        fresh.push(topic);
+      } else {
+        known.push(topic);
+        since = Math.min(since, newest);
+      }
+    }
+    const requests = [];
+    if (fresh.length) {
+      requests.push(this.loadHistory(fresh, null));
+    }
+    if (known.length) {
+      requests.push(this.loadHistory(known, since));
+    }
+    await Promise.all(requests);
+  }
+
+  async loadHistory(topics, since) {
+    const data = await this.load(`${this.urls.history}?${topicQuery(topics, since)}`, this.errorAlert, "Could not load the history:");
+    for (const item of data ?? []) {
+      const buffer = this.buffers.get(item.topic);
+      if (buffer) {
+        buffer.merge(item.timestamps, item.values);
+        const meta = this.ensureMeta(item.topic);
+        meta.unit ??= item.unit;
+      }
+    }
+    this.requestRender();
+  }
+
+  // ---- Stream ----
+
+  openStream() {
+    this.source?.close();
+    this.source = null;
+    this.hadError = false;
+    if (!this.selected.length) {
+      this.setStatus("idle");
+      return;
+    }
+    const source = new this.deps.EventSourceClass(`${this.urls.stream}?${topicQuery(this.selected)}`);
+    source.addEventListener("open", () => this.onOpen());
+    source.addEventListener("error", () => this.onError(source));
+    source.addEventListener("data", (event) => this.onData(event));
+    source.addEventListener("overflow", (event) => this.onOverflow(event));
+    this.source = source;
+    this.setStatus("connecting");
+  }
+
+  onOpen() {
+    this.setStatus("connected");
+    if (this.hadError) {
+      this.hadError = false;
+      this.backfill(); // fill the gap while the stream was down
+    }
+  }
+
+  onError(source) {
+    this.hadError = true;
+    this.setStatus(source.readyState === EVENTSOURCE_CLOSED ? "closed" : "reconnecting");
+  }
+
+  onData(event) {
+    let newest = -Infinity;
+    for (const point of JSON.parse(event.data)) {
+      const buffer = this.buffers.get(point.topic);
+      if (buffer) {
+        buffer.push(point.timestamp, point.value);
+        newest = Math.max(newest, point.timestamp);
+        const meta = this.ensureMeta(point.topic);
+        meta.unit ??= point.unit;
+      }
+    }
+    if (newest > -Infinity) {
+      this.offset = newest - this.deps.now() / 1000;
+    }
+    this.requestRender();
+  }
+
+  onOverflow(event) {
+    this.dropped += JSON.parse(event.data).dropped;
+    const message = `${formatCount(this.dropped)} points dropped, the browser is too slow.`;
+    this.showAlert(this.overflowAlert, this.dropped > 0 ? message : "");
+    this.backfill(); // the dropped points may still be in the server's history
+  }
+
+  // ---- Sidebar and selection ----
+
+  isEnabled(topic) {
+    return this.index.get(topic)?.enabled ?? true;
+  }
+
+  hasData(topic) {
+    return (this.meta.get(topic)?.timestamp ?? null) !== null;
+  }
+
+  unitOf(topic) {
+    return this.meta.get(topic)?.unit ?? null;
+  }
+
+  /** The newest known point of a topic {timestamp, value}: from the buffer or the channels API. */
+  latest(topic) {
+    const buffered = this.buffers.get(topic)?.last() ?? null;
+    const meta = this.meta.get(topic);
+    const timestamp = meta?.timestamp ?? null;
+    if (buffered && (timestamp === null || buffered.timestamp >= timestamp)) {
+      return buffered;
+    }
+    return timestamp === null ? null : { timestamp, value: meta.value };
+  }
+
+  rebuildSidebar() {
+    const topics = [...this.index.keys(), ...this.meta.keys(), ...this.selected];
+    this.groups = groupTopics(topics, this.index);
+    this.rows.clear();
+    this.groupEls = this.groups.map((group, i) => {
+      const id = `live-group-${i}`;
+      const rows = group.topics.map((topic) => this.buildRow(topic, group.label));
+      const el = h("div", { class: "live-group", role: "group", aria: { labelledby: id } }, h("div", { class: "live-group__label", id }, group.label), rows);
+      return { el, group };
+    });
+    this.groupsEl.replaceChildren(...this.groupEls.map((entry) => entry.el));
+    this.applyFilter();
+    this.updateCount();
+  }
+
+  buildRow(topic, group) {
+    const enabled = this.isEnabled(topic);
+    const checkbox = h("input", { type: "checkbox", on: { change: () => this.toggle(topic, checkbox.checked) } });
+    const marker = enabled
+      ? h("span", { class: "live-swatch", aria: { hidden: "true" } })
+      : h("span", { class: "state-icon state-icon--disabled live-channel__state", title: "Sensor disabled" }, icon("cross", { label: "Sensor disabled" }));
+    const value = h("span", { class: "live-channel__value" });
+    const label = h("label", { class: ["live-channel", !enabled && "is-disabled"] }, checkbox, marker, h("span", { class: "live-channel__topic" }, topic), value);
+    this.rows.set(topic, { label, checkbox, swatch: enabled ? marker : null, value, group });
+    this.updateRow(topic);
+    return label;
+  }
+
+  updateRow(topic) {
+    const row = this.rows.get(topic);
+    const point = this.latest(topic);
+    const colour = this.colours.get(topic) ?? "";
+    row.checkbox.checked = this.colours.has(topic);
+    row.value.textContent = point ? formatValue(point.value, this.unitOf(topic) ?? "") : "no data";
+    row.value.classList.toggle("live-channel__value--empty", !point);
+    row.label.title = `Rate: ${formatRate(this.meta.get(topic)?.rate)} · Last: ${formatTime(point?.timestamp)}`;
+    if (row.swatch) {
+      row.swatch.style.background = colour;
+      row.swatch.classList.toggle("live-swatch--on", Boolean(colour));
+    }
+  }
+
+  applyFilter() {
+    const text = this.filterInput.value;
+    for (const { el, group } of this.groupEls) {
+      let visible = 0;
+      for (const topic of group.topics) {
+        const show = matchesFilter(topic, group.label, text);
+        this.rows.get(topic).label.hidden = !show;
+        visible += show ? 1 : 0;
+      }
+      el.hidden = visible === 0;
+    }
+  }
+
+  updateCount() {
+    this.countEl.textContent = `${this.rows.size} known · ${this.selected.length} plotted`;
+  }
+
+  updateRate() {
+    const total = this.selected.reduce((sum, topic) => sum + (this.meta.get(topic)?.rate ?? 0), 0);
+    this.rateEl.textContent = formatRate(total);
+  }
+
+  toggle(topic, on) {
+    this.setSelection(on ? [...this.selected, topic] : this.selected.filter((t) => t !== topic));
+  }
+
+  setSelection(topics) {
+    const next = [...new Set(topics)];
+    for (const topic of this.selected) {
+      if (!next.includes(topic)) {
+        this.buffers.delete(topic);
+        this.colours.delete(topic);
+      }
+    }
+    for (const topic of next) {
+      if (!this.buffers.has(topic)) {
+        this.buffers.set(topic, new RingBuffer(this.deps.capacity));
+        this.colours.set(topic, nextColour([...this.colours.values()]));
+      }
+    }
+    this.selected = next;
+    if (next.some((topic) => !this.rows.has(topic))) {
+      this.rebuildSidebar();
+    }
+    const query = topicQuery(next);
+    this.deps.win.history.replaceState(null, "", `${this.deps.win.location.pathname}${query ? `?${query}` : ""}`);
+    this.dropped = 0;
+    this.showAlert(this.overflowAlert, "");
+    this.exportButton.disabled = !next.length;
+    this.updateCount();
+    this.updateRate();
+    this.openStream();
+    this.backfill();
+    this.requestRender(true);
+  }
+
+  // ---- Controls ----
+
+  setWindow(seconds) {
+    this.windowSeconds = seconds;
+    WINDOWS.forEach((option, i) => this.windowButtons[i].setAttribute("aria-pressed", String(option.seconds === seconds)));
+    this.requestRender(true);
+  }
+
+  togglePause() {
+    this.paused = !this.paused;
+    this.frozenEnd = this.paused ? this.clock() : null;
+    this.pauseButton.setAttribute("aria-pressed", String(this.paused));
+    this.pauseButton.firstChild.replaceWith(pauseIcon(this.paused));
+    this.pauseLabel.textContent = this.paused ? "Resume" : "Pause";
+    this.pausedEl.hidden = !this.paused;
+    this.requestRender(true);
+  }
+
+  /** The current time on the server clock in seconds. */
+  clock() {
+    return this.deps.now() / 1000 + this.offset;
+  }
+
+  /** The visible window {start, end}, frozen while paused. */
+  view() {
+    const end = this.paused ? this.frozenEnd : this.clock();
+    return { start: end - this.windowSeconds, end };
+  }
+
+  /** The visible points of the selected channels: [{topic, unit, timestamps, values}]. */
+  visibleSeries({ start, end }) {
+    return this.selected.map((topic) => ({ topic, unit: this.unitOf(topic), ...this.buffers.get(topic).range(start, end) }));
+  }
+
+  exportCSV() {
+    const { BlobClass, urlApi, doc, setTimeoutFn, now } = this.deps;
+    const series = this.visibleSeries(this.view()).map((item) => ({ ...item, unit: item.unit ?? "" }));
+    const url = urlApi.createObjectURL(new BlobClass([toCSV(series)], { type: "text/csv;charset=utf-8" }));
+    const link = h("a", { href: url, download: csvFilename(new Date(now())), class: "visually-hidden" });
+    doc.body.append(link);
+    link.click();
+    link.remove();
+    setTimeoutFn(() => urlApi.revokeObjectURL(url), 1000);
+  }
+
+  tick() {
+    const cutoff = (this.paused ? this.frozenEnd : this.clock()) - MAX_AGE;
+    for (const buffer of this.buffers.values()) {
+      buffer.dropBefore(cutoff);
+    }
+    this.requestRender();
+  }
+
+  // ---- Rendering ----
+
+  /** Request a redraw in the next animation frame. While paused the plots are only redrawn if forced. */
+  requestRender(force = false) {
+    this.pendingPlots ||= force || !this.paused;
+    this.schedule();
+  }
+
+  schedule() {
+    if (this.frame === null) {
+      this.frame = this.deps.requestFrame(() => this.renderFrame());
+    }
+  }
+
+  renderFrame() {
+    this.frame = null;
+    for (const topic of this.rows.keys()) {
+      this.updateRow(topic);
+    }
+    if (this.pendingPlots) {
+      this.pendingPlots = false;
+      this.renderPlots();
+    }
+    if (this.pendingResize) {
+      this.pendingResize = false;
+      for (const { chart } of this.charts.values()) {
+        chart.setSize({ width: this.plotWidth(), height: CHART_HEIGHT });
+      }
+    }
+  }
+
+  plotWidth() {
+    return Math.max(300, this.plotsEl.clientWidth - 34);
+  }
+
+  renderPlots() {
+    this.viewRange = this.view();
+    const series = new Map(this.visibleSeries(this.viewRange).map((item) => [item.topic, item]));
+    const groups = groupCharts(this.selected, (topic) => this.unitOf(topic)).map((group) => ({
+      ...group,
+      key: JSON.stringify([group.units, group.topics.map((topic) => [topic, this.colours.get(topic)])]),
+    }));
+    const keys = new Set(groups.map((group) => group.key));
+    for (const [key, entry] of this.charts) {
+      if (!keys.has(key)) {
+        entry.chart.destroy();
+        entry.card.remove();
+        this.charts.delete(key);
+      }
+    }
+    groups.forEach((group, i) => {
+      const data = joinSeries(group.topics.map((topic) => series.get(topic)));
+      let entry = this.charts.get(group.key);
+      if (entry) {
+        entry.chart.setData(data);
+      } else {
+        entry = this.createChart(group, data);
+        this.charts.set(group.key, entry);
+      }
+      if (this.plotsEl.children[i] !== entry.card) {
+        this.plotsEl.insertBefore(entry.card, this.plotsEl.children[i]); // new charts are appended first
+      }
+    });
+    this.emptyEl.hidden = this.selected.length > 0;
+    this.renderStats(series);
+  }
+
+  createChart(group, data) {
+    const note = h("span", { class: "live-chart__note" }, "auto-scale");
+    const title = group.units.map((unit, i) => [
+      i ? " & " : "",
+      unitLabel(unit),
+      group.units.length > 1 ? h("span", { class: "live-chart__axis" }, i ? " (right axis)" : " (left axis)") : null,
+    ]);
+    const plot = h("div", {
+      class: "live-chart__plot",
+      role: "img",
+      aria: { label: `Plot of ${group.topics.join(", ")}. The statistics table below summarises the visible values.` },
+    });
+    const card = h("div", { class: "card live-chart" }, h("div", { class: "live-chart__head" }, h("span", { class: "live-chart__title" }, title), note), plot);
+    this.plotsEl.append(card);
+    const chart = new this.deps.uPlot(this.chartOptions(group, note), data, plot);
+    return { card, chart };
+  }
+
+  chartOptions(group, note) {
+    const notes = group.units.map(() => "");
+    const axisStyle = { stroke: THEME.axis, font: THEME.font, ticks: { stroke: THEME.tick, width: 1, size: 4 } };
+    const valueAxis = (unit, i) => ({
+      ...axisStyle,
+      scale: `y${i}`,
+      side: i ? 1 : 3,
+      grid: { show: i === 0, stroke: THEME.grid, width: 1 },
+      size: (u, values) => axisSize(values),
+      values: (u, splits) => {
+        const scale = u.scales[`y${i}`];
+        const info = axisOffset(scale.min, scale.max);
+        const text = info ? `${i ? "right: " : ""}${offsetNote(info, unit ?? "")}` : "";
+        if (text !== notes[i]) {
+          notes[i] = text;
+          note.textContent = notes.filter(Boolean).join(" · ") || "auto-scale";
+        }
+        return tickLabels(splits, info);
+      },
+    });
+    return {
+      width: this.plotWidth(),
+      height: CHART_HEIGHT,
+      scales: Object.fromEntries([
+        ["x", { time: true, range: () => [this.viewRange.start, this.viewRange.end] }],
+        ...group.units.map((unit, i) => [`y${i}`, { auto: true }]),
+      ]),
+      series: [
+        { label: "Time", value: (u, v) => formatTime(v) },
+        ...group.topics.map((topic) => ({
+          label: topic,
+          scale: `y${group.units.indexOf(this.unitOf(topic))}`,
+          stroke: this.colours.get(topic),
+          width: 1.6,
+          spanGaps: false,
+          value: (u, v) => formatValue(v, this.unitOf(topic) ?? ""),
+        })),
+      ],
+      axes: [{ ...axisStyle, grid: { stroke: THEME.grid, width: 1 }, values: (u, splits) => timeTickLabels(splits) }, ...group.units.map(valueAxis)],
+      cursor: { drag: { x: false, y: false } },
+      legend: { show: true },
+    };
+  }
+
+  renderStats(series) {
+    const label = WINDOWS.find((option) => option.seconds === this.windowSeconds).label;
+    this.captionEl.textContent = `Statistics over the ${label} window${this.paused ? " (paused)" : ""}`;
+    const rows = this.selected.map((topic) => {
+      const stats = computeStats(series.get(topic).values);
+      const decimals = statDecimals(stats.std);
+      const unit = this.unitOf(topic);
+      const swatch = h("span", { class: "live-swatch live-swatch--on", aria: { hidden: "true" }, style: { background: this.colours.get(topic) } });
+      return h(
+        "tr",
+        {},
+        h("th", { scope: "row" }, swatch, topic, unit ? h("span", { class: "live-stats__unit" }, ` ${unit}`) : null),
+        h("td", {}, formatStat(stats.last, decimals)),
+        h("td", {}, formatStat(stats.mean, decimals)),
+        h("td", {}, formatStd(stats.std)),
+        h("td", {}, formatStat(stats.min, decimals)),
+        h("td", {}, formatStat(stats.max, decimals)),
+        h("td", {}, formatCount(stats.points)),
+      );
+    });
+    if (!rows.length) {
+      rows.push(h("tr", {}, h("td", { colspan: "7", class: "live-stats__empty" }, "No channels selected.")));
+    }
+    this.statsBody.replaceChildren(...rows);
+  }
+
+  destroy() {
+    this.source?.close();
+    this.source = null;
+    for (const timer of this.timers) {
+      this.deps.clearIntervalFn(timer);
+    }
+    for (const { chart } of this.charts.values()) {
+      chart.destroy();
+    }
+    this.charts.clear();
+    this.deps.win.removeEventListener("resize", this.onResize);
+  }
+}
+
+/** Mount the page. All browser APIs can be injected for the tests; `uPlot` (the constructor) is required. */
+export function mount(root, deps = {}) {
+  const win = deps.win ?? globalThis.window;
+  const page = new LivePage(root, {
+    fetchFn: globalThis.fetch,
+    EventSourceClass: globalThis.EventSource,
+    setIntervalFn: globalThis.setInterval,
+    clearIntervalFn: globalThis.clearInterval,
+    setTimeoutFn: globalThis.setTimeout,
+    requestFrame: (fn) => globalThis.requestAnimationFrame(fn),
+    now: () => Date.now(),
+    doc: globalThis.document,
+    BlobClass: globalThis.Blob,
+    urlApi: globalThis.URL,
+    onUnauthorized: () => loginRedirect(win.location),
+    capacity: DEFAULT_CAPACITY,
+    ...deps,
+    win,
+  });
+  page.ready = page.start();
+  return page;
+}
+
+export async function autoMount(doc = globalThis.document, loader = loadUPlot) {
+  const root = doc?.getElementById("live");
+  if (!root) {
+    return null;
+  }
+  return mount(root, { uPlot: await loader() });
+}
+
+autoMount();

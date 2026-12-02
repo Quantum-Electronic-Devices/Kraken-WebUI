@@ -1,13 +1,15 @@
 {% extends "base.html" %}{% load static %}
 {% block title %}Live data{% endblock %}
 {% block page_class %} page--wide{% endblock %}
-{% block head %}<link rel="stylesheet" href="{% static 'vendor/uplot/uPlot.min.css' %}">{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'vendor/uplot/uPlot.min.css' %}">
+    <link rel="stylesheet" href="{% static 'css/pages/live.css' %}">{% endblock %}
 {% block content %}
 {{ selected_topics|json_script:"live-selected-topics" }}
 <div id="live"
      data-stream-url="{% url 'realtime:stream' %}"
      data-channels-url="{% url 'realtime:channels' %}"
      data-history-url="{% url 'realtime:history' %}"
-     data-graph-url="{% url 'topology:graph' %}"></div>
+     data-graph-url="{% url 'topology:graph' %}"><p class="muted">Loading the live data…</p></div>
+<noscript><p>The live data page needs JavaScript.</p></noscript>
 {% endblock %}
 {% block scripts %}{{ block.super }}<script type="module" src="{% static 'js/pages/live.js' %}"></script>{% endblock %}
