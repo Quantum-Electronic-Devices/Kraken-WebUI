@@ -46,6 +46,11 @@ RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
     pip --python $VIRTUAL_ENV/bin/python install --no-deps . \
     && pip --python $VIRTUAL_ENV/bin/python check
 
+# The QED logos are downloaded from the Logos release pinned in .logos_version (the "Update statics" workflow bumps it).
+# The token is only mounted for this step, so the third-party build code installed above can never read it.
+RUN --mount=type=secret,id=GITHUB_TOKEN,required=false \
+    GITHUB_TOKEN="$(cat /run/secrets/GITHUB_TOKEN 2>/dev/null || true)" sync-git-assets
+
 # ============================================
 # Stage 2: Production builder stage
 # ============================================

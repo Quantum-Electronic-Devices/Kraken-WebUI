@@ -1,7 +1,8 @@
 {% load static %}<header class="site-header">
     <a class="site-header__brand" href="{% url 'web:topology' %}">
-        <img class="site-header__logo" src="{% static 'img/kraken-logo.svg' %}" alt="" width="44" height="45">
-        Kraken
+        {# QED logo, downloaded from the Logos release pinned in .logos_version (sync-git-assets) #}
+        <img class="site-header__logo" src="{% static 'logo_small_dark.svg' %}" alt="QED" width="115" height="48">
+        <span class="site-header__product">Kraken</span>
     </a>
     <nav class="site-nav" aria-label="Main">
         <a class="site-nav__link" href="{% url 'web:topology' %}"{% if nav == "topology" %} aria-current="page"{% endif %}>Topology</a>

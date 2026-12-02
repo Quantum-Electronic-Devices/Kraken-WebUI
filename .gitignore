@@ -132,3 +132,7 @@ node_modules/
 
 # The browser JavaScript helpers (the Python template above ignores lib/)
 !static/js/lib/
+
+# Downloaded at build time from the QED Logos releases (sync-git-assets)
+static/logo_small.svg
+static/logo_small_dark.svg

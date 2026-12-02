@@ -16,6 +16,9 @@ dependencies = [
     "whitenoise[brotli]>=6.12.0,<7",
 ]
 
+[project.scripts]
+sync-git-assets = "core.git_assets:main"
+
 [project.optional-dependencies]
 prod = [
     "uvicorn>=0.35,<1",
@@ -66,6 +69,7 @@ show_missing = true
 skip_covered = true
 exclude_also = [
     "if TYPE_CHECKING:",
+    "if __name__ == .__main__.:",
     "raise NotImplementedError",
 ]
 
@@ -90,3 +94,22 @@ test = [
     "mongomock>=4.3,<5",
     {include-group = "lint"},
 ]
+
+# Assets downloaded from GitHub releases at build time (`sync-git-assets`), like the QED webpage. The pinned versions
+# live in the version files; the "Update statics" workflow opens a pull request when a new release is published.
+[tool.git_assets]
+user_agent = "kraken-webui"
+
+[tool.git_assets.sources.logo_small_dark]
+repo = "Quantum-Electronic-Devices/Logos"
+release_tag_template = "{version}"
+version_file = ".logos_version"
+asset_name = "logo_small_dark.svg"
+target_dir = "static"
+
+[tool.git_assets.sources.logo_small]
+repo = "Quantum-Electronic-Devices/Logos"
+release_tag_template = "{version}"
+version_file = ".logos_version"
+asset_name = "logo_small.svg"
+target_dir = "static"

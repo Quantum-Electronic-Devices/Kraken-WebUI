@@ -29,6 +29,9 @@ services:
     build:
       context: .
       target: dev
+      # Token with read access to Quantum-Electronic-Devices/Logos, e.g. GITHUB_TOKEN="$(gh auth token)"
+      secrets:
+        - GITHUB_TOKEN
     image: kraken-webui:dev
     restart: unless-stopped
     environment: *webui-environment
@@ -135,3 +138,7 @@ services:
 volumes:
   webui-data:
   mongodb-data:
+
+secrets:
+  GITHUB_TOKEN:
+    environment: GITHUB_TOKEN

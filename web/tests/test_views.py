@@ -41,6 +41,7 @@ class PageTests(TestCase):
         self.assertContains(response, 'aria-current="page">Topology')
         self.assertContains(response, "js/pages/topology.js")
         self.assertContains(response, "js/pages/header.js")
+        self.assertContains(response, 'src="/static/logo_small_dark.svg" alt="QED"')
         self.assertNotContains(response, "· staff")
 
     def test_live(self):

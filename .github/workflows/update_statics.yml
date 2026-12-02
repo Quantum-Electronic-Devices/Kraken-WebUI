@@ -1,0 +1,42 @@
+name: Update statics
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 0 * * *"
+
+permissions: {}
+
+jobs:
+  update-static-files:
+    # One run per static source at a time. Not cancelled mid-flight: the job
+    # pushes a branch and opens/updates a PR, and aborting that halfway could
+    # leave a partial state. A newer run just waits (only one is kept pending).
+    concurrency:
+      group: ${{ github.workflow }}-${{ matrix.static.repo }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The branch is pushed and the pull request is opened with QED_BOT_PAT, so
+    # the workflow's own GITHUB_TOKEN only needs to read the repository.
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false # one failing source must not cancel the others
+      matrix:
+        static:
+          - {repo: 'Quantum-Electronic-Devices/Logos', version_file: '.logos_version'}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Update statics
+        uses: Quantum-Electronic-Devices/sync_assets@2890caf68c4623fc75fd6bc4c0708798c56cd8ac # v1.2.1
+        with:
+          repository: ${{ matrix.static.repo }}
+          version_file: ${{ matrix.static.version_file }}
+          remote-token: ${{ secrets.QED_LOGO_PA }}
+          github-token: ${{ secrets.QED_BOT_PAT }}
+          commit-user-name: qed-bot
+          commit-user-id: 279461323

@@ -127,6 +127,13 @@ jobs:
         python3 -m pip install --group test
         python3 -m pip check
 
+    - name: Sync GitHub assets
+      # The QED logos from the release pinned in .logos_version
+      env:
+        GITHUB_TOKEN: ${{ secrets.QED_LOGO_PA }}
+      run: |
+        sync-git-assets
+
     - name: Build static assets
       run: |
         python manage.py collectstatic --noinput
@@ -210,6 +217,8 @@ jobs:
         tags: kraken-webui:prod
         cache-from: type=gha
         cache-to: type=gha,mode=max,ignore-error=true
+        secrets: |
+          "GITHUB_TOKEN=${{ secrets.QED_LOGO_PA }}"
 
     # There is no MongoDB or MQTT broker here: the web interface must start, apply the migrations to the empty
     # database on the volume and report healthy anyway.
@@ -327,6 +336,8 @@ jobs:
           labels: ${{ needs.prepare.outputs.meta-labels }}
           # Reuse the layers built and cached by the smoke-test job
           cache-from: type=gha
+          secrets: |
+            "GITHUB_TOKEN=${{ secrets.QED_LOGO_PA }}"
 
       - name: Export digest
         env:
