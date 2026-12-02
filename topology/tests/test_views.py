@@ -1,0 +1,96 @@
+"""Tests of the topology JSON API."""
+
+from unittest import mock
+
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from django.urls import reverse
+
+from configdb.repository import DatabaseUnavailable
+
+HOST_ID = "aaaaaaaa-0000-0000-0000-000000000001"
+SENSOR_ID = "bbbbbbbb-0000-0000-0000-000000000001"
+
+
+class FakeRepository:
+    """A repository serving fixed documents."""
+
+    def __init__(self, documents):
+        self.documents = documents
+        self.calls = []
+
+    def list(self, collection):
+        """Return the documents of a collection."""
+        self.calls.append(collection)
+        return self.documents.get(collection, [])
+
+
+class GraphViewTests(TestCase):
+    """GET /api/topology/graph/"""
+
+    url = reverse("topology:graph")
+
+    def setUp(self):
+        self.user = get_user_model().objects.create_user("alice", password="secret")
+        self.repository = FakeRepository(
+            {
+                "hosts": [{"id": HOST_ID, "label": "GPIB", "enabled": True, "driver": "linux_gpib", "node_id": None}],
+                "generic-sensors": [
+                    {"id": SENSOR_ID, "label": "DMM", "enabled": True, "host": HOST_ID, "topic": "sensors/dmm"}
+                ],
+            }
+        )
+        patcher = mock.patch("topology.views.get_repository", return_value=self.repository)
+        self.get_repository = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_url(self):
+        """The endpoint is mounted below /api/topology/."""
+        self.assertEqual(self.url, "/api/topology/graph/")
+
+    def test_anonymous(self):
+        """Anonymous users get a 401."""
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.json(), {"error": "Authentication required."})
+        self.get_repository.assert_not_called()
+
+    def test_graph(self):
+        """The graph is built from all four collections."""
+        self.client.force_login(self.user)
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.repository.calls, ["hosts", "generic-sensors", "tinkerforge-sensors", "labnode-sensors"])
+        body = response.json()
+        self.assertEqual(
+            [node["id"] for node in body["nodes"]],
+            ["kraken:any", f"host:{HOST_ID}", f"sensor:generic:{SENSOR_ID}", "channel:sensors/dmm"],
+        )
+        self.assertEqual(body["stats"]["edges"], 3)
+
+    def test_database_unavailable(self):
+        """A database outage is reported as 503."""
+        self.client.force_login(self.user)
+        for exc, expected in (
+            (
+                DatabaseUnavailable("timeout"),
+                {"error": "The configuration database is unavailable.", "details": "timeout"},
+            ),
+            (DatabaseUnavailable(), {"error": "The configuration database is unavailable."}),
+        ):
+            self.get_repository.side_effect = exc
+            response = self.client.get(self.url)
+            self.assertEqual(response.status_code, 503)
+            self.assertEqual(response.json(), expected)
+
+    def test_database_unavailable_while_listing(self):
+        """An outage during a query is reported as 503 as well."""
+        self.client.force_login(self.user)
+        self.repository.list = mock.Mock(side_effect=DatabaseUnavailable("lost"))
+        self.assertEqual(self.client.get(self.url).status_code, 503)
+
+    def test_methods(self):
+        """Only GET is allowed."""
+        self.client.force_login(self.user)
+        for method in ("post", "put", "patch", "delete", "head", "options"):
+            self.assertEqual(getattr(self.client, method)(self.url).status_code, 405)

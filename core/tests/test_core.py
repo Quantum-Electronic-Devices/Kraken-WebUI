@@ -5,13 +5,16 @@ import os
 import tempfile
 from unittest import mock
 
-from django.contrib.auth.models import AnonymousUser, User
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import AnonymousUser
 from django.http import HttpResponse
 from django.test import RequestFactory, SimpleTestCase, TestCase
 from django.urls import reverse
 
 from config.env import env_bool, env_list, load_secret
 from core.api import api_login_required, error_response, parse_json_body, staff_required_for_writes
+
+User = get_user_model()
 
 
 class HealthCheckTests(SimpleTestCase):

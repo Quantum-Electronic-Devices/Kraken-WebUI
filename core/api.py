@@ -8,11 +8,12 @@ Conventions of the API:
 """
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from functools import wraps
 from typing import Any
 
 from django.http import HttpRequest, HttpResponse, JsonResponse
+from django.http.response import HttpResponseBase
 
 
 def error_response(message: str, status: int, details: Any = None) -> JsonResponse:
@@ -31,6 +32,35 @@ def api_login_required(view: Callable[..., HttpResponse]) -> Callable[..., HttpR
         if not request.user.is_authenticated:
             return error_response("Authentication required.", status=401)
         return view(request, *args, **kwargs)
+
+    return wrapper
+
+
+AsyncView = Callable[..., Coroutine[Any, Any, HttpResponseBase]]
+
+
+def async_api_login_required(view: AsyncView) -> AsyncView:
+    """
+    Return 401 instead of redirecting to the login page for anonymous API requests. The async version of
+    :func:`api_login_required`.
+
+    Parameters
+    ----------
+    view: callable
+        An async view.
+
+    Returns
+    -------
+    callable
+        The wrapped async view.
+    """
+
+    @wraps(view)
+    async def wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
+        user = await request.auser()
+        if not user.is_authenticated:
+            return error_response("Authentication required.", status=401)
+        return await view(request, *args, **kwargs)
 
     return wrapper
 

@@ -1,0 +1,209 @@
+"""
+The data models of the sensor configuration database of the Kraken sensor daemon.
+
+The models are a copy of ``database/models.py`` of the Kraken sensor daemon (LabKraken), converted from beanie documents
+to plain pydantic v2 models, so that the web interface does not depend on beanie or motor. Keep the models in sync with
+the daemon. The differences to the original are:
+
+ * ``beanie.Document`` is replaced by ``pydantic.BaseModel``. The collection names and unique indexes, defined in the
+   ``Settings`` classes of the daemon, are kept in the :data:`COLLECTIONS` registry instead.
+ * ``unit: PydanticObjectId | str`` is replaced by ``unit: str``.
+ * The ``execute()`` method of :class:`FunctionCall` is omitted, the web interface does not talk to sensors.
+
+Everything else (field names, types, defaults, constraints and validators) is identical, because the web interface
+validates the documents with these models before writing them to the database.
+"""
+
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
+
+from pydantic import BaseModel, Field, field_validator
+
+
+class FunctionCall(BaseModel):
+    """
+    Abstracted function call that can be called on a sensor.
+    """
+
+    function: str
+    args: list | None = []
+    kwargs: dict | None = {}
+    timeout: float | None = Field(ge=0)
+
+
+class HostBaseModel(BaseModel):
+    """
+    The base model all network hosts must implement.
+    """
+
+    hostname: int | str
+    port: int = Field(ge=1, le=65535)
+    pad: int | None = Field(ge=0, le=30)
+    sad: int | None = None  # Validator below
+    driver: str
+    node_id: UUID | None = UUID("{00000000-0000-0000-0000-000000000000}")
+    reconnect_interval: float | None = Field(ge=0)
+
+    @field_validator("sad")
+    @classmethod
+    def validate_sad(cls, field_value: int | None) -> int | None:
+        """Make sure that the secondary address is either 0 or between 96 and 126. 0 means disabled."""
+        if field_value is None or field_value == 0 or 0x60 <= field_value <= 0x7E:
+            return field_value
+        raise ValueError("Invalid secondary address. Address must either be 0 or in the range (0x60, 0x7E)")
+
+
+class BaseDocument(BaseModel):
+    """The base model used by all database entries. It makes sure that the id is a universally/globally unique id"""
+
+    id: UUID = Field(default_factory=uuid4)
+
+
+class TimeStampedDocument(BaseDocument):
+    """
+    A base class that implements a minimal audit trail by recording the
+    creation date and the date of the last change.
+    """
+
+    date_created: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    date_modified: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class DeviceDocument(TimeStampedDocument):
+    """The database base model used by device drivers."""
+
+    enabled: bool = True
+    label: str | None
+    description: str | None = ""
+
+
+class SensorHostModel(DeviceDocument, HostBaseModel):
+    """
+    An ethernet connected sensor host (inherited from the HostBaseModel).
+    """
+
+
+class TinkerforgeSensorConfigModel(BaseModel):
+    """
+    The configuration of a sensor made by Tinkerforge GmbH.
+    """
+
+    # The callback period in s. The devices store it as uint32 in ms.
+    interval: float = Field(ge=0, le=(2**32 - 1) / 1000)
+    trigger_only_on_change: bool | None = True
+    description: str | None = ""
+    topic: str
+    unit: str
+
+
+class TinkerforgeSensorModel(DeviceDocument):
+    """
+    The configuration of a sensor node, which is called a stack by Tinkerforge.
+    """
+
+    uid: int
+    config: dict[str, TinkerforgeSensorConfigModel]  # bson does not allow int keys
+    on_connect: list[FunctionCall] | list[None] = []
+
+
+class LabnodeSensorConfigModel(BaseModel):
+    """
+    The configuration of a LabNode sensor.
+    """
+
+    interval: int = Field(ge=0, le=2**32 - 1)
+    description: str | None = ""
+    topic: str
+    unit: str
+    timeout: float | None = Field(ge=0)
+
+
+class LabnodeSensorModel(DeviceDocument):
+    """Labnode driver config"""
+
+    uid: int
+    config: dict[str, LabnodeSensorConfigModel]  # bson does not allow int keys
+    on_connect: list[FunctionCall] | list[None] = []
+
+
+class GenericSensorModel(DeviceDocument):
+    """Generic driver config. Used by the GPIB/SCPI devices."""
+
+    host: UUID
+    driver: str
+    interval: float = Field(ge=0)
+    on_connect: list[FunctionCall] | list[None] = []
+    on_read: FunctionCall
+    on_after_read: list[FunctionCall] | list[None]
+    on_disconnect: list[FunctionCall] | list[None] = []
+    topic: str
+    unit: str
+
+
+@dataclass(frozen=True)
+class CollectionSpec:
+    """
+    A collection of the configuration database.
+
+    Parameters
+    ----------
+    slug: str
+        The name used in the URLs of the API.
+    collection: str
+        The name of the MongoDB collection (``Settings.name`` of the daemon model).
+    model: type[DeviceDocument]
+        The pydantic model of the documents.
+    label: str
+        A human readable name.
+    description: str
+        A short explanation shown in the user interface.
+    unique_fields: tuple[str, ...]
+        The fields of the unique index of the collection (``Settings.indexes`` of the daemon model).
+    """
+
+    slug: str
+    collection: str
+    model: type[DeviceDocument]
+    label: str
+    description: str
+    unique_fields: tuple[str, ...] = ()
+
+
+COLLECTIONS: dict[str, CollectionSpec] = {
+    spec.slug: spec
+    for spec in (
+        CollectionSpec(
+            slug="hosts",
+            collection="SensorHost",
+            model=SensorHostModel,
+            label="Sensor hosts",
+            description="Ethernet connected hosts, e.g. GPIB or SCPI gateways, that generic sensors are attached to.",
+            unique_fields=("hostname", "port"),
+        ),
+        CollectionSpec(
+            slug="generic-sensors",
+            collection="GenericSensor",
+            model=GenericSensorModel,
+            label="Generic sensors",
+            description="GPIB and SCPI instruments, read out through a sensor host.",
+            unique_fields=("host",),
+        ),
+        CollectionSpec(
+            slug="tinkerforge-sensors",
+            collection="TinkerforgeSensor",
+            model=TinkerforgeSensorModel,
+            label="Tinkerforge sensors",
+            description="Tinkerforge bricklets, identified by their uid. Each sensor (sid) is configured separately.",
+            unique_fields=("uid",),
+        ),
+        CollectionSpec(
+            slug="labnode-sensors",
+            collection="LabnodeSensor",
+            model=LabnodeSensorModel,
+            label="LabNode sensors",
+            description="LabNode devices, identified by their uid. Each sensor id (sid) is configured separately.",
+            unique_fields=("uid",),
+        ),
+    )
+}

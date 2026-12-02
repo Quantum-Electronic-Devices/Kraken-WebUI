@@ -1,0 +1,338 @@
+"""Tests of the MQTT listener. A fake client replaces aiomqtt, no broker is needed."""
+
+import asyncio
+import json
+import math
+from types import SimpleNamespace
+from unittest import mock
+
+import aiomqtt
+from django.test import SimpleTestCase, override_settings
+
+from realtime import mqtt
+from realtime.hub import LiveDataHub, get_hub, reset_hub
+from realtime.mqtt import (
+    InvalidPayloadError,
+    ListenerState,
+    MqttListener,
+    ensure_listener_started,
+    format_host,
+    get_listener_status,
+    parse_host,
+    parse_hosts,
+    parse_payload,
+    stop_listener,
+)
+
+UUID = "00000000-0000-0000-0000-000000000001"
+MQTT_SETTINGS = {
+    "hosts": "broker1,broker2:1884",
+    "username": "user",
+    "password": "secret",
+    "topics": ["sensors/#"],
+    "history_size": 10,
+}
+
+
+def payload(**kwargs):
+    """Create a valid JSON payload as sent by the daemon."""
+    data = {"timestamp": 1700000000.5, "uuid": UUID, "sid": 0, "value": 21.5, "unit": "°C"} | kwargs
+    return json.dumps(data).encode()
+
+
+def message(topic, data):
+    """Create a fake MQTT message."""
+    return SimpleNamespace(topic=aiomqtt.Topic(topic), payload=data)
+
+
+async def wait_until(predicate, timeout=2.0):
+    """Wait until the predicate is true."""
+    async with asyncio.timeout(timeout):
+        while not predicate():
+            await asyncio.sleep(0.001)
+
+
+class FakeClient:
+    """
+    A fake aiomqtt client following a script.
+
+    The script is a dict with the optional keys ``connect_error`` (raised when connecting), ``messages`` (delivered
+    after connecting), ``error`` (raised after the messages) and ``hang`` (block after the messages).
+    """
+
+    def __init__(self, script, **kwargs):
+        self.script = script
+        self.kwargs = kwargs
+        self.subscriptions = []
+
+    async def __aenter__(self):
+        if "connect_error" in self.script:
+            raise self.script["connect_error"]
+        return self
+
+    async def __aexit__(self, *exc_info):
+        return None
+
+    async def subscribe(self, topic, qos):
+        """Record the subscription."""
+        self.subscriptions.append((topic, qos))
+
+    @property
+    def messages(self):
+        """Deliver the scripted messages."""
+
+        async def generator():
+            for msg in self.script.get("messages", []):
+                yield msg
+            if "error" in self.script:
+                raise self.script["error"]
+            if self.script.get("hang"):
+                await asyncio.Event().wait()
+
+        return generator()
+
+
+class FakeClientFactory:
+    """Create fake clients from a list of scripts. After the last script, the connection hangs."""
+
+    def __init__(self, *scripts):
+        self.scripts = list(scripts)
+        self.clients = []
+
+    def __call__(self, **kwargs):
+        script = self.scripts.pop(0) if self.scripts else {"hang": True}
+        client = FakeClient(script, **kwargs)
+        self.clients.append(client)
+        return client
+
+
+class HostParsingTests(SimpleTestCase):
+    """Parsing the MQTT_HOST setting of the daemon."""
+
+    def test_parse_host(self):
+        """Hostnames, IPv4 and IPv6 addresses with optional port."""
+        self.assertEqual(parse_host("broker"), ("broker", 1883))
+        self.assertEqual(parse_host("broker:0"), ("broker", 1883))
+        self.assertEqual(parse_host("mqtt_broker.example.com.:8883"), ("mqtt_broker.example.com.", 8883))
+        self.assertEqual(parse_host("192.168.1.2:1884"), ("192.168.1.2", 1884))
+        self.assertEqual(parse_host("[::1]:1884"), ("::1", 1884))
+        self.assertEqual(parse_host("[::1]"), ("::1", 1883))
+        for host in ("", "a:b:c", "broker:65536", "[zz]:1883", "bad host", "-broker", "a" * 256):
+            with self.assertRaises(ValueError, msg=host):
+                parse_host(host)
+
+    def test_parse_hosts(self):
+        """A comma-separated list of hosts."""
+        self.assertEqual(
+            parse_hosts("broker1:1883, [::1]:1884,broker2"), [("broker1", 1883), ("::1", 1884), ("broker2", 1883)]
+        )
+        with self.assertRaisesRegex(ValueError, "not a valid hostname or list of hostnames"):
+            parse_hosts("broker1,")
+
+    def test_format_host(self):
+        """IPv6 addresses are enclosed in brackets."""
+        self.assertEqual(format_host(("broker", 1883)), "broker:1883")
+        self.assertEqual(format_host(("::1", 1884)), "[::1]:1884")
+
+
+class PayloadTests(SimpleTestCase):
+    """Parsing the data points published by the daemon."""
+
+    def test_valid(self):
+        """Bytes, bytearrays and strings are accepted."""
+        for data in (payload(), bytearray(payload()), payload().decode()):
+            point = parse_payload("a/b", data)
+            self.assertEqual(
+                (point.topic, point.timestamp, point.value, point.unit, point.uuid, point.sid),
+                ("a/b", 1700000000.5, 21.5, "°C", UUID, 0),
+            )
+
+    def test_special_values(self):
+        """NaN and Infinity tokens, null, strings and integers are accepted, a missing unit is empty."""
+        point = parse_payload("a", b'{"timestamp": 1, "uuid": "u", "sid": 1, "value": NaN, "unit": "V"}')
+        self.assertTrue(math.isnan(point.value))
+        self.assertIsInstance(point.timestamp, float)
+        point = parse_payload("a", b'{"timestamp": 1, "uuid": "u", "sid": 1, "value": -Infinity}')
+        self.assertEqual((point.value, point.unit), (-math.inf, ""))
+        for value in (None, "on", 3, True):
+            self.assertEqual(parse_payload("a", payload(value=value)).value, value)
+
+    def test_invalid(self):
+        """Invalid payloads raise InvalidPayloadError."""
+        invalid = [
+            b"\xff",
+            42,
+            None,
+            b"{broken",
+            b"[1, 2]",
+            payload(timestamp="now"),
+            payload(timestamp=True),
+            payload(timestamp=None),
+            b'{"timestamp": NaN, "uuid": "u", "sid": 0, "value": 1, "unit": ""}',
+            payload(sid="0"),
+            payload(sid=False),
+            payload(uuid=None),
+            payload(unit=1),
+            payload(value=[1]),
+            payload(value={"a": 1}),
+        ]
+        for data in invalid:
+            with self.assertRaises(InvalidPayloadError, msg=data):
+                parse_payload("a", data)
+
+
+class ListenerTests(SimpleTestCase):
+    """The MQTT listener with a fake client."""
+
+    def setUp(self):
+        self.hub = LiveDataHub(history_size=10)
+        patcher = mock.patch.multiple(mqtt, RECONNECT_INTERVAL_MIN=0.001, RECONNECT_INTERVAL_MAX=0.002)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def make_listener(self, factory, hosts=(("broker1", 1883), ("broker2", 1884))):
+        """Create a listener using the fake client factory."""
+        return MqttListener(
+            self.hub, hosts, ["sensors/#", "other/+"], username="user", password="", client_factory=factory
+        )
+
+    def test_invalid_arguments(self):
+        """Hosts and valid topics are required."""
+        with self.assertRaises(ValueError):
+            MqttListener(self.hub, [], ["#"])
+        with self.assertRaises(ValueError):
+            MqttListener(self.hub, [("a", 1)], [])
+        with self.assertRaises(ValueError):
+            MqttListener(self.hub, [("a", 1)], ["a/#/b"])
+
+    @override_settings(KRAKEN_MQTT=MQTT_SETTINGS)
+    def test_from_settings(self):
+        """The listener is configured by KRAKEN_MQTT."""
+        listener = MqttListener.from_settings(self.hub)
+        self.assertEqual(listener.hosts, [("broker1", 1883), ("broker2", 1884)])
+        self.assertEqual(listener.topics, ["sensors/#"])
+        self.assertEqual(listener.status()["brokers"], ["broker1:1883", "broker2:1884"])
+
+    async def test_receive_and_reconnect(self):
+        """Messages are fed to the hub; on errors the listener rotates through the brokers."""
+        factory = FakeClientFactory(
+            {
+                "messages": [message("sensors/a", payload()), message("sensors/b", b"garbage")],
+                "error": aiomqtt.MqttError("Disconnected during message iteration"),
+            },
+            {"connect_error": aiomqtt.MqttError("[Errno 111] Connection refused")},
+            {"connect_error": aiomqtt.MqttError("[Errno 111] Connection refused")},
+            {"connect_error": OSError("boom")},
+            {"messages": [message("sensors/a", payload(timestamp=1700000001.5, value=float("nan")))]},
+        )
+        listener = self.make_listener(factory)
+        self.assertEqual(listener.status()["state"], "stopped")
+        with self.assertLogs("realtime.mqtt", level="DEBUG") as logs:
+            task = listener.start()
+            self.assertIs(listener.start(), task)  # Starting twice is a no-op
+            await wait_until(lambda: len(factory.clients) == 6 and listener.state == ListenerState.CONNECTED)
+        self.assertTrue(listener.running)
+        hosts = [client.kwargs["hostname"] for client in factory.clients]
+        self.assertEqual(hosts, ["broker1", "broker2", "broker1", "broker2", "broker1", "broker2"])
+        first = factory.clients[0]
+        self.assertEqual(first.kwargs["username"], "user")
+        self.assertIsNone(first.kwargs["password"])  # Empty credentials are not sent
+        self.assertEqual(first.subscriptions, [("sensors/#", 0), ("other/+", 0)])
+
+        status = listener.status()
+        self.assertEqual(status["state"], "connected")
+        self.assertTrue(status["connected"])
+        self.assertEqual(status["broker"], "broker2:1884")
+        self.assertIsNone(status["last_error"])  # Reset after a successful connection
+        self.assertIsNotNone(status["last_error_time"])
+        self.assertIsNotNone(status["last_message_time"])
+        self.assertEqual((status["messages_received"], status["messages_invalid"]), (3, 1))
+        channel = self.hub.channels(["sensors/a"])[0]
+        self.assertEqual(channel.message_count, 2)
+        self.assertTrue(math.isnan(channel.last_value))
+
+        output = "\n".join(logs.output)
+        self.assertIn("Dropped 1 invalid MQTT message(s)", output)
+        # Repeated errors are only logged once
+        self.assertEqual(output.count("Connection refused"), 1)
+        self.assertIn("OSError: boom", output)
+        self.assertIn("Connection closed", output)
+
+        await listener.stop()
+        self.assertFalse(listener.running)
+        self.assertEqual(listener.status()["state"], "stopped")
+        self.assertIsNone(listener.status()["broker"])
+        await listener.stop()  # Stopping twice is a no-op
+
+    async def test_stop_finished_task(self):
+        """Stopping a listener whose task has already finished."""
+        listener = self.make_listener(FakeClientFactory())
+        with mock.patch.object(listener, "run", mock.AsyncMock()):
+            task = listener.start()
+            await task
+        self.assertFalse(listener.running)
+        await listener.stop()
+        self.assertEqual(listener.state, ListenerState.STOPPED)
+
+    def test_invalid_payload_rate_limit(self):
+        """Invalid payloads are logged as a warning at most once per interval."""
+        listener = self.make_listener(FakeClientFactory())
+        with self.assertLogs("realtime.mqtt", level="WARNING") as logs:
+            listener.handle_message("a", b"x")
+            listener.handle_message("a", b"y")
+            listener.handle_message("a", b"z")
+            listener._last_invalid_warning -= mqtt.INVALID_PAYLOAD_LOG_INTERVAL  # pylint: disable=protected-access
+            listener.handle_message("b", b"w")
+        self.assertEqual(len(logs.output), 2)
+        self.assertIn("Dropped 1 invalid", logs.output[0])
+        self.assertIn("Dropped 3 invalid", logs.output[1])
+        self.assertEqual(listener.messages_invalid, 4)
+
+
+class EnsureListenerTests(SimpleTestCase):
+    """Starting the process-wide listener lazily."""
+
+    def setUp(self):
+        reset_hub()
+
+    def tearDown(self):
+        reset_hub()
+
+    @override_settings(KRAKEN_MQTT=MQTT_SETTINGS)
+    async def test_started_once(self):
+        """The listener is started once per event loop and restarted if it died or belongs to another loop."""
+        factory = FakeClientFactory()
+        self.assertEqual(get_listener_status()["state"], "stopped")
+        try:
+            with mock.patch("aiomqtt.Client", factory):
+                listener = ensure_listener_started()
+                self.assertIs(ensure_listener_started(), listener)
+                self.assertIs(listener.hub, get_hub())
+                await wait_until(lambda: listener.state == ListenerState.CONNECTED)
+                self.assertEqual(get_listener_status()["broker"], "broker1:1883")
+                self.assertEqual(factory.clients[0].kwargs["password"], "secret")
+
+                # A listener started on another event loop is replaced
+                mqtt._listener_loop = object()  # pylint: disable=protected-access
+                replacement = ensure_listener_started()
+                self.assertIsNot(replacement, listener)
+                await listener.stop()
+
+                # A listener whose task has ended is replaced
+                await replacement.stop()
+                self.assertIsNot(ensure_listener_started(), replacement)
+        finally:
+            await stop_listener()
+        self.assertEqual(get_listener_status()["state"], "stopped")
+
+    @override_settings(KRAKEN_MQTT=MQTT_SETTINGS | {"hosts": "bad host"})
+    async def test_misconfigured(self):
+        """An invalid configuration disables the listener and is reported in the status."""
+        with self.assertLogs("realtime.mqtt", level="ERROR"):
+            self.assertIsNone(ensure_listener_started())
+        self.assertIsNone(ensure_listener_started())
+        status = get_listener_status()
+        self.assertEqual(status["state"], "misconfigured")
+        self.assertIn("bad host", status["last_error"])
+        await stop_listener()
+        self.assertEqual(get_listener_status()["state"], "stopped")

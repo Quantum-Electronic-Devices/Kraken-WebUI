@@ -1,0 +1,192 @@
+"""Tests of the data models and the form descriptors derived from them."""
+
+from typing import Literal
+from uuid import UUID
+
+from django.test import SimpleTestCase
+from pydantic import BaseModel, ValidationError
+
+from configdb.schema import (
+    COLLECTIONS,
+    GenericSensorModel,
+    HostBaseModel,
+    SensorHostModel,
+    TinkerforgeSensorConfigModel,
+    TinkerforgeSensorModel,
+)
+from configdb.schema_ui import describe_json_schema, describe_model
+
+from .fixtures import generic_data, host_data, tinkerforge_data
+
+
+def field(descriptor: dict, name: str) -> dict:
+    """Return the descriptor of a field of a fieldset."""
+    return next(item for item in descriptor["fields"] if item["name"] == name)
+
+
+class SchemaTests(SimpleTestCase):
+    """The pydantic copies of the daemon models."""
+
+    def test_registry(self):
+        """All collections of the daemon are registered under their slug."""
+        self.assertEqual(
+            {slug: spec.collection for slug, spec in COLLECTIONS.items()},
+            {
+                "hosts": "SensorHost",
+                "generic-sensors": "GenericSensor",
+                "tinkerforge-sensors": "TinkerforgeSensor",
+                "labnode-sensors": "LabnodeSensor",
+            },
+        )
+        self.assertEqual(COLLECTIONS["hosts"].unique_fields, ("hostname", "port"))
+
+    def test_valid_secondary_gpib_addresses(self):
+        """The secondary address is either disabled (None or 0) or in the range 0x60 to 0x7E."""
+        for sad in (None, 0, 0x60, 0x7E):
+            with self.subTest(sad=sad):
+                self.assertEqual(HostBaseModel(**host_data(sad=sad)).sad, sad)
+
+    def test_invalid_secondary_gpib_addresses(self):
+        """Secondary addresses outside of the range 0x60 to 0x7E are rejected."""
+        for sad in (1, 0x5F, 0x7F):
+            with self.subTest(sad=sad), self.assertRaisesRegex(ValidationError, "Invalid secondary address"):
+                HostBaseModel(**host_data(sad=sad))
+
+    def test_defaults(self):
+        """Documents get a random id, timestamps and the defaults of the daemon."""
+        first, second = SensorHostModel(**host_data()), SensorHostModel(**host_data())
+        self.assertNotEqual(first.id, second.id)
+        self.assertEqual(first.node_id, UUID(int=0))
+        self.assertTrue(first.enabled)
+        self.assertIsNotNone(first.date_created.tzinfo)
+
+    def test_tinkerforge_interval_is_given_in_s(self):
+        """The interval of a Tinkerforge sensor is a duration in s, stored as uint32 in ms by the devices."""
+        self.assertEqual(TinkerforgeSensorConfigModel(interval=0.25, topic="t", unit="K").interval, 0.25)
+        with self.assertRaises(ValidationError):
+            TinkerforgeSensorConfigModel(interval=4294967.296, topic="t", unit="K")
+
+    def test_sensor_models(self):
+        """The fixtures are valid documents."""
+        self.assertEqual(TinkerforgeSensorModel(**tinkerforge_data()).config["0"].unit, "K")
+        host_id = "7e3b0f6c-6f9d-4c8e-9b8a-2a1f5b9d3c11"
+        self.assertEqual(GenericSensorModel(**generic_data(host_id)).host, UUID(host_id))
+
+
+class DescribeModelTests(SimpleTestCase):
+    """The form descriptors of the collections."""
+
+    def test_host(self):
+        """Scalar fields, unions, nullable fields, read-only fields and annotations."""
+        descriptor = describe_model(SensorHostModel)
+        self.assertEqual(descriptor["widget"], "fieldset")
+        self.assertEqual(
+            field(descriptor, "port"),
+            {
+                "name": "port",
+                "title": "Port",
+                "description": None,
+                "type": "integer",
+                "widget": "integer",
+                "required": True,
+                "nullable": False,
+                "read_only": False,
+                "has_default": False,
+                "constraints": {"minimum": 1, "maximum": 65535},
+            },
+        )
+        hostname = field(descriptor, "hostname")
+        self.assertEqual(
+            (hostname["type"], hostname["types"], hostname["widget"]), ("union", ["integer", "string"], "int-or-string")
+        )
+        pad = field(descriptor, "pad")
+        self.assertTrue(pad["nullable"] and pad["required"])
+        self.assertEqual(pad["constraints"], {"minimum": 0, "maximum": 30})
+        node_id = field(descriptor, "node_id")
+        self.assertEqual((node_id["widget"], node_id["hint"]), ("uuid", "kraken-node-id"))
+        self.assertEqual(node_id["default"], "00000000-0000-0000-0000-000000000000")
+        self.assertEqual(field(descriptor, "date_created")["widget"], "datetime")
+        self.assertEqual(field(descriptor, "enabled")["widget"], "checkbox")
+        for name in ("id", "date_created", "date_modified"):
+            self.assertTrue(field(descriptor, name)["read_only"])
+        self.assertFalse(field(descriptor, "label")["read_only"])
+
+    def test_tinkerforge(self):
+        """The sensor configs are a keyed map, the functions called on connect a list of fieldsets."""
+        descriptor = describe_model(TinkerforgeSensorModel)
+        config = field(descriptor, "config")
+        self.assertEqual(config["widget"], "keyed-map")
+        self.assertEqual(config["values"]["widget"], "fieldset")
+        self.assertEqual(field(config["values"], "interval")["constraints"]["maximum"], (2**32 - 1) / 1000)
+        on_connect = field(descriptor, "on_connect")
+        self.assertEqual((on_connect["widget"], on_connect["default"], on_connect["nullable"]), ("list", [], False))
+        function_call = on_connect["items"]
+        self.assertEqual(function_call["title"], "FunctionCall")
+        self.assertEqual(field(function_call, "args")["widget"], "json")
+        self.assertEqual(field(function_call, "kwargs")["type"], "object")
+        self.assertEqual(field(function_call, "kwargs")["widget"], "json")
+
+    def test_generic(self):
+        """The host is a reference to the hosts collection, nested models are titled by the field name."""
+        descriptor = describe_model(GenericSensorModel)
+        host = field(descriptor, "host")
+        self.assertEqual((host["widget"], host["reference"]), ("reference", "hosts"))
+        on_read = field(descriptor, "on_read")
+        self.assertEqual((on_read["title"], on_read["widget"], on_read["required"]), ("On Read", "fieldset", True))
+
+    def test_all_models(self):
+        """Every collection can be described."""
+        for spec in COLLECTIONS.values():
+            with self.subTest(slug=spec.slug):
+                self.assertEqual(describe_model(spec.model)["widget"], "fieldset")
+
+
+class Choice(BaseModel):
+    """A model with features not used by the daemon models (yet)."""
+
+    mode: Literal["a", "b"]
+    number_or_flag: int | bool
+    nested_or_number: TinkerforgeSensorConfigModel | int | None = None
+    only_none_list: list[None] = []
+    any_value: object = None
+
+
+class DescribeJsonSchemaTests(SimpleTestCase):
+    """Schema features not used by the daemon models."""
+
+    def test_other_features(self):
+        """Enums, other unions, list[None] and untyped values."""
+        descriptor = describe_json_schema(Choice.model_json_schema())
+        self.assertEqual(field(descriptor, "mode")["widget"], "select")
+        self.assertEqual(field(descriptor, "mode")["choices"], ["a", "b"])
+        self.assertEqual(field(descriptor, "number_or_flag")["widget"], "json")
+        self.assertEqual(field(descriptor, "number_or_flag")["types"], ["integer", "boolean"])
+        nested = field(descriptor, "nested_or_number")
+        self.assertEqual((nested["type"], nested["widget"], nested["nullable"]), ("any", "json", True))
+        only_none = field(descriptor, "only_none_list")
+        self.assertEqual((only_none["widget"], only_none["items"]["widget"]), ("list", "json"))
+        self.assertEqual(field(descriptor, "any_value")["type"], "any")
+
+    def test_hand_written_schema(self):
+        """oneOf, references with keywords next to them, enums without type, unknown formats and untitled values."""
+        schema = {
+            "$defs": {"Alias": {"$ref": "#/$defs/Target"}, "Target": {"type": "string", "title": "Target"}},
+            "type": "object",
+            "properties": {
+                "one": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/Alias", "description": "Next to $ref"}]},
+                "color": {"enum": ["red", "green"]},
+                "mail": {"type": "string", "format": "email", "maxLength": 50},
+                "items": {"type": "array"},
+                "map": {"type": "object"},
+            },
+        }
+        descriptor = describe_json_schema(schema)
+        self.assertEqual(descriptor["title"], "")
+        one = field(descriptor, "one")
+        self.assertEqual((one["title"], one["description"], one["nullable"]), ("One", "Next to $ref", True))
+        self.assertEqual((one["widget"], one["required"]), ("text", False))
+        self.assertEqual((field(descriptor, "color")["type"], field(descriptor, "color")["widget"]), ("any", "select"))
+        self.assertEqual(field(descriptor, "mail")["widget"], "text")
+        self.assertEqual(field(descriptor, "mail")["constraints"], {"maxLength": 50})
+        self.assertEqual((field(descriptor, "items")["type"], field(descriptor, "items")["widget"]), ("array", "json"))
+        self.assertEqual((field(descriptor, "map")["type"], field(descriptor, "map")["widget"]), ("object", "json"))
