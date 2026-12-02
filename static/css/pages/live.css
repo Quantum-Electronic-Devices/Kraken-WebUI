@@ -58,6 +58,13 @@
 .live-chart__axis { color: var(--muted); font-weight: 400; }
 .live-chart__note { color: var(--muted); }
 .live-chart__plot { min-width: 0; overflow: hidden; }
+.live-chart__body { position: relative; min-width: 0; }
+/* Over the plot area (not the legend) while the window holds no points of the chart's channels. */
+.live-chart__nodata {
+    position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; justify-content: center;
+    color: var(--muted); font-size: 0.8125rem; pointer-events: none;
+}
+.live-chart__nodata[hidden] { display: none; }
 
 /* uPlot defaults are for light pages: dark legend, selection and cursor. No dashes (dashed means "linked at runtime"). */
 .live .uplot { font-family: inherit; width: 100%; }
@@ -82,3 +89,4 @@
 .live-stats tbody th .live-swatch { margin-right: 8px; vertical-align: middle; }
 .live-stats__unit { color: var(--muted); }
 .live-stats td.live-stats__empty { text-align: left; font-family: Rubik, "Segoe UI", sans-serif; color: var(--muted); }
+.live-stats td.live-stats__nodata { text-align: center; font-family: Rubik, "Segoe UI", sans-serif; color: var(--muted); }

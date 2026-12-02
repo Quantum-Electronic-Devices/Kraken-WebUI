@@ -4,7 +4,7 @@
   "description": "Unit tests of the browser JavaScript. Node is only used to run these tests in CI; it is not part of the Docker image.",
   "type": "module",
   "scripts": {
-    "test": "node --import ./static/js/tests/setup.js --test --experimental-test-coverage --test-coverage-include='static/js/lib/**' --test-coverage-include='static/js/pages/**' --test-coverage-include='static/js/topology/**' --test-coverage-include='static/js/live/**' --test-coverage-include='static/js/config/**' --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 'static/js/tests/**/*.test.js'"
+    "test": "node --import ./static/js/tests/setup.js --test --experimental-test-coverage --test-coverage-include='static/js/lib/**' --test-coverage-include='static/js/pages/**' --test-coverage-include='static/js/topology/**' --test-coverage-include='static/js/live/**' --test-coverage-include='static/js/config/**' --test-coverage-include='static/js/admin/**' --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 'static/js/tests/**/*.test.js'"
   },
   "devDependencies": {
     "jsdom": "31.0.1"

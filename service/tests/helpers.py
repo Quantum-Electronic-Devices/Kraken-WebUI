@@ -14,6 +14,7 @@ DEFAULT_CONFIG_DATABASE = {
     "timeout": 2.0,
 }
 DEFAULT_MQTT = {"hosts": "default-broker", "username": None, "password": None, "topics": ["#"], "history_size": 1000}
+DEFAULT_WEB = {"session_days": 14, "log_level": "INFO"}
 
 ENV_VARS = tuple(name for spec in effective.FIELDS for name in (spec.env_var, f"{spec.env_var}_FILE"))
 

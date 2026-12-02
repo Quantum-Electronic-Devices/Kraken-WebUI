@@ -1,0 +1,69 @@
+"""
+Page shells of the admin pages: the service settings and the user accounts. Admins (superusers) only.
+
+Like :mod:`web.views`, the views only render the layout and a mount element with the URLs of the JSON API
+(:mod:`service.views`); ``static/js/pages/admin_settings.js`` and ``static/js/pages/admin_users.js`` render the content.
+Anonymous users are redirected to the login page, other users get 403.
+"""
+
+from collections.abc import Callable
+from functools import wraps
+from typing import Any
+
+from django.contrib.auth import get_user_model
+from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
+from django.http import HttpRequest, HttpResponse
+from django.shortcuts import redirect, render
+from django.urls import reverse
+
+
+def admin_page(view: Callable[..., HttpResponse]) -> Callable[..., HttpResponse]:
+    """
+    Restrict a page to admins: anonymous users are sent to the login page, other users get 403.
+
+    Parameters
+    ----------
+    view: callable
+        The view.
+
+    Returns
+    -------
+    callable
+        The wrapped view.
+    """
+
+    @wraps(view)
+    def wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
+        if not request.user.is_superuser:
+            raise PermissionDenied("Only administrators may use the admin pages.")
+        return view(request, *args, **kwargs)
+
+    return login_required(wrapper)
+
+
+def _context(tab: str, label: str) -> dict[str, Any]:
+    return {
+        "nav": "admin",
+        "admin_tab": tab,
+        "user_count": get_user_model().objects.count(),
+        "breadcrumbs": [{"label": "Admin", "url": reverse("web:admin")}, {"label": label}],
+    }
+
+
+@admin_page
+def index(request: HttpRequest) -> HttpResponse:  # pylint: disable=unused-argument
+    """Redirect to the service settings."""
+    return redirect("web:admin-settings")
+
+
+@admin_page
+def settings_page(request: HttpRequest) -> HttpResponse:
+    """The service settings: connection of the configuration database and the MQTT broker, web interface."""
+    return render(request, "web/admin_settings.html", _context("settings", "Service settings"))
+
+
+@admin_page
+def users_page(request: HttpRequest) -> HttpResponse:
+    """The user accounts and their roles."""
+    return render(request, "web/admin_users.html", _context("users", "Users and roles"))

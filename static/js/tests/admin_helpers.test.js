@@ -1,0 +1,489 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import { ApiError } from "../lib/api.js";
+import { adminTabs, errorAlert, guardUnload, handleAuthError, lockIcon, plural, setAlert } from "../admin/common.js";
+import { GROUPS, HINTS, changedValues, fieldControl, isNumeric, parseValue, sectionsOf, sourceLegend, sourceTag } from "../admin/fields.js";
+import { buildSection, startupEntries, startupLabel, startupPanel, testResult } from "../admin/sections.js";
+import {
+  PASSWORD_HINT,
+  activeAdmins,
+  createPanel,
+  detailRow,
+  fullName,
+  passwordForm,
+  roleCards,
+  roleLabel,
+  roleTag,
+  singleAdminNotice,
+  splitName,
+  userRow,
+} from "../admin/users.js";
+import { ADMIN_ID, TEST_OK, data, fieldOf } from "./admin_fixtures.js";
+import { tick } from "./helpers.js";
+
+const settings = () => data().settings;
+const field = (name) => fieldOf(settings(), name);
+const type = (input, value) => {
+  input.value = value;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+};
+const click = (el) => el.dispatchEvent(new Event("click", { bubbles: true }));
+const key = (el, name) => {
+  const event = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true });
+  el.dispatchEvent(event);
+  return event;
+};
+
+describe("admin common", () => {
+  it("pluralizes", () => {
+    assert.equal(plural(1, "unsaved change"), "1 unsaved change");
+    assert.equal(plural(2, "unsaved change"), "2 unsaved changes");
+  });
+
+  it("renders the lock icon and alerts", () => {
+    assert.equal(lockIcon().querySelectorAll("rect, path").length, 2);
+    const alert = errorAlert("Boom");
+    assert.equal(alert.getAttribute("role"), "alert");
+    assert.equal(alert.textContent, "Boom");
+    const el = document.createElement("div");
+    setAlert(el, "Bad");
+    assert.equal(el.hidden, false);
+    assert.equal(el.textContent, "Bad");
+    setAlert(el, null);
+    assert.equal(el.hidden, true);
+    assert.equal(el.childNodes.length, 0);
+  });
+
+  it("redirects to the login page on 401 only", () => {
+    const assigned = [];
+    const location = { pathname: "/admin/settings/", search: "", assign: (url) => assigned.push(url) };
+    assert.equal(handleAuthError(new ApiError("x", 401), location), true);
+    assert.equal(handleAuthError(new ApiError("x", 403), location), false);
+    assert.equal(handleAuthError(new Error("x"), location), false);
+    assert.deepEqual(assigned, ["/accounts/login/?next=%2Fadmin%2Fsettings%2F"]);
+  });
+
+  it("renders the tab row with the user count", () => {
+    const tabs = adminTabs({ active: "users", settingsUrl: "/s/", usersUrl: "/u/", userCount: 4 });
+    const [settingsTab, usersTab] = tabs.el.querySelectorAll(".tabs__tab");
+    assert.equal(settingsTab.getAttribute("href"), "/s/");
+    assert.equal(settingsTab.hasAttribute("aria-current"), false);
+    assert.equal(usersTab.getAttribute("aria-current"), "page");
+    assert.equal(usersTab.textContent, "Users and roles 4");
+    assert.ok(usersTab.querySelector(".count--current"));
+    tabs.setCount(5);
+    assert.equal(usersTab.querySelector(".count").textContent, "5");
+    assert.ok(tabs.el.contains(tabs.actions));
+    const other = adminTabs({ active: "settings", settingsUrl: "/s/", usersUrl: "/u/", userCount: "2" });
+    assert.equal(other.el.querySelector(".tabs__tab").getAttribute("aria-current"), "page");
+    assert.equal(other.el.querySelector(".count--current"), null);
+  });
+
+  it("asks before leaving with unsaved changes", () => {
+    let changes = false;
+    const handlers = [];
+    const handler = guardUnload({ addEventListener: (name, fn) => handlers.push([name, fn]) }, () => changes);
+    assert.equal(handlers[0][0], "beforeunload");
+    const event = { prevented: false, returnValue: undefined, preventDefault() { this.prevented = true; } };
+    handler(event);
+    assert.equal(event.prevented, false);
+    changes = true;
+    handler(event);
+    assert.equal(event.prevented, true);
+    assert.equal(event.returnValue, "");
+    assert.equal(typeof guardUnload(undefined, () => false), "function");
+  });
+});
+
+describe("admin settings fields", () => {
+  it("renders the source tags and the legend", () => {
+    assert.ok(sourceTag("environment").querySelector(".icon--lock"));
+    assert.equal(sourceTag("environment").textContent, "environment");
+    assert.equal(sourceTag("ui").textContent, "set here");
+    assert.match(sourceTag("ui").className, /source-tag--ui/);
+    assert.equal(sourceTag("default").textContent, "default");
+    assert.equal(sourceTag("other").textContent, "other");
+    assert.match(sourceTag("other").className, /source-tag--default/);
+    assert.equal(sourceLegend().querySelectorAll(".source-tag").length, 3);
+  });
+
+  it("groups the fields by their group, keeping unknown groups", () => {
+    const fields = [...settings().fields, { ...field("mqtt_username"), name: "x", group: "extra", group_label: "Extra things" }, { ...field("mqtt_username"), name: "y", group: "bare", group_label: undefined }];
+    const sections = sectionsOf(fields);
+    assert.deepEqual(
+      sections.map((section) => [section.group, section.title, section.testable, section.fields.length]),
+      [
+        ["config_db", "Kraken config", true, 5],
+        ["mqtt", "MQTT broker", true, 5],
+        ["web", "Web interface", false, 2],
+        ["extra", "Extra things", false, 1],
+        ["bare", "bare", false, 1],
+      ],
+    );
+    assert.equal(sections[0].subtitle, GROUPS.config_db.subtitle);
+    assert.equal(sections[3].subtitle, null);
+  });
+
+  it("detects numbers by type, or by value without a type", () => {
+    assert.equal(isNumeric(field("config_db_timeout")), true);
+    assert.equal(isNumeric(field("session_days")), true);
+    assert.equal(isNumeric(field("log_level")), false);
+    assert.equal(isNumeric({ value: 3 }), true);
+    assert.equal(isNumeric({ value: null, default: 3 }), true);
+    assert.equal(isNumeric({ value: "a", default: null }), false);
+  });
+
+  it("parses input text", () => {
+    const timeout = field("config_db_timeout");
+    assert.equal(parseValue(timeout, " 2.5 "), 2.5);
+    assert.equal(parseValue(timeout, "abc"), "abc");
+    assert.equal(parseValue(timeout, "  "), null);
+    assert.equal(parseValue(field("mqtt_topics"), " a/# "), "a/#");
+  });
+
+  it("renders a field set on the page and tracks changes", () => {
+    const control = fieldControl(field("config_db_name"));
+    assert.equal(control.control.value, "sensor_config");
+    assert.equal(control.el.querySelector(".source-tag").textContent, "set here");
+    assert.equal(control.el.querySelector("label").getAttribute("for"), "setting-config_db_name");
+    assert.equal(control.changed(), false);
+    assert.ok(control.control.classList.contains("input--mono"));
+    type(control.control, "other");
+    assert.ok(control.control.classList.contains("input--changed"));
+    assert.equal(control.changed(), true);
+    assert.equal(control.value(), "other");
+    type(control.control, "");
+    assert.equal(control.value(), null);
+    control.showErrors(["Bad name.", "Really."]);
+    const error = control.el.querySelector(".field__error");
+    assert.equal(error.hidden, false);
+    assert.equal(error.textContent, "Bad name. Really.");
+    assert.equal(control.control.getAttribute("aria-invalid"), "true");
+    control.showErrors([]);
+    assert.equal(error.hidden, true);
+    assert.equal(control.control.getAttribute("aria-invalid"), "false");
+  });
+
+  it("renders numbers with their bounds, defaults and hints", () => {
+    const history = fieldControl(field("realtime_history_size"));
+    assert.equal(history.control.type, "number");
+    assert.equal(history.control.getAttribute("step"), "1");
+    assert.equal(history.control.getAttribute("min"), "1");
+    assert.equal(history.control.getAttribute("max"), "100000");
+    assert.equal(history.el.querySelector(".field__hint").textContent, field("realtime_history_size").help);
+    type(history.control, "200");
+    assert.equal(history.value(), 200);
+    const timeout = fieldControl(field("config_db_timeout"));
+    assert.equal(timeout.control.getAttribute("step"), "any");
+    assert.equal(timeout.control.placeholder, "2");
+    const legacy = fieldControl({ ...field("config_db_timeout"), type: undefined, min: undefined, max: undefined, step: undefined });
+    assert.equal(legacy.control.type, "number");
+    assert.equal(legacy.control.hasAttribute("min"), false);
+    const topics = fieldControl(field("mqtt_topics"));
+    assert.equal(topics.control.type, "text");
+    assert.equal(topics.control.hasAttribute("step"), false);
+    assert.equal(topics.el.querySelector(".field__hint").textContent, HINTS.mqtt_topics);
+    const user = fieldControl(field("mqtt_username"));
+    assert.equal(user.control.value, "");
+    assert.equal(user.control.placeholder, "Not set");
+    assert.equal(user.control.classList.contains("input--mono"), false);
+    assert.equal(user.el.querySelector(".field__hint"), null);
+  });
+
+  it("renders choices as a select", () => {
+    const level = fieldControl(field("log_level"));
+    assert.equal(level.control.tagName, "SELECT");
+    assert.equal(level.control.value, "WARNING");
+    assert.deepEqual([...level.control.options].map((option) => option.value), ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]);
+    level.control.value = "DEBUG";
+    level.control.dispatchEvent(new Event("change"));
+    assert.ok(level.control.classList.contains("input--changed"));
+    level.control.value = "WARNING";
+    level.control.dispatchEvent(new Event("change"));
+    assert.equal(level.control.classList.contains("input--changed"), false);
+    level.control.value = "DEBUG";
+    assert.equal(level.changed(), true);
+    assert.equal(level.value(), "DEBUG");
+  });
+
+  it("locks fields set in the environment", () => {
+    const hosts = fieldControl(field("mqtt_hosts"));
+    assert.equal(hosts.control.disabled, true);
+    assert.equal(hosts.control.value, "mosquitto:1883");
+    assert.ok(hosts.el.querySelector(".icon--lock"));
+    assert.equal(hosts.el.querySelector(".field__hint").textContent, "Set by MQTT_HOST. Remove the variable to manage it here.");
+    hosts.control.value = "changed";
+    assert.equal(hosts.changed(), false);
+  });
+
+  it("stages a new password with the check button or Enter", () => {
+    const control = fieldControl(field("mqtt_password"));
+    const input = control.control;
+    const apply = control.el.querySelector(".admin-secret__apply");
+    const clearButton = control.el.querySelector(".admin-secret__clear");
+    const note = control.el.querySelector(".admin-applied");
+    assert.equal(input.type, "password");
+    assert.equal(input.placeholder, "********");
+    assert.equal(apply.hidden, true);
+    assert.equal(clearButton.hidden, false);
+    assert.equal(control.changed(), false);
+    click(apply);
+    assert.equal(note.hidden, true);
+    type(input, "n");
+    assert.equal(apply.hidden, false);
+    assert.equal(control.changed(), true);
+    assert.equal(control.value(), "n");
+    type(input, "new-pw");
+    click(apply);
+    assert.equal(input.value, "");
+    assert.equal(apply.hidden, true);
+    assert.equal(note.hidden, false);
+    assert.equal(note.textContent, "New password applied. It is stored with Save changes.");
+    assert.equal(control.value(), "new-pw");
+    type(input, "x");
+    assert.equal(note.hidden, true);
+    assert.equal(key(input, "a").defaultPrevented, false);
+    assert.equal(key(input, "Enter").defaultPrevented, true);
+    assert.equal(control.value(), "x");
+    click(clearButton);
+    assert.equal(control.value(), null);
+    assert.equal(control.changed(), true);
+    assert.equal(input.placeholder, "Not set");
+    assert.equal(clearButton.hidden, true);
+    assert.equal(note.textContent, "Password cleared. It is removed with Save changes.");
+    control.showErrors(["Too long."]);
+    assert.equal(input.getAttribute("aria-invalid"), "true");
+  });
+
+  it("hides Clear for unset passwords until one is applied", () => {
+    const control = fieldControl({ ...field("mqtt_password"), source: "default", is_set: false });
+    const clearButton = control.el.querySelector(".admin-secret__clear");
+    assert.equal(control.control.placeholder, "Not set");
+    assert.equal(clearButton.hidden, true);
+    type(control.control, "pw");
+    key(control.control, "Enter");
+    assert.equal(clearButton.hidden, false);
+    assert.equal(control.control.placeholder, "********");
+  });
+
+  it("locks passwords set in the environment", () => {
+    const control = fieldControl(field("config_db_password"));
+    const clearButton = control.el.querySelector(".admin-secret__clear");
+    assert.equal(control.control.disabled, true);
+    assert.equal(control.control.placeholder, "********");
+    assert.equal(clearButton.disabled, true);
+    assert.equal(clearButton.hidden, false);
+    assert.equal(clearButton.getAttribute("aria-disabled"), "true");
+    assert.equal(clearButton.title, "Set by SENSORS_DATABASE_PASSWORD, cannot be cleared here");
+    assert.match(control.el.textContent, /Set by SENSORS_DATABASE_PASSWORD \(or its _FILE secret\)\. Remove the variable/);
+    assert.equal(control.changed(), false);
+  });
+
+  it("collects the changed values", () => {
+    const controls = ["config_db_name", "config_db_timeout", "mqtt_hosts"].map((name) => fieldControl(field(name)));
+    assert.deepEqual(changedValues(controls), {});
+    type(controls[1].control, "5");
+    assert.deepEqual(changedValues(controls), { config_db_timeout: 5 });
+  });
+});
+
+describe("admin settings sections", () => {
+  it("renders connection test results", () => {
+    const ok = testResult(TEST_OK);
+    assert.match(ok.className, /admin-result--ok/);
+    assert.equal(ok.textContent, "Connected to MongoDB 7.0.14 · 12 ms");
+    assert.equal(testResult({ ok: true, message: "Connected", latency_ms: null }).textContent, "Connected");
+    const failed = testResult(data().test_fail);
+    assert.match(failed.className, /admin-result--error/);
+    assert.ok(failed.querySelector(".icon--cross"));
+    assert.match(failed.textContent, /^Cannot connect to the configuration database/);
+  });
+
+  it("renders a testable section and reports tests", () => {
+    const [configDb] = sectionsOf(settings().fields);
+    const tested = [];
+    const section = buildSection(configDb, { onTest: (value) => tested.push(value) });
+    assert.equal(section.el.querySelector("h2").textContent, "Kraken configMongoDB of the sensor daemon");
+    assert.equal(section.controls.length, 5);
+    assert.ok(section.el.querySelector(".admin-fields--lead"));
+    const button = section.el.querySelector(".admin-test");
+    click(button);
+    assert.equal(tested[0], section);
+    section.setTesting(true);
+    assert.equal(button.disabled, true);
+    assert.equal(button.textContent, "Testing …");
+    section.setTesting(false);
+    assert.equal(button.textContent, "Test connection");
+    section.setResult(TEST_OK);
+    assert.ok(section.el.querySelector(".admin-result--ok"));
+    section.setResult(null);
+    assert.equal(section.el.querySelector(".admin-result"), null);
+  });
+
+  it("renders sections without a test and subtitle", () => {
+    const web = sectionsOf(settings().fields)[2];
+    const section = buildSection(web, { onTest: () => assert.fail("no test") });
+    assert.equal(section.el.querySelector(".admin-test"), null);
+    assert.equal(section.el.querySelector(".admin-fields--lead"), null);
+    const bare = buildSection({ ...web, subtitle: null }, { onTest: () => {} });
+    assert.equal(bare.el.querySelector(".admin-section__sub"), null);
+  });
+
+  it("renders the startup settings", () => {
+    assert.equal(startupLabel("allowed_hosts"), "Allowed hosts");
+    assert.equal(startupLabel("time_zone"), "Time zone");
+    const environment = { ...settings().environment_only, csrf_trusted_origins: ["https://kraken.lab", "https://b"], extra: null, empty: "", time_zone: undefined };
+    const panel = startupPanel(environment);
+    const value = (name) => panel.querySelector(`[data-key="${name}"] dd`);
+    assert.equal(value("allowed_hosts").textContent, "localhost, 127.0.0.1");
+    assert.equal(value("csrf_trusted_origins").textContent, "https://kraken.lab, https://b");
+    assert.equal(value("secret_key_configured").textContent, "Not set, a random key is used");
+    assert.ok(value("secret_key_configured").querySelector(".icon--cross"));
+    assert.equal(value("secure_cookies").textContent, "On");
+    assert.match(value("secure_cookies").className, /admin-startup__flag--on/);
+    assert.equal(value("debug").textContent, "Off");
+    assert.equal(value("database_path").textContent, "/data/webui.sqlite3");
+    assert.equal(value("version").textContent, "0.1.0");
+    assert.equal(value("extra").textContent, "–");
+    assert.equal(value("empty").textContent, "–");
+    assert.equal(value("time_zone").textContent, "–");
+    assert.equal(startupPanel({ secret_key_configured: true, csrf_trusted_origins: [] }).textContent.includes("Configured"), true);
+    const debug = startupPanel({ debug: true }).querySelector("dd");
+    assert.equal(debug.textContent, "On, do not use in production");
+    assert.ok(debug.querySelector(".icon--warning"));
+    assert.deepEqual(
+      startupEntries({ zz: 1, version: "1", debug: false, allowed_hosts: [] }).map(([name]) => name),
+      ["allowed_hosts", "debug", "version", "zz"],
+    );
+  });
+});
+
+describe("admin users helpers", () => {
+  const users = () => data().users;
+  const userBy = (name) => users().find((user) => user.username === name);
+
+  it("describes the roles", () => {
+    assert.equal(roleLabel("editor"), "Editor");
+    assert.equal(roleLabel("other"), "other");
+    assert.match(roleTag("admin").className, /role-tag--admin/);
+    const cards = roleCards();
+    assert.deepEqual([...cards.querySelectorAll(".tag")].map((tag) => tag.textContent), ["viewer", "editor", "admin"]);
+    assert.match(cards.textContent, /Also manages service settings and users\./);
+  });
+
+  it("joins and splits names", () => {
+    assert.equal(fullName(userBy("pbaus")), "Patrick Baus");
+    assert.equal(fullName(userBy("olduser")), "");
+    assert.deepEqual(splitName(" Ada  King Lovelace "), { first_name: "Ada", last_name: "King Lovelace" });
+    assert.deepEqual(splitName("Ada"), { first_name: "Ada", last_name: "" });
+    assert.deepEqual(splitName(""), { first_name: "", last_name: "" });
+  });
+
+  it("warns when only one admin is left", () => {
+    assert.equal(activeAdmins(users()).length, 1);
+    assert.match(singleAdminNotice(users(), ADMIN_ID).textContent, /^pbaus is the only admin\. Make another user admin/);
+    assert.match(singleAdminNotice(users(), 99).textContent, /cannot be demoted, deactivated or deleted/);
+    const twoAdmins = users().map((user) => (user.username === "mlab" ? { ...user, role: "admin" } : user));
+    assert.equal(singleAdminNotice(twoAdmins, ADMIN_ID), null);
+  });
+
+  it("renders the row of the current user", () => {
+    const calls = [];
+    const row = userRow(userBy("pbaus"), { staged: undefined, isSelf: true, onRole: () => {}, onPassword: () => calls.push("password"), onActive: () => {}, onDelete: () => {} });
+    assert.equal(row.querySelector(".admin-you").textContent, "you");
+    assert.equal(row.querySelector("select").disabled, true);
+    assert.equal(row.querySelector("select").title, "You cannot change your own role");
+    assert.equal(row.querySelector("label").textContent, "Role of pbaus");
+    assert.equal(row.querySelector(".table__sub").textContent, "Patrick Baus");
+    assert.equal(row.querySelector(".table__actions").textContent, "Change password");
+    click(row.querySelector(".admin-action--password"));
+    assert.deepEqual(calls, ["password"]);
+  });
+
+  it("renders staged roles and the actions of other users", () => {
+    const calls = [];
+    const callbacks = { onRole: (role) => calls.push(["role", role]), onPassword: () => {}, onActive: (active) => calls.push(["active", active]), onDelete: () => calls.push(["delete"]) };
+    const row = userRow(userBy("student1"), { staged: "editor", isSelf: false, ...callbacks });
+    const select = row.querySelector("select");
+    assert.equal(select.value, "editor");
+    assert.match(select.className, /admin-select--changed/);
+    assert.equal(select.title, "Changed from Viewer, not saved yet");
+    select.value = "admin";
+    select.dispatchEvent(new Event("change"));
+    click(row.querySelector(".admin-action--active"));
+    click(row.querySelector(".admin-action--delete"));
+    assert.deepEqual(calls, [["role", "admin"], ["active", false], ["delete"]]);
+    assert.equal(row.querySelector(".table__actions").textContent, "Reset password · Deactivate · Delete");
+    assert.equal(row.querySelector(".admin-date").textContent, "Never");
+    const plain = userRow(userBy("mlab"), { staged: undefined, isSelf: false, ...callbacks });
+    assert.equal(plain.querySelector("select").hasAttribute("title"), false);
+    assert.doesNotMatch(plain.querySelector("select").className, /changed/);
+    assert.match(plain.querySelector(".admin-date").textContent, /^2026-/);
+    const disabled = userRow(userBy("olduser"), { staged: undefined, isSelf: false, ...callbacks });
+    assert.equal(disabled.className, "is-disabled");
+    assert.equal(disabled.querySelector(".table__sub"), null);
+    assert.equal(disabled.querySelector(".state-icon").textContent, "No");
+    assert.equal(disabled.querySelector(".table__actions").textContent, "Reactivate · Delete");
+    click(disabled.querySelector(".admin-action--active"));
+    assert.deepEqual(calls.at(-1), ["active", true]);
+    assert.equal(detailRow(userBy("mlab"), "x").querySelector("td").getAttribute("colspan"), "5");
+  });
+
+  it("renders the password form", async () => {
+    let answer = ["Too short."];
+    const submitted = [];
+    let cancelled = 0;
+    const form = passwordForm(userBy("mlab"), { onSubmit: async (password) => (submitted.push(password), answer), onCancel: () => cancelled++ });
+    assert.match(form.el.textContent, new RegExp(PASSWORD_HINT));
+    form.input.value = "short";
+    form.el.dispatchEvent(new Event("submit", { cancelable: true }));
+    await tick();
+    assert.deepEqual(submitted, ["short"]);
+    assert.equal(form.error.hidden, false);
+    assert.equal(form.error.textContent, "Too short.");
+    assert.equal(form.input.getAttribute("aria-invalid"), "true");
+    answer = [];
+    await form.submit();
+    assert.equal(form.error.hidden, true);
+    assert.equal(form.input.getAttribute("aria-invalid"), "false");
+    click(form.el.querySelector("button[type=button]"));
+    assert.equal(cancelled, 1);
+  });
+
+  it("creates users and shows the errors", async () => {
+    let answer = { username: ["A username is required."], password: ["Too short.", "Too common."], first_name: ["Long."], last_name: ["Longer."], other: ["Unknown."] };
+    const sent = [];
+    const panel = createPanel({ onCreate: async (value) => (sent.push(value), answer) });
+    const error = (name) => panel.el.querySelector(`[data-error-of="${name}"]`);
+    const { username, name, password, radios } = panel.inputs;
+    username.value = " newbie ";
+    name.value = "New Bie";
+    password.value = "pw";
+    radios[1].checked = true;
+    panel.el.querySelector("form").dispatchEvent(new Event("submit", { cancelable: true }));
+    await tick();
+    assert.deepEqual(sent[0], { username: "newbie", first_name: "New", last_name: "Bie", role: "editor", password: "pw" });
+    assert.equal(error("username").textContent, "A username is required.");
+    assert.equal(error("password").textContent, "Too short. Too common.");
+    assert.equal(error("name").textContent, "Long. Longer.");
+    assert.equal(panel.alert.textContent, "Unknown.");
+    answer = { role: ["Must be one of viewer, editor, admin."] };
+    await panel.submit();
+    assert.equal(error("username").hidden, true);
+    assert.equal(panel.alert.hidden, true);
+    assert.match(panel.el.querySelector(".admin-radios").textContent, /Must be one of/);
+    answer = "Server down";
+    await panel.submit();
+    assert.equal(panel.alert.hidden, false);
+    assert.equal(panel.alert.textContent, "Server down");
+    answer = null;
+    await panel.submit();
+    assert.equal(panel.alert.hidden, true);
+    assert.equal(panel.status.textContent, "Created newbie.");
+    assert.equal(username.value, "");
+    assert.equal(name.value, "");
+    assert.equal(password.value, "");
+    assert.equal(radios[0].checked, true);
+  });
+});

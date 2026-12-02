@@ -17,6 +17,9 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 
 from configdb.schema import COLLECTIONS
+from service import effective
+
+SECONDS_PER_DAY = 24 * 60 * 60
 
 
 def app_version() -> str:
@@ -28,13 +31,18 @@ def app_version() -> str:
 
 
 class LoginView(auth_views.LoginView):
-    """The login page. Without "keep me signed in" the session ends when the browser is closed."""
+    """
+    The login page. Without "keep me signed in" the session ends when the browser is closed, with it the session lasts
+    the effective ``session_days`` (see :mod:`service.effective`). A changed session length applies to future logins.
+    """
 
     extra_context = {"version": app_version()}
 
     def form_valid(self, form: Any) -> HttpResponse:
         response = super().form_valid(form)
-        if not self.request.POST.get("remember_me"):
+        if self.request.POST.get("remember_me"):
+            self.request.session.set_expiry(effective.value("session_days") * SECONDS_PER_DAY)
+        else:
             self.request.session.set_expiry(0)
         return response
 

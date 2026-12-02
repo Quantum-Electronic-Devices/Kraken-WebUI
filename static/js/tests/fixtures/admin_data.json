@@ -1,0 +1,632 @@
+{
+  "settings_initial": {
+    "fields": [
+      {
+        "name": "config_db_host",
+        "group": "config_db",
+        "group_label": "Configuration database",
+        "label": "Host",
+        "help": null,
+        "type": "string",
+        "min": null,
+        "max": null,
+        "step": null,
+        "choices": null,
+        "value": "mongodb://localhost:27017",
+        "default": "mongodb://localhost:27017",
+        "is_secret": false,
+        "is_set": true,
+        "source": "default",
+        "locked": false,
+        "env_var": "SENSORS_DATABASE_HOST"
+      },
+      {
+        "name": "config_db_username",
+        "group": "config_db",
+        "group_label": "Configuration database",
+        "label": "Username",
+        "help": null,
+        "type": "string",
+        "min": null,
+        "max": null,
+        "step": null,
+        "choices": null,
+        "value": null,
+        "default": null,
+        "is_secret": false,
+        "is_set": false,
+        "source": "default",
+        "locked": false,
+        "env_var": "SENSORS_DATABASE_USERNAME"
+      },
+      {
+        "name": "config_db_password",
+        "group": "config_db",
+        "group_label": "Configuration database",
+        "label": "Password",
+        "help": null,
+        "type": "string",
+        "min": null,
+        "max": null,
+        "step": null,
+        "choices": null,
+        "value": null,
+        "default": null,
+        "is_secret": true,
+        "is_set": true,
+        "source": "environment",
+        "locked": true,
+        "env_var": "SENSORS_DATABASE_PASSWORD"
+      },
+      {
+        "name": "config_db_name",
+        "group": "config_db",
+        "group_label": "Configuration database",
+        "label": "Database name",
+        "help": null,
+        "type": "string",
+        "min": null,
+        "max": null,
+        "step": null,
+        "choices": null,
+        "value": "sensor_config",
+        "default": "sensor_config",
+        "is_secret": false,
+        "is_set": true,
+        "source": "default",
+        "locked": false,
+        "env_var": "SENSORS_DATABASE_NAME"
+      },
+      {
+        "name": "config_db_timeout",
+        "group": "config_db",
+        "group_label": "Configuration database",
+        "label": "Timeout (s)",
+        "help": "Server selection timeout of the configuration database in seconds.",
+        "type": "number",
+        "min": 0.1,
+        "max": 60.0,
+        "step": null,
+        "choices": null,
+        "value": 2.0,
+        "default": 2.0,
+        "is_secret": false,
+        "is_set": true,
+        "source": "default",
+        "locked": false,
+        "env_var": "SENSORS_DATABASE_TIMEOUT"
+      },
+      {
+        "name": "mqtt_hosts",
+        "group": "mqtt",
+        "group_label": "MQTT broker",
+        "label": "Brokers",
+        "help": null,
+        "type": "string",
+        "min": null,
+        "max": null,
+        "step": null,
+        "choices": null,
+        "value": "mosquitto:1883",
+        "default": "mosquitto:1883",
+        "is_secret": false,
+        "is_set": true,
+        "source": "environment",
+        "locked": true,
+        "env_var": "MQTT_HOST"
+      },
+      {
+        "name": "mqtt_username",
+        "group": "mqtt",
+        "group_label": "MQTT broker",
+        "label": "Username",
+        "help": null,
+        "type": "string",
+        "min": null,
+        "max": null,
+        "step": null,
+        "choices": null,
+        "value": null,
+        "default": null,
+        "is_secret": false,
+        "is_set": false,
+        "source": "default",
+        "locked": false,
+        "env_var": "MQTT_CLIENT_USER"
+      },
+      {
+        "name": "mqtt_password",
+        "group": "mqtt",
+        "group_label": "MQTT broker",
+        "label": "Password",
+        "help": null,
+        "type": "string",
+        "min": null,
+        "max": null,
+        "step": null,
+        "choices": null,
+        "value": null,
+        "default": null,
+        "is_secret": true,
+        "is_set": false,
+        "source": "default",
+        "locked": false,
+        "env_var": "MQTT_CLIENT_PASSWORD"
+      },
+      {
+        "name": "mqtt_topics",
+        "group": "mqtt",
+        "group_label": "MQTT broker",
+        "label": "Subscribed topics",
+        "help": null,
+        "type": "string",
+        "min": null,
+        "max": null,
+        "step": null,
+        "choices": null,
+        "value": "#",
+        "default": "#",
+        "is_secret": false,
+        "is_set": true,
+        "source": "default",
+        "locked": false,
+        "env_var": "MQTT_SUBSCRIBE_TOPICS"
+      },
+      {
+        "name": "realtime_history_size",
+        "group": "mqtt",
+        "group_label": "MQTT broker",
+        "label": "History size",
+        "help": "Number of data points kept in memory per channel.",
+        "type": "integer",
+        "min": 1,
+        "max": 100000,
+        "step": 1,
+        "choices": null,
+        "value": 1000,
+        "default": 1000,
+        "is_secret": false,
+        "is_set": true,
+        "source": "default",
+        "locked": false,
+        "env_var": "REALTIME_HISTORY_SIZE"
+      },
+      {
+        "name": "session_days",
+        "group": "web",
+        "group_label": "Web interface",
+        "label": "Session length (days)",
+        "help": "How long a login with \"keep me signed in\" lasts. Applies to future logins; existing sessions keep their expiry. Without the box, the session ends when the browser is closed.",
+        "type": "integer",
+        "min": 1,
+        "max": 365,
+        "step": 1,
+        "choices": null,
+        "value": 14,
+        "default": 14,
+        "is_secret": false,
+        "is_set": true,
+        "source": "default",
+        "locked": false,
+        "env_var": "DJANGO_SESSION_DAYS"
+      },
+      {
+        "name": "log_level",
+        "group": "web",
+        "group_label": "Web interface",
+        "label": "Log level",
+        "help": "Minimum level of the messages written to the log. Takes effect immediately.",
+        "type": "choice",
+        "min": null,
+        "max": null,
+        "step": null,
+        "choices": [
+          "DEBUG",
+          "INFO",
+          "WARNING",
+          "ERROR",
+          "CRITICAL"
+        ],
+        "value": "INFO",
+        "default": "INFO",
+        "is_secret": false,
+        "is_set": true,
+        "source": "default",
+        "locked": false,
+        "env_var": "LOG_LEVEL"
+      }
+    ],
+    "environment_only": {
+      "debug": false,
+      "allowed_hosts": [
+        "localhost",
+        "127.0.0.1"
+      ],
+      "csrf_trusted_origins": [],
+      "secure_cookies": true,
+      "secret_key_configured": false,
+      "database_path": "/data/webui.sqlite3",
+      "version": "0.1.0"
+    },
+    "updated_at": null,
+    "updated_by": null
+  },
+  "settings": {
+    "fields": [
+      {
+        "name": "config_db_host",
+        "group": "config_db",
+        "group_label": "Configuration database",
+        "label": "Host",
+        "help": null,
+        "type": "string",
+        "min": null,
+        "max": null,
+        "step": null,
+        "choices": null,
+        "value": "mongodb://localhost:27017",
+        "default": "mongodb://localhost:27017",
+        "is_secret": false,
+        "is_set": true,
+        "source": "default",
+        "locked": false,
+        "env_var": "SENSORS_DATABASE_HOST"
+      },
+      {
+        "name": "config_db_username",
+        "group": "config_db",
+        "group_label": "Configuration database",
+        "label": "Username",
+        "help": null,
+        "type": "string",
+        "min": null,
+        "max": null,
+        "step": null,
+        "choices": null,
+        "value": "kraken",
+        "default": null,
+        "is_secret": false,
+        "is_set": true,
+        "source": "ui",
+        "locked": false,
+        "env_var": "SENSORS_DATABASE_USERNAME"
+      },
+      {
+        "name": "config_db_password",
+        "group": "config_db",
+        "group_label": "Configuration database",
+        "label": "Password",
+        "help": null,
+        "type": "string",
+        "min": null,
+        "max": null,
+        "step": null,
+        "choices": null,
+        "value": null,
+        "default": null,
+        "is_secret": true,
+        "is_set": true,
+        "source": "environment",
+        "locked": true,
+        "env_var": "SENSORS_DATABASE_PASSWORD"
+      },
+      {
+        "name": "config_db_name",
+        "group": "config_db",
+        "group_label": "Configuration database",
+        "label": "Database name",
+        "help": null,
+        "type": "string",
+        "min": null,
+        "max": null,
+        "step": null,
+        "choices": null,
+        "value": "sensor_config",
+        "default": "sensor_config",
+        "is_secret": false,
+        "is_set": true,
+        "source": "ui",
+        "locked": false,
+        "env_var": "SENSORS_DATABASE_NAME"
+      },
+      {
+        "name": "config_db_timeout",
+        "group": "config_db",
+        "group_label": "Configuration database",
+        "label": "Timeout (s)",
+        "help": "Server selection timeout of the configuration database in seconds.",
+        "type": "number",
+        "min": 0.1,
+        "max": 60.0,
+        "step": null,
+        "choices": null,
+        "value": 2.0,
+        "default": 2.0,
+        "is_secret": false,
+        "is_set": true,
+        "source": "default",
+        "locked": false,
+        "env_var": "SENSORS_DATABASE_TIMEOUT"
+      },
+      {
+        "name": "mqtt_hosts",
+        "group": "mqtt",
+        "group_label": "MQTT broker",
+        "label": "Brokers",
+        "help": null,
+        "type": "string",
+        "min": null,
+        "max": null,
+        "step": null,
+        "choices": null,
+        "value": "mosquitto:1883",
+        "default": "mosquitto:1883",
+        "is_secret": false,
+        "is_set": true,
+        "source": "environment",
+        "locked": true,
+        "env_var": "MQTT_HOST"
+      },
+      {
+        "name": "mqtt_username",
+        "group": "mqtt",
+        "group_label": "MQTT broker",
+        "label": "Username",
+        "help": null,
+        "type": "string",
+        "min": null,
+        "max": null,
+        "step": null,
+        "choices": null,
+        "value": null,
+        "default": null,
+        "is_secret": false,
+        "is_set": false,
+        "source": "default",
+        "locked": false,
+        "env_var": "MQTT_CLIENT_USER"
+      },
+      {
+        "name": "mqtt_password",
+        "group": "mqtt",
+        "group_label": "MQTT broker",
+        "label": "Password",
+        "help": null,
+        "type": "string",
+        "min": null,
+        "max": null,
+        "step": null,
+        "choices": null,
+        "value": null,
+        "default": null,
+        "is_secret": true,
+        "is_set": true,
+        "source": "ui",
+        "locked": false,
+        "env_var": "MQTT_CLIENT_PASSWORD"
+      },
+      {
+        "name": "mqtt_topics",
+        "group": "mqtt",
+        "group_label": "MQTT broker",
+        "label": "Subscribed topics",
+        "help": null,
+        "type": "string",
+        "min": null,
+        "max": null,
+        "step": null,
+        "choices": null,
+        "value": "#",
+        "default": "#",
+        "is_secret": false,
+        "is_set": true,
+        "source": "default",
+        "locked": false,
+        "env_var": "MQTT_SUBSCRIBE_TOPICS"
+      },
+      {
+        "name": "realtime_history_size",
+        "group": "mqtt",
+        "group_label": "MQTT broker",
+        "label": "History size",
+        "help": "Number of data points kept in memory per channel.",
+        "type": "integer",
+        "min": 1,
+        "max": 100000,
+        "step": 1,
+        "choices": null,
+        "value": 5000,
+        "default": 1000,
+        "is_secret": false,
+        "is_set": true,
+        "source": "ui",
+        "locked": false,
+        "env_var": "REALTIME_HISTORY_SIZE"
+      },
+      {
+        "name": "session_days",
+        "group": "web",
+        "group_label": "Web interface",
+        "label": "Session length (days)",
+        "help": "How long a login with \"keep me signed in\" lasts. Applies to future logins; existing sessions keep their expiry. Without the box, the session ends when the browser is closed.",
+        "type": "integer",
+        "min": 1,
+        "max": 365,
+        "step": 1,
+        "choices": null,
+        "value": 14,
+        "default": 14,
+        "is_secret": false,
+        "is_set": true,
+        "source": "default",
+        "locked": false,
+        "env_var": "DJANGO_SESSION_DAYS"
+      },
+      {
+        "name": "log_level",
+        "group": "web",
+        "group_label": "Web interface",
+        "label": "Log level",
+        "help": "Minimum level of the messages written to the log. Takes effect immediately.",
+        "type": "choice",
+        "min": null,
+        "max": null,
+        "step": null,
+        "choices": [
+          "DEBUG",
+          "INFO",
+          "WARNING",
+          "ERROR",
+          "CRITICAL"
+        ],
+        "value": "WARNING",
+        "default": "INFO",
+        "is_secret": false,
+        "is_set": true,
+        "source": "ui",
+        "locked": false,
+        "env_var": "LOG_LEVEL"
+      }
+    ],
+    "environment_only": {
+      "debug": false,
+      "allowed_hosts": [
+        "localhost",
+        "127.0.0.1"
+      ],
+      "csrf_trusted_origins": [],
+      "secure_cookies": true,
+      "secret_key_configured": false,
+      "database_path": "/data/webui.sqlite3",
+      "version": "0.1.0"
+    },
+    "updated_at": "2026-12-02T14:17:59.001075+00:00",
+    "updated_by": "pbaus"
+  },
+  "settings_422": {
+    "status": 422,
+    "body": {
+      "error": "Some settings are invalid.",
+      "details": {
+        "config_db_host": [
+          "Must be a MongoDB connection string starting with mongodb:// or mongodb+srv://."
+        ],
+        "realtime_history_size": [
+          "Must be between 1 and 100000."
+        ],
+        "mqtt_topics": [
+          "'a/#/b' is not a valid topic filter. '#' must be the last level."
+        ]
+      }
+    }
+  },
+  "settings_409": {
+    "status": 409,
+    "body": {
+      "error": "These settings are set by environment variables and cannot be changed here: mqtt_hosts.",
+      "details": {
+        "locked": [
+          "mqtt_hosts"
+        ]
+      }
+    }
+  },
+  "test_fail": {
+    "ok": false,
+    "message": "Cannot connect to the configuration database: ServerSelectionTimeoutError: localhost:27017: [Errno 111] Connection refused (configured timeouts: socketTimeoutMS: 200.0ms, connectTimeoutMS: 200.0ms), Timeout: 0.2s, Topology Description: <TopologyDescription id: 6b1028979975415a87bed80c, topology_type: Unknown, servers: [<ServerDescription ('localhost', 27017) server_type: Unknown, rtt: None, error=AutoReconnect('localhost:27017: [Errno 111] Connection refused (configured timeouts: socketTimeoutMS: 200.0ms, connectTimeoutMS: 200.0ms)')>]>",
+    "latency_ms": null
+  },
+  "users": [
+    {
+      "id": 2,
+      "username": "mlab",
+      "first_name": "Lab",
+      "last_name": "technician",
+      "email": "",
+      "role": "editor",
+      "is_active": true,
+      "last_login": "2026-11-30T14:17:58.451051+00:00",
+      "date_joined": "2026-12-02T14:17:58.253808+00:00"
+    },
+    {
+      "id": 4,
+      "username": "olduser",
+      "first_name": "",
+      "last_name": "",
+      "email": "",
+      "role": "viewer",
+      "is_active": false,
+      "last_login": null,
+      "date_joined": "2026-12-02T14:17:58.650495+00:00"
+    },
+    {
+      "id": 1,
+      "username": "pbaus",
+      "first_name": "Patrick",
+      "last_name": "Baus",
+      "email": "",
+      "role": "admin",
+      "is_active": true,
+      "last_login": "2026-12-02T14:17:58.861465+00:00",
+      "date_joined": "2026-12-02T14:17:58.054164+00:00"
+    },
+    {
+      "id": 3,
+      "username": "student1",
+      "first_name": "Student",
+      "last_name": "One",
+      "email": "",
+      "role": "viewer",
+      "is_active": true,
+      "last_login": null,
+      "date_joined": "2026-12-02T14:17:58.452358+00:00"
+    }
+  ],
+  "create_422": {
+    "status": 422,
+    "body": {
+      "error": "The password is invalid.",
+      "details": {
+        "password": [
+          "This password is too short. It must contain at least 8 characters.",
+          "This password is too common.",
+          "This password is entirely numeric."
+        ]
+      }
+    }
+  },
+  "create_409": {
+    "status": 409,
+    "body": {
+      "error": "A user named 'mlab' already exists."
+    }
+  },
+  "created": {
+    "id": 5,
+    "username": "newbie",
+    "first_name": "New",
+    "last_name": "Bie",
+    "email": "",
+    "role": "editor",
+    "is_active": true,
+    "last_login": null,
+    "date_joined": "2026-12-02T14:17:59.530399+00:00"
+  },
+  "self_409": {
+    "status": 409,
+    "body": {
+      "error": "You cannot demote your own account."
+    }
+  },
+  "password_422": {
+    "status": 422,
+    "body": {
+      "error": "The password is invalid.",
+      "details": {
+        "password": [
+          "This password is too short. It must contain at least 8 characters."
+        ]
+      }
+    }
+  }
+}

@@ -29,6 +29,7 @@ export const MAX_AGE = 3600;
 export const CHANNEL_POLL_INTERVAL = 5000;
 export const TICK_INTERVAL = 1000;
 export const CHART_HEIGHT = 220;
+export const NO_DATA_TEXT = "No data in this time window";
 const EVENTSOURCE_CLOSED = 2;
 
 const STATUS = {
@@ -265,7 +266,12 @@ export class LivePage {
     this.updateMeta(channels ?? []);
     const preset = readSelectedTopics(this.deps.doc);
     this.rebuildSidebar();
-    const selection = preset.length ? preset : defaultSelection(this.groups, (t) => this.isEnabled(t), (t) => this.hasData(t));
+    const selection = preset.length ? preset : defaultSelection(
+      this.groups,
+      (t) => this.isEnabled(t),
+      (t) => this.hasData(t),
+      (t) => this.unitOf(t),
+    );
     this.setSelection(selection);
     const { setIntervalFn, win } = this.deps;
     this.timers.push(setIntervalFn(() => this.pollChannels(), CHANNEL_POLL_INTERVAL));
@@ -647,6 +653,8 @@ export class LivePage {
         entry = this.createChart(group, data);
         this.charts.set(group.key, entry);
       }
+      // The chart keeps its axes and legend; an overlay says that nothing of it falls into the window.
+      entry.overlay.hidden = group.topics.some((topic) => series.get(topic).timestamps.length > 0);
       if (this.plotsEl.children[i] !== entry.card) {
         this.plotsEl.insertBefore(entry.card, this.plotsEl.children[i]); // new charts are appended first
       }
@@ -667,10 +675,16 @@ export class LivePage {
       role: "img",
       aria: { label: `Plot of ${group.topics.join(", ")}. The statistics table below summarises the visible values.` },
     });
-    const card = h("div", { class: "card live-chart" }, h("div", { class: "live-chart__head" }, h("span", { class: "live-chart__title" }, title), note), plot);
+    const overlay = h("div", { class: "live-chart__nodata", style: { height: `${CHART_HEIGHT}px` }, hidden: true }, NO_DATA_TEXT);
+    const card = h(
+      "div",
+      { class: "card live-chart" },
+      h("div", { class: "live-chart__head" }, h("span", { class: "live-chart__title" }, title), note),
+      h("div", { class: "live-chart__body" }, plot, overlay),
+    );
     this.plotsEl.append(card);
     const chart = new this.deps.uPlot(this.chartOptions(group, note), data, plot);
-    return { card, chart };
+    return { card, chart, overlay };
   }
 
   chartOptions(group, note) {
@@ -725,15 +739,20 @@ export class LivePage {
       const decimals = statDecimals(stats.std);
       const unit = this.unitOf(topic);
       const swatch = h("span", { class: "live-swatch live-swatch--on", aria: { hidden: "true" }, style: { background: this.colours.get(topic) } });
+      const cells = stats.points
+        ? [
+            h("td", {}, formatStat(stats.last, decimals)),
+            h("td", {}, formatStat(stats.mean, decimals)),
+            h("td", {}, formatStd(stats.std)),
+            h("td", {}, formatStat(stats.min, decimals)),
+            h("td", {}, formatStat(stats.max, decimals)),
+          ]
+        : [h("td", { colspan: "5", class: "live-stats__nodata" }, "no data")];
       return h(
         "tr",
         {},
         h("th", { scope: "row" }, swatch, topic, unit ? h("span", { class: "live-stats__unit" }, ` ${unit}`) : null),
-        h("td", {}, formatStat(stats.last, decimals)),
-        h("td", {}, formatStat(stats.mean, decimals)),
-        h("td", {}, formatStd(stats.std)),
-        h("td", {}, formatStat(stats.min, decimals)),
-        h("td", {}, formatStat(stats.max, decimals)),
+        cells,
         h("td", {}, formatCount(stats.points)),
       );
     });

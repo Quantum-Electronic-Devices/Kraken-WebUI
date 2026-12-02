@@ -16,6 +16,8 @@ import {
 } from "../topology/model.js";
 import {
   channelValueText,
+  channelValueTitle,
+  formatAge,
   isLiveEdge,
   kindLabel,
   nodeSubtitle,
@@ -251,6 +253,33 @@ describe("topology rendering", () => {
     assert.equal(channelValueText(node("channel:lab/dmm"), live), "no data");
   });
 
+  it("shows the last cached value however old it is, with its age in the tooltip", () => {
+    assert.equal(formatAge(100, 100.5), "just now");
+    assert.equal(formatAge(100, 99), "just now");
+    assert.equal(formatAge(100, 142), "42 s ago");
+    assert.equal(formatAge(0, 150), "2 min ago");
+    assert.equal(formatAge(0, 3 * 3600 + 59), "3 h ago");
+    assert.equal(formatAge(0, 2 * 86400), "2 d ago");
+    const NOW = 1_800_000_000;
+    const live = liveMap([{ topic: "lab/temp", value: 22.41, unit: "°C", timestamp: NOW - 3 * 3600 }, { topic: "lab/humidity", value: null, unit: "%", timestamp: NOW - 5 }, { topic: "lab/old", value: 1 }]);
+    const stale = renderChannelValue(node("channel:lab/temp"), live, NOW);
+    assert.equal(stale.textContent, "22.41 °C");
+    assert.equal(stale.title, "Last value 3 h ago");
+    assert.equal(stale.classList.contains("topo-node__value--none"), false);
+    // A NaN gap (null) is data too
+    const gap = renderChannelValue(node("channel:lab/humidity"), live, NOW);
+    assert.equal(gap.textContent, "–");
+    assert.equal(gap.classList.contains("topo-node__value--none"), false);
+    assert.equal(channelValueText(node("channel:lab/humidity"), live), "–");
+    assert.equal(channelValueTitle(node("channel:lab/humidity"), live, NOW), "Last value 5 s ago");
+    assert.equal(channelValueTitle(node("channel:lab/temp"), live), null);
+    assert.equal(channelValueTitle(node("channel:lab/old"), live, NOW), null);
+    assert.equal(channelValueTitle(node("channel:lab/dmm"), live, NOW), null);
+    assert.equal(renderChannelValue(node("channel:lab/old"), live, NOW).hasAttribute("title"), false);
+    const pill = renderNode(node("channel:lab/temp"), pos, { live, onSelect: () => {}, now: NOW });
+    assert.equal(pill.querySelector(".topo-node__value").title, "Last value 3 h ago");
+  });
+
   it("renders nodes as positioned buttons with corner icons", () => {
     let selected = null;
     const live = new Map();
@@ -322,7 +351,8 @@ describe("topology rendering", () => {
   });
 
   it("renders sparklines", () => {
-    assert.equal(renderSparkline([1]).textContent, "No recent data");
+    assert.equal(renderSparkline([1]).textContent, "Too few points for a trend");
+    assert.equal(renderSparkline([]).textContent, "No data");
     const svg = renderSparkline([1, 2, 3]);
     assert.equal(svg.querySelector("polyline").getAttribute("points"), "0,31 150,17 300,3");
   });
@@ -405,7 +435,7 @@ describe("topology page", () => {
     { topic: "lab/humidity", value: 41.2, unit: "%" },
   ];
 
-  async function setup(routes = {}, query = "") {
+  async function setup(routes = {}, query = "", extra = {}) {
     const root = makeRoot();
     let live = LIVE;
     const timers = [];
@@ -425,6 +455,7 @@ describe("topology page", () => {
       clearIntervalFn: (id) => cleared.push(id),
       redirect: () => redirects.push(true),
       query,
+      ...extra,
     });
     return { root, controller, fetchFn, timers, cleared, redirects, setLive: (value) => (live = value) };
   }
@@ -509,13 +540,32 @@ describe("topology page", () => {
     assert.equal(panel.querySelector("h2").textContent, "Humidity bricklet");
     assert.match(panel.querySelector("[data-field='modified']").textContent, /^2026-11-2\d \d\d:02$/);
     assert.ok(panel.querySelector("[data-sparkline='lab/humidity'] polyline"));
-    assert.equal(panel.querySelector("[data-sparkline='lab/temp']").textContent, "No recent data");
+    assert.equal(panel.querySelector("[data-sparkline='lab/temp']").textContent, "No data");
     assert.equal(panel.querySelector(".button--primary").getAttribute("href"), "/live/?topic=lab%2Fhumidity&topic=lab%2Ftemp");
     assert.equal(panel.querySelector(".topo-panel__actions a:last-child").getAttribute("href"), "/config/tinkerforge-sensors/s-tf/");
     assert.equal(panel.querySelector("[data-value='lab/temp']").textContent, "22.41 °C");
     setLive([]);
     await controller.poll();
     assert.equal(panel.querySelector("[data-value='lab/temp']").textContent, "no data");
+  });
+
+  it("keeps stale values and updates their age", async () => {
+    const T = 1_800_000_000;
+    const clock = { ms: T * 1000 };
+    const { root, controller } = await setup({ "/c": () => jsonResponse([{ topic: "lab/temp", value: 22.41, unit: "°C", timestamp: T - 7200 }]) }, "", { now: () => clock.ms });
+    const pill = () => nodeEl(root, "channel:lab/temp").querySelector(".topo-node__value");
+    assert.equal(pill().textContent, "22.41 °C");
+    assert.equal(pill().title, "Last value 2 h ago");
+    await controller.select(TF);
+    const value = root.querySelector(".topo-panel [data-value='lab/temp']");
+    assert.equal(value.title, "Last value 2 h ago");
+    clock.ms = (T + 86400) * 1000;
+    await controller.poll();
+    assert.equal(pill().textContent, "22.41 °C");
+    assert.equal(pill().title, "Last value 1 d ago");
+    assert.equal(value.textContent, "22.41 °C");
+    assert.equal(value.title, "Last value 1 d ago");
+    assert.equal(root.querySelector(".stat--accent .stat__value").textContent, "1 / 5");
   });
 
   it("handles failing detail requests and nodes without documents", async () => {
@@ -525,11 +575,11 @@ describe("topology page", () => {
     assert.equal(panel.querySelector("[data-field='modified']").textContent, "–");
     assert.equal(panel.querySelector(".button--primary").getAttribute("href"), "/live/?topic=lab%2Fhumidity&topic=lab%2Ftemp");
     await controller.select("channel:lab/dmm");
-    assert.equal(panel.querySelector("[data-sparkline='lab/dmm']").textContent, "No recent data");
+    assert.equal(panel.querySelector("[data-sparkline='lab/dmm']").textContent, "No data");
     assert.equal(panel.querySelector(".topo-panel__actions a:last-child").getAttribute("href"), "/config/generic-sensors/s-dmm/");
     const { root: other, controller: second } = await setup({ "/hist": () => jsonResponse({ error: "x" }, 500) });
     await second.select("channel:lab/temp");
-    assert.equal(other.querySelector("[data-sparkline='lab/temp']").textContent, "No recent data");
+    assert.equal(other.querySelector("[data-sparkline='lab/temp']").textContent, "No data");
     assert.deepEqual(await second.select(KRAKEN), []);
     assert.equal(other.querySelector(".topo-panel .button--primary").textContent, "Plot live data");
     assert.equal(other.querySelector(".topo-panel__kicker").textContent, "Kraken node");

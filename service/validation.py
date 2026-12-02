@@ -7,13 +7,11 @@ from typing import Any
 
 from realtime.hub import validate_topic_filter
 from realtime.mqtt import parse_hosts
-from service.effective import FIELDS_BY_NAME, is_locked
+from service.effective import FIELDS_BY_NAME, FieldSpec, is_locked
 
 MONGODB_SCHEMES = ("mongodb://", "mongodb+srv://")
 # Characters MongoDB does not allow in database names (on any platform).
 INVALID_DATABASE_NAME = re.compile(r'[/\\. "$*<>:|?\x00]')
-MAX_TIMEOUT = 60.0
-MAX_HISTORY_SIZE = 100_000
 
 
 class SettingsError(Exception):
@@ -84,12 +82,52 @@ def _database_name(value: Any) -> str | None:
     return name
 
 
-def _timeout(value: Any) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-        raise ValueError("Must be a number.")
-    if not 0 < value <= MAX_TIMEOUT:
-        raise ValueError(f"Must be greater than 0 and at most {MAX_TIMEOUT:g} seconds.")
-    return float(value)
+def _check_bounds(spec: FieldSpec, value: float) -> None:
+    assert spec.min_value is not None and spec.max_value is not None
+    if not spec.min_value <= value <= spec.max_value:
+        raise ValueError(f"Must be between {spec.min_value:g} and {spec.max_value:g}.")
+
+
+def _number(spec: FieldSpec) -> Callable[[Any], float]:
+    """Return the cleaner of a number between the bounds of the field."""
+
+    def clean(value: Any) -> float:
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            raise ValueError("Must be a number.")
+        _check_bounds(spec, value)
+        return float(value)
+
+    return clean
+
+
+def _integer(spec: FieldSpec) -> Callable[[Any], int]:
+    """Return the cleaner of an integer between the bounds of the field."""
+
+    def clean(value: Any) -> int:
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError("Must be an integer.")
+        _check_bounds(spec, value)
+        return value
+
+    return clean
+
+
+def _choice(spec: FieldSpec) -> Callable[[Any], str | None]:
+    """Return the cleaner of one of the choices of the field. The case is ignored, an empty string clears it."""
+    assert spec.choices is not None
+    choices = spec.choices
+
+    def clean(value: Any) -> str | None:
+        if not isinstance(value, str):
+            raise ValueError("Must be a string or null.")
+        choice = value.strip().upper()
+        if not choice:
+            return None
+        if choice not in choices:
+            raise ValueError(f"Must be one of {', '.join(choices)}.")
+        return choice
+
+    return clean
 
 
 def _mqtt_hosts(value: Any) -> str | None:
@@ -116,25 +154,19 @@ def _mqtt_topics(value: Any) -> str | None:
     return ",".join(topics)
 
 
-def _history_size(value: Any) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise ValueError("Must be an integer.")
-    if not 1 <= value <= MAX_HISTORY_SIZE:
-        raise ValueError(f"Must be between 1 and {MAX_HISTORY_SIZE}.")
-    return value
-
-
 CLEANERS: dict[str, Callable[[Any], Any]] = {
     "config_db_host": _host,
     "config_db_username": lambda value: _string(value, 255),
     "config_db_password": _secret,
     "config_db_name": _database_name,
-    "config_db_timeout": _timeout,
+    "config_db_timeout": _number(FIELDS_BY_NAME["config_db_timeout"]),
     "mqtt_hosts": _mqtt_hosts,
     "mqtt_username": lambda value: _string(value, 255),
     "mqtt_password": _secret,
     "mqtt_topics": _mqtt_topics,
-    "realtime_history_size": _history_size,
+    "realtime_history_size": _integer(FIELDS_BY_NAME["realtime_history_size"]),
+    "session_days": _integer(FIELDS_BY_NAME["session_days"]),
+    "log_level": _choice(FIELDS_BY_NAME["log_level"]),
 }
 
 

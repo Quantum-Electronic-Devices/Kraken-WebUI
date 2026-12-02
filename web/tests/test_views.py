@@ -5,9 +5,11 @@ from unittest import mock
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
+from service.models import ServiceSettings
+from service.tests.helpers import DEFAULT_WEB, isolate_settings
 from web import views
 
 
@@ -42,7 +44,7 @@ class PageTests(TestCase):
         self.assertContains(response, "js/pages/topology.js")
         self.assertContains(response, "js/pages/header.js")
         self.assertContains(response, 'src="/static/logo_small_dark.svg" alt="QED"')
-        self.assertNotContains(response, "· staff")
+        self.assertNotContains(response, "· editor")
 
     def test_live(self):
         """The live page passes preselected topics as JSON."""
@@ -69,7 +71,7 @@ class PageTests(TestCase):
         response = self.client.get(reverse("web:config-list", args=["tinkerforge-sensors"]))
         self.assertContains(response, 'data-can-edit="true"')
         self.assertContains(response, reverse("web:config-new", args=["tinkerforge-sensors"]))
-        self.assertContains(response, "· staff")
+        self.assertContains(response, "· editor")
 
     def test_config_edit(self):
         """The editor gets the document id (empty for new documents) and breadcrumbs."""
@@ -89,12 +91,22 @@ class PageTests(TestCase):
         self.assertEqual(self.client.get(reverse("web:config-new", args=["nope"])).status_code, 404)
 
 
+@override_settings(KRAKEN_WEB=DEFAULT_WEB)
 class LoginTests(TestCase):
     """The login page and the "keep me signed in" option."""
 
     @classmethod
     def setUpTestData(cls):
         get_user_model().objects.create_user("alice", password="pw-123456!")
+
+    def setUp(self):
+        isolate_settings(self)
+
+    def remember_me(self):
+        """Log in with "keep me signed in" and return the session age in seconds."""
+        self.client.post(reverse("login"), {"username": "alice", "password": "pw-123456!", "remember_me": "1"})
+        self.assertFalse(self.client.session.get_expire_at_browser_close())
+        return self.client.session.get_expiry_age()
 
     def test_login_page(self):
         """The login page renders without the site header."""
@@ -116,9 +128,19 @@ class LoginTests(TestCase):
         self.assertTrue(self.client.session.get_expire_at_browser_close())
 
     def test_remember_me(self):
-        """With "keep me signed in" the default session age applies."""
-        self.client.post(reverse("login"), {"username": "alice", "password": "pw-123456!", "remember_me": "1"})
-        self.assertFalse(self.client.session.get_expire_at_browser_close())
+        """With "keep me signed in" the session lasts the default 14 days."""
+        self.assertEqual(self.remember_me(), 14 * 86400)
+
+    def test_session_days_of_settings_page(self):
+        """The session length of the settings page applies to the next login."""
+        ServiceSettings.objects.create(session_days=3)
+        self.assertEqual(self.remember_me(), 3 * 86400)
+
+    def test_session_days_of_environment(self):
+        """DJANGO_SESSION_DAYS wins over the settings page."""
+        ServiceSettings.objects.create(session_days=3)
+        with mock.patch.dict("os.environ", {"DJANGO_SESSION_DAYS": "30"}):
+            self.assertEqual(self.remember_me(), 30 * 86400)
 
     def test_logout(self):
         """Signing out returns to the login page."""

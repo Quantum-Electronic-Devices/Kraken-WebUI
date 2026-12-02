@@ -1,5 +1,6 @@
 """Tests of the shared views, settings helpers and API helpers."""
 
+import importlib
 import json
 import os
 import tempfile
@@ -165,8 +166,13 @@ class ApiHelperTests(TestCase):
 class AsgiTests(SimpleTestCase):
     """The ASGI entry point used by the production server."""
 
+    databases = {"default"}  # The first import applies the stored settings
+
     def test_asgi_application(self):
-        """The module exposes a callable ASGI application."""
+        """The module exposes a callable ASGI application and applies the stored settings once the apps are ready."""
         from config import asgi  # pylint: disable=import-outside-toplevel
 
+        with mock.patch("service.apply.apply_startup_settings") as apply_startup_settings:
+            importlib.reload(asgi)
         self.assertTrue(callable(asgi.application))
+        apply_startup_settings.assert_called_once_with()

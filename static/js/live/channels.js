@@ -45,12 +45,26 @@ export function groupTopics(topics, index) {
   return [...groups].filter(([, list]) => list.length).map(([label, list]) => ({ label, topics: list }));
 }
 
-/** The default selection: up to `max` topics of enabled channels that have data, in sidebar order. */
-export function defaultSelection(groups, isEnabled, hasData, max = 3) {
-  return groups
-    .flatMap((group) => group.topics)
-    .filter((topic) => isEnabled(topic) && hasData(topic))
-    .slice(0, max);
+/**
+ * The default selection: up to `max` topics of enabled channels that have data, chosen so that the charts pair
+ * compatible units. Candidates are grouped by unit (null is a unit of its own); the unit with the most candidates
+ * comes first (ties: the first in sidebar order), then the units are filled in that order, so a second unit lands on
+ * the right axis of the same chart. Within a unit the sidebar order is kept. Deterministic.
+ */
+export function defaultSelection(groups, isEnabled, hasData, unitOf, max = 3) {
+  const byUnit = new Map();
+  for (const topic of groups.flatMap((group) => group.topics)) {
+    if (isEnabled(topic) && hasData(topic)) {
+      const unit = unitOf(topic) ?? null;
+      if (!byUnit.has(unit)) {
+        byUnit.set(unit, []);
+      }
+      byUnit.get(unit).push(topic);
+    }
+  }
+  // Array.prototype.sort is stable: equal counts keep the order of first appearance.
+  const units = [...byUnit.values()].sort((a, b) => b.length - a.length);
+  return units.flat().slice(0, max);
 }
 
 /** Whether a topic matches the filter text (case-insensitive substring of the topic or its group label). */

@@ -128,21 +128,25 @@ of the daemon settings are the same as for the daemon, so both can share an envi
 | `MQTT_CLIENT_PASSWORD`*       | (none)                      | MQTT password                                                                                                                      |
 | `MQTT_SUBSCRIBE_TOPICS`       | `#`                         | Comma-separated topics (wildcards allowed) the live data view subscribes to                                                        |
 | `REALTIME_HISTORY_SIZE`*      | `1000`                      | Number of data points kept in memory per channel                                                                                   |
-| `LOG_LEVEL`*                  | `INFO`                      | Log level (`DEBUG`, `INFO`, `WARNING`, `ERROR`)                                                                                    |
+| `LOG_LEVEL`*                  | `INFO`                      | Log level (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`)                                                                        |
+| `DJANGO_SESSION_DAYS`*        | `14`                        | Lifetime in days (1 to 365) of a login with "keep me signed in". Without it, the session ends when the browser is closed          |
 | `TZ`*                         | `UTC`                       | Time zone used to display dates                                                                                                    |
 | `FORWARDED_ALLOW_IPS`         | `127.0.0.1`                 | Read by uvicorn: comma-separated addresses of reverse proxies whose `X-Forwarded-*` headers are trusted                            |
 
 ### Admin Settings
 
 Admins can override the connection settings of the configuration database (`SENSORS_DATABASE_*`) and of the MQTT
-broker (`MQTT_*`, `REALTIME_HISTORY_SIZE`) in the web interface (JSON API under `/api/service/`). For every setting,
-an environment variable set to a non-empty value (or its `_FILE` secret) wins and locks the setting in the web
-interface; otherwise the value stored in the web interface is used, otherwise the default above. The stored values,
-including the passwords, are kept in the SQLite database, so protect it like the environment file.
+broker (`MQTT_*`, `REALTIME_HISTORY_SIZE`), the session length (`DJANGO_SESSION_DAYS`) and the log level
+(`LOG_LEVEL`) in the web interface (JSON API under `/api/service/`). For every setting, an environment variable set
+to a non-empty value (or its `_FILE` secret) wins and locks the setting in the web interface; otherwise the value
+stored in the web interface is used, otherwise the default above. The stored values, including the passwords, are
+kept in the SQLite database, so protect it like the environment file.
 
 Changes take effect without a restart: the MongoDB client is reconnected on the next request, the history size of the
-live data is changed in place and the MQTT listener is restarted with the new settings. This relies on the single
-uvicorn process: the change is applied in the process that handles the request.
+live data is changed in place, the MQTT listener is restarted with the new settings and a new log level is set on the
+loggers right away (a stored log level is also applied when the server starts). A new session length applies to
+future logins with "keep me signed in"; existing sessions keep their expiry. This relies on the single uvicorn
+process: the change is applied in the process that handles the request.
 
 ### Generating `DJANGO_SECRET_KEY`
 
