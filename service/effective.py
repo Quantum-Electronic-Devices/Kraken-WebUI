@@ -6,9 +6,38 @@ Every setting is resolved in this order:
 1. An environment variable set explicitly to a non-empty value, or its ``_FILE`` secret (Docker secrets convention),
    wins. The field is *locked*: it cannot be changed on the admin settings page.
 2. Otherwise the value stored on the admin settings page (:class:`service.models.ServiceSettings`), if set.
-3. Otherwise the built-in default, i.e. ``settings.KRAKEN_CONFIG_DATABASE`` / ``settings.KRAKEN_MQTT``. As no
-   environment variable is set at this point, these dicts hold the defaults (tests override them with
-   ``override_settings``).
+3. Otherwise the built-in default, i.e. ``settings.KRAKEN_CONFIG_DATABASE`` / ``settings.KRAKEN_MQTT`` /
+   ``settings.KRAKEN_WEB``. As no environment variable is set at this point, these dicts hold the defaults (tests
+   override them with ``override_settings``).
+
+The settings are grouped: ``config_db`` (the sensor configuration database), ``mqtt`` (the MQTT broker and the live
+data) and ``web`` (the web interface itself: session length and log level).
+
+:func:`describe` returns one dict per setting, which the admin settings page renders generically::
+
+    {
+        "name": "realtime_history_size",   # the field name, also the key of PATCH settings/
+        "group": "mqtt",                   # "config_db", "mqtt" or "web"
+        "group_label": "MQTT broker",
+        "label": "History size",
+        "help": "...",                     # an explanation shown below the input, or None
+        "type": "integer",                 # "string", "integer", "number" or "choice"
+        "min": 1,                          # numeric types: inclusive bounds, else None
+        "max": 100000,
+        "step": 1,                         # numeric types: 1 for integers, None for any number ("any")
+        "choices": None,                   # type "choice": the allowed values, e.g. ["DEBUG", "INFO", ...]
+        "value": 1000,                     # the effective value (None for secrets)
+        "default": 1000,                   # the environment/default layer (None for secrets)
+        "is_secret": False,                # secrets are write-only
+        "is_set": True,                    # whether the effective value is not empty
+        "source": "default",               # "environment", "ui" or "default"
+        "locked": False,                   # set in the environment, cannot be changed on the page
+        "env_var": "REALTIME_HISTORY_SIZE",
+    }
+
+A choice field, e.g. ``log_level``, has ``"type": "choice"``, ``"choices": ["DEBUG", "INFO", "WARNING", "ERROR",
+"CRITICAL"]`` and ``None`` for ``min``, ``max`` and ``step``. The bounds are the ones enforced by
+:mod:`service.validation`.
 
 The values of the settings page are cached in the process. The cache is replaced when the row is saved (see
 :mod:`service.signals`), so reading the settings is cheap. If the table does not exist yet (before ``migrate``) or
@@ -37,10 +66,19 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 Source = Literal["environment", "ui", "default"]
+Kind = Literal["string", "integer", "number", "choice"]
 
 GROUP_CONFIG_DB = "config_db"
 GROUP_MQTT = "mqtt"
-GROUPS = (GROUP_CONFIG_DB, GROUP_MQTT)
+GROUP_WEB = "web"
+GROUPS = (GROUP_CONFIG_DB, GROUP_MQTT, GROUP_WEB)
+# The groups whose connection can be tested on the settings page.
+CONNECTION_GROUPS = (GROUP_CONFIG_DB, GROUP_MQTT)
+GROUP_LABELS = {GROUP_CONFIG_DB: "Configuration database", GROUP_MQTT: "MQTT broker", GROUP_WEB: "Web interface"}
+# The settings dict of each group, the environment/default layer.
+GROUP_SETTINGS = {GROUP_CONFIG_DB: "KRAKEN_CONFIG_DATABASE", GROUP_MQTT: "KRAKEN_MQTT", GROUP_WEB: "KRAKEN_WEB"}
+
+LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 
 
 def _optional_str(text: str) -> str | None:
@@ -59,6 +97,10 @@ def _identity(obj: Any) -> Any:
     return obj
 
 
+def _upper(text: str) -> str:
+    return text.strip().upper()
+
+
 @dataclass(frozen=True)
 class FieldSpec:  # pylint: disable=too-many-instance-attributes
     """
@@ -69,13 +111,13 @@ class FieldSpec:  # pylint: disable=too-many-instance-attributes
     name: str
         The field of :class:`service.models.ServiceSettings`.
     group: str
-        ``"config_db"`` or ``"mqtt"``.
+        ``"config_db"``, ``"mqtt"`` or ``"web"``.
     label: str
         A human readable label.
     env_var: str
         The environment variable that locks the setting.
     key: str
-        The key in ``settings.KRAKEN_CONFIG_DATABASE`` or ``settings.KRAKEN_MQTT``.
+        The key in the settings dict of the group, e.g. ``settings.KRAKEN_MQTT``.
     default: Any
         The built-in default, used if the key is missing in the settings dict.
     parse_env: callable
@@ -86,6 +128,14 @@ class FieldSpec:  # pylint: disable=too-many-instance-attributes
         Converts the value of the settings dict to the representation shown and edited on the settings page.
     is_secret: bool
         Secrets are write-only: their value is never returned.
+    kind: str
+        How the value is edited: ``"string"``, ``"integer"``, ``"number"`` or ``"choice"``.
+    min_value, max_value: int or float or None
+        The inclusive bounds of a numeric setting.
+    choices: tuple of str or None
+        The allowed values of a choice setting.
+    help_text: str or None
+        An explanation shown on the settings page.
     """
 
     name: str
@@ -98,11 +148,22 @@ class FieldSpec:  # pylint: disable=too-many-instance-attributes
     from_ui: Callable[[Any], Any] = _identity
     display: Callable[[Any], Any] = _identity
     is_secret: bool = False
+    kind: Kind = "string"
+    min_value: int | float | None = None
+    max_value: int | float | None = None
+    choices: tuple[str, ...] | None = None
+    help_text: str | None = None
 
     @property
     def settings_dict(self) -> dict[str, Any]:
         """Return the settings dict of the group, the environment/default layer."""
-        return settings.KRAKEN_CONFIG_DATABASE if self.group == GROUP_CONFIG_DB else settings.KRAKEN_MQTT
+        result: dict[str, Any] = getattr(settings, GROUP_SETTINGS[self.group])
+        return result
+
+    @property
+    def step(self) -> int | None:
+        """Return the step of a numeric input: 1 for integers, None (any value) otherwise."""
+        return 1 if self.kind == "integer" else None
 
 
 FIELDS: tuple[FieldSpec, ...] = (
@@ -121,7 +182,19 @@ FIELDS: tuple[FieldSpec, ...] = (
         is_secret=True,
     ),
     FieldSpec("config_db_name", GROUP_CONFIG_DB, "Database name", "SENSORS_DATABASE_NAME", "database", "sensor_config"),
-    FieldSpec("config_db_timeout", GROUP_CONFIG_DB, "Timeout (s)", "SENSORS_DATABASE_TIMEOUT", "timeout", 2.0, float),
+    FieldSpec(
+        "config_db_timeout",
+        GROUP_CONFIG_DB,
+        "Timeout (s)",
+        "SENSORS_DATABASE_TIMEOUT",
+        "timeout",
+        2.0,
+        float,
+        kind="number",
+        min_value=0.1,
+        max_value=60.0,
+        help_text="Server selection timeout of the configuration database in seconds.",
+    ),
     FieldSpec("mqtt_hosts", GROUP_MQTT, "Brokers", "MQTT_HOST", "hosts", "localhost"),
     FieldSpec("mqtt_username", GROUP_MQTT, "Username", "MQTT_CLIENT_USER", "username", None, _optional_str),
     FieldSpec(
@@ -138,7 +211,47 @@ FIELDS: tuple[FieldSpec, ...] = (
         _split_list,
         _join_list,
     ),
-    FieldSpec("realtime_history_size", GROUP_MQTT, "History size", "REALTIME_HISTORY_SIZE", "history_size", 1000, int),
+    FieldSpec(
+        "realtime_history_size",
+        GROUP_MQTT,
+        "History size",
+        "REALTIME_HISTORY_SIZE",
+        "history_size",
+        1000,
+        int,
+        kind="integer",
+        min_value=1,
+        max_value=100_000,
+        help_text="Number of data points kept in memory per channel.",
+    ),
+    FieldSpec(
+        "session_days",
+        GROUP_WEB,
+        "Session length (days)",
+        "DJANGO_SESSION_DAYS",
+        "session_days",
+        14,
+        int,
+        kind="integer",
+        min_value=1,
+        max_value=365,
+        help_text=(
+            'How long a login with "keep me signed in" lasts. Applies to future logins; existing sessions keep '
+            "their expiry. Without the box, the session ends when the browser is closed."
+        ),
+    ),
+    FieldSpec(
+        "log_level",
+        GROUP_WEB,
+        "Log level",
+        "LOG_LEVEL",
+        "log_level",
+        "INFO",
+        _upper,
+        kind="choice",
+        choices=LOG_LEVELS,
+        help_text="Minimum level of the messages written to the log. Takes effect immediately.",
+    ),
 )
 FIELDS_BY_NAME: dict[str, FieldSpec] = {spec.name: spec for spec in FIELDS}
 
@@ -334,9 +447,10 @@ def describe() -> list[dict[str, Any]]:
     Returns
     -------
     list of dict
-        One dict per setting with the keys ``name``, ``group``, ``label``, ``value`` (None for secrets),
-        ``default`` (None for secrets), ``is_secret``, ``is_set`` (whether the effective value is not empty),
-        ``source`` (``"environment"``, ``"ui"`` or ``"default"``), ``locked`` and ``env_var``.
+        One dict per setting with the keys ``name``, ``group``, ``group_label``, ``label``, ``help``, ``type``,
+        ``min``, ``max``, ``step``, ``choices``, ``value`` (None for secrets), ``default`` (None for secrets),
+        ``is_secret``, ``is_set`` (whether the effective value is not empty), ``source`` (``"environment"``,
+        ``"ui"`` or ``"default"``), ``locked`` and ``env_var``. See the module docstring for an example.
     """
     result = []
     for spec in FIELDS:
@@ -346,7 +460,14 @@ def describe() -> list[dict[str, Any]]:
             {
                 "name": spec.name,
                 "group": spec.group,
+                "group_label": GROUP_LABELS[spec.group],
                 "label": spec.label,
+                "help": spec.help_text,
+                "type": spec.kind,
+                "min": spec.min_value,
+                "max": spec.max_value,
+                "step": spec.step,
+                "choices": None if spec.choices is None else list(spec.choices),
                 "value": None if spec.is_secret else spec.display(current),
                 "default": None if spec.is_secret else spec.display(default),
                 "is_secret": spec.is_secret,

@@ -1,5 +1,6 @@
 """Tests of the settings API: permissions, reading, changing, applying and connection tests."""
 
+import logging
 import os
 from unittest import mock
 
@@ -9,7 +10,7 @@ from django.urls import reverse
 
 from service.models import ServiceSettings
 from service.tests.base import PASSWORD, ApiTestCase
-from service.tests.helpers import DEFAULT_CONFIG_DATABASE, DEFAULT_MQTT
+from service.tests.helpers import DEFAULT_CONFIG_DATABASE, DEFAULT_MQTT, DEFAULT_WEB
 from service.tests.test_connection import FakeMongoClient, FakeMqttClient
 
 SETTINGS_URL = reverse("service:settings")
@@ -82,7 +83,7 @@ class PermissionTests(ApiTestCase):
                 "post", USERS_URL, {"username": "x", "password": PASSWORD}, client=client, HTTP_X_CSRFTOKEN=token
             )
             self.assertEqual(response.status_code, 201)
-        apply_settings.assert_awaited_once_with()
+        apply_settings.assert_awaited_once_with(["mqtt_hosts"])
 
     def test_header_role(self):
         """The pages know the role of the user."""
@@ -161,7 +162,7 @@ class SettingsTests(ApiTestCase):
             logs.output,
             ["INFO:service.views:service: admin changed mqtt_hosts, realtime_history_size, config_db_timeout"],
         )
-        self.apply_settings.assert_awaited_once_with()
+        self.apply_settings.assert_awaited_once_with(["mqtt_hosts", "realtime_history_size", "config_db_timeout"])
         stored = ServiceSettings.objects.get()
         self.assertEqual((stored.mqtt_hosts, stored.realtime_history_size), ("broker1,broker2:1884", 50))
         self.assertEqual(stored.updated_by, self.admin)
@@ -245,6 +246,43 @@ class ApplyTests(ApiTestCase):
         apply_history_size.assert_called_once_with()
         restart_listener.assert_awaited_once_with()
 
+    def test_apply_log_level(self):
+        """A new log level is set on the root logger and the configured loggers, without touching the connections."""
+        self.client.force_login(self.admin)
+        root = logging.getLogger()
+        self.addCleanup(root.setLevel, root.level)
+        configured = logging.getLogger("kraken.test")
+        self.addCleanup(configured.setLevel, configured.level)
+        logging_settings = {"version": 1, "loggers": {"kraken.test": {}}}
+        with (
+            override_settings(KRAKEN_WEB=DEFAULT_WEB, LOGGING=logging_settings),
+            mock.patch("service.apply.reset_repository") as reset_repository,
+            mock.patch("service.apply.restart_listener") as restart_listener,
+        ):
+            response = self.send("patch", SETTINGS_URL, {"log_level": "debug", "session_days": 30})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual((root.level, configured.level), (logging.DEBUG, logging.DEBUG))
+            reset_repository.assert_not_called()
+            restart_listener.assert_not_called()
+
+            # Cleared, the default applies again
+            self.send("patch", SETTINGS_URL, {"log_level": None})
+            self.assertEqual((root.level, configured.level), (logging.INFO, logging.INFO))
+
+    def test_apply_at_startup(self):
+        """The stored log level is applied when the server starts; the environment still wins."""
+        from service.apply import apply_startup_settings  # pylint: disable=import-outside-toplevel
+
+        root = logging.getLogger()
+        self.addCleanup(root.setLevel, root.level)
+        ServiceSettings.objects.create(log_level="ERROR")
+        with override_settings(KRAKEN_WEB=DEFAULT_WEB):
+            apply_startup_settings()
+            self.assertEqual(root.level, logging.ERROR)
+            with mock.patch.dict(os.environ, {"LOG_LEVEL": "warning"}):
+                apply_startup_settings()
+            self.assertEqual(root.level, logging.WARNING)
+
     async def test_apply_without_listener(self):
         """Applying is safe if no listener runs: none is started."""
         from service.apply import apply_settings  # pylint: disable=import-outside-toplevel
@@ -310,6 +348,7 @@ class ConnectionTestTests(ApiTestCase):
         """Invalid requests are rejected."""
         for body, status in (
             ({"target": "nope"}, 422),
+            ({"target": "web"}, 422),
             ({"target": "mqtt", "overrides": []}, 422),
             ({"target": "mqtt", "extra": 1}, 422),
             ({"target": "mqtt", "overrides": {"mqtt_hosts": "bad host"}}, 422),

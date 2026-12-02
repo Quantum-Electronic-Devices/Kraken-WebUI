@@ -21,7 +21,8 @@ x-webui-environment: &webui-environment
   SENSORS_DATABASE_NAME: sensor_config
   MQTT_HOST: mosquitto
   MQTT_SUBSCRIBE_TOPICS: "sensors/#"
-  LOG_LEVEL: INFO
+  # Setting LOG_LEVEL (or DJANGO_SESSION_DAYS) locks it; unset, it can be changed on the admin settings page.
+  # LOG_LEVEL: INFO
   TZ: Europe/Berlin
 
 services:

@@ -1,0 +1,84 @@
+"""Tests of the admin page shells: access, navigation and the API URLs of the mount elements."""
+
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from django.urls import reverse
+
+from web import admin_views
+
+PAGES = ("web:admin", "web:admin-settings", "web:admin-users")
+
+
+class AdminPageTests(TestCase):
+    """The admin pages are restricted to superusers."""
+
+    @classmethod
+    def setUpTestData(cls):
+        users = get_user_model().objects
+        cls.viewer = users.create_user("alice", password="pw-123456!")
+        cls.editor = users.create_user("bob", password="pw-123456!", is_staff=True)
+        cls.admin = users.create_user("carol", password="pw-123456!", is_staff=True, is_superuser=True)
+
+    def test_anonymous_users_are_sent_to_the_login_page(self):
+        """Anonymous users are redirected to the login page and back."""
+        for name in PAGES:
+            response = self.client.get(reverse(name))
+            self.assertRedirects(response, f"{reverse('login')}?next={reverse(name)}", fetch_redirect_response=False)
+
+    def test_other_users_get_403(self):
+        """Viewers and editors are refused."""
+        for user in (self.viewer, self.editor):
+            self.client.force_login(user)
+            for name in PAGES:
+                self.assertEqual(self.client.get(reverse(name)).status_code, 403, (user, name))
+
+    def test_admin_redirects_to_the_settings(self):
+        """/admin/ opens the service settings. The Django admin app is not installed, so the path is free."""
+        self.client.force_login(self.admin)
+        self.assertEqual(reverse("web:admin"), "/admin/")
+        self.assertRedirects(self.client.get(reverse("web:admin")), reverse("web:admin-settings"))
+
+    def test_settings_page(self):
+        """The settings page carries the API URLs, the user count and the breadcrumbs."""
+        self.client.force_login(self.admin)
+        response = self.client.get(reverse("web:admin-settings"))
+        self.assertContains(response, 'id="admin-settings"')
+        self.assertContains(response, 'data-settings-url="/api/service/settings/"')
+        self.assertContains(response, 'data-test-url="/api/service/settings/test/"')
+        self.assertContains(response, 'data-users-page-url="/admin/users/"')
+        self.assertContains(response, 'data-user-count="3"')
+        self.assertContains(response, f'data-current-user-id="{self.admin.pk}"')
+        self.assertContains(response, "js/pages/admin_settings.js")
+        self.assertContains(response, "css/pages/admin.css")
+        self.assertContains(response, '<a class="breadcrumbs__item" href="/admin/">Admin</a>')
+        self.assertContains(response, 'aria-current="page">Service settings')
+        self.assertContains(response, 'aria-current="page">Admin</a>')
+        self.assertContains(response, "carol · admin")
+
+    def test_users_page(self):
+        """The users page carries the users API URL."""
+        self.client.force_login(self.admin)
+        response = self.client.get(reverse("web:admin-users"))
+        self.assertContains(response, 'id="admin-users"')
+        self.assertContains(response, 'data-users-url="/api/service/users/"')
+        self.assertContains(response, 'data-settings-page-url="/admin/settings/"')
+        self.assertContains(response, "js/pages/admin_users.js")
+        self.assertContains(response, 'aria-current="page">Users and roles')
+
+    def test_admin_navigation_only_for_admins(self):
+        """The header shows the "Admin" item to admins only, and the role of editors and admins."""
+        self.client.force_login(self.editor)
+        response = self.client.get(reverse("web:topology"))
+        self.assertNotContains(response, 'href="/admin/"')
+        self.assertContains(response, "bob · editor")
+        self.client.force_login(self.viewer)
+        response = self.client.get(reverse("web:topology"))
+        self.assertNotContains(response, 'href="/admin/"')
+        self.assertNotContains(response, "alice ·")
+        self.client.force_login(self.admin)
+        response = self.client.get(reverse("web:topology"))
+        self.assertContains(response, '<a class="site-nav__link" href="/admin/">Admin</a>')
+
+    def test_decorator_keeps_the_view_name(self):
+        """The wrapped views keep their names (for debugging and URL listings)."""
+        self.assertEqual(admin_views.settings_page.__name__, "settings_page")

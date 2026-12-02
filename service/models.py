@@ -29,6 +29,9 @@ class ServiceSettings(models.Model):
     mqtt_topics = models.CharField(max_length=4096, null=True, blank=True)
     realtime_history_size = models.PositiveIntegerField(null=True, blank=True)
 
+    session_days = models.PositiveSmallIntegerField(null=True, blank=True)
+    log_level = models.CharField(max_length=8, null=True, blank=True)
+
     updated_at = models.DateTimeField(null=True, blank=True)
     updated_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"

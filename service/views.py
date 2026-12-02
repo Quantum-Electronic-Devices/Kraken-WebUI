@@ -119,7 +119,7 @@ def _settings_error(exc: Exception) -> JsonResponse:
 @async_admin_required
 async def settings_view(request: HttpRequest) -> HttpResponseBase:
     """
-    Return or change the connection settings.
+    Return or change the settings.
 
     ``GET`` returns ``{"fields": [...], "environment_only": {...}, "updated_at": ..., "updated_by": ...}``, see
     :func:`service.effective.describe` and :func:`environment_only`.
@@ -140,7 +140,7 @@ async def settings_view(request: HttpRequest) -> HttpResponseBase:
             return _settings_error(exc)
         if changed:
             logger.info("service: %s changed %s", user.get_username(), ", ".join(changed))
-            await apply_settings()
+            await apply_settings(changed)
     return JsonResponse(await sync_to_async(settings_body)())
 
 
@@ -160,8 +160,8 @@ async def test_connection(request: HttpRequest) -> HttpResponseBase:
         return error_response(str(exc), status=400)
     errors: dict[str, list[str]] = {name: ["Unknown field."] for name in data if name not in ("target", "overrides")}
     target, overrides = data.get("target"), data.get("overrides", {})
-    if target not in effective.GROUPS:
-        errors["target"] = [f"Must be one of {', '.join(effective.GROUPS)}."]
+    if target not in effective.CONNECTION_GROUPS:
+        errors["target"] = [f"Must be one of {', '.join(effective.CONNECTION_GROUPS)}."]
     if not isinstance(overrides, dict):
         errors["overrides"] = ["Must be an object."]
     if errors:

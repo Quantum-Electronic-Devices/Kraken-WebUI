@@ -1,0 +1,232 @@
+/** Building blocks of the users page (pages/admin_users.js): role cards, table rows and the "New user" panel. */
+
+import { h, icon, stateBadge } from "../lib/dom.js";
+import { formatDateTime } from "../lib/format.js";
+
+export const ROLES = [
+  { value: "viewer", label: "Viewer", description: "Sees topology, live data and configuration. Cannot change anything." },
+  { value: "editor", label: "Editor", description: "Also creates, edits and deletes hosts and sensors." },
+  { value: "admin", label: "Admin", description: "Also manages service settings and users." },
+];
+
+export const PASSWORD_HINT = "at least 8 characters, not a common password";
+
+/** "Viewer" for "viewer" */
+export function roleLabel(role) {
+  return ROLES.find((item) => item.value === role)?.label ?? role;
+}
+
+/** The tag of a role: viewer grey, editor amber, admin red. */
+export function roleTag(role) {
+  return h("span", { class: ["tag", `role-tag--${role}`] }, role);
+}
+
+/** The three cards explaining the roles. */
+export function roleCards() {
+  return h(
+    "div",
+    { class: "admin-roles" },
+    ROLES.map((role) => h("div", { class: "admin-role" }, roleTag(role.value), h("div", { class: "admin-role__text" }, role.description))),
+  );
+}
+
+/** "Patrick Baus" */
+export function fullName(user) {
+  return [user.first_name, user.last_name].filter(Boolean).join(" ");
+}
+
+/** Split a full name into the first and last name of the Django user: "Ada King Lovelace" -> ["Ada", "King Lovelace"]. */
+export function splitName(text) {
+  const [first = "", ...rest] = text.trim().split(/\s+/);
+  return { first_name: first, last_name: rest.join(" ") };
+}
+
+/** The active admins of a user list. */
+export function activeAdmins(users) {
+  return users.filter((user) => user.role === "admin" && user.is_active);
+}
+
+/** The amber notice shown when only one active admin is left. */
+export function singleAdminNotice(users, currentUserId) {
+  const admins = activeAdmins(users);
+  if (admins.length !== 1) {
+    return null;
+  }
+  const [admin] = admins;
+  const text =
+    admin.id === currentUserId
+      ? `${admin.username} is the only admin. Make another user admin before you can change your own role.`
+      : `${admin.username} is the only admin. It cannot be demoted, deactivated or deleted.`;
+  return h("div", { class: "alert alert--warning admin-notice", role: "note" }, icon("warning"), h("span", {}, text));
+}
+
+function actionButton(label, onClick, extra = null) {
+  return h("button", { type: "button", class: ["link-button", "admin-action", extra], on: { click: onClick } }, label);
+}
+
+/**
+ * The table row of a user.
+ *
+ * `staged` is the staged role or undefined, `isSelf` marks the logged-in admin. The callbacks: `onRole(role)`,
+ * `onPassword()`, `onActive(active)` and `onDelete()`.
+ */
+export function userRow(user, { staged, isSelf, onRole, onPassword, onActive, onDelete }) {
+  const role = staged ?? user.role;
+  const select = h(
+    "select",
+    {
+      id: `role-${user.id}`,
+      class: ["admin-select", staged !== undefined ? "admin-select--changed" : null],
+      disabled: isSelf,
+      title: isSelf ? "You cannot change your own role" : staged !== undefined ? `Changed from ${roleLabel(user.role)}, not saved yet` : null,
+      on: { change: (event) => onRole(event.target.value) },
+    },
+    ROLES.map((item) => h("option", { value: item.value, selected: item.value === role }, item.label)),
+  );
+  const name = fullName(user);
+  const actions = isSelf
+    ? [actionButton("Change password", onPassword, "admin-action--password")]
+    : [
+        // A deactivated user cannot sign in, so its password is only reset after reactivating it.
+        user.is_active ? [actionButton("Reset password", onPassword, "admin-action--password"), " · "] : null,
+        actionButton(user.is_active ? "Deactivate" : "Reactivate", () => onActive(!user.is_active), "admin-action--active"),
+        " · ",
+        actionButton("Delete", onDelete, "admin-action--delete"),
+      ];
+  return h(
+    "tr",
+    { class: user.is_active ? null : "is-disabled", dataset: { userId: String(user.id) } },
+    h("td", {}, h("span", { class: "table__title" }, user.username), isSelf ? h("span", { class: "admin-you" }, "you") : null, name ? h("div", { class: "table__sub" }, name) : null),
+    h("td", {}, h("label", { class: "visually-hidden", for: select.id }, `Role of ${user.username}`), select),
+    h("td", {}, stateBadge(user.is_active)),
+    h("td", { class: "admin-date" }, user.last_login ? formatDateTime(user.last_login) : "Never"),
+    h("td", { class: "table__actions" }, actions),
+  );
+}
+
+/** A full-width row below a user row, e.g. an error or the password form. */
+export function detailRow(user, ...content) {
+  return h("tr", { class: "admin-detail", dataset: { detailOf: String(user.id) } }, h("td", { colspan: "5" }, ...content));
+}
+
+/**
+ * The inline form to set the password of a user. `onSubmit(password)` returns the error messages (empty on success).
+ */
+export function passwordForm(user, { onSubmit, onCancel }) {
+  const id = `password-${user.id}`;
+  const input = h("input", { id, class: "input", type: "password", autocomplete: "new-password" });
+  const error = h("span", { class: "field__error", hidden: true });
+  const submit = async () => {
+    const messages = await onSubmit(input.value);
+    error.hidden = messages.length === 0;
+    error.textContent = messages.join(" ");
+    input.setAttribute("aria-invalid", messages.length ? "true" : "false");
+  };
+  const form = h(
+    "form",
+    {
+      class: "admin-password",
+      on: {
+        submit: (event) => {
+          event.preventDefault();
+          submit();
+        },
+      },
+    },
+    h("label", { class: "field admin-password__field", for: id }, `New password for ${user.username}`, h("span", { class: "field__hint" }, PASSWORD_HINT), input, error),
+    h("button", { type: "submit", class: "button button--primary button--small" }, "Set password"),
+    h("button", { type: "button", class: "button button--small", on: { click: onCancel } }, "Cancel"),
+  );
+  return { el: form, input, error, submit };
+}
+
+/**
+ * The "New user" side panel. `onCreate(data)` sends the user and returns null on success or the error, either
+ * {field: [messages]} or a message string.
+ */
+export function createPanel({ onCreate }) {
+  const field = (name, label, control, hint = null) => {
+    const error = h("span", { class: "field__error", hidden: true, dataset: { errorOf: name } });
+    return { error, el: h("label", { class: "field" }, label, hint ? h("span", { class: "field__hint" }, hint) : null, control, error) };
+  };
+  const username = h("input", { class: "input", type: "text", name: "username", autocomplete: "off", spellcheck: "false" });
+  const name = h("input", { class: "input", type: "text", name: "full_name", autocomplete: "off" });
+  const password = h("input", { class: "input", type: "password", name: "password", autocomplete: "new-password" });
+  const radios = ROLES.map((role) => h("input", { type: "radio", name: "new-user-role", value: role.value, checked: role.value === "viewer" }));
+  const fields = {
+    username: field("username", "Username", username),
+    name: field("name", "Full name", name, "optional"),
+    password: field("password", "Initial password", password, PASSWORD_HINT),
+  };
+  const roleError = h("span", { class: "field__error", hidden: true });
+  const alert = h("div", { class: "alert alert--error", role: "alert", hidden: true });
+  const status = h("p", { class: "admin-created", role: "status" });
+  const errorTargets = { username: fields.username.error, password: fields.password.error, first_name: fields.name.error, last_name: fields.name.error, role: roleError };
+
+  const showErrors = (errors) => {
+    for (const el of [...Object.values(errorTargets), alert]) {
+      el.hidden = true;
+      el.textContent = "";
+    }
+    if (typeof errors === "string") {
+      alert.hidden = false;
+      alert.textContent = errors;
+      return;
+    }
+    for (const [key, messages] of Object.entries(errors)) {
+      const target = errorTargets[key] ?? alert;
+      target.hidden = false;
+      target.textContent = [target.textContent, ...messages].filter(Boolean).join(" ");
+    }
+  };
+  const submit = async () => {
+    status.textContent = "";
+    const data = {
+      username: username.value.trim(),
+      ...splitName(name.value),
+      role: radios.find((radio) => radio.checked).value,
+      password: password.value,
+    };
+    const errors = await onCreate(data);
+    showErrors(errors ?? {});
+    if (errors === null) {
+      status.textContent = `Created ${data.username}.`;
+      username.value = "";
+      name.value = "";
+      password.value = "";
+      radios[0].checked = true;
+    }
+    return errors;
+  };
+  const el = h(
+    "aside",
+    { class: "split__side card card--accent admin-create", aria: { labelledby: "admin-create-title" } },
+    h(
+      "form",
+      {
+        class: "admin-create__form",
+        on: {
+          submit: (event) => {
+            event.preventDefault();
+            submit();
+          },
+        },
+      },
+      h("h2", { id: "admin-create-title" }, "New user"),
+      fields.username.el,
+      fields.name.el,
+      h(
+        "fieldset",
+        { class: "admin-radios" },
+        h("legend", {}, "Role"),
+        ROLES.map((role, index) => h("label", { class: "admin-radio" }, radios[index], role.label)),
+        roleError,
+      ),
+      fields.password.el,
+      alert,
+      h("button", { type: "submit", class: "button button--primary admin-create__submit" }, "Create user"),
+      status,
+    ),
+  );
+  return { el, inputs: { username, name, password, radios }, submit, alert, status };
+}

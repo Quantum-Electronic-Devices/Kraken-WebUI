@@ -14,7 +14,7 @@ from service import effective
 from service.context_processors import user_role
 from service.models import ServiceSettings
 from service.roles import role_of, set_role
-from service.tests.helpers import DEFAULT_CONFIG_DATABASE, DEFAULT_MQTT, isolate_settings
+from service.tests.helpers import DEFAULT_CONFIG_DATABASE, DEFAULT_MQTT, DEFAULT_WEB, isolate_settings
 from service.validation import InvalidValuesError, LockedFieldsError, clean_values
 
 # field: (environment value, parsed environment value, stored value, effective stored value, default)
@@ -29,6 +29,8 @@ MATRIX = {
     "mqtt_password": ("env-pw", "env-pw", "ui-pw", "ui-pw", None),
     "mqtt_topics": ("a/#, b", ["a/#", "b"], "c/+,d", ["c/+", "d"], None),
     "realtime_history_size": ("50", 50, 60, 60, None),
+    "session_days": ("30", 30, 7, 7, None),
+    "log_level": (" debug ", "DEBUG", "WARNING", "WARNING", None),
 }
 DEFAULTS = {
     "config_db_host": "mongodb://default:27017",
@@ -41,10 +43,12 @@ DEFAULTS = {
     "mqtt_password": None,
     "mqtt_topics": ["#"],
     "realtime_history_size": 1000,
+    "session_days": 14,
+    "log_level": "INFO",
 }
 
 
-@override_settings(KRAKEN_CONFIG_DATABASE=DEFAULT_CONFIG_DATABASE, KRAKEN_MQTT=DEFAULT_MQTT)
+@override_settings(KRAKEN_CONFIG_DATABASE=DEFAULT_CONFIG_DATABASE, KRAKEN_MQTT=DEFAULT_MQTT, KRAKEN_WEB=DEFAULT_WEB)
 class PrecedenceTests(TestCase):
     """Environment > settings page > default, for every field."""
 
@@ -139,7 +143,7 @@ class PrecedenceTests(TestCase):
         self.assertEqual(config["host"], "mongodb://env:27017")
         self.assertEqual(effective.mqtt_settings({"mqtt_topics": "a,b"})["topics"], ["a", "b"])
 
-    @override_settings(KRAKEN_CONFIG_DATABASE={}, KRAKEN_MQTT={})
+    @override_settings(KRAKEN_CONFIG_DATABASE={}, KRAKEN_MQTT={}, KRAKEN_WEB={})
     def test_builtin_defaults(self):
         """Keys missing in the settings dicts fall back to the built-in defaults."""
         self.assertEqual(
@@ -156,6 +160,7 @@ class PrecedenceTests(TestCase):
             effective.mqtt_settings(),
             {"hosts": "localhost", "username": None, "password": None, "topics": ["#"], "history_size": 1000},
         )
+        self.assertEqual((effective.value("session_days"), effective.value("log_level")), (14, "INFO"))
 
     def test_describe(self):
         """Every field is described; secrets never carry a value."""
@@ -168,7 +173,14 @@ class PrecedenceTests(TestCase):
             {
                 "name": "mqtt_password",
                 "group": "mqtt",
+                "group_label": "MQTT broker",
                 "label": "Password",
+                "help": None,
+                "type": "string",
+                "min": None,
+                "max": None,
+                "step": None,
+                "choices": None,
                 "value": None,
                 "default": None,
                 "is_secret": True,
@@ -187,6 +199,43 @@ class PrecedenceTests(TestCase):
         self.assertEqual(fields["mqtt_username"]["value"], None)
         self.assertFalse(fields["mqtt_username"]["is_set"])
         self.assertEqual(fields["config_db_timeout"]["value"], 2.0)
+        self.assertEqual(
+            {key: fields["config_db_timeout"][key] for key in ("type", "min", "max", "step", "choices")},
+            {"type": "number", "min": 0.1, "max": 60.0, "step": None, "choices": None},
+        )
+        self.assertEqual(
+            {key: fields["realtime_history_size"][key] for key in ("type", "min", "max", "step")},
+            {"type": "integer", "min": 1, "max": 100000, "step": 1},
+        )
+        self.assertEqual(
+            {
+                key: fields["session_days"][key]
+                for key in ("group", "group_label", "type", "min", "max", "step", "value")
+            },
+            {
+                "group": "web",
+                "group_label": "Web interface",
+                "type": "integer",
+                "min": 1,
+                "max": 365,
+                "step": 1,
+                "value": 14,
+            },
+        )
+        self.assertIn("existing sessions keep their expiry", fields["session_days"]["help"])
+        self.assertEqual(
+            {key: fields["log_level"][key] for key in ("type", "min", "max", "step", "choices", "value", "default")},
+            {
+                "type": "choice",
+                "min": None,
+                "max": None,
+                "step": None,
+                "choices": ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"],
+                "value": "INFO",
+                "default": "INFO",
+            },
+        )
+        self.assertEqual({field["group"] for field in fields.values()}, set(effective.GROUPS))
         self.assertNotIn("ui-pw", str(fields))
         self.assertNotIn("env-pw", str(fields))
 
@@ -305,6 +354,8 @@ class ValidationTests(SimpleTestCase):
                     "mqtt_password": "",
                     "mqtt_topics": " a/# ,, b/+ ",
                     "realtime_history_size": 100000,
+                    "session_days": 365,
+                    "log_level": " warning ",
                 }
             ),
             {
@@ -318,7 +369,13 @@ class ValidationTests(SimpleTestCase):
                 "mqtt_password": None,
                 "mqtt_topics": "a/#,b/+",
                 "realtime_history_size": 100000,
+                "session_days": 365,
+                "log_level": "WARNING",
             },
+        )
+        self.assertEqual(
+            clean_values({"config_db_timeout": 0.1, "session_days": 1, "log_level": ""}),
+            {"config_db_timeout": 0.1, "session_days": 1, "log_level": None},
         )
         self.assertEqual(
             clean_values({"mqtt_topics": ["a", "b/#"], "mqtt_hosts": None}),
@@ -350,8 +407,8 @@ class ValidationTests(SimpleTestCase):
         self.assert_invalid("config_db_name", "x" * 64, "At most 63")
         for value in (True, "1", float("nan")):
             self.assert_invalid("config_db_timeout", value, "Must be a number")
-        for value in (0, -1, 61):
-            self.assert_invalid("config_db_timeout", value, "greater than 0")
+        for value in (0, 0.05, -1, 61):
+            self.assert_invalid("config_db_timeout", value, "between 0.1 and 60")
         self.assert_invalid("mqtt_hosts", "bad host", "not a valid hostname")
         self.assert_invalid("mqtt_topics", "a/#/b", "not a valid topic filter")
         self.assert_invalid("mqtt_topics", " , ", "At least one topic")
@@ -361,6 +418,12 @@ class ValidationTests(SimpleTestCase):
             self.assert_invalid("realtime_history_size", value, "Must be an integer")
         for value in (0, 100001):
             self.assert_invalid("realtime_history_size", value, "between 1 and 100000")
+        for value in (True, 1.5, "5"):
+            self.assert_invalid("session_days", value, "Must be an integer")
+        for value in (0, 366):
+            self.assert_invalid("session_days", value, "between 1 and 365")
+        self.assert_invalid("log_level", "verbose", "Must be one of DEBUG, INFO, WARNING, ERROR, CRITICAL")
+        self.assert_invalid("log_level", 10, "Must be a string")
 
     def test_several_errors(self):
         """All errors are reported at once."""

@@ -8,10 +8,11 @@
         <a class="site-nav__link" href="{% url 'web:topology' %}"{% if nav == "topology" %} aria-current="page"{% endif %}>Topology</a>
         <a class="site-nav__link" href="{% url 'web:live' %}"{% if nav == "live" %} aria-current="page"{% endif %}>Live data</a>
         <a class="site-nav__link" href="{% url 'web:config' %}"{% if nav == "config" %} aria-current="page"{% endif %}>Configuration</a>
+        {% if user_role == "admin" %}<a class="site-nav__link" href="{% url 'web:admin' %}"{% if nav == "admin" %} aria-current="page"{% endif %}>Admin</a>{% endif %}
     </nav>
     <div class="site-header__status">
         <span class="status-dot" data-status="mqtt" data-status-url="{% url 'realtime:status' %}">MQTT</span>
-        <span>{{ user.get_username }}{% if user.is_staff %} · staff{% endif %}</span>
+        <span>{{ user.get_username }}{% if user_role == "admin" or user_role == "editor" %} · {{ user_role }}{% endif %}</span>
         <form class="site-header__logout" method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="link-button" type="submit">Sign out</button></form>
     </div>
 </header>

@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% load static %}
+{% block title %}Users and roles{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/pages/admin.css' %}">{% endblock %}
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>Admin</h1>
+        <p class="page-head__lead">Accounts of the web interface. They are stored in the web interface, not in the sensor database.</p>
+    </div>
+</div>
+<div id="admin-users" class="admin-page"
+     data-users-url="{% url 'service:users' %}"
+     data-settings-page-url="{% url 'web:admin-settings' %}"
+     data-users-page-url="{% url 'web:admin-users' %}"
+     data-user-count="{{ user_count }}"
+     data-current-user-id="{{ user.pk }}"><p class="muted">Loading the users…</p></div>
+<noscript><p>The admin pages need JavaScript.</p></noscript>
+{% endblock %}
+{% block scripts %}{{ block.super }}<script type="module" src="{% static 'js/pages/admin_users.js' %}"></script>{% endblock %}

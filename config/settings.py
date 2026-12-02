@@ -109,6 +109,13 @@ KRAKEN_MQTT = {
     "history_size": int(load_secret("REALTIME_HISTORY_SIZE", "1000") or 1000),
 }
 
+# The web interface itself. Both can be overridden on the admin settings page, unless given in the environment.
+# Lifetime of a login with "keep me signed in". Without it, the session ends when the browser is closed.
+SESSION_DAYS = int(load_secret("DJANGO_SESSION_DAYS", "14") or 14)
+LOG_LEVEL = (load_secret("LOG_LEVEL", "INFO") or "INFO").strip().upper()
+KRAKEN_WEB = {"session_days": SESSION_DAYS, "log_level": LOG_LEVEL}
+SESSION_COOKIE_AGE = SESSION_DAYS * 24 * 60 * 60
+
 LANGUAGE_CODE = "en"
 TIME_ZONE = load_secret("TZ", "UTC") or "UTC"
 USE_I18N = True
@@ -138,7 +145,8 @@ LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
     "handlers": {"console": {"class": "logging.StreamHandler"}},
-    "root": {"handlers": ["console"], "level": load_secret("LOG_LEVEL", "INFO") or "INFO"},
+    # The environment/default layer; a level set on the admin settings page is applied by service.apply.
+    "root": {"handlers": ["console"], "level": LOG_LEVEL},
 }
 
 # Security
