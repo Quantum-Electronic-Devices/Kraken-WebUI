@@ -101,6 +101,7 @@ class LoginTests(TestCase):
         response = self.client.get(reverse("login"))
         self.assertContains(response, "Keep me signed in")
         self.assertNotContains(response, "site-header")
+        self.assertContains(response, 'class="login__logo" src="/static/logo_small_dark.svg" alt="QED"')
         self.assertNotContains(response, "alert--error")
 
     def test_wrong_password(self):

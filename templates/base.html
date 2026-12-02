@@ -4,7 +4,9 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}Kraken{% endblock %} · Kraken</title>
-    <link rel="icon" href="{% static 'img/favicon.svg' %}" type="image/svg+xml">
+    {# QED logos from the Logos release pinned in .logos_version (sync-git-assets), as on the QED webpage #}
+    <link rel="icon" href="{% static 'logo_small_dark.svg' %}" type="image/svg+xml" media="(prefers-color-scheme: dark)">
+    <link rel="icon" href="{% static 'logo_small.svg' %}" type="image/svg+xml" media="(prefers-color-scheme: light)">
     <link rel="stylesheet" href="{% static 'css/kraken.css' %}">
     {% block head %}{% endblock %}
 </head>

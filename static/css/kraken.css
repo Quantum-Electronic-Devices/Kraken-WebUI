@@ -201,7 +201,7 @@ input[type="checkbox"] { accent-color: var(--accent); width: 18px; height: 18px;
 /* ---- Login ---- */
 .login { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 48px 16px; gap: 28px; }
 .login__brand { display: flex; flex-direction: column; align-items: center; gap: 14px; width: 100%; max-width: 400px; text-align: center; }
-.login__logo { width: 116px; height: 120px; }
+.login__logo { display: block; height: 5rem; width: auto; }
 .login__title { font-size: 2.125rem; letter-spacing: 0.4px; }
 .login__card { width: 100%; max-width: 400px; padding: 28px; display: flex; flex-direction: column; gap: 18px; border-radius: 12px; }
 .login__input { min-height: 44px; }
