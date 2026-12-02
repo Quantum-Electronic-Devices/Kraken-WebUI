@@ -1,0 +1,287 @@
+"""
+Views of the admin settings JSON API. All endpoints are restricted to admins (superusers).
+
+* ``settings/``: ``GET`` the effective settings, ``PATCH`` the values stored on the settings page.
+* ``settings/test/``: ``POST`` a connection test of the configuration database or the MQTT broker.
+* ``users/``: ``GET`` the user accounts, ``POST`` a new one.
+* ``users/<id>/``: ``PATCH`` or ``DELETE`` a user account.
+
+The settings views are async: a change is applied on the event loop of the ASGI server, which runs the MQTT listener
+(see :mod:`service.apply`). Every successful change is logged at INFO level, without the values of secrets.
+"""
+
+import logging
+from typing import Any
+
+from asgiref.sync import sync_to_async
+from django.conf import settings
+from django.contrib.auth import get_user_model, update_session_auth_hash
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
+from django.http import HttpRequest, HttpResponse, JsonResponse
+from django.http.response import HttpResponseBase
+from django.utils import timezone
+from django.views.decorators.http import require_http_methods, require_POST
+
+from config.env import load_secret
+from core.api import admin_required, async_admin_required, error_response, parse_json_body
+from service import effective
+from service.apply import apply_settings
+from service.connection import check_config_database, check_mqtt
+from service.models import ServiceSettings
+from service.roles import set_role
+from service.users import CREATE_FIELDS, UPDATE_FIELDS, clean_user_data, guard_admin_change, user_dict
+from service.validation import InvalidValuesError, LockedFieldsError, clean_values
+from web.views import app_version
+
+logger = logging.getLogger(__name__)
+
+User = get_user_model()
+
+
+def environment_only() -> dict[str, Any]:
+    """
+    Return the settings that can only be set in the environment and take effect at startup. Read-only.
+
+    Returns
+    -------
+    dict
+        ``debug``, ``allowed_hosts``, ``csrf_trusted_origins``, ``secure_cookies``, ``secret_key_configured`` (whether
+        a fixed ``DJANGO_SECRET_KEY`` is set; the key itself is never returned), ``database_path`` and ``version``.
+    """
+    return {
+        "debug": settings.DEBUG,
+        "allowed_hosts": list(settings.ALLOWED_HOSTS),
+        "csrf_trusted_origins": list(settings.CSRF_TRUSTED_ORIGINS),
+        "secure_cookies": settings.SESSION_COOKIE_SECURE,
+        "secret_key_configured": bool(load_secret("DJANGO_SECRET_KEY")),
+        "database_path": str(settings.DATABASES["default"]["NAME"]),
+        "version": app_version(),
+    }
+
+
+def settings_body() -> dict[str, Any]:
+    """Return the body of ``GET settings/``. Reads the database, so it must not be called from the event loop."""
+    instance = ServiceSettings.objects.select_related("updated_by").filter(pk=1).first()
+    updated_at = instance.updated_at if instance is not None else None
+    updated_by = instance.updated_by if instance is not None else None
+    return {
+        "fields": effective.describe(),
+        "environment_only": environment_only(),
+        "updated_at": updated_at.isoformat() if updated_at is not None else None,
+        "updated_by": updated_by.get_username() if updated_by is not None else None,
+    }
+
+
+def update_settings(data: dict[str, Any], user: Any) -> list[str]:
+    """
+    Validate and store the values sent by the settings page.
+
+    Parameters
+    ----------
+    data: dict
+        The changed fields. A string sets a value, null clears it. Omitted fields are kept.
+    user: User
+        The admin making the change.
+
+    Returns
+    -------
+    list of str
+        The fields whose value changed.
+
+    Raises
+    ------
+    LockedFieldsError
+    InvalidValuesError
+    """
+    cleaned = clean_values(data)
+    with transaction.atomic():
+        instance = ServiceSettings.load()
+        changed = [name for name, value in cleaned.items() if getattr(instance, name) != value]
+        if changed:
+            for name in changed:
+                setattr(instance, name, cleaned[name])
+            instance.updated_at = timezone.now()
+            instance.updated_by = user
+            instance.save()
+    return changed
+
+
+def _settings_error(exc: Exception) -> JsonResponse:
+    if isinstance(exc, LockedFieldsError):
+        return error_response(str(exc), status=409, details={"locked": exc.fields})
+    assert isinstance(exc, InvalidValuesError)
+    return error_response(str(exc), status=422, details=exc.errors)
+
+
+@require_http_methods(["GET", "PATCH"])
+@async_admin_required
+async def settings_view(request: HttpRequest) -> HttpResponseBase:
+    """
+    Return or change the connection settings.
+
+    ``GET`` returns ``{"fields": [...], "environment_only": {...}, "updated_at": ..., "updated_by": ...}``, see
+    :func:`service.effective.describe` and :func:`environment_only`.
+
+    ``PATCH`` with ``{"<field>": <value>, ...}`` stores the values and applies them right away. A value sets the
+    field, null clears it (the default is used again), omitted fields are kept. Fields set in the environment cannot
+    be changed (409), invalid values are rejected with the errors per field (422). Returns the new ``GET`` body.
+    """
+    if request.method == "PATCH":
+        try:
+            data = parse_json_body(request)
+        except ValueError as exc:
+            return error_response(str(exc), status=400)
+        user = await request.auser()
+        try:
+            changed = await sync_to_async(update_settings)(data, user)
+        except (LockedFieldsError, InvalidValuesError) as exc:
+            return _settings_error(exc)
+        if changed:
+            logger.info("service: %s changed %s", user.get_username(), ", ".join(changed))
+            await apply_settings()
+    return JsonResponse(await sync_to_async(settings_body)())
+
+
+@require_POST
+@async_admin_required
+async def test_connection(request: HttpRequest) -> HttpResponseBase:
+    """
+    Test the connection to the configuration database or the MQTT broker.
+
+    The body is ``{"target": "config_db" | "mqtt", "overrides": {"<field>": <value>, ...}}``. The optional overrides
+    are unsaved values of the settings page, validated like ``PATCH settings/``; they replace the stored values for
+    this test only. Returns ``{"ok": bool, "message": str, "latency_ms": float | null}``, also if the connection fails.
+    """
+    try:
+        data = parse_json_body(request)
+    except ValueError as exc:
+        return error_response(str(exc), status=400)
+    errors: dict[str, list[str]] = {name: ["Unknown field."] for name in data if name not in ("target", "overrides")}
+    target, overrides = data.get("target"), data.get("overrides", {})
+    if target not in effective.GROUPS:
+        errors["target"] = [f"Must be one of {', '.join(effective.GROUPS)}."]
+    if not isinstance(overrides, dict):
+        errors["overrides"] = ["Must be an object."]
+    if errors:
+        return error_response("Invalid connection test.", status=422, details=errors)
+    try:
+        cleaned = clean_values(overrides)
+    except (LockedFieldsError, InvalidValuesError) as exc:
+        return _settings_error(exc)
+    if target == effective.GROUP_CONFIG_DB:
+        config = await sync_to_async(effective.config_database_settings)(cleaned)
+        result = await sync_to_async(check_config_database, thread_sensitive=False)(config)
+    else:
+        config = await sync_to_async(effective.mqtt_settings)(cleaned)
+        result = await check_mqtt(config)
+    return JsonResponse(result)
+
+
+def _log_user_change(request: HttpRequest, user: Any, changes: list[str]) -> None:
+    logger.info("service: %s changed user %r: %s", request.user.get_username(), user.get_username(), ", ".join(changes))
+
+
+def _password_errors(password: str, user: Any) -> JsonResponse | None:
+    try:
+        validate_password(password, user)
+    except ValidationError as exc:
+        return error_response("The password is invalid.", status=422, details={"password": list(exc.messages)})
+    return None
+
+
+def _create_user(request: HttpRequest) -> HttpResponse:
+    try:
+        data = parse_json_body(request)
+    except ValueError as exc:
+        return error_response(str(exc), status=400)
+    cleaned, errors = clean_user_data(data, CREATE_FIELDS)
+    for name in ("username", "password"):
+        if name not in data:
+            errors[name] = ["This field is required."]
+    if errors:
+        return error_response("The user is invalid.", status=422, details=errors)
+    if User.objects.filter(username=cleaned["username"]).exists():
+        return error_response(f"A user named {cleaned['username']!r} already exists.", status=409)
+    password = cleaned.pop("password")
+    role = cleaned.pop("role", "viewer")
+    user = User(**cleaned)
+    set_role(user, role)
+    if (response := _password_errors(password, user)) is not None:
+        return response
+    user.set_password(password)
+    try:
+        with transaction.atomic():
+            user.save()
+    except IntegrityError:
+        return error_response(f"A user named {cleaned['username']!r} already exists.", status=409)
+    _log_user_change(request, user, ["created", *sorted(data)])
+    return JsonResponse(user_dict(user), status=201)
+
+
+@require_http_methods(["GET", "POST"])
+@admin_required
+def users(request: HttpRequest) -> HttpResponse:
+    """
+    List the user accounts or create a new one.
+
+    ``GET`` returns a list of users, see :func:`service.users.user_dict`. ``POST`` with ``{"username": ...,
+    "password": ..., "role": "viewer" | "editor" | "admin", "first_name": ..., "last_name": ..., "email": ...,
+    "is_active": ...}`` creates a user (201). The password must pass the password validators (422). A duplicate
+    username is rejected with 409.
+    """
+    if request.method == "POST":
+        return _create_user(request)
+    return JsonResponse([user_dict(user) for user in User.objects.order_by("username")], safe=False)
+
+
+def _update_user(request: HttpRequest, user: Any) -> HttpResponse:
+    try:
+        data = parse_json_body(request)
+    except ValueError as exc:
+        return error_response(str(exc), status=400)
+    cleaned, errors = clean_user_data(data, UPDATE_FIELDS)
+    if errors:
+        return error_response("The user is invalid.", status=422, details=errors)
+    reason = guard_admin_change(request.user, user, role=cleaned.get("role"), is_active=cleaned.get("is_active"))
+    if reason is not None:
+        return error_response(reason, status=409)
+    password = cleaned.pop("password", None)
+    if "role" in cleaned:
+        set_role(user, cleaned.pop("role"))
+    for name, value in cleaned.items():
+        setattr(user, name, value)
+    if password is not None:
+        if (response := _password_errors(password, user)) is not None:
+            return response
+        user.set_password(password)
+    user.save()
+    if password is not None and user.pk == request.user.pk:
+        update_session_auth_hash(request, user)  # Changing the own password must not log out
+    if data:
+        _log_user_change(request, user, sorted(data))
+    return JsonResponse(user_dict(user))
+
+
+@require_http_methods(["PATCH", "DELETE"])
+@admin_required
+def user_detail(request: HttpRequest, user_id: int) -> HttpResponse:
+    """
+    Change or delete a user account.
+
+    ``PATCH`` with any of ``role``, ``is_active``, ``first_name``, ``last_name``, ``email`` and ``password`` returns
+    the changed user. ``DELETE`` returns 204. An admin cannot demote, deactivate or delete their own account, and the
+    last active admin can never be demoted, deactivated or deleted (409).
+    """
+    user = User.objects.filter(pk=user_id).first()
+    if user is None:
+        return error_response(f"No user with id {user_id}.", status=404)
+    if request.method == "PATCH":
+        return _update_user(request, user)
+    reason = guard_admin_change(request.user, user, delete=True)
+    if reason is not None:
+        return error_response(reason, status=409)
+    user.delete()
+    _log_user_change(request, user, ["deleted"])
+    return HttpResponse(status=204)

@@ -1,0 +1,322 @@
+"""Tests of the settings API: permissions, reading, changing, applying and connection tests."""
+
+import os
+from unittest import mock
+
+from django.contrib.auth import get_user_model
+from django.test import Client, override_settings
+from django.urls import reverse
+
+from service.models import ServiceSettings
+from service.tests.base import PASSWORD, ApiTestCase
+from service.tests.helpers import DEFAULT_CONFIG_DATABASE, DEFAULT_MQTT
+from service.tests.test_connection import FakeMongoClient, FakeMqttClient
+
+SETTINGS_URL = reverse("service:settings")
+TEST_URL = reverse("service:test")
+USERS_URL = reverse("service:users")
+
+
+class PermissionTests(ApiTestCase):
+    """Every endpoint is restricted to admins."""
+
+    def endpoints(self):
+        """Every method of every endpoint with a harmless body."""
+        user_url = reverse("service:user", args=[self.viewer.pk])
+        return [
+            ("get", SETTINGS_URL, None),
+            ("patch", SETTINGS_URL, {}),
+            ("post", TEST_URL, {"target": "nope"}),
+            ("get", USERS_URL, None),
+            ("post", USERS_URL, {}),
+            ("patch", user_url, {"unknown": 1}),
+            ("delete", user_url, None),
+        ]
+
+    def request(self, method, url, data):
+        """Send the request with the test client."""
+        if method == "get":
+            return self.client.get(url)
+        return self.send(method, url, data)
+
+    def test_matrix(self):
+        """Anonymous users get 401, viewers and editors 403, admins pass."""
+        for user, expected in ((None, 401), (self.viewer, 403), (self.editor, 403)):
+            self.client.logout()
+            if user is not None:
+                self.client.force_login(user)
+            for method, url, data in self.endpoints():
+                response = self.request(method, url, data)
+                self.assertEqual(response.status_code, expected, (user, method, url))
+                self.assertIn("error", response.json())
+        self.assertTrue(get_user_model().objects.filter(pk=self.viewer.pk).exists())
+        self.client.force_login(self.admin)
+        for method, url, data in self.endpoints():
+            response = self.request(method, url, data)
+            self.assertNotIn(response.status_code, (401, 403), (method, url))
+
+    def test_methods(self):
+        """Other methods are not allowed."""
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.post(SETTINGS_URL).status_code, 405)
+        self.assertEqual(self.client.get(TEST_URL).status_code, 405)
+        self.assertEqual(self.client.delete(USERS_URL).status_code, 405)
+        self.assertEqual(self.client.get(reverse("service:user", args=[1])).status_code, 405)
+
+    def test_csrf(self):
+        """Writes without a CSRF token are rejected, with the token they are accepted."""
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.admin)
+        with mock.patch("service.views.apply_settings") as apply_settings:
+            response = self.send("patch", SETTINGS_URL, {"mqtt_hosts": "broker"}, client=client)
+            self.assertEqual(response.status_code, 403)
+            response = self.send("post", USERS_URL, {"username": "x", "password": PASSWORD}, client=client)
+            self.assertEqual(response.status_code, 403)
+            self.assertFalse(ServiceSettings.objects.exists())
+
+            client.get(reverse("web:topology"))  # Sets the CSRF cookie
+            token = client.cookies["csrftoken"].value
+            response = self.send("patch", SETTINGS_URL, {"mqtt_hosts": "broker"}, client=client, HTTP_X_CSRFTOKEN=token)
+            self.assertEqual(response.status_code, 200)
+            response = self.send(
+                "post", USERS_URL, {"username": "x", "password": PASSWORD}, client=client, HTTP_X_CSRFTOKEN=token
+            )
+            self.assertEqual(response.status_code, 201)
+        apply_settings.assert_awaited_once_with()
+
+    def test_header_role(self):
+        """The pages know the role of the user."""
+        for user, role in ((self.viewer, "viewer"), (self.editor, "editor"), (self.admin, "admin")):
+            self.client.force_login(user)
+            response = self.client.get(reverse("web:live"))
+            self.assertEqual(response.context["user_role"], role)
+
+
+@override_settings(KRAKEN_CONFIG_DATABASE=DEFAULT_CONFIG_DATABASE, KRAKEN_MQTT=DEFAULT_MQTT)
+class SettingsTests(ApiTestCase):
+    """Reading and changing the settings."""
+
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.admin)
+        patcher = mock.patch("service.views.apply_settings")
+        self.apply_settings = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def fields(self, body):
+        """The fields of a settings body by name."""
+        return {field["name"]: field for field in body["fields"]}
+
+    def test_get(self):
+        """The fields, the read-only startup settings and who changed the settings last."""
+        response = self.client.get(SETTINGS_URL)
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(set(body), {"fields", "environment_only", "updated_at", "updated_by"})
+        self.assertIsNone(body["updated_at"])
+        self.assertIsNone(body["updated_by"])
+        fields = self.fields(body)
+        self.assertEqual(fields["mqtt_hosts"]["value"], "default-broker")
+        self.assertEqual(fields["mqtt_hosts"]["source"], "default")
+        environment = body["environment_only"]
+        self.assertEqual(
+            set(environment),
+            {
+                "debug",
+                "allowed_hosts",
+                "csrf_trusted_origins",
+                "secure_cookies",
+                "secret_key_configured",
+                "database_path",
+                "version",
+            },
+        )
+        self.assertFalse(environment["secret_key_configured"])
+        self.assertIsInstance(environment["allowed_hosts"], list)
+
+    def test_secret_key_is_never_returned(self):
+        """Only whether a secret key is configured is returned."""
+        with mock.patch.dict(os.environ, {"DJANGO_SECRET_KEY": "very-secret-key"}):
+            response = self.client.get(SETTINGS_URL)
+        self.assertTrue(response.json()["environment_only"]["secret_key_configured"])
+        self.assertNotContains(response, "very-secret-key")
+
+    def test_patch(self):
+        """Changed values are stored, applied and logged; the new settings are returned."""
+        with self.assertLogs("service", level="INFO") as logs:
+            response = self.send(
+                "patch",
+                SETTINGS_URL,
+                {"mqtt_hosts": "broker1, broker2:1884", "realtime_history_size": 50, "config_db_timeout": 1.5},
+            )
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        fields = self.fields(body)
+        self.assertEqual(fields["mqtt_hosts"]["value"], "broker1,broker2:1884")
+        self.assertEqual(fields["mqtt_hosts"]["source"], "ui")
+        self.assertEqual(fields["realtime_history_size"]["value"], 50)
+        self.assertEqual(body["updated_by"], "admin")
+        self.assertIsNotNone(body["updated_at"])
+        self.assertEqual(
+            logs.output,
+            ["INFO:service.views:service: admin changed mqtt_hosts, realtime_history_size, config_db_timeout"],
+        )
+        self.apply_settings.assert_awaited_once_with()
+        stored = ServiceSettings.objects.get()
+        self.assertEqual((stored.mqtt_hosts, stored.realtime_history_size), ("broker1,broker2:1884", 50))
+        self.assertEqual(stored.updated_by, self.admin)
+
+        # Unchanged values are neither saved nor applied
+        self.apply_settings.reset_mock()
+        with self.assertNoLogs("service", level="INFO"):
+            response = self.send("patch", SETTINGS_URL, {"realtime_history_size": 50})
+        self.assertEqual(response.status_code, 200)
+        self.apply_settings.assert_not_called()
+
+        # null clears a value: the default is used again
+        response = self.send("patch", SETTINGS_URL, {"mqtt_hosts": None})
+        self.assertEqual(self.fields(response.json())["mqtt_hosts"]["source"], "default")
+        self.assertEqual(self.fields(response.json())["mqtt_hosts"]["value"], "default-broker")
+
+    def test_secrets_are_write_only(self):
+        """A string sets a secret, null clears it, omitting keeps it; the value is never returned or logged."""
+        with self.assertLogs("service", level="INFO") as logs:
+            response = self.send("patch", SETTINGS_URL, {"mqtt_password": "top-secret", "config_db_password": "pw2"})
+        self.assertNotContains(response, "top-secret")
+        self.assertNotContains(response, "pw2")
+        self.assertNotIn("top-secret", "\n".join(logs.output))
+        self.assertIn("mqtt_password", logs.output[0])
+        fields = self.fields(response.json())
+        self.assertEqual((fields["mqtt_password"]["value"], fields["mqtt_password"]["is_set"]), (None, True))
+
+        response = self.send("patch", SETTINGS_URL, {"mqtt_username": "user"})
+        self.assertTrue(self.fields(response.json())["mqtt_password"]["is_set"])
+        self.assertEqual(ServiceSettings.objects.get().mqtt_password, "top-secret")
+        self.assertNotContains(self.client.get(SETTINGS_URL), "top-secret")
+
+        response = self.send("patch", SETTINGS_URL, {"mqtt_password": None})
+        fields = self.fields(response.json())
+        self.assertEqual((fields["mqtt_password"]["is_set"], fields["mqtt_password"]["source"]), (False, "default"))
+        self.assertIsNone(ServiceSettings.objects.get().mqtt_password)
+
+    def test_locked(self):
+        """Fields set in the environment cannot be changed."""
+        with mock.patch.dict(os.environ, {"MQTT_HOST": "env-broker"}):
+            fields = self.fields(self.client.get(SETTINGS_URL).json())
+            self.assertEqual(fields["mqtt_hosts"]["value"], "env-broker")
+            self.assertTrue(fields["mqtt_hosts"]["locked"])
+            self.assertEqual(fields["mqtt_hosts"]["source"], "environment")
+            response = self.send("patch", SETTINGS_URL, {"mqtt_hosts": "other", "mqtt_username": "user"})
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["details"], {"locked": ["mqtt_hosts"]})
+        self.assertIn("mqtt_hosts", response.json()["error"])
+        self.assertFalse(ServiceSettings.objects.exists())
+        self.apply_settings.assert_not_called()
+
+    def test_invalid(self):
+        """Invalid values are rejected with the errors per field; nothing is stored."""
+        response = self.send(
+            "patch",
+            SETTINGS_URL,
+            {"mqtt_hosts": "bad host", "mqtt_topics": "a/#/b", "unknown": 1, "mqtt_username": "u"},
+        )
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(set(response.json()["details"]), {"mqtt_hosts", "mqtt_topics", "unknown"})
+        self.assertFalse(ServiceSettings.objects.exists())
+        for body in ("[]", "{broken"):
+            self.assertEqual(self.send("patch", SETTINGS_URL, body).status_code, 400)
+
+
+@override_settings(KRAKEN_CONFIG_DATABASE=DEFAULT_CONFIG_DATABASE, KRAKEN_MQTT=DEFAULT_MQTT)
+class ApplyTests(ApiTestCase):
+    """A saved change is applied without a restart."""
+
+    def test_apply_on_save(self):
+        """The repository is reset, the hub resized and the MQTT listener restarted with the new settings."""
+        self.client.force_login(self.admin)
+        with (
+            mock.patch("service.apply.reset_repository") as reset_repository,
+            mock.patch("service.apply.apply_history_size") as apply_history_size,
+            mock.patch("service.apply.restart_listener") as restart_listener,
+        ):
+            response = self.send("patch", SETTINGS_URL, {"mqtt_hosts": "new-broker"})
+        self.assertEqual(response.status_code, 200)
+        reset_repository.assert_called_once_with()
+        apply_history_size.assert_called_once_with()
+        restart_listener.assert_awaited_once_with()
+
+    async def test_apply_without_listener(self):
+        """Applying is safe if no listener runs: none is started."""
+        from service.apply import apply_settings  # pylint: disable=import-outside-toplevel
+
+        with mock.patch("service.apply.reset_repository") as reset_repository:
+            await apply_settings()
+        reset_repository.assert_called_once_with()
+        from realtime.mqtt import get_listener_status  # pylint: disable=import-outside-toplevel
+
+        self.assertEqual(get_listener_status()["state"], "stopped")
+
+
+@override_settings(KRAKEN_CONFIG_DATABASE=DEFAULT_CONFIG_DATABASE, KRAKEN_MQTT=DEFAULT_MQTT)
+class ConnectionTestTests(ApiTestCase):
+    """The connection test endpoint."""
+
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.admin)
+
+    def test_config_db(self):
+        """The stored settings, replaced by the unsaved overrides, are tested."""
+        ServiceSettings.objects.create(config_db_username="stored-user", config_db_name="stored")
+        FakeMongoClient.instances.clear()
+        with mock.patch("service.connection.pymongo.MongoClient", FakeMongoClient):
+            response = self.send(
+                "post",
+                TEST_URL,
+                {"target": "config_db", "overrides": {"config_db_host": "mongodb://new:27017", "config_db_timeout": 1}},
+            )
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertTrue(body["ok"])
+        self.assertIsInstance(body["latency_ms"], float)
+        client = FakeMongoClient.instances[0]
+        self.assertEqual(client.host, "mongodb://new:27017")
+        self.assertEqual(client.options["username"], "stored-user")
+        self.assertEqual(client.options["serverSelectionTimeoutMS"], 1000)
+        self.assertFalse(ServiceSettings.objects.filter(config_db_host__isnull=False).exists())  # Nothing saved
+
+    def test_config_db_failure(self):
+        """A failed connection is reported, not raised."""
+        with mock.patch("service.connection.pymongo.MongoClient", FakeMongoClient.failing):
+            response = self.send("post", TEST_URL, {"target": "config_db"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["ok"], False)
+        self.assertIn("No servers found", response.json()["message"])
+
+    def test_mqtt(self):
+        """The MQTT brokers are tested with the overrides."""
+        FakeMqttClient.instances.clear()
+        with mock.patch("service.connection.aiomqtt.Client", FakeMqttClient):
+            response = self.send(
+                "post", TEST_URL, {"target": "mqtt", "overrides": {"mqtt_hosts": "b1:1884", "mqtt_password": "pw"}}
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["ok"])
+        self.assertEqual(response.json()["message"], "Connected to MQTT broker b1:1884.")
+        self.assertEqual(FakeMqttClient.instances[0].kwargs["password"], "pw")
+        self.assertNotContains(response, 'pw"')
+
+    def test_invalid(self):
+        """Invalid requests are rejected."""
+        for body, status in (
+            ({"target": "nope"}, 422),
+            ({"target": "mqtt", "overrides": []}, 422),
+            ({"target": "mqtt", "extra": 1}, 422),
+            ({"target": "mqtt", "overrides": {"mqtt_hosts": "bad host"}}, 422),
+            ("[1]", 400),
+        ):
+            response = self.send("post", TEST_URL, body)
+            self.assertEqual(response.status_code, status, body)
+        with mock.patch.dict(os.environ, {"MQTT_HOST": "env"}):
+            response = self.send("post", TEST_URL, {"target": "mqtt", "overrides": {"mqtt_hosts": "other"}})
+        self.assertEqual(response.status_code, 409)

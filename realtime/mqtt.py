@@ -29,9 +29,9 @@ from typing import Any
 from uuid import uuid4
 
 import aiomqtt
-from django.conf import settings
 
 from realtime.hub import DataPoint, LiveDataHub, get_hub, validate_topic_filter
+from service import effective
 
 logger = logging.getLogger(__name__)
 
@@ -260,7 +260,7 @@ class MqttListener:  # pylint: disable=too-many-instance-attributes
     @classmethod
     def from_settings(cls, hub: LiveDataHub) -> MqttListener:
         """
-        Create a listener configured by ``settings.KRAKEN_MQTT``.
+        Create a listener configured by the effective MQTT settings, see :func:`service.effective.mqtt_settings`.
 
         Parameters
         ----------
@@ -277,7 +277,7 @@ class MqttListener:  # pylint: disable=too-many-instance-attributes
         ValueError
             If the configuration is invalid.
         """
-        config: dict[str, Any] = settings.KRAKEN_MQTT
+        config = effective.mqtt_settings()
         return cls(
             hub,
             parse_hosts(config["hosts"] or ""),
@@ -502,6 +502,26 @@ async def stop_listener() -> None:
         listener, _listener, _listener_loop, _config_error = _listener, None, None, None
     if listener is not None:
         await listener.stop()
+
+
+async def restart_listener() -> MqttListener | None:
+    """
+    Apply changed MQTT settings: stop the listener of this process and start a new one with the current settings.
+
+    The listener is started lazily, when the first client requests live data. If it has not been started yet, it is
+    not started here either; the next request starts it with the new settings. A listener disabled by an invalid
+    configuration is started again, as the configuration may be valid now. Must be called on the event loop the
+    listener should run on, i.e. that of the ASGI server.
+
+    Returns
+    -------
+    MqttListener or None
+        The new listener, or None if none was started or the new configuration is invalid.
+    """
+    with _listener_lock:
+        was_started = _listener is not None or _config_error is not None
+    await stop_listener()
+    return ensure_listener_started() if was_started else None
 
 
 def get_listener_status() -> dict[str, Any]:

@@ -11,8 +11,15 @@ from django.http import HttpResponse
 from django.test import RequestFactory, SimpleTestCase, TestCase
 from django.urls import reverse
 
-from config.env import env_bool, env_list, load_secret
-from core.api import api_login_required, error_response, parse_json_body, staff_required_for_writes
+from config.env import env_bool, env_is_set, env_list, load_secret
+from core.api import (
+    admin_required,
+    api_login_required,
+    async_admin_required,
+    error_response,
+    parse_json_body,
+    staff_required_for_writes,
+)
 
 User = get_user_model()
 
@@ -62,6 +69,17 @@ class EnvTests(SimpleTestCase):
         with mock.patch.dict(os.environ, {"SECRET": "value", "SECRET_FILE": secret_file.name}, clear=True):
             self.assertEqual(load_secret("SECRET"), "from-file")
 
+    def test_env_is_set(self):
+        """A variable or its file counts as set, unless it is empty."""
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertFalse(env_is_set("SECRET"))
+        with mock.patch.dict(os.environ, {"SECRET": "", "SECRET_FILE": ""}, clear=True):
+            self.assertFalse(env_is_set("SECRET"))
+        with mock.patch.dict(os.environ, {"SECRET": "x"}, clear=True):
+            self.assertTrue(env_is_set("SECRET"))
+        with mock.patch.dict(os.environ, {"SECRET_FILE": "/run/secrets/x"}, clear=True):
+            self.assertTrue(env_is_set("SECRET"))
+
 
 class ApiHelperTests(TestCase):
     """The helpers shared by the JSON API views."""
@@ -85,6 +103,40 @@ class ApiHelperTests(TestCase):
         self.assertEqual(view(request).status_code, 401)
         request.user = User(username="alice")
         self.assertEqual(view(request).content, b"ok")
+
+    def test_admin_required(self):
+        """Anonymous users get a 401, staff users a 403, superusers reach the view."""
+        view = admin_required(lambda request: HttpResponse("ok"))
+        request = self.factory.get("/")
+        for user, status in (
+            (AnonymousUser(), 401),
+            (User(username="alice"), 403),
+            (User(username="bob", is_staff=True), 403),
+            (User(username="carol", is_staff=True, is_superuser=True), 200),
+        ):
+            request.user = user
+            self.assertEqual(view(request).status_code, status, user)
+
+    async def test_async_admin_required(self):
+        """The async variant behaves the same."""
+
+        async def view(request):
+            return HttpResponse("ok")
+
+        wrapped = async_admin_required(view)
+        for user, status in (
+            (AnonymousUser(), 401),
+            (User(username="bob", is_staff=True), 403),
+            (User(username="carol", is_superuser=True), 200),
+        ):
+            request = self.factory.get("/")
+
+            async def auser(user=user):
+                return user
+
+            request.auser = auser
+            response = await wrapped(request)
+            self.assertEqual(response.status_code, status, user)
 
     def test_staff_required_for_writes(self):
         """Reading is open to all users, writing only to staff."""

@@ -29,7 +29,7 @@ env:
   # github.repository as <account>/<repo>
   IMAGE_NAME: ${{ github.repository }}
   # The packages checked by the linters
-  PACKAGES: config core configdb topology realtime web
+  PACKAGES: config core configdb topology realtime web service
 
 jobs:
   # Decides which of the jobs below have to run. The workflow itself must always start: the required status check

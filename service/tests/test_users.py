@@ -1,0 +1,275 @@
+"""Tests of the user management API and its guard rails."""
+
+from unittest import mock
+
+from django.contrib.auth import get_user_model
+from django.db import IntegrityError
+from django.urls import reverse
+
+from service.tests.base import PASSWORD, ApiTestCase
+from service.users import guard_admin_change
+
+User = get_user_model()
+USERS_URL = reverse("service:users")
+
+
+def user_url(user_or_id):
+    """The URL of a user."""
+    return reverse("service:user", args=[getattr(user_or_id, "pk", user_or_id)])
+
+
+class UserApiTestCase(ApiTestCase):
+    """Logged in as admin."""
+
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.admin)
+
+
+class ListTests(UserApiTestCase):
+    """Listing the users."""
+
+    def test_list(self):
+        """All users with their role, sorted by username; never a password hash."""
+        response = self.client.get(USERS_URL)
+        self.assertEqual(response.status_code, 200)
+        users = response.json()
+        self.assertEqual([user["username"] for user in users], ["admin", "editor", "viewer"])
+        self.assertEqual([user["role"] for user in users], ["admin", "editor", "viewer"])
+        self.assertEqual(
+            set(users[0]),
+            {"id", "username", "first_name", "last_name", "email", "role", "is_active", "last_login", "date_joined"},
+        )
+        self.assertNotContains(response, "pbkdf2")
+        self.assertNotContains(response, "password")
+        admin = next(user for user in users if user["username"] == "admin")
+        self.assertIsNotNone(admin["last_login"])  # force_login sets it
+        self.assertIsNone(next(user for user in users if user["username"] == "viewer")["last_login"])
+
+
+class CreateTests(UserApiTestCase):
+    """Creating users."""
+
+    def test_create(self):
+        """The user is created with the role and a hashed password; the change is logged."""
+        with self.assertLogs("service", level="INFO") as logs:
+            response = self.send(
+                "post",
+                USERS_URL,
+                {
+                    "username": "carol",
+                    "password": PASSWORD,
+                    "role": "editor",
+                    "first_name": "Carol",
+                    "last_name": "C",
+                    "email": "carol@example.com",
+                },
+            )
+        self.assertEqual(response.status_code, 201)
+        body = response.json()
+        self.assertEqual((body["username"], body["role"], body["is_active"]), ("carol", "editor", True))
+        user = User.objects.get(username="carol")
+        self.assertTrue(user.is_staff)
+        self.assertFalse(user.is_superuser)
+        self.assertTrue(user.check_password(PASSWORD))
+        self.assertNotContains(response, PASSWORD, status_code=201)
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn("service: admin changed user 'carol': created", logs.output[0])
+        self.assertNotIn(PASSWORD, logs.output[0])
+
+    def test_defaults(self):
+        """Without a role a viewer is created."""
+        response = self.send(
+            "post", USERS_URL, {"username": "dave", "password": PASSWORD, "is_active": False, "email": ""}
+        )
+        self.assertEqual(response.json()["role"], "viewer")
+        self.assertFalse(response.json()["is_active"])
+
+    def test_admin(self):
+        """An admin is staff, too."""
+        self.send("post", USERS_URL, {"username": "erin", "password": PASSWORD, "role": "admin"})
+        user = User.objects.get(username="erin")
+        self.assertTrue(user.is_staff and user.is_superuser)
+
+    def test_invalid(self):
+        """Invalid fields are rejected per field."""
+        response = self.send(
+            "post",
+            USERS_URL,
+            {
+                "role": "owner",
+                "email": "nope",
+                "first_name": 1,
+                "is_active": "yes",
+                "unknown": 1,
+                "last_name": "x" * 151,
+            },
+        )
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(
+            set(response.json()["details"]),
+            {"username", "password", "role", "email", "first_name", "is_active", "unknown", "last_name"},
+        )
+        for username in ("", "bad name!", "x" * 151, None):
+            response = self.send("post", USERS_URL, {"username": username, "password": PASSWORD})
+            self.assertEqual(response.status_code, 422, username)
+            self.assertEqual(list(response.json()["details"]), ["username"])
+        for password in ("", None):
+            response = self.send("post", USERS_URL, {"username": "frank", "password": password})
+            self.assertEqual(list(response.json()["details"]), ["password"])
+        for body in ("[]", "{broken"):
+            self.assertEqual(self.send("post", USERS_URL, body).status_code, 400)
+        self.assertEqual(
+            self.send("post", USERS_URL, {"username": "x", "password": PASSWORD, "email": 1}).status_code, 422
+        )
+
+    def test_password_validators(self):
+        """The password validators of Django are applied."""
+        for password in ("123", "password", "12345678901", "grace-hopper1"):
+            response = self.send("post", USERS_URL, {"username": "grace-hopper", "password": password})
+            self.assertEqual(response.status_code, 422, password)
+            self.assertIn("password", response.json()["details"])
+        self.assertFalse(User.objects.filter(username="grace-hopper").exists())
+
+    def test_duplicate(self):
+        """A username can only be used once."""
+        response = self.send("post", USERS_URL, {"username": "editor", "password": PASSWORD})
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("already exists", response.json()["error"])
+
+    def test_duplicate_race(self):
+        """A user created concurrently is detected by the unique index."""
+        with mock.patch.object(User, "save", side_effect=IntegrityError("UNIQUE constraint failed")):
+            response = self.send("post", USERS_URL, {"username": "heidi", "password": PASSWORD})
+        self.assertEqual(response.status_code, 409)
+
+
+class UpdateTests(UserApiTestCase):
+    """Changing users."""
+
+    def test_update(self):
+        """Role, names, email and the active flag can be changed; the change is logged."""
+        with self.assertLogs("service", level="INFO") as logs:
+            response = self.send(
+                "patch",
+                user_url(self.viewer),
+                {"role": "admin", "first_name": " Vic ", "email": "vic@example.com", "is_active": True},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["role"], "admin")
+        self.assertEqual(response.json()["first_name"], "Vic")
+        self.viewer.refresh_from_db()
+        self.assertTrue(self.viewer.is_superuser and self.viewer.is_staff)
+        self.assertEqual(
+            logs.output[0].split(":", 2)[2], "service: admin changed user 'viewer': email, first_name, is_active, role"
+        )
+
+        response = self.send("patch", user_url(self.viewer), {"role": "viewer", "is_active": False})
+        self.assertEqual(response.status_code, 200)
+        self.viewer.refresh_from_db()
+        self.assertFalse(self.viewer.is_staff or self.viewer.is_superuser or self.viewer.is_active)
+
+    def test_empty_update(self):
+        """An empty update changes and logs nothing."""
+        with self.assertNoLogs("service", level="INFO"):
+            response = self.send("patch", user_url(self.editor), {})
+        self.assertEqual(response.json()["role"], "editor")
+
+    def test_password(self):
+        """A new password is validated and hashed; the change is logged without the password."""
+        response = self.send("patch", user_url(self.editor), {"password": "123"})
+        self.assertEqual(response.status_code, 422)
+        self.editor.refresh_from_db()
+        self.assertTrue(self.editor.check_password(PASSWORD))
+        with self.assertLogs("service", level="INFO") as logs:
+            response = self.send("patch", user_url(self.editor), {"password": "Another-Secret-77"})
+        self.assertEqual(response.status_code, 200)
+        self.editor.refresh_from_db()
+        self.assertTrue(self.editor.check_password("Another-Secret-77"))
+        self.assertNotIn("Another-Secret-77", logs.output[0])
+
+    def test_own_password(self):
+        """Changing the own password keeps the session."""
+        response = self.send("patch", user_url(self.admin), {"password": "Another-Secret-77", "last_name": "A"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.client.get(USERS_URL).status_code, 200)
+
+    def test_invalid(self):
+        """The username cannot be changed; invalid values are rejected; unknown users are 404."""
+        response = self.send("patch", user_url(self.editor), {"username": "new", "role": 1})
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(set(response.json()["details"]), {"username", "role"})
+        self.assertEqual(self.send("patch", user_url(9999), {}).status_code, 404)
+        self.assertEqual(self.send("delete", user_url(9999)).status_code, 404)
+        self.assertEqual(self.send("patch", user_url(self.editor), "[]").status_code, 400)
+
+    def test_guard_self(self):
+        """An admin cannot demote or deactivate themselves."""
+        for body, message in (
+            ({"role": "editor"}, "You cannot demote your own account."),
+            ({"is_active": False}, "You cannot deactivate your own account."),
+            ({"role": "viewer", "is_active": False}, "You cannot demote your own account."),
+        ):
+            response = self.send("patch", user_url(self.admin), body)
+            self.assertEqual(response.status_code, 409, body)
+            self.assertEqual(response.json()["error"], message)
+        self.admin.refresh_from_db()
+        self.assertTrue(self.admin.is_superuser and self.admin.is_active)
+        # Keeping the own role is fine
+        self.assertEqual(
+            self.send("patch", user_url(self.admin), {"role": "admin", "is_active": True}).status_code, 200
+        )
+
+    def test_demote_other_admin(self):
+        """Another admin can be demoted while an active admin remains."""
+        other = User.objects.create_user("other", password=PASSWORD, is_staff=True, is_superuser=True)
+        self.assertEqual(self.send("patch", user_url(other), {"role": "editor"}).status_code, 200)
+
+
+class DeleteTests(UserApiTestCase):
+    """Deleting users."""
+
+    def test_delete(self):
+        """Users can be deleted; the change is logged."""
+        with self.assertLogs("service", level="INFO") as logs:
+            response = self.send("delete", user_url(self.editor))
+        self.assertEqual(response.status_code, 204)
+        self.assertFalse(User.objects.filter(pk=self.editor.pk).exists())
+        self.assertIn("service: admin changed user 'editor': deleted", logs.output[0])
+
+    def test_delete_self(self):
+        """An admin cannot delete themselves."""
+        response = self.send("delete", user_url(self.admin))
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["error"], "You cannot delete your own account.")
+        self.assertTrue(User.objects.filter(pk=self.admin.pk).exists())
+
+
+class GuardTests(ApiTestCase):
+    """The last active admin is protected whoever makes the change."""
+
+    def test_last_admin(self):
+        """The last active admin can never be demoted, deactivated or deleted."""
+        actor = User(pk=10_000, username="ghost", is_superuser=True)
+        for kwargs, action in (
+            ({"role": "editor"}, "demote"),
+            ({"is_active": False}, "deactivate"),
+            ({"delete": True}, "delete"),
+        ):
+            self.assertEqual(
+                guard_admin_change(actor, self.admin, **kwargs),
+                f"Cannot {action} 'admin': it is the last active administrator.",
+            )
+        self.assertIsNone(guard_admin_change(actor, self.admin, role="admin", is_active=True))
+        self.assertIsNone(guard_admin_change(actor, self.editor, role="viewer"))
+
+    def test_other_active_admin(self):
+        """With another active admin, an admin can be changed; inactive admins do not count."""
+        other = User.objects.create_user("other", password=PASSWORD, is_superuser=True, is_active=False)
+        actor = User(pk=10_000, username="ghost", is_superuser=True)
+        self.assertIsNotNone(guard_admin_change(actor, self.admin, delete=True))
+        other.is_active = True
+        other.save()
+        self.assertIsNone(guard_admin_change(actor, self.admin, delete=True))
+        # An inactive admin is not protected
+        self.assertIsNone(guard_admin_change(actor, User(pk=10_001, is_superuser=True, is_active=False), delete=True))

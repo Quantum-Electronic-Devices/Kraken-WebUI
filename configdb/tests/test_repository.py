@@ -21,6 +21,7 @@ from configdb.repository import (
     to_bson,
 )
 from configdb.schema import COLLECTIONS, CollectionSpec, SensorHostModel
+from service.tests.helpers import isolate_settings
 
 from .fixtures import generic_data, host_data, labnode_data, make_repository, tinkerforge_data
 
@@ -253,7 +254,10 @@ class RepositoryTests(SimpleTestCase):
 class GetRepositoryTests(SimpleTestCase):
     """The shared repository configured in the settings."""
 
+    databases = {"default"}  # The effective settings read the settings page
+
     def setUp(self):
+        isolate_settings(self)
         reset_repository()
         self.addCleanup(reset_repository)
 

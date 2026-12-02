@@ -16,6 +16,7 @@ from realtime.hub import (
     topic_matches,
     validate_topic_filter,
 )
+from service.tests.helpers import isolate_settings
 
 
 def make_point(topic="sensors/lab1/temperature", timestamp=1.0, value=21.5, **kwargs):
@@ -211,6 +212,11 @@ class HubTests(SimpleTestCase):
 class SingletonTests(SimpleTestCase):
     """The process-wide hub."""
 
+    databases = {"default"}  # The effective settings read the settings page
+
+    def setUp(self):
+        isolate_settings(self)
+
     def tearDown(self):
         reset_hub()
 
@@ -227,3 +233,38 @@ class SingletonTests(SimpleTestCase):
         self.assertTrue(subscription.closed)
         self.assertIsNone(hub_module._hub)  # pylint: disable=protected-access
         self.assertIsNot(get_hub(), hub)
+
+    @override_settings(KRAKEN_MQTT={"history_size": 3})
+    def test_apply_history_size(self):
+        """A changed history size is applied to the existing hub; without a hub nothing happens."""
+        reset_hub()
+        hub_module.apply_history_size()  # No hub yet
+        self.assertIsNone(hub_module._hub)  # pylint: disable=protected-access
+        hub = get_hub()
+        for timestamp in range(3):
+            hub.publish(make_point(timestamp=float(timestamp)))
+        with override_settings(KRAKEN_MQTT={"history_size": 2}):
+            hub_module.apply_history_size()
+        self.assertEqual(hub.history_size, 2)
+        channel = hub.channels()[0]
+        self.assertEqual([point.timestamp for point in channel.history], [1.0, 2.0])
+        hub.publish(make_point(topic="other", timestamp=5.0))
+        self.assertEqual(hub.channels(["other"])[0].history.maxlen, 2)
+
+
+class HistorySizeTests(SimpleTestCase):
+    """Changing the history size of a hub."""
+
+    def test_set_history_size(self):
+        """Growing keeps all points, shrinking drops the oldest; the size must be positive."""
+        hub = LiveDataHub(history_size=2)
+        for timestamp in range(3):
+            hub.publish(make_point(timestamp=float(timestamp)))
+        hub.set_history_size(4)
+        channel = hub.channels()[0]
+        self.assertEqual((channel.history_size, channel.history.maxlen), (4, 4))
+        self.assertEqual([point.timestamp for point in channel.history], [1.0, 2.0])
+        hub.set_history_size(1)
+        self.assertEqual([point.timestamp for point in channel.history], [2.0])
+        with self.assertRaises(ValueError):
+            hub.set_history_size(0)

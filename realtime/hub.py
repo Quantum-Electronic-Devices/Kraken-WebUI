@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from types import TracebackType
 from typing import Any
 
-from django.conf import settings
+from service import effective
 
 # The default number of points buffered per subscriber before the oldest points are dropped.
 DEFAULT_QUEUE_SIZE = 10_000
@@ -498,6 +498,27 @@ class LiveDataHub:
             if not topic_filters or any(topic_matches(flt, topic) for flt in topic_filters)
         ]
 
+    def set_history_size(self, history_size: int) -> None:
+        """
+        Change the number of data points kept per channel. Shrinking drops the oldest points.
+
+        Parameters
+        ----------
+        history_size: int
+            The new history size.
+
+        Raises
+        ------
+        ValueError
+            If the size is not positive.
+        """
+        if history_size < 1:
+            raise ValueError("The history size must be positive.")
+        self.history_size = history_size
+        for channel in self._channels.values():
+            channel.history_size = history_size
+            channel.history = deque(channel.history, maxlen=history_size)
+
     def close(self) -> None:
         """Close all subscriptions and forget all channels."""
         for subscription in list(self._subscriptions):
@@ -511,7 +532,8 @@ _hub_lock = threading.Lock()
 
 def get_hub() -> LiveDataHub:
     """
-    Return the hub of this process. It is created on first use with the history size from ``KRAKEN_MQTT``.
+    Return the hub of this process. It is created on first use with the effective history size, see
+    :func:`service.effective.mqtt_settings`.
 
     Returns
     -------
@@ -521,9 +543,15 @@ def get_hub() -> LiveDataHub:
     global _hub  # pylint: disable=global-statement
     with _hub_lock:
         if _hub is None:
-            config: dict[str, Any] = settings.KRAKEN_MQTT
-            _hub = LiveDataHub(history_size=config["history_size"])
+            _hub = LiveDataHub(history_size=effective.value("realtime_history_size"))
         return _hub
+
+
+def apply_history_size() -> None:
+    """Apply the effective history size to the hub of this process, if it exists. Used after a settings change."""
+    with _hub_lock:
+        if _hub is not None:
+            _hub.set_history_size(effective.value("realtime_history_size"))
 
 
 def reset_hub() -> None:

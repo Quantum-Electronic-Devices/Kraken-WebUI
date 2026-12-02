@@ -30,6 +30,7 @@ INSTALLED_APPS = [
     "topology",
     "realtime",
     "web",
+    "service",
 ]
 
 MIDDLEWARE = [
@@ -56,6 +57,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                "service.context_processors.user_role",
             ],
         },
     },
@@ -84,12 +86,16 @@ LOGIN_REDIRECT_URL = "/"
 LOGOUT_REDIRECT_URL = "login"
 
 # The sensor configuration database of the Kraken sensor daemon. Same variable names as the daemon.
+# KRAKEN_CONFIG_DATABASE and KRAKEN_MQTT are the environment/default layer only: administrators can override every
+# setting that is not given explicitly in the environment on the admin settings page. The code reads the effective
+# values through service.effective, never these dicts directly.
 KRAKEN_CONFIG_DATABASE = {
     "host": load_secret("SENSORS_DATABASE_HOST", "mongodb://localhost:27017"),
     "username": load_secret("SENSORS_DATABASE_USERNAME"),
     "password": load_secret("SENSORS_DATABASE_PASSWORD"),
     "database": load_secret("SENSORS_DATABASE_NAME", "sensor_config"),
-    "timeout": 2.0,  # Server selection timeout in seconds
+    # Server selection timeout in seconds
+    "timeout": float(load_secret("SENSORS_DATABASE_TIMEOUT", "2.0") or 2.0),
 }
 
 # The MQTT broker the Kraken sensor daemon publishes to. Same variable names as the daemon.

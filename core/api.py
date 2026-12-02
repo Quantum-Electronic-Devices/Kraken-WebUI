@@ -4,6 +4,7 @@ Helpers shared by the JSON API views of all apps.
 Conventions of the API:
  * Every endpoint requires a logged-in user. Anonymous requests get ``401`` (not a redirect to the login page).
  * Endpoints that change the sensor configuration additionally require a staff user, otherwise ``403``.
+ * The admin settings (service settings and user accounts) require a superuser, otherwise ``403``.
  * Errors are returned as ``{"error": "<message>"}`` with an optional ``"details"`` key.
 """
 
@@ -60,6 +61,62 @@ def async_api_login_required(view: AsyncView) -> AsyncView:
         user = await request.auser()
         if not user.is_authenticated:
             return error_response("Authentication required.", status=401)
+        return await view(request, *args, **kwargs)
+
+    return wrapper
+
+
+ADMIN_REQUIRED_MESSAGE = "Only administrators may use the admin settings."
+
+
+def admin_required(view: Callable[..., HttpResponse]) -> Callable[..., HttpResponse]:
+    """
+    Restrict a sync API view to superusers: anonymous requests get 401, other users 403.
+
+    Parameters
+    ----------
+    view: callable
+        A sync view.
+
+    Returns
+    -------
+    callable
+        The wrapped view.
+    """
+
+    @wraps(view)
+    def wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
+        if not request.user.is_authenticated:
+            return error_response("Authentication required.", status=401)
+        if not request.user.is_superuser:
+            return error_response(ADMIN_REQUIRED_MESSAGE, status=403)
+        return view(request, *args, **kwargs)
+
+    return wrapper
+
+
+def async_admin_required(view: AsyncView) -> AsyncView:
+    """
+    Restrict an async API view to superusers. The async version of :func:`admin_required`.
+
+    Parameters
+    ----------
+    view: callable
+        An async view.
+
+    Returns
+    -------
+    callable
+        The wrapped async view.
+    """
+
+    @wraps(view)
+    async def wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
+        user = await request.auser()
+        if not user.is_authenticated:
+            return error_response("Authentication required.", status=401)
+        if not user.is_superuser:
+            return error_response(ADMIN_REQUIRED_MESSAGE, status=403)
         return await view(request, *args, **kwargs)
 
     return wrapper

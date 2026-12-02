@@ -25,6 +25,23 @@ def env_list(name: str, default: str) -> list[str]:
     return [item.strip() for item in os.getenv(name, default).split(",") if item.strip()]
 
 
+def env_is_set(name: str) -> bool:
+    """
+    Check whether a setting is given explicitly in the environment, either directly or as a ``{name}_FILE`` secret.
+
+    Parameters
+    ----------
+    name: str
+        The name of the environment variable.
+
+    Returns
+    -------
+    bool
+        True if ``name`` or ``{name}_FILE`` is set to a non-empty value. An empty variable counts as not set.
+    """
+    return bool(os.getenv(f"{name}_FILE") or os.getenv(name))
+
+
 def load_secret(name: str, default: str | None = None) -> str | None:
     """
     Load a sensitive value either from the file named by ``{name}_FILE`` or from the variable ``name`` itself.

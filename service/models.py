@@ -1,0 +1,60 @@
+"""The settings stored by the admin settings page."""
+
+from typing import Any
+
+from django.conf import settings
+from django.db import models
+
+SINGLETON_PK = 1
+
+
+class ServiceSettings(models.Model):
+    """
+    The settings overridden on the admin settings page. There is only one row (``pk=1``).
+
+    Every field is optional: None means "not set on the settings page", i.e. the value from the environment or the
+    built-in default is used. The passwords are stored in plain text, because they are needed to connect. The SQLite
+    database must therefore be protected like the environment file.
+    """
+
+    config_db_host = models.CharField(max_length=2048, null=True, blank=True)
+    config_db_username = models.CharField(max_length=255, null=True, blank=True)
+    config_db_password = models.CharField(max_length=255, null=True, blank=True)
+    config_db_name = models.CharField(max_length=63, null=True, blank=True)
+    config_db_timeout = models.FloatField(null=True, blank=True)
+
+    mqtt_hosts = models.CharField(max_length=2048, null=True, blank=True)
+    mqtt_username = models.CharField(max_length=255, null=True, blank=True)
+    mqtt_password = models.CharField(max_length=255, null=True, blank=True)
+    mqtt_topics = models.CharField(max_length=4096, null=True, blank=True)
+    realtime_history_size = models.PositiveIntegerField(null=True, blank=True)
+
+    updated_at = models.DateTimeField(null=True, blank=True)
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+
+    class Meta:
+        verbose_name = "service settings"
+        verbose_name_plural = "service settings"
+
+    def __str__(self) -> str:
+        return "Service settings"
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        """Save the singleton. The primary key is always :data:`SINGLETON_PK`."""
+        self.pk = SINGLETON_PK
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def load(cls) -> "ServiceSettings":
+        """
+        Return the stored settings, creating the (empty) row if it does not exist yet.
+
+        Returns
+        -------
+        ServiceSettings
+            The singleton.
+        """
+        instance, _ = cls.objects.select_related("updated_by").get_or_create(pk=SINGLETON_PK)
+        return instance

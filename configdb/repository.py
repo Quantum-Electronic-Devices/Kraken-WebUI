@@ -19,9 +19,10 @@ import pymongo
 import pymongo.errors
 from bson import Binary
 from bson.binary import UUID_SUBTYPE
-from django.conf import settings
 from pydantic import ValidationError
 from pydantic_core import to_jsonable_python
+
+from service import effective
 
 from .schema import COLLECTIONS, CollectionSpec, DeviceDocument
 
@@ -355,9 +356,11 @@ _repository_lock = threading.Lock()
 
 def get_repository() -> ConfigRepository:
     """
-    Return the repository of the database configured in ``settings.KRAKEN_CONFIG_DATABASE``.
+    Return the repository of the database configured by the effective settings, see
+    :func:`service.effective.config_database_settings`.
 
-    The instance, and with it the connection pool of the client, is created once and then shared.
+    The instance, and with it the connection pool of the client, is created once and then shared. After the settings
+    have been changed, :func:`reset_repository` makes the next call connect with the new settings.
 
     Returns
     -------
@@ -367,7 +370,7 @@ def get_repository() -> ConfigRepository:
     global _repository  # pylint: disable=global-statement
     with _repository_lock:
         if _repository is None:
-            config: dict[str, Any] = settings.KRAKEN_CONFIG_DATABASE
+            config = effective.config_database_settings()
             options: dict[str, Any] = {
                 "uuidRepresentation": "standard",
                 "tz_aware": True,

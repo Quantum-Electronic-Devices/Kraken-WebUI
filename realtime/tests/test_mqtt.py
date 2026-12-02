@@ -21,8 +21,10 @@ from realtime.mqtt import (
     parse_host,
     parse_hosts,
     parse_payload,
+    restart_listener,
     stop_listener,
 )
+from service.tests.helpers import isolate_settings
 
 UUID = "00000000-0000-0000-0000-000000000001"
 MQTT_SETTINGS = {
@@ -184,7 +186,10 @@ class PayloadTests(SimpleTestCase):
 class ListenerTests(SimpleTestCase):
     """The MQTT listener with a fake client."""
 
+    databases = {"default"}  # The effective settings read the settings page
+
     def setUp(self):
+        isolate_settings(self)
         self.hub = LiveDataHub(history_size=10)
         patcher = mock.patch.multiple(mqtt, RECONNECT_INTERVAL_MIN=0.001, RECONNECT_INTERVAL_MAX=0.002)
         patcher.start()
@@ -292,7 +297,10 @@ class ListenerTests(SimpleTestCase):
 class EnsureListenerTests(SimpleTestCase):
     """Starting the process-wide listener lazily."""
 
+    databases = {"default"}  # The effective settings read the settings page
+
     def setUp(self):
+        isolate_settings(self)
         reset_hub()
 
     def tearDown(self):
@@ -336,3 +344,30 @@ class EnsureListenerTests(SimpleTestCase):
         self.assertIn("bad host", status["last_error"])
         await stop_listener()
         self.assertEqual(get_listener_status()["state"], "stopped")
+
+    @override_settings(KRAKEN_MQTT=MQTT_SETTINGS)
+    async def test_restart(self):
+        """A restart replaces a running or misconfigured listener and does not start one that never ran."""
+        factory = FakeClientFactory()
+        try:
+            with mock.patch("aiomqtt.Client", factory):
+                self.assertIsNone(await restart_listener())  # Never started
+                self.assertEqual(get_listener_status()["state"], "stopped")
+
+                listener = ensure_listener_started()
+                await wait_until(lambda: listener.state == ListenerState.CONNECTED)
+                with override_settings(KRAKEN_MQTT=MQTT_SETTINGS | {"hosts": "broker3:1885"}):
+                    replacement = await restart_listener()
+                self.assertIsNot(replacement, listener)
+                self.assertFalse(listener.running)
+                await wait_until(lambda: replacement.state == ListenerState.CONNECTED)
+                self.assertEqual(get_listener_status()["broker"], "broker3:1885")
+
+                # An invalid configuration disables the listener, a restart retries with the current settings
+                with override_settings(KRAKEN_MQTT=MQTT_SETTINGS | {"hosts": "bad host"}):
+                    with self.assertLogs("realtime.mqtt", level="ERROR"):
+                        self.assertIsNone(await restart_listener())
+                self.assertEqual(get_listener_status()["state"], "misconfigured")
+                self.assertIsNotNone(await restart_listener())
+        finally:
+            await stop_listener()

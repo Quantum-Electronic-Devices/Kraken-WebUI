@@ -13,5 +13,6 @@ urlpatterns = [
     path("api/config/", include("configdb.urls")),
     path("api/topology/", include("topology.urls")),
     path("api/live/", include("realtime.urls")),
+    path("api/service/", include("service.urls")),
     path("", include("web.urls")),
 ]

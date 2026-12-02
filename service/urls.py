@@ -1,0 +1,14 @@
+"""URLs of the admin settings JSON API."""
+
+from django.urls import path
+
+from . import views
+
+app_name = "service"
+
+urlpatterns = [
+    path("settings/", views.settings_view, name="settings"),
+    path("settings/test/", views.test_connection, name="test"),
+    path("users/", views.users, name="users"),
+    path("users/<int:user_id>/", views.user_detail, name="user"),
+]

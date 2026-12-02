@@ -1,0 +1,171 @@
+"""User management of the admin settings: serialization, validation and the guard rails that keep an admin."""
+
+from typing import Any
+
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import AbstractUser
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
+
+from service.roles import ROLES, role_of
+
+USER_FIELDS = ("username", "password", "role", "first_name", "last_name", "email", "is_active")
+CREATE_FIELDS = frozenset(USER_FIELDS)
+UPDATE_FIELDS = frozenset(USER_FIELDS) - {"username"}
+
+
+def user_dict(user: AbstractUser) -> dict[str, Any]:
+    """
+    Serialize a user. The password hash is never returned.
+
+    Parameters
+    ----------
+    user: User
+        The user.
+
+    Returns
+    -------
+    dict
+        The keys ``id``, ``username``, ``first_name``, ``last_name``, ``email``, ``role``, ``is_active``,
+        ``last_login`` and ``date_joined`` (ISO 8601 or None).
+    """
+    return {
+        "id": user.pk,
+        "username": user.get_username(),
+        "first_name": user.first_name,
+        "last_name": user.last_name,
+        "email": user.email,
+        "role": role_of(user),
+        "is_active": user.is_active,
+        "last_login": user.last_login.isoformat() if user.last_login else None,
+        "date_joined": user.date_joined.isoformat(),
+    }
+
+
+def _name(value: Any) -> str:
+    if not isinstance(value, str):
+        raise ValidationError("Must be a string.")
+    if len(value.strip()) > 150:
+        raise ValidationError("At most 150 characters are allowed.")
+    return value.strip()
+
+
+def _username(value: Any) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValidationError("A username is required.")
+    value = value.strip()
+    if len(value) > 150:
+        raise ValidationError("At most 150 characters are allowed.")
+    get_user_model().username_validator(value)
+    return value
+
+
+def _email(value: Any) -> str:
+    if not isinstance(value, str):
+        raise ValidationError("Must be a string.")
+    value = value.strip()
+    if value:
+        validate_email(value)
+    return value
+
+
+def _password(value: Any) -> str:
+    # The strength is checked by the password validators of Django once the user is known.
+    if not isinstance(value, str) or not value:
+        raise ValidationError("A password is required.")
+    return value
+
+
+def _role(value: Any) -> str:
+    if value not in ROLES:
+        raise ValidationError(f"Must be one of {', '.join(ROLES)}.")
+    return str(value)
+
+
+def _is_active(value: Any) -> bool:
+    if not isinstance(value, bool):
+        raise ValidationError("Must be true or false.")
+    return value
+
+
+CLEANERS = {
+    "username": _username,
+    "password": _password,
+    "role": _role,
+    "first_name": _name,
+    "last_name": _name,
+    "email": _email,
+    "is_active": _is_active,
+}
+
+
+def clean_user_data(data: dict[str, Any], allowed: frozenset[str]) -> tuple[dict[str, Any], dict[str, list[str]]]:
+    """
+    Validate the fields of a user sent by the settings page.
+
+    Parameters
+    ----------
+    data: dict
+        The fields.
+    allowed: frozenset of str
+        The fields that may be given, :data:`CREATE_FIELDS` or :data:`UPDATE_FIELDS`.
+
+    Returns
+    -------
+    tuple of dict
+        The cleaned values and the error messages per field.
+    """
+    cleaned: dict[str, Any] = {}
+    errors: dict[str, list[str]] = {}
+    for name, value in data.items():
+        if name not in allowed:
+            errors[name] = ["Unknown or read-only field."]
+            continue
+        try:
+            cleaned[name] = CLEANERS[name](value)
+        except ValidationError as exc:
+            errors[name] = list(exc.messages)
+    return cleaned, errors
+
+
+def guard_admin_change(
+    actor: Any, target: AbstractUser, *, role: str | None = None, is_active: bool | None = None, delete: bool = False
+) -> str | None:
+    """
+    Check the guard rails that keep the web interface manageable.
+
+    An admin cannot demote, deactivate or delete their own account, and the last active admin can never be demoted,
+    deactivated or deleted.
+
+    Parameters
+    ----------
+    actor: User
+        The admin making the change.
+    target: User
+        The user being changed.
+    role: str or None, default=None
+        The new role, None if unchanged.
+    is_active: bool or None, default=None
+        The new active flag, None if unchanged.
+    delete: bool, default=False
+        True if the user is deleted.
+
+    Returns
+    -------
+    str or None
+        The reason why the change is refused, or None if it is allowed.
+    """
+    demote = role is not None and role != "admin"
+    deactivate = is_active is False
+    if not (demote or deactivate or delete):
+        return None
+    action = "delete" if delete else "demote" if demote else "deactivate"
+    if target.pk == actor.pk:
+        return f"You cannot {action} your own account."
+    if (
+        target.is_superuser
+        and target.is_active
+        and not get_user_model().objects.filter(is_superuser=True, is_active=True).exclude(pk=target.pk).exists()
+    ):
+        return f"Cannot {action} {target.get_username()!r}: it is the last active administrator."
+    return None

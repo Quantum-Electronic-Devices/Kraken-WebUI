@@ -19,7 +19,9 @@ A web interface for the [LabKraken sensor daemon](https://github.com/PatrickBaus
 - **Live data**: the web interface subscribes to the MQTT broker the daemon publishes to and streams the
   measurements to the browser (Server-Sent Events) for live plots. A short history per channel is kept in memory, so
   a freshly opened plot is not empty.
-- User accounts: viewing requires a login, changing the configuration requires a staff account.
+- User accounts with three roles: *viewer* (any active user, read-only), *editor* (staff, may change the sensor
+  configuration) and *admin* (superuser, may additionally use the admin settings: connection settings and user
+  accounts).
 
 The web interface is a Django application served via ASGI by [uvicorn](https://www.uvicorn.org/). It runs as a single
 process, because the live data hub (MQTT subscription and history buffer) lives in the process. Its own SQLite
@@ -32,6 +34,8 @@ database only holds the user accounts and sessions.
 - `configdb/`: the configuration editor (MongoDB of the daemon)
 - `topology/`: the topology graph
 - `realtime/`: the MQTT subscriber and the live data stream
+- `service/`: the admin settings (connection settings that override the defaults, user management) and the
+  effective settings used by `configdb` and `realtime`
 - `web/`: the page shells (login, topology, live data, configuration); the pages are filled by the JavaScript
   modules in `static/js/pages/` from the JSON API
 - `templates/`, `static/`: HTML templates and static assets
@@ -118,6 +122,7 @@ of the daemon settings are the same as for the daemon, so both can share an envi
 | `SENSORS_DATABASE_USERNAME`*  | (none)                      | MongoDB user name                                                                                                                  |
 | `SENSORS_DATABASE_PASSWORD`*  | (none)                      | MongoDB password                                                                                                                   |
 | `SENSORS_DATABASE_NAME`*      | `sensor_config`             | Name of the configuration database. The daemon uses `sensor_config`                                                                |
+| `SENSORS_DATABASE_TIMEOUT`*   | `2.0`                       | Server selection timeout of the configuration database in seconds                                                                  |
 | `MQTT_HOST`*                  | `localhost`                 | The MQTT broker(s) the daemon publishes to, `host[:port]`, comma-separated                                                         |
 | `MQTT_CLIENT_USER`*           | (none)                      | MQTT user name                                                                                                                     |
 | `MQTT_CLIENT_PASSWORD`*       | (none)                      | MQTT password                                                                                                                      |
@@ -126,6 +131,18 @@ of the daemon settings are the same as for the daemon, so both can share an envi
 | `LOG_LEVEL`*                  | `INFO`                      | Log level (`DEBUG`, `INFO`, `WARNING`, `ERROR`)                                                                                    |
 | `TZ`*                         | `UTC`                       | Time zone used to display dates                                                                                                    |
 | `FORWARDED_ALLOW_IPS`         | `127.0.0.1`                 | Read by uvicorn: comma-separated addresses of reverse proxies whose `X-Forwarded-*` headers are trusted                            |
+
+### Admin Settings
+
+Admins can override the connection settings of the configuration database (`SENSORS_DATABASE_*`) and of the MQTT
+broker (`MQTT_*`, `REALTIME_HISTORY_SIZE`) in the web interface (JSON API under `/api/service/`). For every setting,
+an environment variable set to a non-empty value (or its `_FILE` secret) wins and locks the setting in the web
+interface; otherwise the value stored in the web interface is used, otherwise the default above. The stored values,
+including the passwords, are kept in the SQLite database, so protect it like the environment file.
+
+Changes take effect without a restart: the MongoDB client is reconnected on the next request, the history size of the
+live data is changed in place and the MQTT listener is restarted with the new settings. This relies on the single
+uvicorn process: the change is applied in the process that handles the request.
 
 ### Generating `DJANGO_SECRET_KEY`
 
@@ -204,10 +221,10 @@ replaced by `mongomock`):
 
 ```bash
 coverage run manage.py test && coverage report
-isort --check-only config core configdb topology realtime web
-black --check config core configdb topology realtime web
-pylint config core configdb topology realtime web
-mypy config core configdb topology realtime web
+isort --check-only config core configdb topology realtime web service
+black --check config core configdb topology realtime web service
+pylint config core configdb topology realtime web service
+mypy config core configdb topology realtime web service
 ```
 
 The browser JavaScript has its own unit tests, also with 100 % line, branch and function coverage (`package.json`).

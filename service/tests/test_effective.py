@@ -1,0 +1,402 @@
+"""Tests of the effective settings: precedence, cache, fallback and validation."""
+
+import os
+import tempfile
+import threading
+from unittest import mock
+
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import AnonymousUser
+from django.db import OperationalError
+from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings
+
+from service import effective
+from service.context_processors import user_role
+from service.models import ServiceSettings
+from service.roles import role_of, set_role
+from service.tests.helpers import DEFAULT_CONFIG_DATABASE, DEFAULT_MQTT, isolate_settings
+from service.validation import InvalidValuesError, LockedFieldsError, clean_values
+
+# field: (environment value, parsed environment value, stored value, effective stored value, default)
+MATRIX = {
+    "config_db_host": ("mongodb://env:27017", "mongodb://env:27017", "mongodb://ui:27017", "mongodb://ui:27017", None),
+    "config_db_username": ("env-user", "env-user", "ui-user", "ui-user", None),
+    "config_db_password": ("env-pw", "env-pw", "ui-pw", "ui-pw", None),
+    "config_db_name": ("env_db", "env_db", "ui_db", "ui_db", None),
+    "config_db_timeout": ("3.5", 3.5, 4.5, 4.5, None),
+    "mqtt_hosts": ("env-broker:1884", "env-broker:1884", "ui-broker", "ui-broker", None),
+    "mqtt_username": ("env-user", "env-user", "ui-user", "ui-user", None),
+    "mqtt_password": ("env-pw", "env-pw", "ui-pw", "ui-pw", None),
+    "mqtt_topics": ("a/#, b", ["a/#", "b"], "c/+,d", ["c/+", "d"], None),
+    "realtime_history_size": ("50", 50, 60, 60, None),
+}
+DEFAULTS = {
+    "config_db_host": "mongodb://default:27017",
+    "config_db_username": None,
+    "config_db_password": None,
+    "config_db_name": "sensor_config",
+    "config_db_timeout": 2.0,
+    "mqtt_hosts": "default-broker",
+    "mqtt_username": None,
+    "mqtt_password": None,
+    "mqtt_topics": ["#"],
+    "realtime_history_size": 1000,
+}
+
+
+@override_settings(KRAKEN_CONFIG_DATABASE=DEFAULT_CONFIG_DATABASE, KRAKEN_MQTT=DEFAULT_MQTT)
+class PrecedenceTests(TestCase):
+    """Environment > settings page > default, for every field."""
+
+    def setUp(self):
+        isolate_settings(self)
+
+    def store(self, **values):
+        """Store values on the settings page."""
+        instance = ServiceSettings.load()
+        for name, value in values.items():
+            setattr(instance, name, value)
+        instance.save()
+
+    def test_fields_are_complete(self):
+        """The matrix covers all fields and the model has a field for each."""
+        self.assertEqual(set(MATRIX), set(effective.FIELDS_BY_NAME))
+        for name in MATRIX:
+            ServiceSettings._meta.get_field(name)  # pylint: disable=protected-access
+
+    def test_default(self):
+        """Without environment and settings page, the settings dicts are used."""
+        for name, expected in DEFAULTS.items():
+            self.assertEqual(effective.resolve(effective.FIELDS_BY_NAME[name]), (expected, "default"), name)
+            self.assertFalse(effective.is_locked(name))
+
+    def test_settings_page(self):
+        """Values of the settings page replace the defaults."""
+        self.store(**{name: row[2] for name, row in MATRIX.items()})
+        for name, row in MATRIX.items():
+            self.assertEqual(effective.resolve(effective.FIELDS_BY_NAME[name]), (row[3], "ui"), name)
+
+    def test_environment_wins(self):
+        """An environment variable wins over the settings page and locks the field."""
+        self.store(**{name: row[2] for name, row in MATRIX.items()})
+        for name, row in MATRIX.items():
+            spec = effective.FIELDS_BY_NAME[name]
+            with mock.patch.dict(os.environ, {spec.env_var: row[0]}):
+                self.assertEqual(effective.resolve(spec), (row[1], "environment"), name)
+                self.assertTrue(effective.is_locked(name))
+            self.assertEqual(effective.resolve(spec)[1], "ui", name)
+
+    def test_secret_file_wins(self):
+        """The ``_FILE`` variant of a variable is read from the file, its trailing newline removed."""
+        self.store(**{name: row[2] for name, row in MATRIX.items()})
+        for name, row in MATRIX.items():
+            spec = effective.FIELDS_BY_NAME[name]
+            with tempfile.NamedTemporaryFile("w", delete=False, encoding="utf-8") as secret_file:
+                secret_file.write(row[0] + "\n")
+            self.addCleanup(os.unlink, secret_file.name)
+            with mock.patch.dict(os.environ, {f"{spec.env_var}_FILE": secret_file.name}):
+                self.assertEqual(effective.resolve(spec), (row[1], "environment"), name)
+                self.assertTrue(effective.is_locked(name))
+
+    def test_empty_variable_is_not_set(self):
+        """An empty environment variable does not lock the field."""
+        self.store(mqtt_hosts="ui-broker")
+        with mock.patch.dict(os.environ, {"MQTT_HOST": "", "MQTT_HOST_FILE": ""}):
+            self.assertEqual(effective.resolve(effective.FIELDS_BY_NAME["mqtt_hosts"]), ("ui-broker", "ui"))
+            self.assertFalse(effective.is_locked("mqtt_hosts"))
+
+    def test_empty_secret_file(self):
+        """An empty secret file locks the field with an empty value."""
+        with tempfile.NamedTemporaryFile("w", delete=False, encoding="utf-8") as secret_file:
+            pass
+        self.addCleanup(os.unlink, secret_file.name)
+        with mock.patch.dict(os.environ, {"MQTT_CLIENT_PASSWORD_FILE": secret_file.name}):
+            self.assertEqual(effective.resolve(effective.FIELDS_BY_NAME["mqtt_password"]), (None, "environment"))
+
+    def test_group_settings(self):
+        """The settings dicts have the shape of KRAKEN_CONFIG_DATABASE and KRAKEN_MQTT."""
+        self.store(config_db_name="ui_db", mqtt_topics="x/#", realtime_history_size=5)
+        with mock.patch.dict(os.environ, {"SENSORS_DATABASE_USERNAME": "env-user", "MQTT_HOST": "env-broker"}):
+            self.assertEqual(
+                effective.config_database_settings(),
+                DEFAULT_CONFIG_DATABASE | {"database": "ui_db", "username": "env-user"},
+            )
+            self.assertEqual(
+                effective.mqtt_settings(),
+                DEFAULT_MQTT | {"hosts": "env-broker", "topics": ["x/#"], "history_size": 5},
+            )
+        self.assertEqual(effective.value("realtime_history_size"), 5)
+
+    def test_overrides(self):
+        """Unsaved values replace stored ones, None clears them; the environment still wins."""
+        self.store(config_db_name="ui_db", config_db_username="ui-user")
+        with mock.patch.dict(os.environ, {"SENSORS_DATABASE_HOST": "mongodb://env:27017"}):
+            config = effective.config_database_settings(
+                {"config_db_name": "other", "config_db_username": None, "config_db_host": "mongodb://x"}
+            )
+        self.assertEqual(config["database"], "other")
+        self.assertIsNone(config["username"])
+        self.assertEqual(config["host"], "mongodb://env:27017")
+        self.assertEqual(effective.mqtt_settings({"mqtt_topics": "a,b"})["topics"], ["a", "b"])
+
+    @override_settings(KRAKEN_CONFIG_DATABASE={}, KRAKEN_MQTT={})
+    def test_builtin_defaults(self):
+        """Keys missing in the settings dicts fall back to the built-in defaults."""
+        self.assertEqual(
+            effective.config_database_settings(),
+            {
+                "host": "mongodb://localhost:27017",
+                "username": None,
+                "password": None,
+                "database": "sensor_config",
+                "timeout": 2.0,
+            },
+        )
+        self.assertEqual(
+            effective.mqtt_settings(),
+            {"hosts": "localhost", "username": None, "password": None, "topics": ["#"], "history_size": 1000},
+        )
+
+    def test_describe(self):
+        """Every field is described; secrets never carry a value."""
+        self.store(mqtt_password="ui-pw", mqtt_topics="a/#,b")
+        with mock.patch.dict(os.environ, {"SENSORS_DATABASE_PASSWORD": "env-pw"}):
+            fields = {field["name"]: field for field in effective.describe()}
+        self.assertEqual(list(fields), list(MATRIX))
+        self.assertEqual(
+            fields["mqtt_password"],
+            {
+                "name": "mqtt_password",
+                "group": "mqtt",
+                "label": "Password",
+                "value": None,
+                "default": None,
+                "is_secret": True,
+                "is_set": True,
+                "source": "ui",
+                "locked": False,
+                "env_var": "MQTT_CLIENT_PASSWORD",
+            },
+        )
+        self.assertEqual(
+            {key: fields["config_db_password"][key] for key in ("value", "is_set", "source", "locked")},
+            {"value": None, "is_set": True, "source": "environment", "locked": True},
+        )
+        self.assertEqual(fields["mqtt_topics"]["value"], "a/#,b")
+        self.assertEqual(fields["mqtt_topics"]["default"], "#")
+        self.assertEqual(fields["mqtt_username"]["value"], None)
+        self.assertFalse(fields["mqtt_username"]["is_set"])
+        self.assertEqual(fields["config_db_timeout"]["value"], 2.0)
+        self.assertNotIn("ui-pw", str(fields))
+        self.assertNotIn("env-pw", str(fields))
+
+
+class CacheTests(TestCase):
+    """The values of the settings page are cached and the cache follows the saved row."""
+
+    def setUp(self):
+        isolate_settings(self)
+
+    def test_cached(self):
+        """The row is read once; saving and deleting update the cache without another query."""
+        with self.assertNumQueries(1):
+            self.assertEqual(effective.ui_values(), {})
+            self.assertEqual(effective.ui_values(), {})
+        instance = ServiceSettings.load()
+        instance.mqtt_hosts = "broker"
+        instance.save()
+        with self.assertNumQueries(0):
+            self.assertEqual(effective.ui_values(), {"mqtt_hosts": "broker"})
+        instance.delete()
+        with self.assertNumQueries(1):
+            self.assertEqual(effective.ui_values(), {})
+
+    def test_read_from_database(self):
+        """An empty cache is filled from the stored row."""
+        ServiceSettings.objects.create(mqtt_topics="a/#", realtime_history_size=7)
+        effective.invalidate()
+        self.assertEqual(effective.ui_values(), {"mqtt_topics": "a/#", "realtime_history_size": 7})
+
+    def test_missing_table(self):
+        """If the table does not exist (before migrate), the environment and defaults are used and nothing cached."""
+        with mock.patch.object(
+            ServiceSettings.objects, "filter", side_effect=OperationalError("no such table: service_servicesettings")
+        ):
+            with self.assertLogs("service.effective", level="DEBUG") as logs:
+                self.assertEqual(effective.ui_values(), {})
+            self.assertIn("no such table", logs.output[0])
+            with override_settings(KRAKEN_MQTT=DEFAULT_MQTT):
+                self.assertEqual(effective.value("mqtt_hosts"), "default-broker")
+        self.assertIsNone(effective._cache)  # pylint: disable=protected-access
+
+    def test_concurrent_save(self):
+        """Values saved while the cache is being filled are not overwritten with older ones."""
+        instance = ServiceSettings(mqtt_hosts="newer")
+
+        def load():
+            effective.store(instance)
+            return {"mqtt_hosts": "older"}
+
+        with mock.patch.object(effective, "_load", side_effect=load):
+            self.assertEqual(effective.ui_values(), {"mqtt_hosts": "newer"})
+
+    def test_model(self):
+        """There is only one row."""
+        first = ServiceSettings.load()
+        self.assertEqual(first.pk, 1)
+        second = ServiceSettings(mqtt_hosts="x")
+        second.save()
+        self.assertEqual(second.pk, 1)
+        self.assertEqual(ServiceSettings.objects.count(), 1)
+        self.assertEqual(ServiceSettings.load().mqtt_hosts, "x")
+        self.assertEqual(str(first), "Service settings")
+
+
+class EventLoopTests(SimpleTestCase):
+    """On the event loop, the row is read in a helper thread."""
+
+    databases = {"default"}
+
+    def setUp(self):
+        isolate_settings(self)
+
+    async def test_read_in_thread(self):
+        """The ORM is not used on the event loop thread."""
+        threads = []
+
+        def query():
+            threads.append(threading.current_thread())
+            return {"mqtt_hosts": "broker"}
+
+        with mock.patch.object(effective, "_query", side_effect=query):
+            self.assertEqual(effective.ui_values(), {"mqtt_hosts": "broker"})
+        self.assertIsNot(threads[0], threading.current_thread())
+
+    async def test_query_in_thread(self):
+        """A real query works from the event loop, too."""
+        self.assertEqual(effective.ui_values(), {})
+
+
+class ValidationTests(SimpleTestCase):
+    """The values sent by the settings page."""
+
+    def setUp(self):
+        isolate_settings(self)
+
+    def assert_invalid(self, name, value, message):
+        """The value of the field is rejected with the message."""
+        with self.assertRaises(InvalidValuesError) as context:
+            clean_values({name: value})
+        self.assertEqual(list(context.exception.errors), [name])
+        self.assertIn(message, context.exception.errors[name][0])
+
+    def test_valid(self):
+        """Valid values are normalized."""
+        self.assertEqual(
+            clean_values(
+                {
+                    "config_db_host": " mongodb+srv://db.example.com ",
+                    "config_db_username": "",
+                    "config_db_password": " pw ",
+                    "config_db_name": "sensors",
+                    "config_db_timeout": 3,
+                    "mqtt_hosts": "a:1883, [::1]:1884",
+                    "mqtt_username": "user",
+                    "mqtt_password": "",
+                    "mqtt_topics": " a/# ,, b/+ ",
+                    "realtime_history_size": 100000,
+                }
+            ),
+            {
+                "config_db_host": "mongodb+srv://db.example.com",
+                "config_db_username": None,
+                "config_db_password": " pw ",
+                "config_db_name": "sensors",
+                "config_db_timeout": 3.0,
+                "mqtt_hosts": "a:1883,[::1]:1884",
+                "mqtt_username": "user",
+                "mqtt_password": None,
+                "mqtt_topics": "a/#,b/+",
+                "realtime_history_size": 100000,
+            },
+        )
+        self.assertEqual(
+            clean_values({"mqtt_topics": ["a", "b/#"], "mqtt_hosts": None}),
+            {
+                "mqtt_topics": "a,b/#",
+                "mqtt_hosts": None,
+            },
+        )
+        self.assertEqual(
+            clean_values({"config_db_host": "", "config_db_name": "  "}),
+            {
+                "config_db_host": None,
+                "config_db_name": None,
+            },
+        )
+        self.assertEqual(
+            clean_values({"mqtt_topics": "", "mqtt_hosts": " "}), {"mqtt_topics": None, "mqtt_hosts": None}
+        )
+
+    def test_invalid(self):
+        """Invalid values are rejected per field."""
+        self.assert_invalid("unknown", 1, "Unknown setting")
+        self.assert_invalid("config_db_username", 1, "Must be a string")
+        self.assert_invalid("config_db_username", "x" * 256, "At most 255")
+        self.assert_invalid("config_db_password", 1, "Must be a string")
+        self.assert_invalid("config_db_password", "x" * 256, "At most 255")
+        self.assert_invalid("config_db_host", "http://db", "mongodb://")
+        self.assert_invalid("config_db_name", "a.b", "must not contain")
+        self.assert_invalid("config_db_name", "x" * 64, "At most 63")
+        for value in (True, "1", float("nan")):
+            self.assert_invalid("config_db_timeout", value, "Must be a number")
+        for value in (0, -1, 61):
+            self.assert_invalid("config_db_timeout", value, "greater than 0")
+        self.assert_invalid("mqtt_hosts", "bad host", "not a valid hostname")
+        self.assert_invalid("mqtt_topics", "a/#/b", "not a valid topic filter")
+        self.assert_invalid("mqtt_topics", " , ", "At least one topic")
+        self.assert_invalid("mqtt_topics", ["a", 1], "list of strings")
+        self.assert_invalid("mqtt_topics", 1, "Must be a string")
+        for value in (True, 1.5, "5"):
+            self.assert_invalid("realtime_history_size", value, "Must be an integer")
+        for value in (0, 100001):
+            self.assert_invalid("realtime_history_size", value, "between 1 and 100000")
+
+    def test_several_errors(self):
+        """All errors are reported at once."""
+        with self.assertRaises(InvalidValuesError) as context:
+            clean_values({"config_db_timeout": 0, "realtime_history_size": 0, "mqtt_hosts": "ok"})
+        self.assertEqual(set(context.exception.errors), {"config_db_timeout", "realtime_history_size"})
+
+    def test_locked(self):
+        """Fields set in the environment are rejected, whatever the value, before the values are checked."""
+        with mock.patch.dict(os.environ, {"MQTT_HOST": "env", "MQTT_CLIENT_PASSWORD_FILE": "/run/secrets/x"}):
+            with self.assertRaises(LockedFieldsError) as context:
+                clean_values({"mqtt_hosts": None, "mqtt_password": "pw", "mqtt_username": 1, "unknown": 1})
+        self.assertEqual(context.exception.fields, ["mqtt_hosts", "mqtt_password"])
+        self.assertIn("mqtt_hosts, mqtt_password", str(context.exception))
+
+
+class RoleTests(SimpleTestCase):
+    """The roles mapped onto the user flags."""
+
+    def test_roles(self):
+        """Setting a role sets the flags; an admin is staff, too."""
+        user = get_user_model()(username="alice")
+        self.assertEqual(role_of(user), "viewer")
+        for role, flags in (("admin", (True, True)), ("editor", (True, False)), ("viewer", (False, False))):
+            set_role(user, role)
+            self.assertEqual((user.is_staff, user.is_superuser), flags)
+            self.assertEqual(role_of(user), role)
+        with self.assertRaises(ValueError):
+            set_role(user, "owner")
+        self.assertEqual(role_of(AnonymousUser()), "viewer")
+
+    def test_context_processor(self):
+        """Templates get the role of the logged-in user."""
+        request = RequestFactory().get("/")
+        self.assertEqual(user_role(request), {"user_role": None})
+        request.user = AnonymousUser()
+        self.assertEqual(user_role(request), {"user_role": None})
+        request.user = get_user_model()(username="alice", is_staff=True)
+        self.assertEqual(user_role(request), {"user_role": "editor"})
