@@ -103,8 +103,14 @@ export function renderNode(node, pos, { live, onSelect }) {
       ? [h("span", { class: "topo-node__topic" }, warning, h("span", { class: "topo-node__text" }, node.label)), renderChannelValue(node, live)]
       : [
           corner,
-          h("span", { class: "topo-node__label" }, warning, h("span", { class: "topo-node__text" }, node.label)),
-          h("span", { class: ["topo-node__sub", node.kind !== "kraken" && "mono"] }, nodeSubtitle(node)),
+          // A warning sits large to the left of both text lines (label and subtitle).
+          warning,
+          h(
+            "span",
+            { class: "topo-node__body" },
+            h("span", { class: "topo-node__label" }, h("span", { class: "topo-node__text" }, node.label)),
+            h("span", { class: ["topo-node__sub", node.kind !== "kraken" && "mono"] }, nodeSubtitle(node)),
+          ),
         ];
   return h(
     "button",
