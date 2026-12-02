@@ -67,13 +67,37 @@ export function nodeSubtitle(node) {
   }
 }
 
-/** The latest value of a channel pill: green dot plus value and unit, or "no data". */
-export function renderChannelValue(node, live) {
+/** "3 h ago": the age of a timestamp (Unix seconds) at `now` (Unix seconds), rounded down. */
+export function formatAge(timestamp, now) {
+  const seconds = Math.max(0, now - timestamp);
+  if (seconds < 1) {
+    return "just now";
+  }
+  const units = [
+    [86400, "d"],
+    [3600, "h"],
+    [60, "min"],
+  ];
+  const [size, name] = units.find(([unit]) => seconds >= unit) ?? [1, "s"];
+  return `${Math.floor(seconds / size)} ${name} ago`;
+}
+
+/** The tooltip of a channel value: "Last value 3 h ago", or null without a timestamp or clock. */
+export function channelValueTitle(channel, live, now = null) {
+  const timestamp = live.get(channel.data.topic)?.timestamp;
+  return now === null || typeof timestamp !== "number" ? null : `Last value ${formatAge(timestamp, now)}`;
+}
+
+/**
+ * The latest value of a channel pill: green dot plus value and unit, or "no data". The last value of the server's
+ * cache is always shown, however old it is (the tooltip tells its age); "no data" means nothing was ever received.
+ */
+export function renderChannelValue(node, live, now = null) {
   const entry = live.get(node.data.topic);
   if (!entry) {
     return h("span", { class: "topo-node__value topo-node__value--none" }, "no data");
   }
-  return h("span", { class: "topo-node__value" }, formatValue(entry.value, entry.unit ?? node.data.unit ?? ""));
+  return h("span", { class: "topo-node__value", title: channelValueTitle(node, live, now) }, formatValue(entry.value, entry.unit ?? node.data.unit ?? ""));
 }
 
 function cornerIcon(node) {
@@ -87,7 +111,7 @@ function cornerIcon(node) {
 }
 
 /** A graph node as a focusable button, absolutely positioned at `pos`. */
-export function renderNode(node, pos, { live, onSelect }) {
+export function renderNode(node, pos, { live, onSelect, now = null }) {
   const warnings = nodeWarnings(node);
   const warning = warnings.length ? warningIcon(warnings.join("; ")) : null;
   const corner = cornerIcon(node);
@@ -100,7 +124,7 @@ export function renderNode(node, pos, { live, onSelect }) {
   ];
   const content =
     node.kind === "channel"
-      ? [h("span", { class: "topo-node__topic" }, warning, h("span", { class: "topo-node__text" }, node.label)), renderChannelValue(node, live)]
+      ? [h("span", { class: "topo-node__topic" }, warning, h("span", { class: "topo-node__text" }, node.label)), renderChannelValue(node, live, now)]
       : [
           corner,
           // A warning sits large to the left of both text lines (label and subtitle).
@@ -185,11 +209,11 @@ export function statTile(label, value, accent = false) {
   return h("div", { class: ["stat", accent && "stat--accent"] }, h("div", { class: "stat__label" }, label), h("div", { class: "stat__value" }, value));
 }
 
-/** The sparkline of a channel's buffered history, or a muted note if there is too little data. */
+/** The sparkline of a channel's buffered history, or a muted note if there is no or too little data. */
 export function renderSparkline(values) {
   const points = sparklinePoints(values);
   if (!points) {
-    return h("span", { class: "topo-panel__nodata" }, "No recent data");
+    return h("span", { class: "topo-panel__nodata" }, values.length ? "Too few points for a trend" : "No data");
   }
   return s(
     "svg",
@@ -274,7 +298,7 @@ export function panelAlerts(node) {
  * link, `editRef` the configuration document to edit. Sparkline slots carry data-sparkline=<topic>, the latest values
  * data-value=<topic>, so the page can fill and update them.
  */
-export function renderPanel(node, { parents, channels, topics, editRef, live, urls }) {
+export function renderPanel(node, { parents, channels, topics, editRef, live, urls, now = null }) {
   const description = node.kind === "kraken" && node.id === ANY_NODE_ID ? UNASSIGNED_TEXT : node.data.description;
   const fields = panelFields(node, parents);
   const channelList = channels.length
@@ -290,7 +314,7 @@ export function renderPanel(node, { parents, channels, topics, editRef, live, ur
               "div",
               { class: "topo-panel__channel-head" },
               h("span", { class: "topo-panel__topic mono", title: channel.data.topic }, channel.data.sid === null || channel.data.sid === undefined ? channel.data.topic : `sid ${channel.data.sid} · ${channel.data.topic}`),
-              h("span", { class: "topo-panel__value mono", dataset: { value: channel.data.topic } }, channelValueText(channel, live)),
+              h("span", { class: "topo-panel__value mono", dataset: { value: channel.data.topic }, title: channelValueTitle(channel, live, now) }, channelValueText(channel, live)),
             ),
             h("div", { class: "topo-panel__spark", dataset: { sparkline: channel.data.topic } }),
           ),

@@ -7,6 +7,7 @@ import {
   CHART_HEIGHT,
   DEFAULT_WINDOW,
   MAX_AGE,
+  NO_DATA_TEXT,
   TICK_INTERVAL,
   autoMount,
   formatTime,
@@ -456,7 +457,8 @@ describe("live page data flow", () => {
     assert.equal(error.textContent, "Could not load the history: MongoDB is not reachable.");
     const groups = [...root.querySelectorAll(".live-group__label")].map((el) => el.textContent);
     assert.deepEqual(groups, ["Not in config database"]);
-    assert.deepEqual(page.selected, ["lab1/dmm/voltage", "lab1/humidity", "lab1/pid/setpoint"]);
+    // Without the graph every channel counts as enabled: the two °C channels share a chart, V goes on its right axis
+    assert.deepEqual(page.selected, ["lab1/pid/setpoint", "lab1/temperature", "lab1/dmm/voltage"]);
   });
 
   it("starts with an empty list if the channels cannot be loaded", async () => {
@@ -665,6 +667,36 @@ describe("live page plots", () => {
     ]);
     const swatch = root.querySelector(".live-stats tbody .live-swatch");
     assert.equal(swatch.style.background, "rgb(255, 45, 33)");
+  });
+
+  it("shows an overlay and 'no data' for a time window without points", async () => {
+    // lab2/pressure has one point 5 s ago, lab1/dmm/voltage one 10 s ago (the other is older than an hour)
+    const { root, flush, clock, intervals } = await setup({ preset: ["lab1/dmm/voltage", "lab2/pressure", "lab1/temperature"] });
+    const overlays = () => [...root.querySelectorAll(".live-chart")].map((card) => card.querySelector(".live-chart__nodata").hidden);
+    const nodata = root.querySelector(".live-chart__nodata");
+    assert.equal(nodata.textContent, NO_DATA_TEXT);
+    assert.equal(nodata.style.height, `${CHART_HEIGHT}px`);
+    assert.deepEqual(overlays(), [true, true]);
+    // 2 min later the 1 min window is empty for the V & hPa chart, °C still has no newer point either
+    clock.ms = (NOW + 120) * 1000;
+    root.querySelector(".button-group button").click();
+    flush();
+    assert.deepEqual(overlays(), [false, false]);
+    assert.equal(FakeUPlot.instances.length, 2); // the charts are kept
+    assert.ok(FakeUPlot.instances.every((chart) => !chart.destroyed));
+    assert.deepEqual(statsRows(root), [
+      ["lab1/dmm/voltage V", "no data", "0"],
+      ["lab2/pressure hPa", "no data", "0"],
+      ["lab1/temperature °C", "no data", "0"],
+    ]);
+    assert.equal(root.querySelector(".live-stats__nodata").getAttribute("colspan"), "5");
+    // A point of one channel removes the overlay of its chart only
+    lastSource().emit("data", [{ topic: "lab2/pressure", timestamp: NOW + 119, value: null, unit: "hPa" }]);
+    intervals.find((entry) => entry.ms === TICK_INTERVAL).fn();
+    flush();
+    assert.deepEqual(overlays(), [true, false]);
+    assert.deepEqual(statsRows(root)[1], ["lab2/pressure hPa", "–", "–", "–", "–", "–", "1"]); // a NaN point is data
+    assert.deepEqual(statsRows(root)[0], ["lab1/dmm/voltage V", "no data", "0"]);
   });
 
   it("shows the stream rate", async () => {

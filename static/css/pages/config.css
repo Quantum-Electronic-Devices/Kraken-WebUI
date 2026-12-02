@@ -11,6 +11,7 @@
 .config-table .tag { white-space: nowrap; }
 .config-table .warning-icon { vertical-align: -2px; cursor: help; }
 .config-date { color: var(--muted); white-space: nowrap; }
+.config-sensors { white-space: nowrap; }
 .config-node { display: inline-flex; align-items: center; gap: 6px; }
 .config-node-id { cursor: help; }
 .config-empty { color: var(--muted); text-align: center; padding: 28px 12px; }

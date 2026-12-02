@@ -11,6 +11,7 @@ import { findCollection, referencedSlugs } from "../config/descriptors.js";
 import { locText } from "../config/errors.js";
 import { listColumns } from "../config/columns.js";
 import { collectionUrl } from "../config/urls.js";
+import { hostSensors, withSensorsColumn } from "../config/sensors.js";
 
 /** "config.0.interval: Input should be ..." of the first validation error of an invalid document. */
 export function firstProblem(doc) {
@@ -39,9 +40,13 @@ function invalidBanner(invalid, collection) {
   );
 }
 
-/** Render the table of documents. */
-export function renderTable(collection, documents, { canEdit, configUrl, topologyUrl, references }) {
-  const columns = listColumns(collection);
+/**
+ * Render the table of documents. The hosts get a "Sensors" column from `sensors` (see config/sensors.js; null if
+ * the topology graph could not be loaded).
+ */
+export function renderTable(collection, documents, { canEdit, configUrl, topologyUrl, references, sensors = null }) {
+  const generated = listColumns(collection);
+  const columns = collection.slug === "hosts" ? withSensorsColumn(generated) : generated;
   const head = h(
     "tr",
     {},
@@ -71,7 +76,7 @@ export function renderTable(collection, documents, { canEdit, configUrl, topolog
       "tr",
       { class: [doc.enabled === false && "is-disabled", doc._invalid && "config-row--invalid"], dataset: { id: doc.id } },
       title,
-      columns.map((column) => h("td", { class: column.className }, column.cell(doc, { references }))),
+      columns.map((column) => h("td", { class: column.className }, column.cell(doc, { references, sensors }))),
       actions,
     );
   });
@@ -110,12 +115,25 @@ async function fetchCounts(doc, root, fetchFn, known) {
   return counts;
 }
 
+/** The topology graph for the "Sensors" column of the hosts, or null if it is not needed or fails to load. */
+async function fetchGraph(root, fetchFn) {
+  if (root.dataset.slug !== "hosts" || !root.dataset.graphUrl) {
+    return null;
+  }
+  try {
+    return await getJSON(root.dataset.graphUrl, { fetchFn });
+  } catch {
+    return null; // The column shows "–"; the table works without the graph.
+  }
+}
+
 /** Load and render the page. */
 export async function mount(root, { fetchFn = globalThis.fetch, location = globalThis.location, document: doc = globalThis.document } = {}) {
   const { slug } = root.dataset;
   const canEdit = root.dataset.canEdit === "true";
   clear(root).append(h("p", { class: "muted config-loading" }, "Loading …"));
   try {
+    const graph = fetchGraph(root, fetchFn);
     const [schema, list] = await Promise.all([getJSON(root.dataset.schemaUrl, { fetchFn }), getJSON(root.dataset.collectionUrl, { fetchFn })]);
     const collection = findCollection(schema, slug);
     const references = {};
@@ -129,7 +147,7 @@ export async function mount(root, { fetchFn = globalThis.fetch, location = globa
     const invalid = list.documents.filter((item) => item._invalid);
     clear(root).append(
       ...(invalid.length ? [invalidBanner(invalid, collection)] : []),
-      renderTable(collection, list.documents, { canEdit, configUrl: root.dataset.configUrl, topologyUrl: root.dataset.topologyUrl, references }),
+      renderTable(collection, list.documents, { canEdit, configUrl: root.dataset.configUrl, topologyUrl: root.dataset.topologyUrl, references, sensors: hostSensors(await graph) }),
       h("p", { class: "config-note" }, collection.description, " Columns and forms are generated from the daemon's schema."),
     );
     setTabCounts(doc, await fetchCounts(doc, root, fetchFn, { ...references, [slug]: list.documents }));

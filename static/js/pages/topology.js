@@ -12,6 +12,7 @@ import { layoutForest } from "../topology/layout.js";
 import { buildForest, filterGraph, isEmptyGraph, liveMap, matchesQuery, neighbours, prepareGraph, receivingCount, topicsOf } from "../topology/model.js";
 import {
   channelValueText,
+  channelValueTitle,
   isLiveEdge,
   renderChannelValue,
   renderColumnLabels,
@@ -55,6 +56,7 @@ function emptyState(urls) {
  * Render the page into `root`, load the graph and poll the live values every POLL_INTERVAL ms.
  *
  * `query` (default: location.search) may preselect a node with ?collection=<slug>&id=<document id>.
+ * `now` (ms) is the clock of the value tooltips ("Last value 3 h ago").
  * Resolves to a controller {state, select(id), poll(), stop()} or to null if there is no graph to show.
  */
 export async function mount(
@@ -65,6 +67,7 @@ export async function mount(
     clearIntervalFn = globalThis.clearInterval,
     redirect = loginRedirect,
     query = globalThis.location.search,
+    now = () => Date.now(),
   } = {},
 ) {
   const urls = { ...root.dataset };
@@ -145,19 +148,29 @@ export async function mount(
     }
   };
 
+  const seconds = () => now() / 1000;
+
   const updateLive = () => {
+    const time = seconds();
     receiving.textContent = `${receivingCount(state.prepared.nodes, state.live)} / ${graph.stats.channels}`;
     for (const [id, el] of state.nodes) {
       const node = state.byId.get(id);
       if (node.kind === "channel") {
-        el.querySelector(".topo-node__value").replaceWith(renderChannelValue(node, state.live));
+        el.querySelector(".topo-node__value").replaceWith(renderChannelValue(node, state.live, time));
       }
     }
     for (const { edge, el } of state.edges) {
       el.classList.toggle("topo-edge--live", isLiveEdge(edge, state.byId, state.live));
     }
     for (const el of panel.querySelectorAll("[data-value]")) {
-      el.textContent = channelValueText(state.byId.get(`channel:${el.dataset.value}`), state.live);
+      const channel = state.byId.get(`channel:${el.dataset.value}`);
+      el.textContent = channelValueText(channel, state.live);
+      const title = channelValueTitle(channel, state.live, time);
+      if (title) {
+        el.title = title;
+      } else {
+        el.removeAttribute("title");
+      }
     }
   };
 
@@ -168,7 +181,7 @@ export async function mount(
     const { parents, children } = neighbours(id, state.prepared);
     const channels = node.kind === "sensor" ? children : node.kind === "channel" ? [node] : [];
     const editRef = node.ref ?? (node.kind === "channel" ? parents[0].ref : null);
-    const content = renderPanel(node, { parents, channels, topics: topicsOf(id, state.prepared), editRef, live: state.live, urls });
+    const content = renderPanel(node, { parents, channels, topics: topicsOf(id, state.prepared), editRef, live: state.live, urls, now: seconds() });
     panel.replaceChildren(...content.flat().filter(Boolean));
     const loads = [];
     const modified = panel.querySelector("[data-field='modified']");
@@ -199,7 +212,7 @@ export async function mount(
     stage.style.height = `${layout.height}px`;
     const svg = renderEdges(visible.edges, layout.positions, layout, { byId: state.byId, live: state.live });
     state.edges = visible.edges.map((edge, index) => ({ edge, el: svg.children[index] }));
-    state.nodes = new Map(visible.nodes.map((node) => [node.id, renderNode(node, layout.positions[node.id], { live: state.live, onSelect: select })]));
+    state.nodes = new Map(visible.nodes.map((node) => [node.id, renderNode(node, layout.positions[node.id], { live: state.live, onSelect: select, now: seconds() })]));
     stage.replaceChildren(svg, ...renderColumnLabels(layout.columns), ...state.nodes.values());
     applySelection();
     applySearch();
