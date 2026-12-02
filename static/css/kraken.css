@@ -87,7 +87,7 @@ h2 { margin: 0; font-size: 1rem; }
     font-weight: 700; font-size: 1.125rem; letter-spacing: 0.4px; color: var(--text); text-decoration: none;
 }
 .site-header__brand { gap: 14px; }
-.site-header__logo { display: block; height: 3rem; width: auto; }
+.site-header__logo { display: block; height: 2rem; width: auto; }
 .site-header__product { padding-left: 14px; border-left: 1px solid var(--accent-soft); line-height: 2rem; }
 .site-nav { display: flex; flex-wrap: wrap; gap: 4px; flex: 1 1 auto; }
 .site-nav__link { color: var(--muted); padding: 12px 14px; text-decoration: none; font-size: 0.95rem; }
