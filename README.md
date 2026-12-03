@@ -264,7 +264,8 @@ The `Dockerfile` has the following targets:
 - `prod` (default): Alpine Linux with Python from the Alpine repositories, a virtual environment without pip, the
   hash-pinned dependencies and the collected static files. The build runs the test suite with the coverage gate in a
   separate stage (`test`) against a copy of the virtual environment, so the test dependencies never reach the image.
-- `dev`: the development image with the `dev` dependency group, started with `uvicorn --reload`.
+- `dev`: the development image with the `dev` dependency group, started with `python manage.py serve --reload`, so
+  `UVICORN_PORT`/`UVICORN_HOST` also work from a `.env` file in the mounted source tree.
 
 ```bash
 docker build --target prod -t kraken-webui:prod .
