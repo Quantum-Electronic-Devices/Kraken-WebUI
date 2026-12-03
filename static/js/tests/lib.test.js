@@ -237,7 +237,7 @@ describe("header status", () => {
       await last().fn();
     };
     const report = (state) => doc.dispatchEvent(new CustomEvent(CONNECTION_EVENT, { detail: { state } }));
-    return { container, dot, watcher, timers, cleared, last, fire, report, response, winListeners };
+    return { container, dot, doc, watcher, timers, cleared, last, fire, report, response, winListeners };
   }
 
   const ok = () => jsonResponse({ connected: true });
@@ -303,6 +303,25 @@ describe("header status", () => {
     report("lost"); // stays expired
     assert.equal(timers.length, after);
     assert.match(watcher.notice.textContent, /session has expired/);
+  });
+
+  it("checks at once when the browser goes on- or offline and when the tab is shown or focused", async () => {
+    const { watcher, winListeners, response, doc } = setup(ok);
+    await watcher.ready;
+    for (const type of ["offline", "online", "focus"]) {
+      response.current = type === "online" ? ok : down;
+      await winListeners[type]();
+      assert.equal(watcher.notice.hidden, type === "online", type);
+    }
+    response.current = ok;
+    doc.visibilityState = "hidden";
+    doc.dispatchEvent(new Event("visibilitychange"));
+    await tick();
+    assert.equal(watcher.notice.hidden, false, "not checked while hidden");
+    doc.visibilityState = "visible";
+    doc.dispatchEvent(new Event("visibilitychange"));
+    await tick();
+    assert.equal(watcher.notice.hidden, true);
   });
 
   it("ignores aborted requests when the page is left", async () => {

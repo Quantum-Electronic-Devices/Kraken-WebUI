@@ -3,14 +3,15 @@
  *
  * While the server is unreachable (e.g. it restarts) a "connection lost" notice is shown and the status is re-checked
  * every RETRY_INTERVAL ms. If the server answers again with 401, the session is gone (e.g. a new secret key): the
- * notice then asks the user to log in again. Pages report their own failures with lib/connection.js.
+ * notice then asks the user to log in again. Pages report their own failures with lib/connection.js. The status is
+ * also checked at once when the browser goes on- or offline and when the tab is shown or focused again.
  */
 
 import { getJSON, loginUrl } from "../lib/api.js";
 import { CONNECTION_EVENT, connectionState } from "../lib/connection.js";
 import { h, icon } from "../lib/dom.js";
 
-export const POLL_INTERVAL = 15000;
+export const POLL_INTERVAL = 5000;
 export const RETRY_INTERVAL = 3000;
 export const LOST_TEXT = "Connection to the server lost. Reconnecting…";
 export const EXPIRED_TEXT = "Your session has expired. Please log in again to continue.";
@@ -99,6 +100,11 @@ export function mount(
     }
   });
   win.addEventListener("beforeunload", () => (watcher.leaving = true));
+  const checkNow = () => watcher.check();
+  for (const type of ["online", "offline", "focus"]) {
+    win.addEventListener(type, checkNow);
+  }
+  doc.addEventListener("visibilitychange", () => doc.visibilityState === "visible" && checkNow());
   watcher.ready = watcher.check();
   return watcher;
 }
