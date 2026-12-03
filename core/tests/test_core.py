@@ -6,6 +6,7 @@ import os
 import tempfile
 from unittest import mock
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
 from django.http import HttpResponse
@@ -73,6 +74,26 @@ class EnvTests(SimpleTestCase):
         with mock.patch.dict(os.environ, {"OTHER": "target", "REF": "$OTHER", "LITERAL": "\\$ecret"}, clear=True):
             self.assertEqual(env("REF", cast=text), "target")
             self.assertEqual(env("LITERAL", cast=text), "$ecret")
+
+    def test_dotenv_file(self):
+        """A .env file fills in missing variables, set variables win, and its values count as set."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            dotenv = os.path.join(tmp_dir, ".env")
+            with open(dotenv, "w", encoding="utf-8") as file:
+                file.write("# comment\nMQTT_HOST=broker.from-file\nLOG_LEVEL=DEBUG\n")
+            with mock.patch.dict(os.environ, {"LOG_LEVEL": "ERROR"}, clear=True):
+                env.read_env(dotenv)
+                self.assertEqual(env("MQTT_HOST", cast=text), "broker.from-file")
+                self.assertEqual(env.str("LOG_LEVEL"), "ERROR")
+                self.assertTrue(is_set("MQTT_HOST"))
+            with mock.patch.dict(os.environ, {}, clear=True):
+                env.read_env(os.path.join(tmp_dir, "missing.env"))
+                self.assertFalse(is_set("MQTT_HOST"))
+
+    def test_settings_read_dotenv_next_to_manage_py(self):
+        """The settings load the .env file from the project root."""
+        with open(settings.BASE_DIR / "config" / "settings.py", encoding="utf-8") as file:
+            self.assertIn('env.read_env(BASE_DIR / ".env")', file.read())
 
     def test_is_set(self):
         """Variables count as set if they or their ``_FILE`` variant are non-empty; files are not read."""

@@ -10,6 +10,11 @@ from config.env import env, optional_text, text
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+# An optional .env file next to manage.py, e.g. for local development. Variables that are already set in the
+# environment take precedence over the file. Values from the file count as environment variables, so they lock the
+# corresponding fields on the admin settings page.
+env.read_env(BASE_DIR / ".env")
+
 DEBUG = env.bool("DJANGO_DEBUG", default=False)
 
 # Sessions are signed with this key. Without a fixed key every restart logs out all users.
