@@ -24,7 +24,7 @@ from django.http.response import HttpResponseBase
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST
 
-from config.env import load_secret
+from config.env import is_set
 from core.api import admin_required, async_admin_required, error_response, parse_json_body
 from service import effective
 from service.apply import apply_settings
@@ -55,7 +55,7 @@ def environment_only() -> dict[str, Any]:
         "allowed_hosts": list(settings.ALLOWED_HOSTS),
         "csrf_trusted_origins": list(settings.CSRF_TRUSTED_ORIGINS),
         "secure_cookies": settings.SESSION_COOKIE_SECURE,
-        "secret_key_configured": bool(load_secret("DJANGO_SECRET_KEY")),
+        "secret_key_configured": is_set("DJANGO_SECRET_KEY"),
         "database_path": str(settings.DATABASES["default"]["NAME"]),
         "version": app_version(),
     }

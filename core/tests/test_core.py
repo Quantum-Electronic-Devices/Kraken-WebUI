@@ -12,7 +12,7 @@ from django.http import HttpResponse
 from django.test import RequestFactory, SimpleTestCase, TestCase
 from django.urls import reverse
 
-from config.env import env_bool, env_is_set, env_list, load_secret
+from config.env import env, is_set, optional_text, text
 from core.api import (
     admin_required,
     api_login_required,
@@ -36,50 +36,54 @@ class HealthCheckTests(SimpleTestCase):
 
 
 class EnvTests(SimpleTestCase):
-    """Reading the configuration from the environment."""
+    """Reading the configuration from the environment with django-environ."""
 
-    def test_env_bool(self):
-        """Booleans accept common spellings and fall back to the default."""
-        with mock.patch.dict(os.environ, {"FOO": " Yes "}):
-            self.assertTrue(env_bool("FOO", False))
-        with mock.patch.dict(os.environ, {"FOO": "off"}):
-            self.assertFalse(env_bool("FOO", True))
+    def test_casts(self):
+        """Booleans, numbers and lists are parsed by django-environ."""
+        with mock.patch.dict(os.environ, {"FOO": "yes", "NUM": "7", "F": "1.5", "LIST": "a, b,c"}):
+            self.assertTrue(env.bool("FOO", default=False))
+            self.assertEqual(env.int("NUM", default=1), 7)
+            self.assertEqual(env.float("F", default=0.0), 1.5)
+            self.assertEqual(env.list("LIST", cast=str.strip, default=[]), ["a", "b", "c"])
         with mock.patch.dict(os.environ, {}, clear=True):
-            self.assertTrue(env_bool("FOO", True))
+            self.assertTrue(env.bool("FOO", default=True))
+            self.assertEqual(env.list("LIST", cast=str.strip, default=[]), [])
+            self.assertIsNone(env("SECRET", cast=text, default=None))
 
-    def test_env_list(self):
-        """Lists are split at commas and empty entries are dropped."""
-        with mock.patch.dict(os.environ, {"FOO": "a, b,,c "}):
-            self.assertEqual(env_list("FOO", ""), ["a", "b", "c"])
-        with mock.patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(env_list("FOO", ""), [])
+    def test_text_drops_trailing_line_breaks(self):
+        """Secret files usually end with a line break, which is not part of the value."""
+        self.assertEqual(text("secret\r\n"), "secret")
+        self.assertEqual(text(" spaced "), " spaced ")
+        self.assertIsNone(optional_text("\n"))
+        self.assertEqual(optional_text("user\n"), "user")
 
-    def test_load_secret_from_variable(self):
-        """Secrets can be passed directly."""
-        with mock.patch.dict(os.environ, {"SECRET": "value"}, clear=True):
-            self.assertEqual(load_secret("SECRET"), "value")
-        with mock.patch.dict(os.environ, {}, clear=True):
-            self.assertIsNone(load_secret("SECRET"))
-            self.assertEqual(load_secret("SECRET", "default"), "default")
-
-    def test_load_secret_from_file(self):
-        """A secret file takes precedence and its trailing newline is stripped."""
+    def test_secret_from_file(self):
+        """A ``_FILE`` secret takes precedence, is not cached and loses its trailing line break."""
         with tempfile.NamedTemporaryFile("w", delete=False, encoding="utf-8") as secret_file:
             secret_file.write("from-file\n")
         self.addCleanup(os.unlink, secret_file.name)
         with mock.patch.dict(os.environ, {"SECRET": "value", "SECRET_FILE": secret_file.name}, clear=True):
-            self.assertEqual(load_secret("SECRET"), "from-file")
+            self.assertEqual(env("SECRET", cast=text), "from-file")
+            with open(secret_file.name, "w", encoding="utf-8") as changed:
+                changed.write("changed")
+            self.assertEqual(env("SECRET", cast=text), "changed")
 
-    def test_env_is_set(self):
-        """A variable or its file counts as set, unless it is empty."""
+    def test_escaped_dollar(self):
+        """A leading ``$`` refers to another variable; ``\\$`` is a literal dollar sign."""
+        with mock.patch.dict(os.environ, {"OTHER": "target", "REF": "$OTHER", "LITERAL": "\\$ecret"}, clear=True):
+            self.assertEqual(env("REF", cast=text), "target")
+            self.assertEqual(env("LITERAL", cast=text), "$ecret")
+
+    def test_is_set(self):
+        """Variables count as set if they or their ``_FILE`` variant are non-empty; files are not read."""
         with mock.patch.dict(os.environ, {}, clear=True):
-            self.assertFalse(env_is_set("SECRET"))
-        with mock.patch.dict(os.environ, {"SECRET": "", "SECRET_FILE": ""}, clear=True):
-            self.assertFalse(env_is_set("SECRET"))
+            self.assertFalse(is_set("SECRET"))
+        with mock.patch.dict(os.environ, {"SECRET": ""}, clear=True):
+            self.assertFalse(is_set("SECRET"))
         with mock.patch.dict(os.environ, {"SECRET": "x"}, clear=True):
-            self.assertTrue(env_is_set("SECRET"))
-        with mock.patch.dict(os.environ, {"SECRET_FILE": "/run/secrets/x"}, clear=True):
-            self.assertTrue(env_is_set("SECRET"))
+            self.assertTrue(is_set("SECRET"))
+        with mock.patch.dict(os.environ, {"SECRET_FILE": "/does/not/exist"}, clear=True):
+            self.assertTrue(is_set("SECRET"))
 
 
 class ApiHelperTests(TestCase):

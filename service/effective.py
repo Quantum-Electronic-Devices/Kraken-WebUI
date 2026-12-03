@@ -58,7 +58,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from django.conf import settings
 from django.db import DatabaseError, connections
 
-from config.env import env_is_set, load_secret
+from config.env import env, is_set, optional_text, text
 
 if TYPE_CHECKING:
     from service.models import ServiceSettings
@@ -81,12 +81,8 @@ GROUP_SETTINGS = {GROUP_CONFIG_DB: "KRAKEN_CONFIG_DATABASE", GROUP_MQTT: "KRAKEN
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 
 
-def _optional_str(text: str) -> str | None:
-    return text or None
-
-
-def _split_list(text: str) -> list[str]:
-    return [item.strip() for item in text.split(",") if item.strip()]
+def _split_list(raw: str) -> list[str]:
+    return [item.strip() for item in raw.split(",") if item.strip()]
 
 
 def _join_list(items: Any) -> Any:
@@ -97,8 +93,8 @@ def _identity(obj: Any) -> Any:
     return obj
 
 
-def _upper(text: str) -> str:
-    return text.strip().upper()
+def _upper(raw: str) -> str:
+    return raw.strip().upper()
 
 
 @dataclass(frozen=True)
@@ -120,8 +116,9 @@ class FieldSpec:  # pylint: disable=too-many-instance-attributes
         The key in the settings dict of the group, e.g. ``settings.KRAKEN_MQTT``.
     default: Any
         The built-in default, used if the key is missing in the settings dict.
-    parse_env: callable
-        Converts the value of the environment variable to the value of the settings dict.
+    env_cast: Any
+        The django-environ cast that parses the environment variable into the value of the settings dict, e.g.
+        ``int``, ``float`` or ``[str.strip]`` for a comma separated list.
     from_ui: callable
         Converts the stored value to the value of the settings dict.
     display: callable
@@ -144,7 +141,7 @@ class FieldSpec:  # pylint: disable=too-many-instance-attributes
     env_var: str
     key: str
     default: Any
-    parse_env: Callable[[str], Any] = _identity
+    env_cast: Any = text
     from_ui: Callable[[Any], Any] = _identity
     display: Callable[[Any], Any] = _identity
     is_secret: bool = False
@@ -169,7 +166,7 @@ class FieldSpec:  # pylint: disable=too-many-instance-attributes
 FIELDS: tuple[FieldSpec, ...] = (
     FieldSpec("config_db_host", GROUP_CONFIG_DB, "Host", "SENSORS_DATABASE_HOST", "host", "mongodb://localhost:27017"),
     FieldSpec(
-        "config_db_username", GROUP_CONFIG_DB, "Username", "SENSORS_DATABASE_USERNAME", "username", None, _optional_str
+        "config_db_username", GROUP_CONFIG_DB, "Username", "SENSORS_DATABASE_USERNAME", "username", None, optional_text
     ),
     FieldSpec(
         "config_db_password",
@@ -178,7 +175,7 @@ FIELDS: tuple[FieldSpec, ...] = (
         "SENSORS_DATABASE_PASSWORD",
         "password",
         None,
-        _optional_str,
+        optional_text,
         is_secret=True,
     ),
     FieldSpec("config_db_name", GROUP_CONFIG_DB, "Database name", "SENSORS_DATABASE_NAME", "database", "sensor_config"),
@@ -196,9 +193,9 @@ FIELDS: tuple[FieldSpec, ...] = (
         help_text="Server selection timeout of the configuration database in seconds.",
     ),
     FieldSpec("mqtt_hosts", GROUP_MQTT, "Brokers", "MQTT_HOST", "hosts", "localhost"),
-    FieldSpec("mqtt_username", GROUP_MQTT, "Username", "MQTT_CLIENT_USER", "username", None, _optional_str),
+    FieldSpec("mqtt_username", GROUP_MQTT, "Username", "MQTT_CLIENT_USER", "username", None, optional_text),
     FieldSpec(
-        "mqtt_password", GROUP_MQTT, "Password", "MQTT_CLIENT_PASSWORD", "password", None, _optional_str, is_secret=True
+        "mqtt_password", GROUP_MQTT, "Password", "MQTT_CLIENT_PASSWORD", "password", None, optional_text, is_secret=True
     ),
     FieldSpec(
         "mqtt_topics",
@@ -207,7 +204,7 @@ FIELDS: tuple[FieldSpec, ...] = (
         "MQTT_SUBSCRIBE_TOPICS",
         "topics",
         ["#"],
-        _split_list,
+        [str.strip],
         _split_list,
         _join_list,
     ),
@@ -368,8 +365,8 @@ def resolve(spec: FieldSpec, overrides: dict[str, Any] | None = None) -> tuple[A
     tuple
         The value, in the format of the settings dict, and the source: ``"environment"``, ``"ui"`` or ``"default"``.
     """
-    if env_is_set(spec.env_var):
-        return spec.parse_env(load_secret(spec.env_var) or ""), "environment"
+    if is_set(spec.env_var):
+        return env(spec.env_var, cast=spec.env_cast), "environment"
     values = ui_values()
     if overrides is not None and spec.name in overrides:
         values = values | {spec.name: overrides[spec.name]}
@@ -398,7 +395,7 @@ def value(name: str) -> Any:
 
 def is_locked(name: str) -> bool:
     """Return True if the setting is given in the environment and cannot be changed on the settings page."""
-    return env_is_set(FIELDS_BY_NAME[name].env_var)
+    return is_set(FIELDS_BY_NAME[name].env_var)
 
 
 def _group_settings(group: str, overrides: dict[str, Any] | None) -> dict[str, Any]:
