@@ -3,12 +3,15 @@
 import io
 import os
 import tempfile
+from pathlib import Path
 from unittest import mock
 
+from django.conf import settings
 from django.core.management import call_command
 from django.test import SimpleTestCase
 
 from config.env import env
+from core.management.commands.serve import reload_dirs
 
 
 class ServeCommandTests(SimpleTestCase):
@@ -29,6 +32,7 @@ class ServeCommandTests(SimpleTestCase):
         self.assertEqual(call.kwargs["host"], "127.0.0.1")
         self.assertEqual(call.kwargs["port"], 8000)
         self.assertFalse(call.kwargs["reload"])
+        self.assertIsNone(call.kwargs["reload_dirs"])
         self.assertEqual(call.kwargs["workers"], 1)
         self.assertFalse(call.kwargs["server_header"])
         self.assertIn("http://127.0.0.1:8000/", out)
@@ -38,6 +42,7 @@ class ServeCommandTests(SimpleTestCase):
         call, _ = self.serve("--reload", environ={"UVICORN_HOST": "0.0.0.0", "UVICORN_PORT": "8123"})
         self.assertEqual((call.kwargs["host"], call.kwargs["port"]), ("0.0.0.0", 8123))
         self.assertTrue(call.kwargs["reload"])
+        self.assertIn(str(settings.BASE_DIR / "realtime"), call.kwargs["reload_dirs"])
 
     def test_dotenv_file(self):
         """A port in a .env file is used once the settings have read the file."""
@@ -55,3 +60,14 @@ class ServeCommandTests(SimpleTestCase):
         """--host and --port override the environment."""
         call, _ = self.serve("--host", "::1", "--port", "9000", environ={"UVICORN_PORT": "8123"})
         self.assertEqual((call.kwargs["host"], call.kwargs["port"]), ("::1", 9000))
+
+    def test_reload_dirs(self):
+        """Only the top-level Python packages are watched, not a virtual environment or node_modules next to them."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            base = Path(tmp_dir)
+            for name in ("web", "config", ".venv", "node_modules", "data"):
+                (base / name).mkdir()
+            for name in ("web", "config"):
+                (base / name / "__init__.py").touch()
+            (base / "manage.py").touch()
+            self.assertEqual(reload_dirs(base), [str(base / "config"), str(base / "web")])

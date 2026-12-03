@@ -236,6 +236,10 @@ python manage.py serve --reload
 `--host` and `--port` override them. Started directly (`uvicorn config.asgi:application`), uvicorn binds its port
 before the web interface has read `.env`, so a port set in `.env` has no effect there.
 
+`--reload` only watches the Python packages of the project, not a virtual environment, `node_modules` or `data/` in
+the working directory. It uses `watchfiles` from the `dev` group, which waits for file change notifications; without
+it, uvicorn polls every file four times a second, which keeps the CPU busy.
+
 ### Tests and Linters
 
 100 % test coverage is enforced (`pyproject.toml`). The tests do not need MongoDB or an MQTT broker (MongoDB is
