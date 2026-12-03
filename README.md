@@ -85,7 +85,8 @@ volumes:
 
 Notes:
 
-- The container applies the database migrations at every start, then starts uvicorn on port 8000.
+- The container applies the database migrations at every start, then starts uvicorn on port 8000. Set
+  `UVICORN_PORT` to use another port, and adjust the port mapping (`ports:`) to match.
 - The user database is stored on the volume at `/data` (`DJANGO_DATABASE_PATH`). The container runs as the
   unprivileged user `appuser` with the fixed UID/GID `5556`; a bind-mounted directory or a secret file must be
   readable (and `/data` writable) by this user.
@@ -142,6 +143,8 @@ is ignored by git and not copied into the Docker image; with Docker Compose use 
 | `DJANGO_SESSION_DAYS`*        | `14`                        | Lifetime in days (1 to 365) of a login with "keep me signed in". Without it, the session ends when the browser is closed          |
 | `TZ`*                         | `UTC`                       | Time zone used to display dates                                                                                                    |
 | `FORWARDED_ALLOW_IPS`         | `127.0.0.1`                 | Read by uvicorn: comma-separated addresses of reverse proxies whose `X-Forwarded-*` headers are trusted                            |
+| `UVICORN_PORT`                | `8000`                      | Read by uvicorn: the port the web interface listens on inside the container. The health check follows it                          |
+| `UVICORN_HOST`                | `0.0.0.0`                   | Read by uvicorn: the address the web interface listens on inside the container                                                    |
 
 ### Admin Settings
 

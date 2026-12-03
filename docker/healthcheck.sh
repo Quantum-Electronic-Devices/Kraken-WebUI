@@ -3,7 +3,7 @@
 #
 # Django rejects requests whose Host header is not in DJANGO_ALLOWED_HOSTS, so the request is sent with the first
 # allowed host name instead of "localhost". A leading dot (".example.com", which allows all subdomains) is removed and
-# a wildcard ("*") falls back to localhost.
+# a wildcard ("*") falls back to localhost. The port follows UVICORN_PORT, the port uvicorn listens on.
 set -eu
 
 host="${DJANGO_ALLOWED_HOSTS:-localhost}"
@@ -15,4 +15,4 @@ if [ -z "${host}" ] || [ "${host}" = "*" ]; then
 fi
 
 exec curl --fail --silent --show-error --output /dev/null --max-time 5 \
-    --header "Host: ${host}" "http://127.0.0.1:8000/health/"
+    --header "Host: ${host}" "http://127.0.0.1:${UVICORN_PORT:-8000}/health/"

@@ -221,10 +221,12 @@ jobs:
           "GITHUB_TOKEN=${{ secrets.QED_LOGO_PA }}"
 
     # There is no MongoDB or MQTT broker here: the web interface must start, apply the migrations to the empty
-    # database on the volume and report healthy anyway.
+    # database on the volume and report healthy anyway. It listens on a non-default port (UVICORN_PORT) to check that
+    # both uvicorn and the health check follow the variable.
     - name: Start container
       run: |
-        docker run -d -p 8000:8000 --name kraken-webui \
+        docker run -d -p 8000:8080 --name kraken-webui \
+            -e UVICORN_PORT=8080 \
             -e DJANGO_ALLOWED_HOSTS=kraken.example.com,localhost \
             -e SENSORS_DATABASE_HOST=mongodb://127.0.0.1:27017 \
             -e MQTT_HOST=127.0.0.1 \
