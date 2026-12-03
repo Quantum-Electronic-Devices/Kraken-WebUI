@@ -82,6 +82,8 @@ lock = [
 ]
 dev = [
     "pre_commit>=4.5.1,<4.8.0",
+    # `manage.py serve --reload` waits for file change notifications instead of polling every file.
+    "watchfiles>=1.0,<2",
     {include-group = "test"},
 ]
 lint = [

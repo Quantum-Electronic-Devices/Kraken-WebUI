@@ -169,9 +169,10 @@ VOLUME ["/data"]
 USER ${APP_USER}
 
 ENTRYPOINT ["docker-entrypoint.sh"]
-# uvicorn instead of runserver: the live data is served via ASGI. WhiteNoise serves the static files from the source
-# tree in debug mode.
-CMD ["uvicorn", "config.asgi:application", "--reload"]
+# serve runs uvicorn instead of runserver, as the live data is served via ASGI. It takes UVICORN_HOST and UVICORN_PORT
+# from the container environment or from a .env file in the mounted source tree, like a local run. WhiteNoise serves
+# the static files from the source tree in debug mode.
+CMD ["python", "manage.py", "serve", "--reload"]
 
 # ============================================
 # Default target: production
