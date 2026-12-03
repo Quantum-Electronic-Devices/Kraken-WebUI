@@ -38,6 +38,8 @@ class HealthCheckTests(SimpleTestCase):
 
 
 SAMPLE_DOTENV = settings.BASE_DIR / ".env.example"
+# Listed in .env.example, but read by uvicorn (in the container environment), not by the settings.
+UVICORN_VARIABLES = ("UVICORN_PORT", "UVICORN_HOST", "FORWARDED_ALLOW_IPS")
 
 
 class EnvTests(SimpleTestCase):
@@ -107,7 +109,13 @@ class EnvTests(SimpleTestCase):
             source = file.read()
         self.assertGreater(len(names), 15)
         for name in names:
-            self.assertIn(f'"{name}"', source, name)
+            if name not in UVICORN_VARIABLES:
+                self.assertIn(f'"{name}"', source, name)
+        with open(settings.BASE_DIR / "Dockerfile", encoding="utf-8") as file:
+            dockerfile = file.read()
+        for name in UVICORN_VARIABLES:
+            self.assertIn(name, names)
+            self.assertIn(name, dockerfile)
 
     def test_settings_read_dotenv_next_to_manage_py(self):
         """The settings load the .env file from the project root."""
