@@ -5,7 +5,7 @@ import json
 import os
 import re
 import tempfile
-from unittest import mock
+from unittest import mock, skipUnless
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -35,6 +35,9 @@ class HealthCheckTests(SimpleTestCase):
         response = self.client.get(reverse("health_check"))
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"status": "ok"})
+
+
+SAMPLE_DOTENV = settings.BASE_DIR / ".env.example"
 
 
 class EnvTests(SimpleTestCase):
@@ -91,9 +94,10 @@ class EnvTests(SimpleTestCase):
                 env.read_env(os.path.join(tmp_dir, "missing.env"))
                 self.assertFalse(is_set("MQTT_HOST"))
 
+    @skipUnless(SAMPLE_DOTENV.exists(), ".env.example is not part of the Docker image")
     def test_sample_dotenv(self):
         """.env.example sets nothing as shipped and only lists variables the web interface reads."""
-        sample = settings.BASE_DIR / ".env.example"
+        sample = SAMPLE_DOTENV
         with mock.patch.dict(os.environ, {}, clear=True):
             env.read_env(sample)
             self.assertEqual(dict(os.environ), {})
