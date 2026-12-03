@@ -218,18 +218,15 @@ Install the project locally. The `--group` parameter requires [pip >= 25.1](http
 python -m pip install --require-hashes -r requirements.txt
 python -m pip install --group dev -e .
 pre-commit install  # Install pre-commit hooks
+python manage.py sync_git_assets  # Download the QED logos, see below
 ```
 
-Download the QED logos. They are not part of the repository, but release assets of the private repository
-[Quantum-Electronic-Devices/Logos](https://github.com/Quantum-Electronic-Devices/Logos), in the version pinned in
-`.logos_version`. The Docker build downloads them, a local installation has to do it once, and again whenever
-`.logos_version` changes. This needs a GitHub token with read access to that repository: either set `GITHUB_TOKEN`
-(in the environment or in `.env`) or log in with the [GitHub CLI](https://cli.github.com/) (`gh auth login`), whose
-token is used when `GITHUB_TOKEN` is not set:
-
-```bash
-python manage.py sync_git_assets  # or: GITHUB_TOKEN=... python manage.py sync_git_assets
-```
+`python manage.py sync_git_assets` downloads the QED logos. They are not part of the repository, but release assets of
+the private repository [Quantum-Electronic-Devices/Logos](https://github.com/Quantum-Electronic-Devices/Logos), in the
+version pinned in `.logos_version`. Run it again whenever `.logos_version` changes (the Docker build does this by
+itself). It needs a GitHub token with read access to that repository: either set `GITHUB_TOKEN` (in the environment or
+in `.env`) or log in once with the [GitHub CLI](https://cli.github.com/) (`gh auth login`), whose token is used when
+`GITHUB_TOKEN` is not set.
 
 The logos are saved in `static/` (ignored by git). Without them, the pages show the text "QED" instead of the logo and
 `python manage.py check` (also run by `migrate`) warns about the missing files (`core.W001`).
