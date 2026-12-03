@@ -6,6 +6,7 @@
  */
 
 import { getJSON, loginRedirect } from "../lib/api.js";
+import { connectionState, reportConnection } from "../lib/connection.js";
 import { clear, h, icon } from "../lib/dom.js";
 import { formatDateTime } from "../lib/format.js";
 import { layoutForest } from "../topology/layout.js";
@@ -66,6 +67,7 @@ export async function mount(
     setIntervalFn = globalThis.setInterval,
     clearIntervalFn = globalThis.clearInterval,
     redirect = loginRedirect,
+    report = reportConnection,
     query = globalThis.location.search,
     now = () => Date.now(),
   } = {},
@@ -224,12 +226,15 @@ export async function mount(
     try {
       state.live = liveMap(await getJSON(urls.channelsUrl, { fetchFn }));
     } catch (error) {
-      if (error.status === 401) {
+      // The header shows the "connection lost" / "session expired" notice; no redirect while the user reads the page.
+      const connection = connectionState(error);
+      if (connection === "expired") {
         stop();
-        redirect();
       }
+      report(connection);
       return;
     }
+    report("ok");
     updateLive();
   };
 

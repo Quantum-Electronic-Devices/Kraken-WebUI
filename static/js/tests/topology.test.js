@@ -441,6 +441,7 @@ describe("topology page", () => {
     const timers = [];
     const cleared = [];
     const redirects = [];
+    const reports = [];
     const fetchFn = fakeFetch({
       "/g": graph(),
       "/c": () => jsonResponse(live),
@@ -454,10 +455,11 @@ describe("topology page", () => {
       setIntervalFn: (fn, ms) => (timers.push({ fn, ms }), 42),
       clearIntervalFn: (id) => cleared.push(id),
       redirect: () => redirects.push(true),
+      report: (state) => reports.push(state),
       query,
       ...extra,
     });
-    return { root, controller, fetchFn, timers, cleared, redirects, setLive: (value) => (live = value) };
+    return { root, controller, fetchFn, timers, cleared, redirects, reports, setLive: (value) => (live = value) };
   }
 
   const nodeEl = (root, id) => [...root.querySelectorAll(".topo-node")].find((el) => el.dataset.id === id) ?? null;
@@ -585,15 +587,27 @@ describe("topology page", () => {
     assert.equal(other.querySelector(".topo-panel__kicker").textContent, "Kraken node");
   });
 
-  it("stops polling and redirects on 401, ignores other polling errors", async () => {
+  it("reports the connection state of the polls and stops on 401 without redirecting", async () => {
     let status = 500;
-    const { root, timers, cleared, redirects } = await setup({ "/c": () => jsonResponse({ error: "x" }, status) });
+    let failure = null;
+    const { root, timers, cleared, redirects, reports } = await setup({ "/c": () => (failure ? Promise.reject(failure) : jsonResponse({ error: "x" }, status)) });
     assert.equal(root.querySelector(".stat--accent .stat__value").textContent, "0 / 5");
-    assert.deepEqual(cleared, []);
+    assert.deepEqual(reports, ["ok"]);
+    failure = new TypeError("Failed to fetch");
+    await timers[0].fn();
+    assert.deepEqual(reports, ["ok", "lost"]);
+    failure = null;
     status = 401;
     await timers[0].fn();
     assert.deepEqual(cleared, [42]);
-    assert.equal(redirects.length, 1);
+    assert.deepEqual(reports, ["ok", "lost", "expired"]);
+    assert.equal(redirects.length, 0, "the header asks to log in again");
+  });
+
+  it("reports a working poll", async () => {
+    const { timers, reports } = await setup();
+    await timers[0].fn();
+    assert.deepEqual(reports, ["ok", "ok"]);
   });
 
   it("shows errors and the empty state", async () => {

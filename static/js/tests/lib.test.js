@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { ApiError, csrfToken, getJSON, loginRedirect, sendJSON } from "../lib/api.js";
+import { ApiError, csrfToken, getJSON, loginRedirect, loginUrl, sendJSON } from "../lib/api.js";
+import { CONNECTION_EVENT, connectionState, reportConnection } from "../lib/connection.js";
 import { clear, h, icon, s, stateBadge, warningIcon } from "../lib/dom.js";
 import { base58, formatDateTime, formatRate, formatValue } from "../lib/format.js";
-import { POLL_INTERVAL, autoMount, mount, updateStatus } from "../pages/header.js";
+import { EXPIRED_TEXT, LOST_TEXT, POLL_INTERVAL, RETRY_INTERVAL, autoMount, mount, renderNotice, updateStatus } from "../pages/header.js";
 import { fakeFetch, jsonResponse, tick } from "./helpers.js";
 
 describe("api", () => {
@@ -27,7 +28,8 @@ describe("api", () => {
   it("raises a generic error for non-JSON or detail-less errors", async () => {
     await assert.rejects(getJSON("/x", { fetchFn: async () => jsonResponse("<html>", 500) }), (err) => err.message === "Request failed (500)" && err.details === null);
     await assert.rejects(getJSON("/x", { fetchFn: async () => jsonResponse({ error: "Nope" }, 403) }), (err) => err.details === null);
-    await assert.rejects(getJSON("/x", { fetchFn: async () => jsonResponse(undefined, 502) }), (err) => err.status === 502);
+    await assert.rejects(getJSON("/x", { fetchFn: async () => jsonResponse(undefined, 502) }), (err) => err.status === 502 && !err.fromApi);
+    await assert.rejects(getJSON("/x", { fetchFn: async () => jsonResponse({ error: "Down" }, 503) }), (err) => err.fromApi);
   });
 
   it("returns null for 204 and empty bodies", async () => {
@@ -62,6 +64,34 @@ describe("api", () => {
     let target = null;
     loginRedirect({ pathname: "/live/", search: "?topic=a", assign: (url) => (target = url) });
     assert.equal(target, "/accounts/login/?next=%2Flive%2F%3Ftopic%3Da");
+    assert.equal(loginUrl({ pathname: "/", search: "" }), "/accounts/login/?next=%2F");
+  });
+});
+
+describe("connection", () => {
+  it("classifies failed requests", () => {
+    assert.equal(connectionState(new TypeError("Failed to fetch")), "lost");
+    assert.equal(connectionState(new ApiError("Authentication required.", 401, null, true)), "expired");
+    assert.equal(connectionState(new ApiError("Request failed (502)", 502)), "lost");
+    assert.equal(connectionState(new ApiError("Request failed (504)", 504)), "lost");
+    assert.equal(connectionState(new ApiError("The configuration database is unavailable.", 503, null, true)), "ok");
+    assert.equal(connectionState(new ApiError("Request failed (500)", 500)), "ok");
+    assert.equal(connectionState(new ApiError("Bad", 422, null, true)), "ok");
+  });
+
+  it("reports to the document", () => {
+    const seen = [];
+    const listener = (event) => seen.push(event.detail.state);
+    document.addEventListener(CONNECTION_EVENT, listener);
+    try {
+      reportConnection("lost");
+      const other = h("div");
+      other.addEventListener(CONNECTION_EVENT, listener);
+      reportConnection("expired", other);
+    } finally {
+      document.removeEventListener(CONNECTION_EVENT, listener);
+    }
+    assert.deepEqual(seen, ["lost", "expired"]);
   });
 });
 
@@ -149,41 +179,163 @@ describe("format", () => {
 
 describe("header status", () => {
   const el = () => h("span", { dataset: { status: "mqtt", statusUrl: "/s" } });
+  const loc = { pathname: "/topology/", search: "?id=1" };
 
   it("shows connected, other states and errors", async () => {
     const dot = el();
-    assert.equal(await updateStatus(dot, { fetchFn: fakeFetch({ "/s": { connected: true, state: "connected" } }) }), "connected");
+    assert.deepEqual(await updateStatus(dot, { fetchFn: fakeFetch({ "/s": { connected: true, state: "connected" } }) }), { state: "connected", connection: "ok" });
     assert.equal(dot.textContent, "MQTT connected");
     assert.ok(dot.classList.contains("status-dot--ok"));
-    assert.equal(await updateStatus(dot, { fetchFn: fakeFetch({ "/s": { connected: false, state: "connecting" } }) }), "connecting");
+    assert.deepEqual(await updateStatus(dot, { fetchFn: fakeFetch({ "/s": { connected: false, state: "connecting" } }) }), { state: "connecting", connection: "ok" });
     assert.ok(dot.classList.contains("status-dot--error"));
-    assert.equal(await updateStatus(dot, { fetchFn: async () => jsonResponse({}, 500) }), "unreachable");
+    assert.deepEqual(await updateStatus(dot, { fetchFn: async () => jsonResponse({}, 500) }), { state: "unreachable", connection: "ok" });
+    assert.deepEqual(await updateStatus(dot, { fetchFn: async () => Promise.reject(new TypeError("Failed to fetch")) }), { state: "unreachable", connection: "lost" });
+    assert.deepEqual(await updateStatus(dot, { fetchFn: async () => jsonResponse({ error: "Authentication required." }, 401) }), { state: "unknown", connection: "expired" });
+    assert.equal(dot.textContent, "MQTT unknown");
   });
 
-  it("polls periodically", async () => {
-    const dot = el();
-    let callback = null;
-    let delay = null;
-    const id = mount(dot, { fetchFn: fakeFetch({ "/s": { connected: true } }), setIntervalFn: (fn, ms) => ((callback = fn), (delay = ms), 7) });
-    assert.equal(id, 7);
-    assert.equal(delay, POLL_INTERVAL);
-    callback();
-    await tick();
+  it("renders the notice", () => {
+    const notice = h("div", { hidden: true });
+    renderNotice(notice, "lost", loc);
+    assert.equal(notice.hidden, false);
+    assert.ok(notice.classList.contains("alert--warning"));
+    assert.equal(notice.textContent, LOST_TEXT);
+    const icon = notice.firstChild;
+    renderNotice(notice, "lost", loc);
+    assert.equal(notice.firstChild, icon, "not rebuilt");
+    renderNotice(notice, "expired", loc);
+    assert.ok(notice.classList.contains("alert--error"));
+    assert.ok(!notice.classList.contains("alert--warning"));
+    assert.equal(notice.textContent, `${EXPIRED_TEXT} Log in`);
+    assert.equal(notice.querySelector("a").getAttribute("href"), "/accounts/login/?next=%2Ftopology%2F%3Fid%3D1");
+    renderNotice(notice, "ok", loc);
+    assert.equal(notice.hidden, true);
+    assert.equal(notice.childNodes.length, 0);
+  });
+
+  function setup(route) {
+    const header = h("header", { class: "site-header" }, h("div", {}, el()));
+    const container = h("div", {}, header);
+    const dot = header.querySelector("span");
+    const doc = h("div");
+    const winListeners = {};
+    const win = { addEventListener: (type, fn) => (winListeners[type] = fn) };
+    const timers = [];
+    const cleared = [];
+    const response = { current: route };
+    const fetchFn = async () => response.current();
+    const watcher = mount(dot, {
+      fetchFn,
+      setTimeoutFn: (fn, ms) => (timers.push({ fn, ms }), timers.length),
+      clearTimeoutFn: (id) => cleared.push(id),
+      doc,
+      win,
+      loc,
+    });
+    const last = () => timers.at(-1);
+    const fire = async () => {
+      await last().fn();
+    };
+    const report = (state) => doc.dispatchEvent(new CustomEvent(CONNECTION_EVENT, { detail: { state } }));
+    return { container, dot, watcher, timers, cleared, last, fire, report, response, winListeners };
+  }
+
+  const ok = () => jsonResponse({ connected: true });
+  const down = () => Promise.reject(new TypeError("Failed to fetch"));
+  const expired = () => jsonResponse({ error: "Authentication required." }, 401);
+
+  it("polls periodically and puts the hidden notice below the header", async () => {
+    const { container, watcher, last, fire, dot } = setup(ok);
+    await watcher.ready;
+    assert.equal(container.lastChild, watcher.notice);
+    assert.equal(watcher.notice.hidden, true);
+    assert.equal(last().ms, POLL_INTERVAL);
+    await fire();
     assert.equal(dot.textContent, "MQTT connected");
+    assert.equal(last().ms, POLL_INTERVAL);
   });
 
-  it("mounts automatically only when the header is present", () => {
+  it("shows connection lost, retries faster and hides it again", async () => {
+    const { watcher, last, fire, response } = setup(down);
+    await watcher.ready;
+    assert.equal(watcher.notice.textContent, LOST_TEXT);
+    assert.equal(last().ms, RETRY_INTERVAL);
+    await fire();
+    assert.equal(last().ms, RETRY_INTERVAL);
+    response.current = ok;
+    await fire();
+    assert.equal(watcher.notice.hidden, true);
+    assert.equal(last().ms, POLL_INTERVAL);
+  });
+
+  it("asks to log in again once the server answers 401 and stops polling", async () => {
+    const { watcher, timers, fire, response } = setup(down);
+    await watcher.ready;
+    response.current = expired;
+    await fire();
+    assert.match(watcher.notice.textContent, /session has expired/);
+    assert.equal(watcher.timer, null);
+    const count = timers.length;
+    await watcher.check();
+    assert.equal(timers.length, count);
+  });
+
+  it("follows the reports of the pages", async () => {
+    const { watcher, timers, last, report, response, cleared } = setup(ok);
+    await watcher.ready;
+    const count = timers.length;
+    report("ok"); // already ok: polling continues unchanged
+    assert.equal(timers.length, count);
+    response.current = down;
+    report("lost"); // checked right away
+    assert.equal(last().ms, 0);
+    assert.equal(watcher.notice.hidden, true);
+    await last().fn();
+    assert.equal(watcher.notice.textContent, LOST_TEXT);
+    report("ok"); // e.g. the live stream is open again
+    assert.equal(watcher.notice.hidden, true);
+    assert.equal(last().ms, POLL_INTERVAL);
+    report("expired");
+    assert.match(watcher.notice.textContent, /session has expired/);
+    assert.equal(watcher.timer, null);
+    assert.ok(cleared.length > 0);
+    const after = timers.length;
+    report("lost"); // stays expired
+    assert.equal(timers.length, after);
+    assert.match(watcher.notice.textContent, /session has expired/);
+  });
+
+  it("ignores aborted requests when the page is left", async () => {
+    const { watcher, winListeners } = setup(down);
+    winListeners.beforeunload();
+    await watcher.ready;
+    assert.equal(watcher.notice.hidden, true);
+  });
+
+  it("mounts after the status element without a header", async () => {
+    const dot = el();
+    const parent = h("div", {}, dot);
+    const watcher = mount(dot, { fetchFn: ok, setTimeoutFn: () => 1, clearTimeoutFn: () => {}, doc: h("div"), win: h("div"), loc });
+    await watcher.ready;
+    assert.equal(parent.lastChild, watcher.notice);
+  });
+
+  it("mounts automatically only when the header is present", async () => {
     assert.equal(autoMount({ querySelector: () => null }), null);
     assert.equal(autoMount(undefined), null);
     const originalFetch = globalThis.fetch;
-    const originalInterval = globalThis.setInterval;
+    const originalTimeout = globalThis.setTimeout;
     globalThis.fetch = fakeFetch({ "/s": { connected: true } });
-    globalThis.setInterval = () => 9;
+    globalThis.setTimeout = () => 9;
     try {
-      assert.equal(autoMount({ querySelector: () => el() }), 9);
+      const dot = el();
+      h("div", {}, dot);
+      const watcher = autoMount({ querySelector: () => dot });
+      await watcher.ready;
+      assert.equal(watcher.timer, 9);
     } finally {
       globalThis.fetch = originalFetch;
-      globalThis.setInterval = originalInterval;
+      globalThis.setTimeout = originalTimeout;
     }
   });
 });

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
 
+import { CONNECTION_EVENT } from "../lib/connection.js";
 import { fakeFetch, jsonResponse, tick } from "./helpers.js";
 import {
   CHANNEL_POLL_INTERVAL,
@@ -158,6 +159,7 @@ async function setup({ preset = [], routes = {}, nowMs = NOW * 1000 } = {}) {
   const listeners = {};
   const clock = { ms: nowMs };
   const unauthorized = [];
+  const reports = [];
   const fetchFn = fakeFetch({
     "/api/live/channels/": CHANNELS,
     "/api/topology/graph/": GRAPH,
@@ -182,6 +184,7 @@ async function setup({ preset = [], routes = {}, nowMs = NOW * 1000 } = {}) {
     doc: document,
     win,
     onUnauthorized: () => unauthorized.push(true),
+    report: (state) => reports.push(state),
     capacity: 100,
   });
   await page.ready;
@@ -192,7 +195,7 @@ async function setup({ preset = [], routes = {}, nowMs = NOW * 1000 } = {}) {
     }
   };
   flush();
-  return { root, page, frames, flush, intervals, timeouts, urls, listeners, clock, fetchFn, unauthorized, win };
+  return { root, page, frames, flush, intervals, timeouts, urls, listeners, clock, fetchFn, unauthorized, reports, win };
 }
 
 async function settle() {
@@ -356,10 +359,11 @@ describe("live page data flow", () => {
   });
 
   it("shows reconnects and fills the gap from the history afterwards", async () => {
-    const { page, fetchFn } = await setup();
+    const { page, fetchFn, reports } = await setup();
     const source = lastSource();
     source.emit("open");
     source.emit("error");
+    assert.deepEqual(reports, ["ok", "lost"], "the header checks the connection");
     assert.equal(page.statusEl.textContent, "Reconnecting…");
     assert.ok(page.statusEl.classList.contains("status-dot--error"));
     const before = fetchFn.calls.length;
@@ -429,7 +433,7 @@ describe("live page data flow", () => {
     assert.ok(FakeUPlot.instances.every((chart) => chart.destroyed));
   });
 
-  it("redirects to the login page on 401 and stops", async () => {
+  it("reports an expired session on 401 and stops", async () => {
     const unauthorizedRoute = () => jsonResponse({ error: "Authentication required." }, 401);
     const { unauthorized, intervals } = await setup({ routes: { "/api/live/channels/": unauthorizedRoute, "/api/topology/graph/": unauthorizedRoute } });
     assert.equal(unauthorized.length, 1);
@@ -437,7 +441,7 @@ describe("live page data flow", () => {
     assert.equal(FakeEventSource.instances.length, 0);
   });
 
-  it("redirects once when a poll gets a 401", async () => {
+  it("reports an expired session once when a poll gets a 401", async () => {
     let status = 200;
     const route = () => (status === 200 ? jsonResponse(CHANNELS) : jsonResponse({ error: "x" }, 401));
     const { unauthorized, intervals } = await setup({ routes: { "/api/live/channels/": route } });
@@ -776,8 +780,14 @@ describe("live page mounting", () => {
       await page.ready;
       assert.equal(page.deps.fetchFn, globalThis.fetch);
       assert.ok(page.deps.now() > 0);
+      const seen = [];
+      const listener = (event) => seen.push(event.detail.state);
+      document.addEventListener(CONNECTION_EVENT, listener);
       page.deps.onUnauthorized();
-      assert.equal(win.assigned, "/accounts/login/?next=%2Flive%2F");
+      page.deps.report("lost");
+      document.removeEventListener(CONNECTION_EVENT, listener);
+      assert.deepEqual(seen, ["expired", "lost"]);
+      assert.equal(win.assigned, undefined, "no redirect: the header asks to log in again");
       const defaults = mount(setupDom([]), { uPlot: FakeUPlot, setIntervalFn: () => 0 });
       await defaults.ready;
       assert.equal(defaults.deps.win, globalThis.window);

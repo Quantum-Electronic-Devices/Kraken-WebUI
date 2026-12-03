@@ -6,11 +6,13 @@
  */
 
 export class ApiError extends Error {
-  constructor(message, status, details = null) {
+  /** `fromApi` is true if the body was a JSON error of the Kraken API (not e.g. a proxy error page). */
+  constructor(message, status, details = null, fromApi = false) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.details = details;
+    this.fromApi = fromApi;
   }
 }
 
@@ -33,7 +35,7 @@ async function parse(response) {
   }
   if (!response.ok) {
     const message = data && data.error ? data.error : `Request failed (${response.status})`;
-    throw new ApiError(message, response.status, data ? (data.details ?? null) : null);
+    throw new ApiError(message, response.status, data ? (data.details ?? null) : null, Boolean(data && data.error));
   }
   return data;
 }
@@ -56,7 +58,12 @@ export async function sendJSON(url, method, body = undefined, { fetchFn = global
   return parse(response);
 }
 
+/** The URL of the login page, returning to the current page afterwards. */
+export function loginUrl(loc) {
+  return `/accounts/login/?next=${encodeURIComponent(loc.pathname + loc.search)}`;
+}
+
 /** Navigate to the login page and return here afterwards. */
 export function loginRedirect(loc = globalThis.location) {
-  loc.assign(`/accounts/login/?next=${encodeURIComponent(loc.pathname + loc.search)}`);
+  loc.assign(loginUrl(loc));
 }

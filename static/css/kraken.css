@@ -169,6 +169,10 @@ h2 { margin: 0; font-size: 1rem; }
 .alert--warning { background: rgba(255, 188, 64, 0.10); border-color: var(--secondary); color: var(--secondary-text); }
 .alert--error { background: var(--danger-tint); border-color: var(--danger); color: var(--danger-text); }
 .alert[hidden] { display: none; }
+/* Connection lost / session expired notice below the site header (pages/header.js) */
+.connection-notice { width: calc(100% - 48px); max-width: 1312px; margin: 16px auto 0; }
+.connection-notice__login { color: inherit; font-weight: 600; }
+.connection-notice__login:hover { color: var(--text); }
 
 /* ---- Tables ---- */
 .table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
