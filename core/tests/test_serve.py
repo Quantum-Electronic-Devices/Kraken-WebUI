@@ -1,0 +1,57 @@
+"""Tests of the ``serve`` management command."""
+
+import io
+import os
+import tempfile
+from unittest import mock
+
+from django.core.management import call_command
+from django.test import SimpleTestCase
+
+from config.env import env
+
+
+class ServeCommandTests(SimpleTestCase):
+    """``python manage.py serve`` starts uvicorn on the configured host and port."""
+
+    def serve(self, *args, environ=None):
+        """Run the command with uvicorn mocked and return the arguments uvicorn was started with."""
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, environ or {}, clear=True), mock.patch("uvicorn.run") as run:
+            call_command("serve", *args, stdout=out)
+        run.assert_called_once()
+        return run.call_args, out.getvalue()
+
+    def test_defaults(self):
+        """Without configuration the server listens on localhost:8000 without reloading."""
+        call, out = self.serve()
+        self.assertEqual(call.args, ("config.asgi:application",))
+        self.assertEqual(call.kwargs["host"], "127.0.0.1")
+        self.assertEqual(call.kwargs["port"], 8000)
+        self.assertFalse(call.kwargs["reload"])
+        self.assertEqual(call.kwargs["workers"], 1)
+        self.assertFalse(call.kwargs["server_header"])
+        self.assertIn("http://127.0.0.1:8000/", out)
+
+    def test_environment(self):
+        """UVICORN_HOST and UVICORN_PORT are read with django-environ (as loaded from .env by the settings)."""
+        call, _ = self.serve("--reload", environ={"UVICORN_HOST": "0.0.0.0", "UVICORN_PORT": "8123"})
+        self.assertEqual((call.kwargs["host"], call.kwargs["port"]), ("0.0.0.0", 8123))
+        self.assertTrue(call.kwargs["reload"])
+
+    def test_dotenv_file(self):
+        """A port in a .env file is used once the settings have read the file."""
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            dotenv = os.path.join(tmp_dir, ".env")
+            with open(dotenv, "w", encoding="utf-8") as file:
+                file.write("UVICORN_PORT=8456\n")
+            with mock.patch.dict(os.environ, {}, clear=True), mock.patch("uvicorn.run") as run:
+                env.read_env(dotenv)
+                call_command("serve", stdout=out)
+        self.assertEqual(run.call_args.kwargs["port"], 8456)
+
+    def test_command_line_wins(self):
+        """--host and --port override the environment."""
+        call, _ = self.serve("--host", "::1", "--port", "9000", environ={"UVICORN_PORT": "8123"})
+        self.assertEqual((call.kwargs["host"], call.kwargs["port"]), ("::1", 9000))

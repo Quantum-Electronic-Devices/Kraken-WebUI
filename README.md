@@ -221,15 +221,20 @@ pre-commit install  # Install pre-commit hooks
 ```
 
 Start MongoDB and Mosquitto, e.g. with `docker compose up mongodb mongo-seed mosquitto`, then run the server with
-uvicorn (the live data needs ASGI):
+`python manage.py serve`, which starts uvicorn (the live data needs ASGI). The variables can be exported or put in a
+`.env` file (see `.env.example`):
 
 ```bash
 export DJANGO_DEBUG=true DJANGO_DATABASE_PATH=data/webui.sqlite3
 export SENSORS_DATABASE_HOST="mongodb://localhost:27017/?directConnection=true" MQTT_HOST=localhost
 python manage.py migrate
 python manage.py createsuperuser
-uvicorn config.asgi:application --reload
+python manage.py serve --reload
 ```
+
+`serve` listens on `UVICORN_HOST`:`UVICORN_PORT` (default `127.0.0.1:8000`), also when they are set in `.env`;
+`--host` and `--port` override them. Started directly (`uvicorn config.asgi:application`), uvicorn binds its port
+before the web interface has read `.env`, so a port set in `.env` has no effect there.
 
 ### Tests and Linters
 
