@@ -88,6 +88,8 @@ h2 { margin: 0; font-size: 1rem; }
 }
 .site-header__brand { gap: 14px; }
 .site-header__logo { display: block; height: 2rem; width: auto; }
+/* Shown instead of the QED logo when it has not been downloaded (manage.py sync_git_assets) */
+.logo-text { font-weight: 800; letter-spacing: 1px; line-height: 2rem; color: var(--text); }
 .site-header__product { padding-left: 14px; border-left: 1px solid var(--accent-soft); line-height: 2rem; }
 .site-nav { display: flex; flex-wrap: wrap; gap: 4px; flex: 1 1 auto; }
 .site-nav__link { color: var(--muted); padding: 12px 14px; text-decoration: none; font-size: 0.95rem; }
@@ -216,6 +218,7 @@ input[type="checkbox"] { accent-color: var(--accent); width: 18px; height: 18px;
 .login { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 48px 16px; gap: 28px; }
 .login__brand { display: flex; flex-direction: column; align-items: center; gap: 14px; width: 100%; max-width: 400px; text-align: center; }
 .login__logo { display: block; height: 5rem; width: auto; }
+.login__logo.logo-text { font-size: 3rem; line-height: 5rem; }
 .login__title { font-size: 2.125rem; letter-spacing: 0.4px; }
 .login__card { width: 100%; max-width: 400px; padding: 28px; display: flex; flex-direction: column; gap: 18px; border-radius: 12px; }
 .login__input { min-height: 44px; }

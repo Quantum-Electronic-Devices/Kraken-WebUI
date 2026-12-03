@@ -220,6 +220,20 @@ python -m pip install --group dev -e .
 pre-commit install  # Install pre-commit hooks
 ```
 
+Download the QED logos. They are not part of the repository, but release assets of the private repository
+[Quantum-Electronic-Devices/Logos](https://github.com/Quantum-Electronic-Devices/Logos), in the version pinned in
+`.logos_version`. The Docker build downloads them, a local installation has to do it once, and again whenever
+`.logos_version` changes. This needs a GitHub token with read access to that repository: either set `GITHUB_TOKEN`
+(in the environment or in `.env`) or log in with the [GitHub CLI](https://cli.github.com/) (`gh auth login`), whose
+token is used when `GITHUB_TOKEN` is not set:
+
+```bash
+python manage.py sync_git_assets  # or: GITHUB_TOKEN=... python manage.py sync_git_assets
+```
+
+The logos are saved in `static/` (ignored by git). Without them, the pages show the text "QED" instead of the logo and
+`python manage.py check` (also run by `migrate`) warns about the missing files (`core.W001`).
+
 Start MongoDB and Mosquitto, e.g. with `docker compose up mongodb mongo-seed mosquitto`, then run the server with
 `python manage.py serve`, which starts uvicorn (the live data needs ASGI). The variables can be exported or put in a
 `.env` file (see `.env.example`):
@@ -271,8 +285,12 @@ The `Dockerfile` has the following targets:
 - `dev`: the development image with the `dev` dependency group, started with `python manage.py serve --reload`, so
   `UVICORN_PORT`/`UVICORN_HOST` also work from a `.env` file in the mounted source tree.
 
+The build downloads the QED logos and needs a token with read access to the Logos repository as the build secret
+`GITHUB_TOKEN` (Docker Compose passes `GITHUB_TOKEN` from the environment):
+
 ```bash
-docker build --target prod -t kraken-webui:prod .
+export GITHUB_TOKEN="$(gh auth token)"
+docker build --secret id=GITHUB_TOKEN,env=GITHUB_TOKEN --target prod -t kraken-webui:prod .
 docker run --rm -p 127.0.0.1:8000:8000 -e DJANGO_SECURE_COOKIES=false kraken-webui:prod
 ```
 

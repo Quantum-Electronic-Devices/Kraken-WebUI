@@ -320,6 +320,9 @@ def sync_source(source_name: str, *, dry_run: bool = False, root: str | Path | N
                 f" Ensure environment variable {DEFAULT_GITHUB_TOKEN_ENV!r} contains a token "
                 f"with read access to {source.repo}, or authenticate via `gh auth login`."
             )
+            if config.github_token is None:
+                # A private repository answers anonymous requests with 404, which looks like a wrong version.
+                hint = f" No GitHub token was found, but {source.repo} may be private.{hint}"
         raise RuntimeError(
             f"Failed to download {source.name!r} from {download_url} (HTTP {error.code}).{hint}"
         ) from error
@@ -339,6 +342,12 @@ def sync_sources(
     _, sources = _read_sources(root)
     names = source_names if source_names else sorted(sources)
     return [sync_source(name, dry_run=dry_run, root=root) for name in names]
+
+
+def missing_targets(root: str | Path | None = None) -> list[Path]:
+    """Return the target paths of the configured sources that have not been downloaded yet."""
+    _, sources = _read_sources(root)
+    return sorted(source.target_path for source in sources.values() if not source.target_path.is_file())
 
 
 def _build_argument_parser() -> argparse.ArgumentParser:

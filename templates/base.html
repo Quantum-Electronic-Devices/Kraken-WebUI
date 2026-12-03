@@ -1,12 +1,13 @@
-{% load static %}<!doctype html>
+{% load static optional_static %}<!doctype html>
 <html lang="en">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block title %}Kraken{% endblock %} · Kraken</title>
     {# QED logos from the Logos release pinned in .logos_version (sync-git-assets), as on the QED webpage #}
-    <link rel="icon" href="{% static 'logo_small_dark.svg' %}" type="image/svg+xml" media="(prefers-color-scheme: dark)">
-    <link rel="icon" href="{% static 'logo_small.svg' %}" type="image/svg+xml" media="(prefers-color-scheme: light)">
+    {% optional_static 'logo_small_dark.svg' as logo_dark %}{% optional_static 'logo_small.svg' as logo_light %}
+    {% if logo_dark %}<link rel="icon" href="{{ logo_dark }}" type="image/svg+xml" media="(prefers-color-scheme: dark)">{% endif %}
+    {% if logo_light %}<link rel="icon" href="{{ logo_light }}" type="image/svg+xml" media="(prefers-color-scheme: light)">{% endif %}
     <link rel="stylesheet" href="{% static 'css/kraken.css' %}">
     {% block head %}{% endblock %}
 </head>

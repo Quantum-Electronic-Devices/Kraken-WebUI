@@ -1,7 +1,8 @@
-{% load static %}<header class="site-header">
+{% load optional_static %}<header class="site-header">
     <a class="site-header__brand" href="{% url 'web:topology' %}">
-        {# QED logo, downloaded from the Logos release pinned in .logos_version (sync-git-assets) #}
-        <img class="site-header__logo" src="{% static 'logo_small_dark.svg' %}" alt="QED" width="77" height="32">
+        {# QED logo, downloaded from the Logos release pinned in .logos_version (sync-git-assets), else a text #}
+        {% optional_static 'logo_small_dark.svg' as logo %}
+        {% if logo %}<img class="site-header__logo" src="{{ logo }}" alt="QED" width="77" height="32">{% else %}<span class="site-header__logo logo-text">QED</span>{% endif %}
         <span class="site-header__product">Kraken</span>
     </a>
     <nav class="site-nav" aria-label="Main">
