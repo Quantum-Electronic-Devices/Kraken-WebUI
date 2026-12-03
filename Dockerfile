@@ -78,6 +78,9 @@ RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
 FROM base AS prod
 LABEL description="Kraken-WebUI: web interface for the LabKraken sensor daemon."
 
+# The port uvicorn listens on. Change it with -e UVICORN_PORT=...; EXPOSE only documents the default.
+ENV UVICORN_HOST=0.0.0.0 \
+    UVICORN_PORT=8000
 EXPOSE 8000
 
 # The SQLite database of the web interface (user accounts and sessions) lives on a volume.
@@ -118,8 +121,9 @@ ENTRYPOINT ["docker-entrypoint.sh"]
 # Exactly one worker: the live data hub (MQTT subscription and history buffer) lives in the process. The live data
 # streams (Server-Sent Events) never end by themselves, so a shutdown must not wait for them forever.
 # Behind a reverse proxy, set FORWARDED_ALLOW_IPS to the address of the proxy (read by uvicorn).
+# The address and port come from UVICORN_HOST and UVICORN_PORT (set above, read by uvicorn), so they can be changed
+# with environment variables. Command line flags would take precedence over them, so they are not passed here.
 CMD ["uvicorn", "config.asgi:application", \
-     "--host", "0.0.0.0", "--port", "8000", \
      "--workers", "1", \
      "--proxy-headers", \
      "--no-server-header", \
@@ -137,6 +141,9 @@ RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
 # Stage 6: Development stage
 # ============================================
 FROM base AS dev
+# The port uvicorn listens on. Change it with -e UVICORN_PORT=...; EXPOSE only documents the default.
+ENV UVICORN_HOST=0.0.0.0 \
+    UVICORN_PORT=8000
 EXPOSE 8000
 
 ENV DJANGO_DEBUG=true \
@@ -164,7 +171,7 @@ USER ${APP_USER}
 ENTRYPOINT ["docker-entrypoint.sh"]
 # uvicorn instead of runserver: the live data is served via ASGI. WhiteNoise serves the static files from the source
 # tree in debug mode.
-CMD ["uvicorn", "config.asgi:application", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+CMD ["uvicorn", "config.asgi:application", "--reload"]
 
 # ============================================
 # Default target: production
