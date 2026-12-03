@@ -67,7 +67,10 @@ export function mount(
   } = {},
 ) {
   const notice = h("div", { class: "alert connection-notice", role: "alert", hidden: true });
-  (el.closest(".site-header") ?? el).after(notice);
+  // The dock has no height: the notice floats over the page, right below the header, and sticks to the top of the
+  // window when scrolling (see .connection-notice-dock in kraken.css).
+  const dock = h("div", { class: "connection-notice-dock" }, notice);
+  (el.closest(".site-header") ?? el).after(dock);
   const watcher = { notice, connection: "ok", timer: null, leaving: false };
 
   const show = (connection) => {

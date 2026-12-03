@@ -247,7 +247,8 @@ describe("header status", () => {
   it("polls periodically and puts the hidden notice below the header", async () => {
     const { container, watcher, last, fire, dot } = setup(ok);
     await watcher.ready;
-    assert.equal(container.lastChild, watcher.notice);
+    assert.equal(container.lastChild.className, "connection-notice-dock");
+    assert.equal(container.lastChild.firstChild, watcher.notice);
     assert.equal(watcher.notice.hidden, true);
     assert.equal(last().ms, POLL_INTERVAL);
     await fire();
@@ -336,7 +337,7 @@ describe("header status", () => {
     const parent = h("div", {}, dot);
     const watcher = mount(dot, { fetchFn: ok, setTimeoutFn: () => 1, clearTimeoutFn: () => {}, doc: h("div"), win: h("div"), loc });
     await watcher.ready;
-    assert.equal(parent.lastChild, watcher.notice);
+    assert.equal(parent.lastChild.firstChild, watcher.notice);
   });
 
   it("mounts automatically only when the header is present", async () => {
