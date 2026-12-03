@@ -1,33 +1,72 @@
 """
-Helpers to read the configuration from environment variables.
+Reading the configuration from environment variables with django-environ.
 
 The variable names follow the Kraken sensor daemon, so that both containers can share one environment file. Secrets
 can either be passed directly or, following the Docker secrets convention, as a file whose path is given in the
 variable with the suffix ``_FILE``, e.g. ``SENSORS_DATABASE_PASSWORD_FILE=/run/secrets/db_password``.
+:class:`environ.FileAwareEnv` handles both; values are parsed with its casts (``env.bool``, ``env.int``,
+``env.float``, ``env.list`` and ``env(..., cast=...)``).
+
+Two settings differ from the django-environ defaults:
+
+* Files are not cached, so the settings page always reflects the current environment.
+* ``escape_proxy`` is on. A value starting with ``$`` refers to another variable (``MQTT_HOST=$BROKER``); write
+  ``\\$`` for a literal dollar sign at the start, e.g. a password ``\\$ecret``.
 """
 
-import os
-from pathlib import Path
-
-TRUE_VALUES = frozenset({"1", "true", "yes", "on"})
+import environ
+from environ.fileaware_mapping import FileAwareMapping
 
 
-def env_bool(name: str, default: bool) -> bool:
-    """Read a boolean environment variable with a fallback default."""
-    value = os.getenv(name)
-    if value is None:
-        return default
-    return value.strip().lower() in TRUE_VALUES
+def text(value: str) -> str:
+    """
+    Cast for string settings: drop the line break at the end of a secret file (``echo secret > file``).
+
+    Parameters
+    ----------
+    value: str
+        The raw value.
+
+    Returns
+    -------
+    str
+        The value without trailing line breaks.
+    """
+    return value.rstrip("\r\n")
 
 
-def env_list(name: str, default: str) -> list[str]:
-    """Read a comma separated list from an environment variable. Empty entries are dropped."""
-    return [item.strip() for item in os.getenv(name, default).split(",") if item.strip()]
+def optional_text(value: str) -> str | None:
+    """
+    Cast for optional string settings such as credentials: like :func:`text`, but an empty value means "not set".
+
+    Parameters
+    ----------
+    value: str
+        The raw value.
+
+    Returns
+    -------
+    str or None
+        The value without trailing line breaks, or None if nothing is left.
+    """
+    return text(value) or None
 
 
-def env_is_set(name: str) -> bool:
+class Env(environ.FileAwareEnv):
+    """A :class:`environ.FileAwareEnv` that does not cache the contents of ``_FILE`` secrets."""
+
+    ENVIRON = FileAwareMapping(cache=False)
+
+
+env = Env()
+env.escape_proxy = True
+
+
+def is_set(name: str) -> bool:
     """
     Check whether a setting is given explicitly in the environment, either directly or as a ``{name}_FILE`` secret.
+
+    The secret file is not read: a setting with a broken file path still counts as set (and fails loudly when used).
 
     Parameters
     ----------
@@ -39,26 +78,5 @@ def env_is_set(name: str) -> bool:
     bool
         True if ``name`` or ``{name}_FILE`` is set to a non-empty value. An empty variable counts as not set.
     """
-    return bool(os.getenv(f"{name}_FILE") or os.getenv(name))
-
-
-def load_secret(name: str, default: str | None = None) -> str | None:
-    """
-    Load a sensitive value either from the file named by ``{name}_FILE`` or from the variable ``name`` itself.
-
-    Parameters
-    ----------
-    name: str
-        The name of the environment variable.
-    default: str or None
-        The value returned if neither variable is set.
-
-    Returns
-    -------
-    str or None
-        The secret. A trailing newline of a secret file is removed.
-    """
-    secret_file = os.getenv(f"{name}_FILE")
-    if secret_file:
-        return Path(secret_file).read_text(encoding="utf-8").rstrip("\n")
-    return os.getenv(name, default)
+    raw = Env.ENVIRON.env
+    return bool(raw.get(f"{name}_FILE") or raw.get(name))

@@ -6,17 +6,22 @@ from pathlib import Path
 from django.core.management.utils import get_random_secret_key
 from django.utils.csp import CSP
 
-from config.env import env_bool, env_list, load_secret
+from config.env import env, optional_text, text
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-DEBUG = env_bool("DJANGO_DEBUG", False)
+# An optional .env file next to manage.py, e.g. for local development. Variables that are already set in the
+# environment take precedence over the file. Values from the file count as environment variables, so they lock the
+# corresponding fields on the admin settings page.
+env.read_env(BASE_DIR / ".env")
+
+DEBUG = env.bool("DJANGO_DEBUG", default=False)
 
 # Sessions are signed with this key. Without a fixed key every restart logs out all users.
-SECRET_KEY = load_secret("DJANGO_SECRET_KEY") or get_random_secret_key()
+SECRET_KEY = env("DJANGO_SECRET_KEY", cast=text, default=None) or get_random_secret_key()
 
-ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1")
-CSRF_TRUSTED_ORIGINS = env_list("DJANGO_CSRF_TRUSTED_ORIGINS", "")
+ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS", cast=str.strip, default=["localhost", "127.0.0.1"])
+CSRF_TRUSTED_ORIGINS = env.list("DJANGO_CSRF_TRUSTED_ORIGINS", cast=str.strip, default=[])
 
 INSTALLED_APPS = [
     "django.contrib.auth",
@@ -71,7 +76,7 @@ ASGI_APPLICATION = "config.asgi.application"
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
-        "NAME": Path(load_secret("DJANGO_DATABASE_PATH") or BASE_DIR / "data" / "webui.sqlite3"),
+        "NAME": Path(env("DJANGO_DATABASE_PATH", cast=text, default=str(BASE_DIR / "data" / "webui.sqlite3"))),
     },
 }
 
@@ -90,34 +95,34 @@ LOGOUT_REDIRECT_URL = "login"
 # setting that is not given explicitly in the environment on the admin settings page. The code reads the effective
 # values through service.effective, never these dicts directly.
 KRAKEN_CONFIG_DATABASE = {
-    "host": load_secret("SENSORS_DATABASE_HOST", "mongodb://localhost:27017"),
-    "username": load_secret("SENSORS_DATABASE_USERNAME"),
-    "password": load_secret("SENSORS_DATABASE_PASSWORD"),
-    "database": load_secret("SENSORS_DATABASE_NAME", "sensor_config"),
+    "host": env("SENSORS_DATABASE_HOST", cast=text, default="mongodb://localhost:27017"),
+    "username": env("SENSORS_DATABASE_USERNAME", cast=optional_text, default=None),
+    "password": env("SENSORS_DATABASE_PASSWORD", cast=optional_text, default=None),
+    "database": env("SENSORS_DATABASE_NAME", cast=text, default="sensor_config"),
     # Server selection timeout in seconds
-    "timeout": float(load_secret("SENSORS_DATABASE_TIMEOUT", "2.0") or 2.0),
+    "timeout": env.float("SENSORS_DATABASE_TIMEOUT", default=2.0),
 }
 
 # The MQTT broker the Kraken sensor daemon publishes to. Same variable names as the daemon.
 KRAKEN_MQTT = {
-    "hosts": load_secret("MQTT_HOST", "localhost"),
-    "username": load_secret("MQTT_CLIENT_USER"),
-    "password": load_secret("MQTT_CLIENT_PASSWORD"),
+    "hosts": env("MQTT_HOST", cast=text, default="localhost"),
+    "username": env("MQTT_CLIENT_USER", cast=optional_text, default=None),
+    "password": env("MQTT_CLIENT_PASSWORD", cast=optional_text, default=None),
     # The daemon publishes to the topic configured per sensor, so by default everything is subscribed.
-    "topics": env_list("MQTT_SUBSCRIBE_TOPICS", "#"),
+    "topics": env.list("MQTT_SUBSCRIBE_TOPICS", cast=str.strip, default=["#"]),
     # Number of data points kept per channel, so that a freshly opened plot is not empty.
-    "history_size": int(load_secret("REALTIME_HISTORY_SIZE", "1000") or 1000),
+    "history_size": env.int("REALTIME_HISTORY_SIZE", default=1000),
 }
 
 # The web interface itself. Both can be overridden on the admin settings page, unless given in the environment.
 # Lifetime of a login with "keep me signed in". Without it, the session ends when the browser is closed.
-SESSION_DAYS = int(load_secret("DJANGO_SESSION_DAYS", "14") or 14)
-LOG_LEVEL = (load_secret("LOG_LEVEL", "INFO") or "INFO").strip().upper()
+SESSION_DAYS = env.int("DJANGO_SESSION_DAYS", default=14)
+LOG_LEVEL = env.str("LOG_LEVEL", default="INFO").strip().upper()
 KRAKEN_WEB = {"session_days": SESSION_DAYS, "log_level": LOG_LEVEL}
 SESSION_COOKIE_AGE = SESSION_DAYS * 24 * 60 * 60
 
 LANGUAGE_CODE = "en"
-TIME_ZONE = load_secret("TZ", "UTC") or "UTC"
+TIME_ZONE = env.str("TZ", default="UTC")
 USE_I18N = True
 USE_TZ = True
 
@@ -152,7 +157,7 @@ LOGGING = {
 # Security
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "same-origin"
-SESSION_COOKIE_SECURE = env_bool("DJANGO_SECURE_COOKIES", not DEBUG)
+SESSION_COOKIE_SECURE = env.bool("DJANGO_SECURE_COOKIES", default=not DEBUG)
 CSRF_COOKIE_SECURE = SESSION_COOKIE_SECURE
 SESSION_COOKIE_HTTPONLY = True
 X_FRAME_OPTIONS = "DENY"

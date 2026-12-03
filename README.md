@@ -110,6 +110,16 @@ All secrets (marked with *) can also be passed as a file, following the Docker s
 the name and pass the path of the file, e.g. `SENSORS_DATABASE_PASSWORD_FILE=/run/secrets/db_password`. The names
 of the daemon settings are the same as for the daemon, so both can share an environment file.
 
+The variables are read with [django-environ](https://django-environ.readthedocs.io/). A value starting with `$` refers
+to another variable, e.g. `MQTT_HOST=$BROKER`. To start a value with a literal dollar sign, e.g. a password, escape it
+as `\$`. A line break at the end of a secret file is ignored.
+
+Outside of Docker, e.g. for development, the variables can also be put in a `.env` file next to `manage.py`
+(`NAME=value`, one per line, `#` for comments). `.env.example` lists all of them with their defaults; copy it with
+`cp .env.example .env` and uncomment what you need. Variables already set in the environment take precedence over the
+file, and settings from the file are locked on the admin settings page like any other environment variable. The file
+is ignored by git and not copied into the Docker image; with Docker Compose use `env_file: .env` instead.
+
 | Variable                      | Default                     | Description                                                                                                                        |
 |-------------------------------|-----------------------------|------------------------------------------------------------------------------------------------------------------------------------|
 | `DJANGO_SECRET_KEY`*          | random key at each start    | Signs the sessions. Without a fixed key every restart logs out all users. See [Generating `DJANGO_SECRET_KEY`](#generating-django_secret_key) |

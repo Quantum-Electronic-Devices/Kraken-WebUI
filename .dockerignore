@@ -37,6 +37,7 @@ staticfiles/
 # Ignore secrets
 secrets/
 .env
+.env.example
 
 # JavaScript test tooling (CI only)
 node_modules/
