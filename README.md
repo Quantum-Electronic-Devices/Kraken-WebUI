@@ -115,7 +115,8 @@ to another variable, e.g. `MQTT_HOST=$BROKER`. To start a value with a literal d
 as `\$`. A line break at the end of a secret file is ignored.
 
 Outside of Docker, e.g. for development, the variables can also be put in a `.env` file next to `manage.py`
-(`NAME=value`, one per line, `#` for comments). Variables already set in the environment take precedence over the
+(`NAME=value`, one per line, `#` for comments). `.env.example` lists all of them with their defaults; copy it with
+`cp .env.example .env` and uncomment what you need. Variables already set in the environment take precedence over the
 file, and settings from the file are locked on the admin settings page like any other environment variable. The file
 is ignored by git and not copied into the Docker image; with Docker Compose use `env_file: .env` instead.
 

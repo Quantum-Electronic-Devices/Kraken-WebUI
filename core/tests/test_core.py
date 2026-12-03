@@ -3,6 +3,7 @@
 import importlib
 import json
 import os
+import re
 import tempfile
 from unittest import mock
 
@@ -89,6 +90,20 @@ class EnvTests(SimpleTestCase):
             with mock.patch.dict(os.environ, {}, clear=True):
                 env.read_env(os.path.join(tmp_dir, "missing.env"))
                 self.assertFalse(is_set("MQTT_HOST"))
+
+    def test_sample_dotenv(self):
+        """.env.example sets nothing as shipped and only lists variables the web interface reads."""
+        sample = settings.BASE_DIR / ".env.example"
+        with mock.patch.dict(os.environ, {}, clear=True):
+            env.read_env(sample)
+            self.assertEqual(dict(os.environ), {})
+        with open(sample, encoding="utf-8") as file:
+            names = re.findall(r"^#([A-Z][A-Z0-9_]+)=", file.read(), flags=re.MULTILINE)
+        with open(settings.BASE_DIR / "config" / "settings.py", encoding="utf-8") as file:
+            source = file.read()
+        self.assertGreater(len(names), 15)
+        for name in names:
+            self.assertIn(f'"{name}"', source, name)
 
     def test_settings_read_dotenv_next_to_manage_py(self):
         """The settings load the .env file from the project root."""
