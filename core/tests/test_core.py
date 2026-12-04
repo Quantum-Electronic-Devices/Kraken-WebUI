@@ -19,6 +19,7 @@ from core.api import (
     admin_required,
     api_login_required,
     async_admin_required,
+    csrf_failure,
     error_response,
     parse_json_body,
     staff_required_for_writes,
@@ -204,6 +205,22 @@ class ApiHelperTests(TestCase):
         self.assertEqual(response.status_code, 403)
         user.is_staff = True
         self.assertIsNone(staff_required_for_writes(request))
+
+    def test_csrf_failure(self):
+        """API requests get a JSON error with the reason, pages Django's HTML page."""
+        response = csrf_failure(self.factory.post("/api/service/settings/test/"), "CSRF token incorrect.")
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(
+            json.loads(response.content),
+            {
+                "error": (
+                    "The request was rejected by the CSRF protection (CSRF token incorrect.) "
+                    "Reload the page and try again."
+                )
+            },
+        )
+        response = csrf_failure(self.factory.post("/accounts/logout/"), "CSRF token incorrect.")
+        self.assertEqual((response.status_code, response["Content-Type"]), (403, "text/html; charset=utf-8"))
 
     def test_parse_json_body(self):
         """Only JSON objects are accepted."""

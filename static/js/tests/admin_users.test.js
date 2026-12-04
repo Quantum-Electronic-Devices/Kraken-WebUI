@@ -56,7 +56,7 @@ function fakeLocation() {
   return location;
 }
 
-const deps = (fetchFn, extra = {}) => ({ fetchFn, location: fakeLocation(), confirm: () => true, document: { cookie: "csrftoken=t" }, window: { addEventListener: () => {} }, ...extra });
+const deps = (fetchFn, extra = {}) => ({ fetchFn, location: fakeLocation(), confirm: () => true, document: { cookie: "kraken_csrftoken=t" }, window: { addEventListener: () => {} }, ...extra });
 const row = (root, id) => root.querySelector(`tr[data-user-id="${id}"]`);
 const detail = (root, id) => root.querySelector(`tr[data-detail-of="${id}"]`);
 const select = (root, id) => row(root, id).querySelector("select");
