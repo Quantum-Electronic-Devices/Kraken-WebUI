@@ -97,6 +97,7 @@ describe("config list: live updates", () => {
     source.emit("status", { live: true });
     assert.equal(live.textContent, "Live");
     assert.equal(live.className, "config-live status-dot status-dot--ok");
+    assert.equal(live.title, "Changes are written to MongoDB. The running Kraken nodes pick them up immediately.");
     source.emit("status", { live: false, reason: "MongoDB is not a replica set" });
     assert.equal(live.textContent, "Live updates unavailable");
     assert.equal(live.title, "MongoDB is not a replica set");

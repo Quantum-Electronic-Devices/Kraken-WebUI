@@ -167,6 +167,9 @@ export const LIVE_REFRESH = 30000;
 /** The delay before the topology graph (sensors column) is reloaded after changes (ms). */
 export const GRAPH_DELAY = 500;
 
+/** The hint on the live indicator while it is green. */
+export const LIVE_HINT = "Changes are written to MongoDB. The running Kraken nodes pick them up immediately.";
+
 /** The text of the live indicator under the title. `last` is {user, at} of the last change or null. */
 export function liveText(status, last, nowMs) {
   if (!status.live) {
@@ -184,6 +187,7 @@ export function liveText(status, last, nowMs) {
  * the table, the references and the tab counts, changed rows flash, and a reset reloads everything.
  * Resolves to the collection, or null if loading failed.
  */
+
 export async function mount(
   root,
   {
@@ -239,7 +243,7 @@ export async function mount(
     liveEl.hidden = false;
     liveEl.textContent = liveText(page.status, page.last, now());
     liveEl.classList.toggle("status-dot--ok", Boolean(page.status.live));
-    liveEl.title = page.status.live ? "" : (page.status.reason ?? "");
+    liveEl.title = page.status.live ? LIVE_HINT : (page.status.reason ?? "");
   };
 
   try {
