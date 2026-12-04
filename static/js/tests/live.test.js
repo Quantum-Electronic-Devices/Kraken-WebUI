@@ -395,6 +395,39 @@ describe("live page data flow", () => {
     assert.equal(page.unitOf("lab9/none"), null);
   });
 
+  it("plots at most 20 channels", async () => {
+    // E.g. an old bookmark of all the channels of a Kraken node
+    const many = ["lab1/temperature", ...Array.from({ length: 24 }, (_, i) => `rack/ch${String(i).padStart(2, "0")}`)];
+    const { page, root, fetchFn } = await setup({ preset: many });
+    const [, limit] = root.querySelectorAll(".alert");
+    assert.deepEqual(page.selected, many.slice(0, 20));
+    assert.equal(limit.hidden, false);
+    assert.equal(limit.textContent, "Plotting the first 20 of 25 channels. At most 20 channels can be plotted at once.");
+    const history = fetchFn.calls.filter((call) => call.url.startsWith("/api/live/history/"));
+    assert.ok(history.every((call) => new URL(call.url, "http://localhost").searchParams.getAll("topic").length <= 20));
+
+    // A 21st channel is refused
+    const pressure = rowOf(root, "lab2/pressure").querySelector("input");
+    pressure.checked = true;
+    pressure.dispatchEvent(new Event("change"));
+    await settle();
+    assert.equal(pressure.checked, false);
+    assert.equal(page.selected.length, 20);
+    assert.equal(limit.textContent, "At most 20 channels can be plotted at once. Deselect a channel first.");
+
+    // Deselecting one makes room and hides the notice
+    const first = rowOf(root, "lab1/temperature").querySelector("input");
+    first.checked = false;
+    first.dispatchEvent(new Event("change"));
+    await settle();
+    assert.equal(limit.hidden, true);
+    pressure.checked = true;
+    pressure.dispatchEvent(new Event("change"));
+    await settle();
+    assert.equal(page.selected.at(-1), "lab2/pressure");
+    assert.equal(page.selected.length, 20);
+  });
+
   it("shows overflow notices and reloads the history", async () => {
     const { root, fetchFn } = await setup();
     const alert = root.querySelector(".alert--warning");
@@ -454,7 +487,8 @@ describe("live page data flow", () => {
   it("shows load errors and works without the configuration database", async () => {
     const down = () => jsonResponse({ error: "MongoDB is not reachable.", details: "localhost:27017: [Errno 111] Connection refused" }, 503);
     const { root, page } = await setup({ routes: { "/api/topology/graph/": down, "/api/live/history/": down } });
-    const [overflow, config, error] = root.querySelectorAll(".alert");
+    const [overflow, limit, config, error] = root.querySelectorAll(".alert");
+    assert.equal(limit.hidden, true);
     assert.equal(overflow.hidden, true);
     assert.equal(config.hidden, false);
     assert.equal(config.textContent, "Channels are not grouped by sensor, the configuration could not be loaded: MongoDB is not reachable.");
@@ -468,7 +502,7 @@ describe("live page data flow", () => {
   it("shows the details of a rejected request", async () => {
     const invalid = () => jsonResponse({ error: "Invalid query parameter.", details: "'lab/V+' is not a valid topic filter. '+' must occupy an entire level." }, 400);
     const { root } = await setup({ routes: { "/api/live/history/": invalid } });
-    const error = root.querySelectorAll(".alert")[2];
+    const error = root.querySelectorAll(".alert")[3];
     assert.equal(error.hidden, false);
     assert.equal(error.textContent, "Could not load the history: Invalid query parameter. 'lab/V+' is not a valid topic filter. '+' must occupy an entire level.");
   });

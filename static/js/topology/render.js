@@ -2,6 +2,7 @@
 
 import { h, icon, s, stateBadge, warningIcon } from "../lib/dom.js";
 import { formatValue } from "../lib/format.js";
+import { MAX_PLOTTED } from "../live/channels.js";
 import { COLUMNS, edgePath, sparklinePoints } from "./layout.js";
 import { knownNode, nodeDisplay, onlineText } from "../config/nodes.js";
 import { ANY_NODE_ID, RUNTIME_DRIVERS, formatUid } from "./model.js";
@@ -320,6 +321,18 @@ export function panelAlerts(node) {
 }
 
 /**
+ * The "Plot live data" button. It is disabled if there are more channels than the live page plots at once. It is only
+ * marked as disabled, because browsers do not show the tooltip, that explains why, on a disabled button.
+ */
+function plotButton(count, href) {
+  if (count > MAX_PLOTTED) {
+    const why = `${count} channels: too many to plot at once (at most ${MAX_PLOTTED}). Select a host or sensor with fewer channels.`;
+    return h("button", { class: "button button--primary", type: "button", "aria-disabled": "true", title: why }, "Plot live data");
+  }
+  return h("a", { class: "button button--primary", href }, "Plot live data");
+}
+
+/**
  * The detail panel content of a node.
  *
  * `channels` are the channel nodes to list with a sparkline slot each, `topics` the topics of the "Plot live data"
@@ -351,7 +364,7 @@ export function renderPanel(node, { parents, channels, topics, editRef, live, ur
     : null;
   const query = new URLSearchParams(topics.map((topic) => ["topic", topic])).toString();
   const actions = [
-    topics.length ? h("a", { class: "button button--primary", href: `${urls.liveUrl}?${query}` }, "Plot live data") : null,
+    topics.length ? plotButton(topics.length, `${urls.liveUrl}?${query}`) : null,
     editRef ? h("a", { class: "button", href: `${urls.configUrl}${editRef.collection}/${editRef.id}/` }, "Edit config") : null,
   ];
   return [
