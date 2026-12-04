@@ -121,12 +121,18 @@ describe("topology model", () => {
     const assigned = graph();
     assigned.edges = assigned.edges.filter((edge) => edge.source !== "kraken:any");
     assert.equal(filterGraph(prepareGraph(assigned)).nodes.some((node) => node.id === "kraken:any"), false);
-    // Its only host is disabled: it is dropped even if the disabled host is shown
+    // Its hosts are all disabled: it is dropped even if the disabled hosts are shown, with its hosts, their sensors and
+    // channels
     const disabled = graph();
     disabled.nodes.find((node) => node.id === "host:h-null").enabled = false;
     const prepared = prepareGraph(disabled);
-    assert.equal(filterGraph(prepared).nodes.some((node) => node.id === "kraken:any"), false);
-    assert.ok(filterGraph(prepared).nodes.some((node) => node.id === "host:h-null"));
+    const ids = filterGraph(prepared, { inactive: false }).nodes.map((node) => node.id);
+    for (const id of ["kraken:any", "host:h-null", "host:h-off", "sensor:generic:s-old", "channel:lab/old"]) {
+      assert.equal(ids.includes(id), false, id);
+    }
+    assert.ok(ids.includes(KRAKEN) && ids.includes(DMM));
+    // Showing the inactive nodes shows it with its disabled hosts
+    assert.equal(filterGraph(prepared).nodes.length, prepared.nodes.length);
     const enabledOnly = filterGraph(prepared, { disabled: false });
     assert.equal(enabledOnly.nodes.some((node) => node.id === "kraken:any"), false);
     assert.equal(enabledOnly.edges.some((edge) => edge.source === "kraken:any"), false);
@@ -168,13 +174,20 @@ describe("topology model", () => {
     const hidden = prepareGraph(disabled, [], [MQTT]);
     const ids = (options) => filterGraph(hidden, options).nodes.filter((node) => node.kind === "kraken").map((node) => node.id);
     assert.deepEqual(ids({ disabled: false }), [KRAKEN, `kraken:${MQTT}`]);
-    assert.deepEqual(ids({ disabled: true }), [KRAKEN, `kraken:${MQTT}`]);
+    assert.deepEqual(ids({ disabled: true }), ["kraken:any", KRAKEN, `kraken:${MQTT}`]);
     assert.deepEqual(ids({ disabled: false, inactive: false }), []);
     assert.deepEqual(ids({ disabled: true, inactive: false }), []);
-    // The disabled hosts stay, without their Kraken node
+    // Everything below them goes as well, unless it has another shown parent: lab/dmm is also published by the orphan
     const shown = filterGraph(hidden, { inactive: false });
-    assert.ok(shown.nodes.some((node) => node.kind === "host"));
-    assert.equal(shown.edges.some((edge) => edge.kind === "serves"), false);
+    const kept = shown.nodes.map((node) => node.id);
+    for (const id of [KRAKEN, "kraken:any", "host:h-gpib", DMM, "sensor:generic:s-old", "channel:lab/old"]) {
+      assert.equal(kept.includes(id), false, id);
+    }
+    // lab/dmm stays with the orphan; the Tinkerforge sensors are matched at runtime and seen by no host
+    for (const id of ["channel:lab/dmm", "sensor:generic:s-orphan", TF, "channel:lab/temp"]) {
+      assert.ok(kept.includes(id), id);
+    }
+    assert.equal(shown.edges.some((edge) => edge.source === DMM), false);
     assert.ok(buildForest(shown).length);
   });
 
