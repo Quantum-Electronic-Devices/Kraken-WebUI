@@ -29,6 +29,7 @@ from django.http.response import HttpResponseBase
 from django.views.decorators.http import require_GET
 
 from core.api import async_api_login_required, error_response
+from core.shutdown import install_shutdown_handlers
 from realtime.hub import Subscription, get_hub, json_safe, validate_topic_filter
 from realtime.mqtt import ensure_listener_started, get_listener_status, get_presence
 
@@ -154,6 +155,8 @@ async def stream(request: HttpRequest) -> HttpResponseBase:
         topic_filters = get_topic_filters(request)
     except ValueError as exc:
         return error_response("Invalid topic filter.", status=400, details=str(exc))
+    # The stream ends at once, when the server shuts down. See core.shutdown.
+    install_shutdown_handlers()
     ensure_listener_started()
     response = StreamingHttpResponse(event_stream(topic_filters), content_type="text/event-stream")
     response["Cache-Control"] = "no-cache"

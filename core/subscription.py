@@ -9,11 +9,15 @@ that runs the ASGI application.
 from __future__ import annotations
 
 import asyncio
+import weakref
 from collections import deque
 from types import TracebackType
 from typing import Any, Generic, Protocol, Self, TypeVar
 
 T = TypeVar("T")
+
+# The open subscriptions of all hubs, so that they can be closed at once when the server shuts down
+_open_subscriptions: weakref.WeakSet[BufferedSubscription[Any]] = weakref.WeakSet()
 
 
 class Hub(Protocol):
@@ -43,6 +47,7 @@ class BufferedSubscription(Generic[T]):
         self._buffer: deque[T] = deque(maxlen=maxlen)
         self._event = asyncio.Event()
         self.closed = False
+        _open_subscriptions.add(self)
 
     def _append(self, item: T) -> None:
         """Add an item to the buffer and wake up the waiting consumers."""
@@ -95,6 +100,7 @@ class BufferedSubscription(Generic[T]):
         """Unregister from the hub and wake up all waiting consumers. Closing twice is a no-op."""
         if not self.closed:
             self.closed = True
+            _open_subscriptions.discard(self)
             self._hub.unsubscribe(self)
             self._event.set()
 
@@ -107,6 +113,15 @@ class BufferedSubscription(Generic[T]):
     ) -> None:
         """Close the subscription."""
         self.close()
+
+
+def close_all_subscriptions() -> None:
+    """
+    Close the open subscriptions of all hubs. The Server-Sent Events streams end with their subscription, so the server
+    does not have to wait for them when it shuts down.
+    """
+    for subscription in list(_open_subscriptions):
+        subscription.close()
 
 
 async def cancel_task(task: asyncio.Task[Any] | None) -> None:

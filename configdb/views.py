@@ -43,6 +43,7 @@ from core.api import (
     parse_json_body,
     staff_required_for_writes,
 )
+from core.shutdown import install_shutdown_handlers
 from service import mongo_uri
 
 from .changes import STATUS, StreamEvent, get_change_hub, status_event
@@ -256,6 +257,8 @@ async def stream(request: HttpRequest) -> HttpResponseBase:  # pylint: disable=u
     HttpResponseBase
         The ``text/event-stream`` response.
     """
+    # The stream ends at once, when the server shuts down. See core.shutdown.
+    install_shutdown_handlers()
     ensure_watcher_started()
     response = StreamingHttpResponse(event_stream(), content_type="text/event-stream")
     response["Cache-Control"] = "no-cache"
