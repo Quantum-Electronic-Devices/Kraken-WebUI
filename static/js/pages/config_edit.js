@@ -13,6 +13,7 @@
  */
 
 import { ApiError, getJSON, loginRedirect, sendJSON } from "../lib/api.js";
+import { copyText } from "../lib/clipboard.js";
 import { clear, h, icon } from "../lib/dom.js";
 import { formatDateTime } from "../lib/format.js";
 import { findCollection, hasHint, readOnlyFields, referencedSlugs } from "../config/descriptors.js";
@@ -137,6 +138,9 @@ export async function mount(
     document: doc = globalThis.document,
     EventSourceClass = globalThis.EventSource,
     now = () => Date.now(),
+    clipboard = globalThis.navigator?.clipboard,
+    setTimeoutFn = globalThis.setTimeout,
+    clearTimeoutFn = globalThis.clearTimeout,
   } = {},
 ) {
   const { slug, docId, listUrl } = root.dataset;
@@ -459,6 +463,19 @@ export async function mount(
   };
   const rawToggle = h("button", { type: "button", class: "button button--small config-json__toggle", aria: { pressed: "false" }, on: { click: toggleRaw } }, "Edit raw");
 
+  /** Copy the JSON as shown: the raw text while editing it, else the preview. Returns true on success. */
+  let copyReset = null;
+  const copy = async () => {
+    const copied = await copyText(state.raw ? rawInput.value : preview.textContent, { clipboard, doc });
+    copyButton.textContent = copied ? "Copied" : "Copy failed";
+    clearTimeoutFn(copyReset);
+    copyReset = setTimeoutFn(() => {
+      copyButton.textContent = "Copy";
+    }, 1500);
+    return copied;
+  };
+  const copyButton = h("button", { type: "button", class: "button button--small config-json__copy", aria: { live: "polite" }, on: { click: copy } }, "Copy");
+
   const handleSaveError = (error) => {
     if (failed(error)) {
       return;
@@ -574,7 +591,7 @@ export async function mount(
   const jsonPanel = h(
     "section",
     { class: "config-json", aria: { label: "JSON" } },
-    h("div", { class: "config-json__head" }, h("h2", {}, "JSON"), canEdit ? rawToggle : null),
+    h("div", { class: "config-json__head" }, h("h2", {}, "JSON"), h("div", { class: "config-json__tools" }, copyButton, canEdit ? rawToggle : null)),
     preview,
     rawInput,
     rawError,
@@ -597,7 +614,7 @@ export async function mount(
   if (state.doc) {
     live.stream = openConfigStream(root.dataset.streamUrl, { EventSourceClass, onStatus, onChange, onReset: reload });
   }
-  Object.assign(state, { save, remove, setRaw, summary, alert, preview, rawInput, rawError, rawToggle, heading, status, saveButton, live, banner, deletedAlert, liveNote, discard, reload, onChange });
+  Object.assign(state, { save, remove, setRaw, copy, summary, alert, preview, rawInput, rawError, rawToggle, copyButton, heading, status, saveButton, live, banner, deletedAlert, liveNote, discard, reload, onChange });
   return state;
 }
 
