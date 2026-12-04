@@ -24,6 +24,7 @@ are atomic. Without the header the response is ``428``. If the document was chan
 
 Errors: ``404`` unknown collection or document, ``422`` validation failed (``details`` holds the pydantic errors),
 ``409`` duplicate unique key, ``428`` missing ``If-Match``, ``412`` revision mismatch, ``503`` database unavailable,
+``502`` database refused the request (e.g. the user may not write; the message says why),
 ``405`` method not allowed.
 """
 
@@ -48,6 +49,7 @@ from service import mongo_uri
 
 from .changes import STATUS, StreamEvent, get_change_hub, status_event
 from .repository import (
+    DatabaseRefused,
     DatabaseUnavailable,
     DuplicateKey,
     RepositoryError,
@@ -84,6 +86,8 @@ def _repository_error_response(exc: RepositoryError) -> JsonResponse:
         return error_response(str(exc), status=409, details={"fields": list(exc.fields)})
     if isinstance(exc, RevisionMismatch):
         return error_response(str(exc), status=412, details={"document": exc.document, "changed_by": exc.changed_by})
+    if isinstance(exc, DatabaseRefused):
+        return error_response(mongo_uri.redact(str(exc)), status=502)
     if isinstance(exc, DatabaseUnavailable):
         # pymongo may echo parts of the URI: never return a password to the browser.
         details = mongo_uri.redact(str(exc))

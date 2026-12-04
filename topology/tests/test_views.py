@@ -6,7 +6,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from configdb.repository import DatabaseUnavailable
+from configdb.repository import DatabaseRefused, DatabaseUnavailable
 from service.tests.helpers import DEFAULT_CONFIG_DATABASE, isolate_settings
 
 HOST_ID = "aaaaaaaa-0000-0000-0000-000000000001"
@@ -92,6 +92,14 @@ class GraphViewTests(TestCase):
         self.get_repository.side_effect = DatabaseUnavailable("mongodb://u:s%40cret@db: s@cret")
         response = self.client.get(self.url)
         self.assertEqual(response.json()["details"], "mongodb://u:********@db: s@cret")
+
+    def test_database_refused(self):
+        """A request the database refuses is reported as 502 with the reason."""
+        self.client.force_login(self.user)
+        self.repository.list = mock.Mock(side_effect=DatabaseRefused("The configuration database refused the request."))
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 502)
+        self.assertEqual(response.json(), {"error": "The configuration database refused the request."})
 
     def test_database_unavailable_while_listing(self):
         """An outage during a query is reported as 503 as well."""

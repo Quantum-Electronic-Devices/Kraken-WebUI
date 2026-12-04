@@ -31,6 +31,40 @@ def _failure(message: str) -> dict[str, Any]:
     return {"ok": False, "message": message, "latency_ms": None}
 
 
+# The actions the web interface needs on the configuration database
+REQUIRED_ACTIONS = ("find", "insert", "update", "remove")
+
+
+def missing_actions(status: dict[str, Any], database: str) -> list[str]:
+    """
+    Return the actions of REQUIRED_ACTIONS the user may not do on every collection of the database.
+
+    Parameters
+    ----------
+    status: dict
+        The result of the command ``{"connectionStatus": 1, "showPrivileges": True}``.
+    database: str
+        The name of the configuration database.
+
+    Returns
+    -------
+    list[str]
+        The missing actions. Empty if no user is authenticated (the server does not check access then, or the read
+        test fails before).
+    """
+    info = status.get("authInfo", {})
+    if not info.get("authenticatedUsers"):
+        return []
+    actions: set[str] = set()
+    for privilege in info.get("authenticatedUserPrivileges", []):
+        resource = privilege.get("resource", {})
+        if resource.get("anyResource") or (resource.get("db") in (database, "") and resource.get("collection") == ""):
+            actions.update(privilege.get("actions", []))
+    if "anyAction" in actions:
+        return []
+    return [action for action in REQUIRED_ACTIONS if action not in actions]
+
+
 def check_config_database(config: dict[str, Any], client_factory: Callable[..., Any] | None = None) -> dict[str, Any]:
     """
     Try to connect to the sensor configuration database. This blocks for at most the timeout of the configuration.
@@ -60,17 +94,31 @@ def check_config_database(config: dict[str, Any], client_factory: Callable[..., 
         client = factory(config["host"], **options)
         try:
             info = client.server_info()
+            database = client[config["database"]]
+            # Reading fails if the server requires a login; the privileges tell whether the user may write.
+            database.list_collection_names()
+            missing = missing_actions(
+                database.command({"connectionStatus": 1, "showPrivileges": True}), config["database"]
+            )
         finally:
             client.close()
+    except pymongo.errors.OperationFailure as exc:
+        reason = (exc.details or {}).get("errmsg") or str(exc)
+        message = f"Connected, but the configuration database refused the request: {reason}"
+        return _failure(mongo_uri.redact(message))
     except Exception as exc:  # pylint: disable=broad-exception-caught
         # pymongo may echo parts of the URI: never return a password to the browser.
         message = f"Cannot connect to the configuration database: {type(exc).__name__}: {exc}"
         return _failure(mongo_uri.redact(message))
-    return {
-        "ok": True,
-        "message": f"Connected to MongoDB {info.get('version', '(unknown version)')}.",
-        "latency_ms": _latency_ms(start),
-    }
+    version = info.get("version", "(unknown version)")
+    if missing:
+        return {
+            "ok": False,
+            "message": f"Connected to MongoDB {version}, but the user may not change the database {config['database']} "
+            f"(missing: {', '.join(missing)}). Grant it the role readWrite on the database.",
+            "latency_ms": _latency_ms(start),
+        }
+    return {"ok": True, "message": f"Connected to MongoDB {version}.", "latency_ms": _latency_ms(start)}
 
 
 async def check_mqtt(

@@ -3,7 +3,7 @@
 from django.http import HttpRequest, JsonResponse
 from django.views.decorators.http import require_GET
 
-from configdb.repository import DatabaseUnavailable, get_repository
+from configdb.repository import DatabaseRefused, DatabaseUnavailable, get_repository
 from core.api import api_login_required, error_response
 from service import mongo_uri
 from topology.graph import build_graph
@@ -23,7 +23,8 @@ def graph(request: HttpRequest) -> JsonResponse:  # pylint: disable=unused-argum
     Returns
     -------
     JsonResponse
-        The graph as documented in :mod:`topology.graph`, or a 503 error if the database is unavailable.
+        The graph as documented in :mod:`topology.graph`, or a 503 error if the database is unavailable,
+        502 if it refused the request.
     """
     try:
         repository = get_repository()
@@ -33,6 +34,8 @@ def graph(request: HttpRequest) -> JsonResponse:  # pylint: disable=unused-argum
             repository.list("tinkerforge-sensors"),
             repository.list("labnode-sensors"),
         )
+    except DatabaseRefused as exc:
+        return error_response(mongo_uri.redact(str(exc)), status=502)
     except DatabaseUnavailable as exc:
         # pymongo may echo parts of the URI: never return a password to the browser.
         details = mongo_uri.redact(str(exc)) or None
