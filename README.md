@@ -14,7 +14,10 @@ A web interface for the [LabKraken sensor daemon](https://github.com/PatrickBaus
 - **Configuration editor**: edit the sensor hosts and sensors (generic SCPI/GPIB devices, Tinkerforge bricks and
   bricklets, LabNodes) stored in the MongoDB configuration database of the daemon. The forms are generated from the
   database schema of the daemon, so the editor validates the same fields the daemon does. The daemon watches the
-  database (change streams) and applies changes immediately.
+  database (change streams) and applies changes immediately. The web interface watches it too: changes made by other
+  users, the daemon or mongosh show up live in every open window (Server-Sent Events at `/api/config/stream/`).
+  Every document carries a revision (`_revision`, also sent as `ETag`); changes must send it in the `If-Match` header
+  and are refused with `412` if the document was changed in the meantime, so nobody overwrites a newer version.
 - **Topology graph**: an overview of which daemon node serves which hosts and which sensors are attached to them.
 - **Live data**: the web interface subscribes to the MQTT broker the daemon publishes to and streams the
   measurements to the browser (Server-Sent Events) for live plots. A short history per channel is kept in memory, so
@@ -45,7 +48,8 @@ database only holds the user accounts and sessions.
 ## Deployment
 
 The image is published to the GitHub container registry. It expects an existing MongoDB (a replica set, as required
-by the daemon) and an MQTT broker, usually the ones used by the daemon.
+by the daemon) and an MQTT broker, usually the ones used by the daemon. With a standalone MongoDB (no change streams)
+the configuration editor still works, but only the changes made through the web interface are shown live.
 
 Basic example `docker-compose.yml`:
 

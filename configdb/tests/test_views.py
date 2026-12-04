@@ -1,5 +1,6 @@
 """Tests of the JSON API of the configuration database."""
 
+import asyncio
 import json
 from unittest import mock
 from uuid import uuid4
@@ -9,6 +10,17 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
+from configdb import views
+from configdb.changes import (
+    change_event,
+    get_change_hub,
+    lookup_writer,
+    reset_change_hub,
+    reset_event,
+    status_event,
+)
+from configdb.schema import COLLECTIONS
+from realtime.tests.test_views import parse_events
 from service.tests.helpers import DEFAULT_CONFIG_DATABASE, isolate_settings
 
 from .fixtures import generic_data, host_data, make_repository
@@ -24,11 +36,12 @@ class ApiTestCase(TestCase):
         patcher = mock.patch("configdb.views.get_repository", return_value=self.repository)
         patcher.start()
         self.addCleanup(patcher.stop)
+        self.addCleanup(reset_change_hub)
 
-    def send(self, method, url, data=None, raw=None):
+    def send(self, method, url, data=None, raw=None, **headers):
         """Send a JSON request."""
         body = raw if raw is not None else json.dumps(data)
-        return getattr(self.client, method)(url, data=body, content_type="application/json")
+        return getattr(self.client, method)(url, data=body, content_type="application/json", headers=headers)
 
 
 class AccessTests(ApiTestCase):
@@ -96,10 +109,13 @@ class CollectionViewTests(ApiTestCase):
         self.assertEqual(response.json(), {"documents": [host]})
 
     def test_create(self):
-        """New documents are created with 201."""
+        """New documents are created with 201, their revision as ETag and the user remembered as the writer."""
         response = self.send("post", reverse("configdb:collection", args=["hosts"]), host_data())
         self.assertEqual(response.status_code, 201)
         self.assertEqual(self.repository.list("hosts"), [response.json()])
+        revision = response.json()["_revision"]
+        self.assertEqual(response["ETag"], f'"{revision}"')
+        self.assertEqual(lookup_writer("hosts", response.json()["id"], revision), "admin")
         response = self.send(
             "post", reverse("configdb:collection", args=["generic-sensors"]), generic_data(response.json()["id"])
         )
@@ -155,28 +171,185 @@ class DocumentViewTests(ApiTestCase):
         super().setUp()
         self.host = self.repository.create("hosts", host_data())
         self.url = reverse("configdb:document", args=["hosts", self.host["id"]])
+        self.etag = f'"{self.host["_revision"]}"'
 
     def test_get(self):
-        """A single document is returned."""
+        """A single document is returned with its revision as ETag."""
         response = self.client.get(self.url)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), self.host)
+        self.assertEqual(response["ETag"], f'"{self.host["_revision"]}"')
 
     def test_put_and_patch(self):
-        """PUT replaces the document, PATCH changes single fields."""
-        response = self.send("put", self.url, host_data(port=1, description="Lab"))
+        """PUT replaces the document, PATCH changes single fields. Both need the current revision."""
+        response = self.send("put", self.url, host_data(port=1, description="Lab"), If_Match=self.etag)
         self.assertEqual(response.status_code, 200)
         self.assertEqual((response.json()["port"], response.json()["description"]), (1, "Lab"))
-        response = self.send("patch", self.url, {"enabled": False})
+        self.assertEqual(response["ETag"], f'"{response.json()["_revision"]}"')
+        self.assertEqual(lookup_writer("hosts", self.host["id"], response.json()["_revision"]), "admin")
+        revision = response.json()["_revision"]  # Unquoted is accepted too
+        response = self.send("patch", self.url, {"enabled": False, "_revision": "ignored"}, If_Match=revision)
         self.assertEqual(response.status_code, 200)
         self.assertEqual((response.json()["port"], response.json()["enabled"]), (1, False))
-        response = self.send("patch", self.url, {"port": "x"})
+        etag = response["ETag"]
+        response = self.send("patch", self.url, {"port": "x"}, If_Match=etag)
         self.assertEqual(response.status_code, 422)
-        self.assertEqual(self.send("put", self.url, raw="null").status_code, 400)
+        self.assertEqual(self.send("put", self.url, raw="null", If_Match=etag).status_code, 400)
 
     def test_delete(self):
         """Deleted documents are gone."""
-        response = self.client.delete(self.url)
+        response = self.client.delete(self.url, headers={"If-Match": self.etag})
         self.assertEqual(response.status_code, 204)
         self.assertEqual(self.client.get(self.url).status_code, 404)
-        self.assertEqual(self.client.delete(self.url).status_code, 404)
+        self.assertEqual(self.client.delete(self.url, headers={"If-Match": self.etag}).status_code, 404)
+        self.assertEqual(lookup_writer("hosts", self.host["id"], None), "admin")
+
+    def test_if_match_required(self):
+        """Changes without the revision are refused with 428, before anything else is checked."""
+        for method in ("put", "patch", "delete"):
+            for headers in ({}, {"If_Match": " "}):
+                with self.subTest(method=method, headers=headers):
+                    response = self.send(method, self.url, raw="{", **headers)
+                    self.assertEqual(response.status_code, 428)
+                    self.assertEqual(
+                        response.json(), {"error": "If-Match header with the document revision is required."}
+                    )
+        self.assertEqual(self.repository.get("hosts", self.host["id"]), self.host)
+
+    def test_stale_revision(self):
+        """A change based on an old revision is refused with 412, the current document and who changed it."""
+        current = self.repository.update("hosts", self.host["id"], {"label": "theirs"}, partial=True, user="alice")
+        for method in ("put", "patch", "delete"):
+            with self.subTest(method=method):
+                response = self.send(method, self.url, host_data(label="mine"), If_Match=self.etag)
+                self.assertEqual(response.status_code, 412)
+                self.assertEqual(
+                    response.json(),
+                    {
+                        "error": "The document was changed by someone else.",
+                        "details": {"document": current, "changed_by": "alice"},
+                    },
+                )
+        self.repository.database[COLLECTIONS["hosts"].collection].update_one({}, {"$set": {"label": "mongosh"}})
+        response = self.send("patch", self.url, {}, If_Match=current["_revision"])
+        self.assertEqual(response.status_code, 412)
+        self.assertIsNone(response.json()["details"]["changed_by"])
+        self.assertEqual(response.json()["details"]["document"]["label"], "mongosh")
+
+    def test_not_found(self):
+        """A missing document is reported as 404, even with a revision."""
+        url = reverse("configdb:document", args=["hosts", uuid4()])
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self.send("patch", url, {}, If_Match=self.etag).status_code, 404)
+        self.assertEqual(self.client.delete(url, headers={"If-Match": self.etag}).status_code, 404)
+
+
+class StreamTests(TestCase):
+    """The Server-Sent Events stream of the changes."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = get_user_model().objects.create_user("viewer", password="secret")
+
+    def setUp(self):
+        reset_change_hub()
+        self.addCleanup(reset_change_hub)
+        patcher = mock.patch.object(views, "ensure_watcher_started")
+        self.ensure_watcher_started = patcher.start()
+        self.addCleanup(patcher.stop)
+        timing = mock.patch.multiple(views, KEEPALIVE_INTERVAL=0.05, STATUS_TIMEOUT=0.01)
+        timing.start()
+        self.addCleanup(timing.stop)
+
+    async def open_stream(self):
+        """Log in as a read-only user, open the stream and consume the retry field."""
+        await self.async_client.aforce_login(self.user)
+        response = await self.async_client.get(reverse("configdb:stream"))
+        self.assertEqual(response.status_code, 200)
+        content = response.streaming_content
+        self.assertEqual(await anext(content), b"retry: 5000\n\n")
+        return response, content
+
+    async def test_anonymous(self):
+        """Anonymous users get 401, other methods 405."""
+        response = await self.async_client.get(reverse("configdb:stream"))
+        self.assertEqual(response.status_code, 401)
+        await self.async_client.aforce_login(self.user)
+        self.assertEqual((await self.async_client.post(reverse("configdb:stream"))).status_code, 405)
+        self.ensure_watcher_started.assert_not_called()
+
+    async def test_headers_and_status(self):
+        """The response is an uncached, unbuffered event stream starting with the current status."""
+        get_change_hub().publish(status_event(True))
+        response, content = await self.open_stream()
+        self.assertEqual(response["Content-Type"], "text/event-stream")
+        self.assertEqual(response["Cache-Control"], "no-cache")
+        self.assertEqual(response["X-Accel-Buffering"], "no")
+        self.ensure_watcher_started.assert_called_once_with()
+        self.assertEqual(parse_events(await anext(content)), [("status", {"live": True})])
+        await content.aclose()
+
+    async def test_events(self):
+        """Changes, resets and status changes are streamed; an unchanged status is not repeated."""
+        hub = get_change_hub()
+        _, content = await self.open_stream()
+        # The watcher has not reported a status yet
+        self.assertEqual(
+            parse_events(await anext(content)),
+            [("status", {"live": False, "reason": "Connecting to the configuration database."})],
+        )
+        hub.publish(status_event(False, "Connecting to the configuration database."))
+        hub.publish(status_event(True))
+        hub.publish(change_event("delete", "hosts", "a", None, "alice"))
+        hub.publish(reset_event())
+        events = parse_events(await anext(content))
+        self.assertEqual([name for name, _ in events], ["status", "change", "reset"])
+        self.assertEqual(events[1][1]["user"], "alice")
+        await content.aclose()
+
+    async def test_aclose_unsubscribes(self):
+        """Closing the generator unsubscribes from the hub."""
+        stream = views.event_stream()
+        await anext(stream)
+        self.assertEqual(get_change_hub().subscriber_count, 1)
+        await stream.aclose()
+        self.assertEqual(get_change_hub().subscriber_count, 0)
+
+    async def test_first_status_is_awaited(self):
+        """A stream opened right after the watcher was started waits shortly for its first status."""
+        hub = get_change_hub()
+        asyncio.get_running_loop().call_later(0.001, hub.publish, status_event(True))
+        with mock.patch.object(views, "STATUS_TIMEOUT", 1):
+            _, content = await self.open_stream()
+            self.assertEqual(parse_events(await anext(content)), [("status", {"live": True})])
+        hub.publish(status_event(True))
+        self.assertEqual(await anext(content), b": keepalive\n\n")
+        await content.aclose()
+
+    async def test_keepalive_and_close(self):
+        """A comment is sent if there is no event; the stream ends when the hub is closed."""
+        get_change_hub().publish(status_event(True))
+        _, content = await self.open_stream()
+        await anext(content)
+        self.assertEqual(await anext(content), b": keepalive\n\n")
+        get_change_hub().publish(reset_event())
+        self.assertEqual(parse_events(await anext(content)), [("reset", {})])
+        asyncio.get_running_loop().call_later(0.001, get_change_hub().close)
+        with self.assertRaises(StopAsyncIteration):
+            await anext(content)
+
+    async def test_disconnect_unsubscribes(self):
+        """A client disconnect cancels the stream, which unsubscribes from the hub."""
+        _, content = await self.open_stream()
+        await anext(content)
+        task = asyncio.create_task(anext(content))
+        await asyncio.sleep(0.001)
+        self.assertEqual(get_change_hub().subscriber_count, 1)
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        self.assertEqual(get_change_hub().subscriber_count, 0)
+
+    def test_url(self):
+        """The stream is not taken for a collection."""
+        self.assertEqual(reverse("configdb:stream"), "/api/config/stream/")
