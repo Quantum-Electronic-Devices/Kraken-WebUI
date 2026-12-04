@@ -5,6 +5,7 @@ from django.views.decorators.http import require_GET
 
 from configdb.repository import DatabaseUnavailable, get_repository
 from core.api import api_login_required, error_response
+from service import mongo_uri
 from topology.graph import build_graph
 
 
@@ -33,5 +34,7 @@ def graph(request: HttpRequest) -> JsonResponse:  # pylint: disable=unused-argum
             repository.list("labnode-sensors"),
         )
     except DatabaseUnavailable as exc:
-        return error_response("The configuration database is unavailable.", status=503, details=str(exc) or None)
+        # pymongo may echo parts of the URI: never return a password to the browser.
+        details = mongo_uri.redact(str(exc)) or None
+        return error_response("The configuration database is unavailable.", status=503, details=details)
     return JsonResponse(result)

@@ -50,8 +50,13 @@ def apply_log_level() -> None:
 
 
 def apply_startup_settings() -> None:
-    """Apply the settings that the Django settings cannot know at startup: the log level of the settings page."""
+    """
+    Apply the settings that the Django settings cannot know at startup: the log level of the settings page.
+
+    Also warns once if the credentials in the host of the configuration database replace a username or password.
+    """
     apply_log_level()
+    effective.warn_ignored_credentials()
 
 
 async def apply_settings(changed: Collection[str] | None = None) -> None:

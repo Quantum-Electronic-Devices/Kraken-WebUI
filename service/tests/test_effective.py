@@ -32,6 +32,7 @@ MATRIX = {
     "session_days": ("30", 30, 7, 7, None),
     "log_level": (" debug ", "DEBUG", "WARNING", "WARNING", None),
 }
+MASKED = "mongodb://kraken:********@db:27017/sensors"
 DEFAULTS = {
     "config_db_host": "mongodb://default:27017",
     "config_db_username": None,
@@ -131,6 +132,13 @@ class PrecedenceTests(TestCase):
             )
         self.assertEqual(effective.value("realtime_history_size"), 5)
 
+    def test_host_credentials_are_encoded(self):
+        """Special characters of the credentials in the host are percent-encoded, from the environment and stored."""
+        with mock.patch.dict(os.environ, {"SENSORS_DATABASE_HOST": "mongodb://kraken:p@ss/w+rd@env/x\n"}):
+            self.assertEqual(effective.config_database_settings()["host"], "mongodb://kraken:p%40ss%2Fw%2Brd@env/x")
+        self.store(config_db_host="mongodb://kraken:p@ss@ui")
+        self.assertEqual(effective.config_database_settings()["host"], "mongodb://kraken:p%40ss@ui")
+
     def test_overrides(self):
         """Unsaved values replace stored ones, None clears them; the environment still wins."""
         self.store(config_db_name="ui_db", config_db_username="ui-user")
@@ -187,6 +195,7 @@ class PrecedenceTests(TestCase):
                 "is_set": True,
                 "source": "ui",
                 "locked": False,
+                "overridden_by": None,
                 "env_var": "MQTT_CLIENT_PASSWORD",
             },
         )
@@ -326,8 +335,8 @@ class EventLoopTests(SimpleTestCase):
         self.assertEqual(effective.ui_values(), {})
 
 
-class ValidationTests(SimpleTestCase):
-    """The values sent by the settings page."""
+class ValidationTests(TestCase):
+    """The values sent by the settings page. Some depend on the stored host of the configuration database."""
 
     def setUp(self):
         isolate_settings(self)
@@ -463,3 +472,168 @@ class RoleTests(SimpleTestCase):
         self.assertEqual(user_role(request), {"user_role": None})
         request.user = get_user_model()(username="alice", is_staff=True)
         self.assertEqual(user_role(request), {"user_role": "editor"})
+
+
+@override_settings(KRAKEN_CONFIG_DATABASE=DEFAULT_CONFIG_DATABASE, KRAKEN_MQTT=DEFAULT_MQTT, KRAKEN_WEB=DEFAULT_WEB)
+class HostCredentialsTests(TestCase):
+    """Credentials in the host of the configuration database replace the username and password."""
+
+    HOST = "mongodb://kraken:s%40cret@db:27017/sensors"
+
+    def setUp(self):
+        isolate_settings(self)
+
+    def store(self, **values):
+        """Store values on the settings page."""
+        instance = ServiceSettings.load()
+        for name, value in values.items():
+            setattr(instance, name, value)
+        instance.save()
+
+    def describe(self):
+        """The described fields by name."""
+        return {field["name"]: field for field in effective.describe()}
+
+    def test_client_options(self):
+        """The separate credentials are only passed without credentials in the host."""
+        config = {"host": "mongodb://db", "username": "user", "password": "pw"}
+        self.assertEqual(effective.config_database_credentials(config), {"username": "user", "password": "pw"})
+        self.assertEqual(effective.config_database_credentials(config | {"password": None}), {"username": "user"})
+        for host in (self.HOST, "mongodb://user@db"):
+            self.assertEqual(effective.config_database_credentials(config | {"host": host}), {})
+
+    def test_describe_environment(self):
+        """A host in the environment is shown masked; username and password are overridden by it."""
+        self.store(config_db_username="ui-user")
+        environ = {"SENSORS_DATABASE_HOST": self.HOST, "SENSORS_DATABASE_PASSWORD": "env-pw"}
+        with mock.patch.dict(os.environ, environ):
+            fields = self.describe()
+        host = fields["config_db_host"]
+        self.assertEqual((host["value"], host["source"], host["locked"]), (MASKED, "environment", True))
+        self.assertIsNone(host["overridden_by"])
+        for name in effective.CREDENTIAL_FIELDS:
+            self.assertEqual(fields[name]["overridden_by"], "config_db_host")
+        self.assertEqual(
+            (fields["config_db_username"]["value"], fields["config_db_username"]["locked"]), ("ui-user", False)
+        )
+        self.assertTrue(fields["config_db_password"]["locked"])
+        self.assertNotIn("s%40cret", str(fields))
+        self.assertNotIn("s@cret", str(fields))
+        self.assertNotIn("env-pw", str(fields))
+
+    def test_describe_settings_page(self):
+        """A host stored on the page and the default host are masked, too."""
+        self.store(config_db_host=self.HOST)
+        fields = self.describe()
+        self.assertEqual((fields["config_db_host"]["value"], fields["config_db_host"]["source"]), (MASKED, "ui"))
+        self.assertEqual(fields["config_db_password"]["overridden_by"], "config_db_host")
+        with override_settings(KRAKEN_CONFIG_DATABASE=DEFAULT_CONFIG_DATABASE | {"host": self.HOST}):
+            self.store(config_db_host=None)
+            fields = self.describe()
+        self.assertEqual((fields["config_db_host"]["value"], fields["config_db_host"]["default"]), (MASKED, MASKED))
+        self.store(config_db_host="mongodb://db")
+        self.assertIsNone(self.describe()["config_db_username"]["overridden_by"])
+
+    def test_warning(self):
+        """A warning without the password names the ignored settings."""
+        with self.assertNoLogs("service.effective", "WARNING"):
+            effective.warn_ignored_credentials()  # No credentials in the host
+        self.store(config_db_host=self.HOST)
+        with self.assertNoLogs("service.effective", "WARNING"):
+            effective.warn_ignored_credentials()  # Nothing ignored
+        self.store(config_db_username="ui-user")
+        with self.assertLogs("service.effective", "WARNING") as logs:
+            effective.warn_ignored_credentials()
+        self.assertEqual(
+            logs.output,
+            [
+                "WARNING:service.effective:The host of the configuration database "
+                f"({MASKED}) contains credentials. They are used, the username stored on the settings page is ignored."
+            ],
+        )
+        with mock.patch.dict(os.environ, {"SENSORS_DATABASE_PASSWORD": "env-pw"}):
+            with self.assertLogs("service.effective", "WARNING") as logs:
+                effective.warn_ignored_credentials()
+        self.assertIn(
+            "the username stored on the settings page and SENSORS_DATABASE_PASSWORD are ignored.", logs.output[0]
+        )
+        self.assertNotIn("cret", logs.output[0])
+        self.assertNotIn("env-pw", logs.output[0])
+
+
+@override_settings(KRAKEN_CONFIG_DATABASE=DEFAULT_CONFIG_DATABASE)
+class HostValidationTests(TestCase):
+    """Saving a host with credentials on the settings page."""
+
+    HOST = "mongodb://kraken:s%40cret@db:27017/sensors"
+
+    def setUp(self):
+        isolate_settings(self)
+        ServiceSettings.objects.create(config_db_host=self.HOST)
+
+    def assert_invalid(self, data, errors):
+        """The values are rejected with errors that contain the messages."""
+        with self.assertRaises(InvalidValuesError) as context:
+            clean_values(data)
+        self.assertEqual(list(context.exception.errors), list(errors))
+        for name, message in errors.items():
+            self.assertIn(message, context.exception.errors[name][0])
+
+    def test_masked_password_is_kept(self):
+        """The unchanged masked host gets the stored password back."""
+        self.assertEqual(clean_values({"config_db_host": MASKED}), {"config_db_host": self.HOST})
+        self.assertEqual(clean_values({"config_db_host": f" {MASKED} "}), {"config_db_host": self.HOST})
+
+    def test_new_password(self):
+        """A new password replaces the stored one."""
+        self.assertEqual(
+            clean_values({"config_db_host": "mongodb://kraken:new%2Fpw@db"}),
+            {"config_db_host": "mongodb://kraken:new%2Fpw@db"},
+        )
+
+    def test_masked_password_with_other_changes(self):
+        """
+        The masked password is not kept if anything else in the host changed (e.g. another server, which would receive
+        the stored password) or without a stored password.
+        """
+        self.assert_invalid({"config_db_host": "mongodb://admin:********@db"}, {"config_db_host": "nothing else"})
+        self.assert_invalid(
+            {"config_db_host": "mongodb://kraken:********@attacker.example.com/x"}, {"config_db_host": "nothing else"}
+        )
+        ServiceSettings.objects.update(config_db_host="mongodb://kraken@db")
+        effective.invalidate()
+        self.assert_invalid({"config_db_host": MASKED}, {"config_db_host": "nothing else"})
+
+    def test_unescaped(self):
+        """Special characters in the credentials are encoded automatically."""
+        self.assertEqual(
+            clean_values({"config_db_host": "mongodb://kraken:p@ss/w+rd@db"}),
+            {"config_db_host": "mongodb://kraken:p%40ss%2Fw%2Brd@db"},
+        )
+
+    def test_credentials_are_taken_from_the_host(self):
+        """Username and password cannot be set while the (new) host contains credentials, but can be cleared."""
+        self.assert_invalid(
+            {"config_db_username": "user", "config_db_password": "pw"},
+            {"config_db_username": "Taken from the host URL", "config_db_password": "Taken from the host URL"},
+        )
+        self.assertEqual(
+            clean_values({"config_db_username": None, "config_db_password": ""}),
+            {"config_db_username": None, "config_db_password": None},
+        )
+        self.assertEqual(
+            clean_values({"config_db_host": "mongodb://db", "config_db_username": "user"}),
+            {"config_db_host": "mongodb://db", "config_db_username": "user"},
+        )
+        self.assert_invalid(
+            {"config_db_host": "mongodb://db", "config_db_username": "user", "config_db_name": "a.b"},
+            {"config_db_name": "must not contain"},
+        )
+        self.assert_invalid(
+            {"config_db_host": "mongodb://u@db", "config_db_password": "pw"},
+            {"config_db_password": "Taken from the host URL"},
+        )
+        # An invalid host is reported on its own.
+        self.assert_invalid(
+            {"config_db_host": "http://u@db", "config_db_password": "pw"}, {"config_db_host": "mongodb://"}
+        )

@@ -291,6 +291,26 @@ class GetRepositoryTests(SimpleTestCase):
 
     @override_settings(
         KRAKEN_CONFIG_DATABASE={
+            "host": "mongodb://kraken:s%40cret@db:27017",
+            "username": "ignored",
+            "password": "ignored",
+            "database": "sensors",
+            "timeout": 2.5,
+        }
+    )
+    def test_credentials_in_host(self):
+        """Credentials in the host replace the separate username and password."""
+        with mock.patch.object(repository_module.pymongo, "MongoClient") as client_class:
+            get_repository()
+        client_class.assert_called_once_with(
+            "mongodb://kraken:s%40cret@db:27017",
+            uuidRepresentation="standard",
+            tz_aware=True,
+            serverSelectionTimeoutMS=2500,
+        )
+
+    @override_settings(
+        KRAKEN_CONFIG_DATABASE={
             "host": "mongodb://localhost:27017",
             "username": None,
             "password": None,

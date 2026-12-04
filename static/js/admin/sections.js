@@ -1,7 +1,7 @@
 /** The sections of the service settings page: one card per settings group and the read-only startup settings. */
 
 import { h, icon } from "../lib/dom.js";
-import { fieldControl } from "./fields.js";
+import { fieldControl, linkHostCredentials } from "./fields.js";
 
 /** The inline result of a connection test: {ok, message, latency_ms}. */
 export function testResult(result) {
@@ -22,6 +22,7 @@ export function testResult(result) {
  */
 export function buildSection(section, { onTest }) {
   const controls = section.fields.map(fieldControl);
+  linkHostCredentials(controls);
   const titleId = `admin-section-${section.group}`;
   const resultSlot = h("div", { class: "admin-section__result" });
   const testButton = section.testable ? h("button", { type: "button", class: "button button--small admin-test" }, "Test connection") : null;

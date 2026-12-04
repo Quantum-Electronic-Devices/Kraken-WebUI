@@ -32,12 +32,18 @@ data) and ``web`` (the web interface itself: session length and log level).
         "is_set": True,                    # whether the effective value is not empty
         "source": "default",               # "environment", "ui" or "default"
         "locked": False,                   # set in the environment, cannot be changed on the page
+        "overridden_by": None,             # the field whose value replaces this one, see below
         "env_var": "REALTIME_HISTORY_SIZE",
     }
 
 A choice field, e.g. ``log_level``, has ``"type": "choice"``, ``"choices": ["DEBUG", "INFO", "WARNING", "ERROR",
 "CRITICAL"]`` and ``None`` for ``min``, ``max`` and ``step``. The bounds are the ones enforced by
 :mod:`service.validation`.
+
+Credentials in the host of the configuration database (``mongodb://user:password@host``, see
+:mod:`service.mongo_uri`) take precedence over the username and password settings: these are ignored (and described
+with ``"overridden_by": "config_db_host"``), and the client gets the credentials from the URI only. The password in the
+host is never returned: the host is described with the password replaced by ``********``.
 
 The values of the settings page are cached in the process. The cache is replaced when the row is saved (see
 :mod:`service.signals`), so reading the settings is cheap. If the table does not exist yet (before ``migrate``) or
@@ -59,6 +65,7 @@ from django.conf import settings
 from django.db import DatabaseError, connections
 
 from config.env import env, is_set, optional_text, text
+from service import mongo_uri
 
 if TYPE_CHECKING:
     from service.models import ServiceSettings
@@ -163,8 +170,23 @@ class FieldSpec:  # pylint: disable=too-many-instance-attributes
         return 1 if self.kind == "integer" else None
 
 
+def _host_from_env(raw: str) -> str:
+    """Parse the host from the environment, percent-encoding special characters of the credentials."""
+    return mongo_uri.encode_credentials(text(raw))
+
+
 FIELDS: tuple[FieldSpec, ...] = (
-    FieldSpec("config_db_host", GROUP_CONFIG_DB, "Host", "SENSORS_DATABASE_HOST", "host", "mongodb://localhost:27017"),
+    FieldSpec(
+        "config_db_host",
+        GROUP_CONFIG_DB,
+        "Host",
+        "SENSORS_DATABASE_HOST",
+        "host",
+        "mongodb://localhost:27017",
+        env_cast=_host_from_env,
+        from_ui=mongo_uri.encode_credentials,
+        display=mongo_uri.mask,
+    ),
     FieldSpec(
         "config_db_username", GROUP_CONFIG_DB, "Username", "SENSORS_DATABASE_USERNAME", "username", None, optional_text
     ),
@@ -251,6 +273,9 @@ FIELDS: tuple[FieldSpec, ...] = (
     ),
 )
 FIELDS_BY_NAME: dict[str, FieldSpec] = {spec.name: spec for spec in FIELDS}
+# The settings replaced by credentials in the host of the configuration database.
+HOST_FIELD = "config_db_host"
+CREDENTIAL_FIELDS = ("config_db_username", "config_db_password")
 
 _cache: dict[str, Any] | None = None  # pylint: disable=invalid-name
 _cache_lock = threading.Lock()
@@ -420,6 +445,48 @@ def config_database_settings(overrides: dict[str, Any] | None = None) -> dict[st
     return _group_settings(GROUP_CONFIG_DB, overrides)
 
 
+def config_database_credentials(config: dict[str, Any]) -> dict[str, Any]:
+    """
+    Return the credential options of the MongoDB client of the configuration database.
+
+    Credentials in the host URI take precedence: then the separate username and password are ignored, as passing both
+    to pymongo would conflict.
+
+    Parameters
+    ----------
+    config: dict
+        The settings, see :func:`config_database_settings`.
+
+    Returns
+    -------
+    dict
+        ``username`` and ``password`` (only those that are set) for :class:`pymongo.MongoClient`, empty if the host
+        contains credentials.
+    """
+    if mongo_uri.credentials(config["host"]) is not None:
+        return {}
+    return {key: config[key] for key in ("username", "password") if config.get(key)}
+
+
+def warn_ignored_credentials() -> None:
+    """Warn if the host of the configuration database contains credentials and a username or password is set, too."""
+    host = value(HOST_FIELD)
+    if mongo_uri.credentials(host) is None:
+        return
+    ignored = []
+    for name in CREDENTIAL_FIELDS:
+        spec = FIELDS_BY_NAME[name]
+        current, source = resolve(spec)
+        if current:
+            ignored.append(f"the {spec.label.lower()} stored on the settings page" if source == "ui" else spec.env_var)
+    if ignored:
+        logger.warning(
+            "The host of the configuration database (%s) contains credentials. They are used, %s ignored.",
+            mongo_uri.mask(host),
+            " and ".join(ignored) + (" is" if len(ignored) == 1 else " are"),
+        )
+
+
 def mqtt_settings(overrides: dict[str, Any] | None = None) -> dict[str, Any]:
     """
     Return the effective settings of the MQTT broker.
@@ -447,9 +514,11 @@ def describe() -> list[dict[str, Any]]:
         One dict per setting with the keys ``name``, ``group``, ``group_label``, ``label``, ``help``, ``type``,
         ``min``, ``max``, ``step``, ``choices``, ``value`` (None for secrets), ``default`` (None for secrets),
         ``is_secret``, ``is_set`` (whether the effective value is not empty), ``source`` (``"environment"``,
-        ``"ui"`` or ``"default"``), ``locked`` and ``env_var``. See the module docstring for an example.
+        ``"ui"`` or ``"default"``), ``locked``, ``overridden_by`` (``"config_db_host"`` for the username and password
+        if the host contains credentials, else None) and ``env_var``. See the module docstring for an example.
     """
     result = []
+    host_credentials = mongo_uri.credentials(value(HOST_FIELD)) is not None
     for spec in FIELDS:
         current, source = resolve(spec)
         default = spec.settings_dict.get(spec.key, spec.default)
@@ -471,6 +540,7 @@ def describe() -> list[dict[str, Any]]:
                 "is_set": current not in (None, "", []),
                 "source": source,
                 "locked": source == "environment",
+                "overridden_by": HOST_FIELD if host_credentials and spec.name in CREDENTIAL_FIELDS else None,
                 "env_var": spec.env_var,
             }
         )

@@ -6,8 +6,10 @@ from uuid import uuid4
 
 import pymongo.errors
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
+
+from service.tests.helpers import DEFAULT_CONFIG_DATABASE, isolate_settings
 
 from .fixtures import generic_data, host_data, make_repository
 
@@ -133,6 +135,17 @@ class CollectionViewTests(ApiTestCase):
         response = self.client.get(reverse("configdb:collection", args=["hosts"]))
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.json(), {"error": "The configuration database is unavailable.", "details": "timeout"})
+
+    @override_settings(KRAKEN_CONFIG_DATABASE=DEFAULT_CONFIG_DATABASE | {"password": "pw-1"})
+    def test_database_unavailable_hides_passwords(self):
+        """Passwords in URIs echoed by pymongo are not returned; other text is left alone (no guessing oracle)."""
+        isolate_settings(self)
+        self.repository.database = mock.MagicMock()
+        self.repository.database.__getitem__.return_value.find.side_effect = pymongo.errors.ConfigurationError(
+            "mongodb://u:other@db with pw-1"
+        )
+        response = self.client.get(reverse("configdb:collection", args=["hosts"]))
+        self.assertEqual(response.json()["details"], "mongodb://u:********@db with pw-1")
 
 
 class DocumentViewTests(ApiTestCase):
