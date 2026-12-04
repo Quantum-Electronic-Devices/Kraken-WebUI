@@ -51,7 +51,7 @@
 .topo-node__body { display: flex; flex-direction: column; justify-content: center; gap: 4px; min-width: 0; flex: 1 1 auto; }
 .topo-node:not(.topo-node--channel) > .warning-icon svg { width: 28px; height: 28px; }
 
-.topo-node--kraken { background: var(--info-tint); border-color: var(--info); }
+.topo-node--kraken { background: rgba(255, 255, 255, 0.07); border-color: var(--text-soft); }
 .topo-node--kraken .topo-node__sub { color: var(--muted); }
 .topo-node--virtual { background: var(--surface); border-color: var(--faint); }
 /* A Kraken node that published that it is offline */
@@ -94,7 +94,7 @@
 .topo-legend { display: flex; flex-wrap: wrap; gap: 18px; font-size: 0.75rem; color: var(--muted); }
 .topo-legend__item { display: inline-flex; align-items: center; gap: 6px; }
 .topo-legend__swatch { width: 14px; height: 10px; border: 1.5px solid; border-radius: 0; }
-.topo-legend__swatch--kraken { background: var(--info-tint); border-color: var(--info); }
+.topo-legend__swatch--kraken { background: rgba(255, 255, 255, 0.07); border-color: var(--text-soft); }
 .topo-legend__swatch--host { background: var(--accent-tint); border-color: var(--accent); }
 .topo-legend__swatch--sensor { background: var(--secondary-tint); border-color: var(--secondary); }
 .topo-legend__swatch--channel { background: #111111; border-color: #d4d4d4; border-radius: 0; }
