@@ -18,6 +18,10 @@ of the node). Generic sensors are published as well, while their host is connect
 A node that crashes cannot delete its device messages. A device is therefore only current while its node is online and
 its ``started`` equals the ``started`` of the node's info, i.e. it was published by the running process. Other topics
 below ``nodes/`` are ignored.
+
+Some brokers, e.g. RabbitMQ, do not deliver retained messages to subscriptions with wildcards. After subscribing, the
+listener therefore publishes a message to ``nodes/announce`` (:data:`ANNOUNCE_TOPIC`): every running node then publishes
+its online state, its info and its devices again.
 """
 
 from __future__ import annotations
@@ -31,6 +35,8 @@ from uuid import UUID
 # All presence topics start with this prefix. The listener always subscribes to PRESENCE_TOPIC_FILTER.
 PRESENCE_TOPIC_PREFIX = "nodes/"
 PRESENCE_TOPIC_FILTER = "nodes/#"
+# Publishing to this topic asks the nodes to publish their status and their devices again
+ANNOUNCE_TOPIC = "nodes/announce"
 
 
 class InvalidPresenceError(ValueError):

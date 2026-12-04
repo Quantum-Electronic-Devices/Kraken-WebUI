@@ -148,7 +148,7 @@ is ignored by git and not copied into the Docker image; with Docker Compose use 
 | `SENSORS_DATABASE_NAME`*      | `sensor_config`             | Name of the configuration database. The daemon uses `sensor_config`                                                                |
 | `SENSORS_DATABASE_TIMEOUT`*   | `2.0`                       | Server selection timeout of the configuration database in seconds                                                                  |
 | `MQTT_HOST`*                  | `localhost`                 | The MQTT broker(s) the daemon publishes to, `host[:port]`, comma-separated                                                         |
-| `MQTT_CLIENT_USER`*           | (none)                      | MQTT user name                                                                                                                     |
+| `MQTT_CLIENT_USER`*           | (none)                      | MQTT user name. It must be allowed to publish to `nodes/announce`, which asks the Kraken nodes to publish their status again       |
 | `MQTT_CLIENT_PASSWORD`*       | (none)                      | MQTT password                                                                                                                      |
 | `MQTT_SUBSCRIBE_TOPICS`       | `#`                         | Comma-separated topics (wildcards allowed) the live data view subscribes to                                                        |
 | `REALTIME_HISTORY_SIZE`*      | `1000`                      | Number of data points kept in memory per channel                                                                                   |

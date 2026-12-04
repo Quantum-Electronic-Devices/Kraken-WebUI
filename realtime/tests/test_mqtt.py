@@ -67,6 +67,7 @@ class FakeClient:
         self.script = script
         self.kwargs = kwargs
         self.subscriptions = []
+        self.published = []
 
     async def __aenter__(self):
         if "connect_error" in self.script:
@@ -79,6 +80,10 @@ class FakeClient:
     async def subscribe(self, topic, qos):
         """Record the subscription."""
         self.subscriptions.append((topic, qos))
+
+    async def publish(self, topic, payload=None, qos=0):  # pylint: disable=redefined-outer-name  # aiomqtt's name
+        """Record the message published."""
+        self.published.append((topic, payload, qos))
 
     @property
     def messages(self):
@@ -244,6 +249,8 @@ class ListenerTests(SimpleTestCase):
         self.assertEqual(first.kwargs["username"], "user")
         self.assertIsNone(first.kwargs["password"])  # Empty credentials are not sent
         self.assertEqual(first.subscriptions, [("sensors/#", 0), ("other/+", 0), ("nodes/#", 0)])
+        # RabbitMQ does not deliver retained messages to wildcard subscriptions: the nodes are asked to publish again
+        self.assertEqual(first.published, [("nodes/announce", None, 1)])
 
         status = listener.status()
         self.assertEqual(status["state"], "connected")

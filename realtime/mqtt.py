@@ -12,7 +12,9 @@ The listener is started lazily by :func:`ensure_listener_started` from the event
 first client requests live data. There is one listener per process.
 
 The listener also always subscribes to the presence messages of the Kraken nodes (which host discovered which device),
-see :mod:`realtime.presence`. They are kept in :attr:`MqttListener.presence` and never published to the hub.
+see :mod:`realtime.presence`. They are kept in :attr:`MqttListener.presence` and never published to the hub. After
+subscribing, it asks the nodes to publish them again, so the MQTT user of the web interface must be allowed to publish
+to ``nodes/announce``.
 """
 
 from __future__ import annotations
@@ -35,7 +37,7 @@ import aiomqtt
 
 from core.subscription import cancel_task
 from realtime.hub import DataPoint, LiveDataHub, get_hub, validate_topic_filter
-from realtime.presence import PRESENCE_TOPIC_FILTER, InvalidPresenceError, PresenceRegistry
+from realtime.presence import ANNOUNCE_TOPIC, PRESENCE_TOPIC_FILTER, InvalidPresenceError, PresenceRegistry
 from service import effective
 
 logger = logging.getLogger(__name__)
@@ -45,6 +47,8 @@ HOST_PORT_REGEX = re.compile(r"^(?:\[(?P<ipv6>[^\]]+)\]|(?P<hostname>[^:\[\]]+))
 HOSTNAME_LABEL_REGEX = re.compile(r"^[0-9A-Za-z_](?:[0-9A-Za-z_-]{0,61}[0-9A-Za-z_])?$")
 DEFAULT_MQTT_PORT = 1883
 
+# The QoS of the request to the nodes to publish their status again. The request must not get lost.
+ANNOUNCE_QOS = 1
 # The QoS used to subscribe. The live view does not need guaranteed delivery, so the cheapest level is used.
 SUBSCRIBE_QOS = 0
 # Bound the number of messages queued in the MQTT client, so that memory cannot grow without limit.
@@ -442,6 +446,8 @@ class MqttListener:  # pylint: disable=too-many-instance-attributes
             self.presence.clear()
             for topic in self.subscriptions:
                 await client.subscribe(topic, qos=SUBSCRIBE_QOS)
+            # Some brokers do not deliver retained messages to subscriptions with wildcards: ask the nodes instead.
+            await client.publish(ANNOUNCE_TOPIC, qos=ANNOUNCE_QOS)
             self.state = ListenerState.CONNECTED
             self.last_error = self._previous_error = None
             logger.info(
