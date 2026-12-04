@@ -159,7 +159,8 @@ async def test_connection(request: HttpRequest) -> HttpResponseBase:
 
     The body is ``{"target": "config_db" | "data_db" | "mqtt", "overrides": {"<field>": <value>, ...}}``. The optional
     overrides are unsaved values of the settings page, validated like ``PATCH settings/``; they replace the stored
-    values for this test only. Returns ``{"ok": bool, "message": str, "latency_ms": float | null}``, also if the connection fails.
+    values for this test only. Returns ``{"ok": bool, "message": str, "latency_ms": float | null}``, also if the
+    connection fails.
     """
     try:
         data = parse_json_body(request)
