@@ -3,7 +3,8 @@
  *
  * The mount element (#topology) carries the URLs in data-* attributes: graphUrl, channelsUrl, historyUrl, devicesUrl (the
  * devices the hosts of the Kraken nodes see: runtime-matched sensors are linked to these hosts only), liveUrl,
- * configUrl (the configuration pages), documentUrl (the configdb JSON API, used for the "Modified" date) and streamUrl
+ * configUrl (the configuration pages), nodeLogsUrl (the logs of the Kraken node with the zero UUID; the page puts in the id
+ * of the selected node), documentUrl (the configdb JSON API, used for the "Modified" date) and streamUrl
  * (the change stream of the configuration database: the graph is reloaded after changes).
  */
 
@@ -11,7 +12,7 @@ import { getJSON, loginRedirect } from "../lib/api.js";
 import { connectionState, reportConnection } from "../lib/connection.js";
 import { clear, h, icon } from "../lib/dom.js";
 import { formatDateTime } from "../lib/format.js";
-import { setKnownNodes } from "../config/nodes.js";
+import { ZERO_UUID, setKnownNodes } from "../config/nodes.js";
 import { debounce, openConfigStream } from "../config/stream.js";
 import { layoutForest } from "../topology/layout.js";
 import { buildForest, filterGraph, isEmptyGraph, liveMap, matchesQuery, neighbours, prepareGraph, receivingCount, topicsOf } from "../topology/model.js";
@@ -23,6 +24,7 @@ import {
   renderColumnLabels,
   renderEdges,
   renderLegend,
+  renderLogs,
   renderNode,
   renderPanel,
   renderSparkline,
@@ -95,7 +97,7 @@ export async function mount(
   } = {},
 ) {
   const urls = { ...root.dataset };
-  const state = { prepared: null, stats: null, live: new Map(), byId: new Map(), selected: null, devices: [], krakens: [], query: "", channels: true, disabled: true, nodes: new Map(), edges: [], timer: null };
+  const state = { prepared: null, stats: null, live: new Map(), byId: new Map(), selected: null, logs: null, logsKey: null, devices: [], krakens: [], query: "", channels: true, disabled: true, nodes: new Map(), edges: [], timer: null };
 
   const search = h("input", { class: "topo-search__input", type: "search", placeholder: "Search label, topic, UID…" });
   const toggle = (name, label) => {
@@ -236,6 +238,7 @@ export async function mount(
 
   const deselect = () => {
     state.selected = null;
+    state.logs = null;
     applySelection();
     panel.hidden = true;
     panel.replaceChildren();
@@ -249,7 +252,51 @@ export async function mount(
   };
   root.ownerDocument.addEventListener("keydown", onKeydown);
 
+  /**
+   * Show the logs of the Kraken node in the logs section. They are rendered again only if they changed, so that open
+   * tracebacks stay open. If the logs cannot be loaded, the logs shown are kept; without logs, the error is shown.
+   */
+  const loadLogs = async (node, section) => {
+    let content;
+    try {
+      const logs = await getJSON(urls.nodeLogsUrl.replace(ZERO_UUID, node.data.node_id.toLowerCase()), { fetchFn });
+      const online = node.status?.online ?? null;
+      const key = JSON.stringify([logs.errors, logs.warnings, online]);
+      if (key === state.logsKey || !panel.contains(section)) {
+        return;
+      }
+      state.logsKey = key;
+      content = renderLogs(logs, online);
+    } catch (error) {
+      if (state.logsKey !== null || !panel.contains(section)) {
+        return;
+      }
+      content = [errorAlert(`Could not load the logs: ${error.message}`)];
+    }
+    section.replaceChildren(...content.filter(Boolean));
+  };
+
+  /** Show or hide the logs section of the panel; the logs are loaded when it is shown. */
+  const showLogs = (node, open) => {
+    const button = panel.querySelector("[data-logs]");
+    const section = panel.querySelector(".topo-logs");
+    state.logs = open ? node.id : null;
+    state.logsKey = null;
+    button.textContent = open ? "Hide logs" : "Show logs";
+    button.setAttribute("aria-expanded", String(open));
+    section.hidden = !open;
+    if (!open) {
+      section.replaceChildren();
+      return Promise.resolve();
+    }
+    section.replaceChildren(h("p", { class: "topo-logs__note" }, "Loading the logs…"));
+    return loadLogs(node, section);
+  };
+
   const select = (id) => {
+    if (state.logs !== id) {
+      state.logs = null; // the logs stay open while the same node is shown again
+    }
     state.selected = id;
     applySelection();
     const node = state.byId.get(id);
@@ -260,6 +307,13 @@ export async function mount(
     panel.replaceChildren(closeButton(), ...content.flat().filter(Boolean));
     panel.hidden = false;
     const loads = [];
+    const logsButton = panel.querySelector("[data-logs]");
+    if (logsButton) {
+      logsButton.addEventListener("click", () => showLogs(node, state.logs !== id));
+      if (state.logs === id) {
+        loads.push(showLogs(node, true));
+      }
+    }
     const modified = panel.querySelector("[data-field='modified']");
     if (modified) {
       loads.push(
@@ -345,6 +399,9 @@ export async function mount(
       if (state.selected !== null) {
         await select(state.selected);
       }
+    } else if (state.logs !== null) {
+      // New errors or warnings of the node, whose logs are shown
+      await loadLogs(state.byId.get(state.logs), panel.querySelector(".topo-logs"));
     }
     updateLive();
   };

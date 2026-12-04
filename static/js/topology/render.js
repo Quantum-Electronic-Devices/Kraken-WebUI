@@ -2,7 +2,7 @@
 
 import { copyButton } from "../lib/clipboard.js";
 import { h, icon, s, stateBadge, warningIcon } from "../lib/dom.js";
-import { formatValue } from "../lib/format.js";
+import { formatDateTime, formatValue } from "../lib/format.js";
 import { MAX_PLOTTED } from "../live/channels.js";
 import { COLUMNS, edgePath, sparklinePoints } from "./layout.js";
 import { knownNode, nodeDisplay, onlineText } from "../config/nodes.js";
@@ -371,9 +371,11 @@ export function renderPanel(node, { parents, channels, topics, editRef, live, ur
       )
     : null;
   const query = new URLSearchParams(topics.map((topic) => ["topic", topic])).toString();
+  const hasLogs = hasNodeLogs(node);
   const actions = [
     topics.length ? plotButton(topics.length, `${urls.liveUrl}?${query}`) : null,
     editRef ? h("a", { class: "button", href: `${urls.configUrl}${editRef.collection}/${editRef.id}/` }, "Edit config") : null,
+    hasLogs ? h("button", { type: "button", class: "button", dataset: { logs: "" }, aria: { expanded: "false", controls: LOGS_ID } }, "Show logs") : null,
   ];
   return [
     h(
@@ -387,6 +389,74 @@ export function renderPanel(node, { parents, channels, topics, editRef, live, ur
     fields.length ? h("dl", { class: "topo-panel__fields" }, fields) : null,
     channelList,
     actions.some(Boolean) ? h("div", { class: "topo-panel__actions" }, actions) : null,
+    // Filled by the page when the "Show logs" button is clicked
+    hasLogs ? h("section", { class: "topo-logs", id: LOGS_ID, hidden: true, aria: { label: "Logs of the node" } }) : null,
+  ];
+}
+
+/** The id of the logs section of the panel, controlled by the "Show logs" button. */
+export const LOGS_ID = "topo-panel-logs";
+
+/** True if the node is a Kraken node, that publishes its logs (not the virtual "Any node"). */
+export function hasNodeLogs(node) {
+  return node.kind === "kraken" && node.id !== ANY_NODE_ID && Boolean(node.data.node_id);
+}
+
+function logEntry(entry, kind) {
+  return h(
+    "li",
+    { class: ["topo-log", `topo-log--${kind}`] },
+    h(
+      "div",
+      { class: "topo-log__meta" },
+      h("span", { class: "topo-log__level" }, entry.level || (kind === "errors" ? "ERROR" : "WARNING")),
+      h("time", { class: "topo-log__time mono", datetime: new Date(entry.timestamp * 1000).toISOString() }, formatDateTime(entry.timestamp, { seconds: true })),
+      entry.logger ? h("span", { class: "topo-log__logger mono", title: "Logger" }, entry.logger) : null,
+    ),
+    h("p", { class: "topo-log__message" }, entry.message || "–"),
+    entry.exception ? h("details", { class: "topo-log__trace" }, h("summary", {}, "Traceback"), h("pre", { class: "mono" }, entry.exception)) : null,
+  );
+}
+
+function logGroup(kind, entries) {
+  const title = kind === "errors" ? "Errors" : "Warnings";
+  return h(
+    "div",
+    { class: "topo-logs__group" },
+    h("div", { class: "topo-panel__heading" }, `${title} · ${entries.length}`),
+    entries.length
+      ? // The newest first
+        h("ol", { class: "topo-logs__list" }, [...entries].reverse().map((entry) => logEntry(entry, kind)))
+      : h("p", { class: "topo-logs__note" }, `No ${kind}`),
+  );
+}
+
+/**
+ * The content of the logs section: the last errors and warnings a node published (GET /api/live/nodes/<id>/logs/,
+ * each list null if it was not published, the oldest entry first), newest first. `online` is the state of the node:
+ * true, false or null (unknown).
+ */
+export function renderLogs(logs, online) {
+  const heading = h("div", { class: "topo-logs__title" }, "Last errors and warnings");
+  if (logs.errors === null && logs.warnings === null) {
+    const reason =
+      online === true
+        ? "This node has not published any logs. Older versions of the Kraken daemon do not publish them."
+        : online === false
+          ? "No logs received from this node. It is offline."
+          : "No logs received from this node.";
+    return [heading, h("p", { class: "topo-logs__note" }, reason)];
+  }
+  const errors = logs.errors ?? [];
+  const warnings = logs.warnings ?? [];
+  if (!errors.length && !warnings.length) {
+    return [heading, h("p", { class: "topo-logs__note topo-logs__note--ok" }, icon("check"), "No errors or warnings")];
+  }
+  return [
+    heading,
+    online === false ? h("p", { class: "topo-logs__note" }, "The node is offline. These are the last logs it published.") : null,
+    logGroup("errors", errors),
+    logGroup("warnings", warnings),
   ];
 }
 

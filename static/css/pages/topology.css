@@ -142,6 +142,32 @@
 .topo-panel__actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .topo-panel__actions .button { flex: 1 1 auto; }
 
+/* The last errors and warnings of a Kraken node, shown below the actions after "Show logs" */
+.topo-logs { display: flex; flex-direction: column; gap: 12px; border-top: 1px solid var(--border); padding-top: 14px; }
+.topo-logs[hidden] { display: none; }
+.topo-logs__title { font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.8px; color: var(--muted); text-transform: uppercase; }
+.topo-logs__group { display: flex; flex-direction: column; gap: 6px; }
+.topo-logs__note { margin: 0; font-size: 0.8125rem; color: var(--muted); }
+.topo-logs__note--ok { display: inline-flex; align-items: center; gap: 6px; color: var(--ok); }
+.topo-logs__note--ok .icon { width: 14px; height: 14px; }
+.topo-logs__list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.topo-log {
+    border: 1px solid #2a2a2a; border-left: 3px solid var(--secondary); background: var(--surface-sunken); padding: 8px 10px;
+    display: flex; flex-direction: column; gap: 4px; min-width: 0;
+}
+.topo-log--errors { border-left-color: var(--danger); }
+.topo-log__meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 0.6875rem; color: var(--faint); }
+.topo-log__level { font-weight: 700; letter-spacing: 0.5px; color: var(--secondary-text); }
+.topo-log--errors .topo-log__level { color: var(--danger-text); }
+.topo-log__logger { min-width: 0; overflow-wrap: anywhere; }
+.topo-log__message { margin: 0; font-size: 0.8125rem; color: var(--text-soft); overflow-wrap: anywhere; white-space: pre-wrap; }
+.topo-log__trace summary { cursor: pointer; font-size: 0.75rem; color: var(--muted); }
+.topo-log__trace summary:hover, .topo-log__trace summary:focus-visible { color: var(--text); }
+.topo-log__trace pre {
+    margin: 6px 0 0; padding: 8px; max-height: 240px; overflow: auto; background: #000000; border: 1px solid var(--border);
+    font-size: 0.6875rem; line-height: 1.45; color: var(--text-soft); white-space: pre;
+}
+
 /* ---- Empty state ---- */
 .topo-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 28px; }
 .topo-empty p { margin: 0; }

@@ -41,6 +41,7 @@ class PageTests(TestCase):
         response = self.client.get(reverse("web:topology"))
         self.assertContains(response, 'data-graph-url="/api/topology/graph/"')
         self.assertContains(response, 'data-stream-url="/api/config/stream/"')
+        self.assertContains(response, 'data-node-logs-url="/api/live/nodes/00000000-0000-0000-0000-000000000000/logs/"')
         self.assertContains(response, 'aria-current="page">Topology')
         self.assertContains(response, "js/pages/topology.js")
         self.assertContains(response, "js/pages/header.js")

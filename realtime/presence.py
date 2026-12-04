@@ -14,6 +14,10 @@ of the node). Generic sensors are published as well, while their host is connect
     "seen_since": <timestamp>}`` while the host sees the device. ``device_uuid`` is the id of the sensor config of the
     device, not its uid, because the uid can be changed. ``uid`` is informational only. An empty payload deletes the
     retained message when the device is gone.
+``nodes/<node_id>/logs/errors`` and ``nodes/<node_id>/logs/warnings``
+    The last errors and the last warnings of the node, a JSON list, the oldest entry first:
+    ``[{"timestamp": <timestamp>, "level": str, "logger": str, "message": str, "exception": str | null}]``. The lists
+    are kept, while the node is offline, because they tell what went wrong. An empty payload deletes the list.
 
 A node that crashes cannot delete its device messages. A device is therefore only current while its node is online and
 its ``started`` equals the ``started`` of the node's info, i.e. it was published by the running process. Other topics
@@ -21,7 +25,7 @@ below ``nodes/`` are ignored.
 
 Some brokers, e.g. RabbitMQ, do not deliver retained messages to subscriptions with wildcards. After subscribing, the
 listener therefore publishes a message to ``nodes/announce`` (:data:`ANNOUNCE_TOPIC`): every running node then publishes
-its online state, its info and its devices again.
+its online state, its info, its devices and its logs again.
 """
 
 from __future__ import annotations
@@ -35,6 +39,8 @@ from uuid import UUID
 # All presence topics start with this prefix. The listener always subscribes to PRESENCE_TOPIC_FILTER.
 PRESENCE_TOPIC_PREFIX = "nodes/"
 PRESENCE_TOPIC_FILTER = "nodes/#"
+# The kinds of node logs: nodes/<node_id>/logs/<kind>
+LOG_KINDS = ("errors", "warnings")
 # Publishing to this topic asks the nodes to publish their status and their devices again
 ANNOUNCE_TOPIC = "nodes/announce"
 
@@ -134,6 +140,22 @@ def _timestamp(payload: dict[str, Any], key: str, *, required: bool = False) -> 
     return float(value)
 
 
+def _log_entry(entry: Any) -> dict[str, Any]:
+    """Validate an entry of a node log list and return it with only the known fields."""
+    if not isinstance(entry, dict):
+        raise InvalidPresenceError("A log entry must be a JSON object.")
+    exception = entry.get("exception")
+    if exception is not None and not isinstance(exception, str):
+        raise InvalidPresenceError("'exception' must be a string or null.")
+    return {
+        "timestamp": _timestamp(entry, "timestamp", required=True),
+        "level": _text(entry, "level"),
+        "logger": _text(entry, "logger"),
+        "message": _text(entry, "message"),
+        "exception": exception,
+    }
+
+
 def _decode(payload: Any) -> Any:
     """Decode a JSON payload. Returns None for an empty payload (a deleted retained message)."""
     if isinstance(payload, (bytes, bytearray)):
@@ -161,6 +183,7 @@ class PresenceRegistry:
         self._online: dict[str, bool] = {}
         self._info: dict[str, dict[str, Any]] = {}
         self._devices: dict[tuple[str, str, str], Device] = {}
+        self._logs: dict[tuple[str, str], list[dict[str, Any]]] = {}
 
     @staticmethod
     def is_presence_topic(topic: str) -> bool:
@@ -182,6 +205,7 @@ class PresenceRegistry:
         self._online.clear()
         self._info.clear()
         self._devices.clear()
+        self._logs.clear()
 
     def handle(self, topic: str, payload: Any) -> None:
         """
@@ -204,6 +228,8 @@ class PresenceRegistry:
             self._handle_online(_uuid(levels[0], "node id"), _decode(payload))
         elif len(levels) == 2 and levels[1] == "info":
             self._handle_info(_uuid(levels[0], "node id"), _object(payload))
+        elif len(levels) == 3 and levels[1] == "logs" and levels[2] in LOG_KINDS:
+            self._handle_logs(_uuid(levels[0], "node id"), levels[2], _decode(payload))
         elif len(levels) == 5 and levels[1] == "hosts" and levels[3] == "devices":
             node_id, host_uuid = _uuid(levels[0], "node id"), _uuid(levels[2], "host uuid")
             self._handle_device(node_id, host_uuid, _uuid(levels[4], "device uuid"), _object(payload))
@@ -227,6 +253,14 @@ class PresenceRegistry:
             "version": _text(data, "version") or None,
             "started": _timestamp(data, "started"),
         }
+
+    def _handle_logs(self, node_id: str, kind: str, data: Any) -> None:
+        if data is None:
+            self._logs.pop((node_id, kind), None)
+            return
+        if not isinstance(data, list):
+            raise InvalidPresenceError("The logs must be a JSON list.")
+        self._logs[(node_id, kind)] = [_log_entry(entry) for entry in data]
 
     def _handle_device(self, node_id: str, host_uuid: str, device_uuid: str, data: dict[str, Any] | None) -> None:
         key = (node_id, host_uuid, device_uuid)
@@ -270,6 +304,22 @@ class PresenceRegistry:
         """
         running = {node.node_id: node.started for node in self.nodes() if node.online and node.started is not None}
         return [device for key, device in sorted(self._devices.items()) if running.get(key[0]) == device.started]
+
+    def logs(self, node_id: str) -> dict[str, list[dict[str, Any]] | None]:
+        """
+        Parameters
+        ----------
+        node_id: str
+            The id of a node (a UUID).
+
+        Returns
+        -------
+        dict
+            ``{"errors": [...], "warnings": [...]}``, the last errors and warnings the node published, the oldest
+            first. A list is None, if the node did not publish it (yet).
+        """
+        node_id = str(UUID(node_id))
+        return {kind: self._logs.get((node_id, kind)) for kind in LOG_KINDS}
 
     def as_dict(self) -> dict[str, Any]:
         """

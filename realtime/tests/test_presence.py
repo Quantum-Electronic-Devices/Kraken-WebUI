@@ -37,6 +37,23 @@ def device_topic(node=NODE, host=HOST, device_uuid=SENSOR):
     return f"nodes/{node}/hosts/{host}/devices/{device_uuid}"
 
 
+def log_entry(**extra):
+    """A log entry as published by the daemon."""
+    return {
+        "timestamp": STARTED,
+        "level": "ERROR",
+        "logger": "managers",
+        "message": "Unexpected error",
+        "exception": "Traceback (most recent call last): ...",
+        **extra,
+    }
+
+
+def logs(*entries):
+    """An encoded list of log entries."""
+    return json.dumps(list(entries)).encode()
+
+
 class PresenceRegistryTests(SimpleTestCase):
     """Applying the retained node messages."""
 
@@ -139,6 +156,7 @@ class PresenceRegistryTests(SimpleTestCase):
         self.registry.handle(device_topic(), device())
         self.registry.clear()
         self.assertEqual(self.registry.as_dict(), {"nodes": [], "devices": []})
+        self.assertEqual(self.registry.logs(NODE), {"errors": None, "warnings": None})
         self.assertEqual(self.registry._devices, {})  # pylint: disable=protected-access
 
     def test_invalid(self):
@@ -160,8 +178,50 @@ class PresenceRegistryTests(SimpleTestCase):
             (device_topic(), device(started=None)),
             (device_topic(), device(driver=5)),
             (device_topic(), device(seen_since=float("inf"))),
+            ("nodes/x/logs/errors", logs()),
+            (f"nodes/{NODE}/logs/errors", b"{}"),
+            (f"nodes/{NODE}/logs/errors", logs("error")),
+            (f"nodes/{NODE}/logs/errors", logs(log_entry(), log_entry(timestamp=None))),
+            (f"nodes/{NODE}/logs/warnings", logs(log_entry(message=5))),
+            (f"nodes/{NODE}/logs/warnings", logs(log_entry(exception=["Traceback"]))),
         ]
         for topic, payload in cases:
             with self.subTest(topic=topic, payload=payload), self.assertRaises(InvalidPresenceError):
                 self.registry.handle(topic, payload)
         self.assertEqual(self.registry.as_dict(), {"nodes": [], "devices": []})
+        self.assertEqual(self.registry.logs(NODE), {"errors": None, "warnings": None})
+
+    def test_logs(self):
+        """The last errors and warnings of a node are kept per node, also while it is offline."""
+        self.assertEqual(self.registry.logs(NODE), {"errors": None, "warnings": None})
+        warning = log_entry(level="WARNING", logger="kraken", message="Slow", exception=None, extra="ignored")
+        self.registry.handle(f"nodes/{NODE}/logs/errors", logs(log_entry(), log_entry(timestamp=STARTED + 1)))
+        self.registry.handle(f"nodes/{NODE.upper()}/logs/warnings", logs(warning))
+        self.registry.handle(f"nodes/{OTHER_NODE}/logs/errors", logs())
+        self.registry.handle(f"nodes/{NODE}/logs/debug", b"anything")  # Unknown lists are ignored
+        self.online(payload=b"false")
+        expected_warning = {
+            "timestamp": STARTED,
+            "level": "WARNING",
+            "logger": "kraken",
+            "message": "Slow",
+            "exception": None,
+        }
+        self.assertEqual(
+            self.registry.logs(NODE.upper()),
+            {"errors": [log_entry(), log_entry(timestamp=STARTED + 1)], "warnings": [expected_warning]},
+        )
+        self.assertEqual(self.registry.logs(OTHER_NODE), {"errors": [], "warnings": None})
+        # Missing texts are empty
+        self.registry.handle(f"nodes/{NODE}/logs/errors", logs({"timestamp": 5}))
+        self.assertEqual(
+            self.registry.logs(NODE)["errors"],
+            [{"timestamp": 5.0, "level": "", "logger": "", "message": "", "exception": None}],
+        )
+        # An empty payload deletes the list, clear() forgets all lists
+        self.registry.handle(f"nodes/{NODE}/logs/errors", b"")
+        self.assertEqual(self.registry.logs(NODE), {"errors": None, "warnings": [expected_warning]})
+        self.registry.clear()
+        self.assertEqual(self.registry.logs(NODE), {"errors": None, "warnings": None})
+        # The logs are not part of the node list
+        self.assertEqual(self.registry.as_dict()["nodes"], [])

@@ -29,8 +29,11 @@ export function formatValue(value, unit = "", digits = 6) {
   return unit ? `${text} ${unit}` : text;
 }
 
-/** Format an ISO 8601 date-time or a unix timestamp (seconds) as "YYYY-MM-DD HH:MM" in local time. */
-export function formatDateTime(value) {
+/**
+ * Format an ISO 8601 date-time or a unix timestamp (seconds) as "YYYY-MM-DD HH:MM" in local time, with `seconds` as
+ * "YYYY-MM-DD HH:MM:SS".
+ */
+export function formatDateTime(value, { seconds = false } = {}) {
   if (value === null || value === undefined || value === "") {
     return "–";
   }
@@ -39,7 +42,8 @@ export function formatDateTime(value) {
     return "–";
   }
   const pad = (number) => String(number).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  const time = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return seconds ? `${time}:${pad(date.getSeconds())}` : time;
 }
 
 /** A message rate in Hz as "12 msg/s" or "0.2 msg/s". */

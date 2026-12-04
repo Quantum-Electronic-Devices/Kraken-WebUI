@@ -23,6 +23,7 @@ import asyncio
 import json
 from collections.abc import AsyncIterator
 from typing import Any
+from uuid import UUID
 
 from django.http import HttpRequest, JsonResponse, StreamingHttpResponse
 from django.http.response import HttpResponseBase
@@ -244,6 +245,32 @@ async def devices(request: HttpRequest) -> HttpResponseBase:  # pylint: disable=
     ensure_listener_started()
     presence = get_presence()
     return _json_response(presence.as_dict() if presence is not None else {"nodes": [], "devices": []})
+
+
+@require_GET
+@async_api_login_required
+async def node_logs(request: HttpRequest, node_id: UUID) -> HttpResponseBase:  # pylint: disable=unused-argument
+    """
+    Return the last errors and warnings a Kraken node published, see :mod:`realtime.presence`.
+
+    Parameters
+    ----------
+    request: HttpRequest
+        The request.
+    node_id: UUID
+        The id of the node.
+
+    Returns
+    -------
+    HttpResponseBase
+        ``{"node_id": str, "errors": [...] | null, "warnings": [...] | null}``, see
+        :meth:`realtime.presence.PresenceRegistry.logs`. A list is null, if the node did not publish it or the listener
+        is not running.
+    """
+    ensure_listener_started()
+    presence = get_presence()
+    logs = presence.logs(str(node_id)) if presence is not None else {"errors": None, "warnings": None}
+    return _json_response({"node_id": str(node_id)} | logs)
 
 
 @require_GET
