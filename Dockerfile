@@ -41,8 +41,12 @@ RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
 
 # Application code. The project itself is installed without resolving dependencies, and `pip check` fails the build
 # if requirements.txt no longer satisfies the ranges in pyproject.toml.
+# The build context has no .git, so the version (the git tag, see [tool.setuptools_scm] in pyproject.toml) is passed as
+# build argument, e.g. --build-arg VERSION=0.2.0. Without it the version is the fallback 0.0.0+unknown.
+ARG VERSION=""
 COPY . ${WORK_DIR}
 RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
+    SETUPTOOLS_SCM_PRETEND_VERSION_FOR_KRAKEN_WEBUI="${VERSION}" \
     pip --python $VIRTUAL_ENV/bin/python install --no-deps . \
     && pip --python $VIRTUAL_ENV/bin/python check
 

@@ -1,10 +1,10 @@
 [build-system]
-requires = [ "setuptools>=82.0.1" ]
+requires = [ "setuptools>=82.0.1", "setuptools-scm>=10" ]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "kraken-webui"
-version = "0.1.0"
+dynamic = [ "version" ]
 description = "Web interface for the LabKraken sensor daemon: configuration, topology and live data."
 license = "GPL-3.0-or-later"
 requires-python = ">=3.13"
@@ -24,6 +24,11 @@ sync-git-assets = "core.git_assets:main"
 prod = [
     "uvicorn>=0.35,<1",
 ]
+
+# The version is the git tag of the release (e.g. 0.2.0), commits after it get a development version like
+# 0.2.1.dev3+g1a2b3c4. The Docker build context has no .git: the CI passes the version as build argument VERSION.
+[tool.setuptools_scm]
+fallback_version = "0.0.0+unknown"
 
 [tool.black]
 line-length = 120
