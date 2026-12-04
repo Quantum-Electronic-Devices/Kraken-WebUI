@@ -19,6 +19,7 @@
 .config-sensors { white-space: nowrap; }
 .config-node { display: inline-flex; align-items: center; gap: 6px; }
 .config-node-id { cursor: help; }
+.config-node-id--offline { color: var(--muted); }
 .config-empty { color: var(--muted); text-align: center; padding: 28px 12px; }
 .config-note { margin: 0; font-size: 0.75rem; color: var(--muted); }
 .config-invalid .mono { font-size: 0.78rem; }

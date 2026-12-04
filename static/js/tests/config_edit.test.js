@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { setKnownNodes } from "../config/nodes.js";
 import { afterEach, describe, it } from "node:test";
 
 import { autoMount, documentPanel, mount, singular, summaryBox } from "../pages/config_edit.js";
@@ -96,6 +97,22 @@ describe("config editor: loading", () => {
     const nodeSelect = root.querySelector("[name=node_id]");
     assert.deepEqual([...nodeSelect.options].map((option) => option.value), ["", NODE_ID, "__other__"]);
     assert.equal(nodeSelect.value, NODE_ID);
+  });
+
+  it("names the Kraken nodes and offers nodes that serve no host yet", async () => {
+    const root = page("hosts", HOST_ID);
+    root.dataset.devicesUrl = "/api/live/devices/";
+    const other = "0b4f3f2e-1111-4222-8333-444455556666";
+    const nodes = [
+      { node_id: NODE_ID.toUpperCase(), online: true, name: "Lab 1", hostname: "lab1-pi", address: "192.168.1.23", version: "5.1.0" },
+      { node_id: other, online: false, name: "Lab 2", hostname: "lab2-pi", address: null, version: "5.1.0" },
+    ];
+    await mount(root, { fetchFn: fakeFetch(routes({ "/api/live/devices/": { nodes, devices: [] } })), document });
+    const nodeSelect = root.querySelector("[name=node_id]");
+    assert.deepEqual([...nodeSelect.options].map((option) => option.value), ["", NODE_ID, other, "__other__"]);
+    assert.equal(nodeSelect.options[1].textContent, `Lab 1 · ${NODE_ID}`);
+    assert.match(nodeSelect.options[2].title, /lab2-pi\nOffline/);
+    setKnownNodes([]);
   });
 
   it("works without the topology graph and referenced documents", async () => {

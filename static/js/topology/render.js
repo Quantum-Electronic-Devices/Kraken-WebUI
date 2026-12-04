@@ -3,6 +3,7 @@
 import { h, icon, s, stateBadge, warningIcon } from "../lib/dom.js";
 import { formatValue } from "../lib/format.js";
 import { COLUMNS, edgePath, sparklinePoints } from "./layout.js";
+import { knownNode, nodeDisplay, onlineText } from "../config/nodes.js";
 import { ANY_NODE_ID, RUNTIME_DRIVERS, formatUid } from "./model.js";
 
 export { ANY_NODE_ID };
@@ -29,6 +30,9 @@ export function nodeWarnings(node) {
 
 /** The hover text of a node: disabled state, runtime matching and missing host. Falls back to the label. */
 export function nodeTitle(node) {
+  if (node.status) {
+    return nodeDisplay(node.data.node_id).title; // name, hostname (address), state, version and id
+  }
   const parts = [];
   if (node.kind === "orphans") {
     parts.push("Missing host: these sensors reference a host that does not exist");
@@ -52,8 +56,13 @@ export function nodeTitle(node) {
 export function nodeSubtitle(node) {
   const data = node.data;
   switch (node.kind) {
-    case "kraken":
-      return node.id === ANY_NODE_ID ? "unassigned hosts" : `${node.hostCount} host${node.hostCount === 1 ? "" : "s"}`;
+    case "kraken": {
+      if (node.id === ANY_NODE_ID) {
+        return "unassigned hosts";
+      }
+      const hosts = `${node.hostCount} host${node.hostCount === 1 ? "" : "s"}`;
+      return node.status?.online === false ? `${hosts} · offline` : hosts;
+    }
     case "host": {
       const address = data.hostname === null || data.hostname === undefined ? (data.driver ?? "") : `${data.hostname}:${data.port}`;
       return data.pad === null || data.pad === undefined ? address : `${address} · pad ${data.pad}`;
@@ -123,6 +132,7 @@ export function renderNode(node, pos, { live, onSelect, now = null }) {
     "topo-node",
     `topo-node--${node.kind}`,
     node.id === ANY_NODE_ID && "topo-node--virtual",
+    node.status?.online === false && "topo-node--offline",
     !node.enabled && node.kind !== "orphans" && "topo-node--disabled",
     corner && "topo-node--cornered",
   ];
@@ -260,13 +270,24 @@ export function panelFields(node, parents) {
   const modified = field("Modified", "…", { id: "modified" });
   switch (node.kind) {
     case "kraken":
-      return [field("Node ID", data.node_id ?? "Any (unassigned)", { mono: true }), field("Hosts", String(node.hostCount))];
+      if (!node.status) {
+        return [field("Node ID", data.node_id ?? "Any (unassigned)", { mono: true }), field("Hosts", String(node.hostCount))];
+      }
+      return [
+        field("State", onlineText(node.status)),
+        field("Hostname", text(node.status.hostname), { mono: true }),
+        field("Address", text(node.status.address), { mono: true }),
+        field("Version", text(node.status.version), { mono: true }),
+        field("Node ID", data.node_id, { mono: true }),
+        field("Hosts", String(node.hostCount)),
+      ];
     case "host":
       return [
         field("Address", data.hostname === null || data.hostname === undefined ? "–" : `${data.hostname}:${data.port}`, { mono: true }),
         field("Driver", text(data.driver), { mono: true }),
         ...(data.pad === null || data.pad === undefined ? [] : [field("PAD / SAD", `${data.pad} / ${text(data.sad)}`, { mono: true })]),
-        field("Kraken node", data.node_id ?? "Any (unassigned)", { mono: true }),
+        // The name of the node if it published one, otherwise its id
+        knownNode(data.node_id ?? "")?.name ? field("Kraken node", knownNode(data.node_id).name) : field("Kraken node", data.node_id ?? "Any (unassigned)", { mono: true }),
         enabled,
         modified,
       ];

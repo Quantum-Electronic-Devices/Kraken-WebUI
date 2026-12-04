@@ -11,6 +11,7 @@ import { getJSON, loginRedirect } from "../lib/api.js";
 import { connectionState, reportConnection } from "../lib/connection.js";
 import { clear, h, icon } from "../lib/dom.js";
 import { formatDateTime } from "../lib/format.js";
+import { setKnownNodes } from "../config/nodes.js";
 import { debounce, openConfigStream } from "../config/stream.js";
 import { layoutForest } from "../topology/layout.js";
 import { buildForest, filterGraph, isEmptyGraph, liveMap, matchesQuery, neighbours, prepareGraph, receivingCount, topicsOf } from "../topology/model.js";
@@ -94,7 +95,7 @@ export async function mount(
   } = {},
 ) {
   const urls = { ...root.dataset };
-  const state = { prepared: null, stats: null, live: new Map(), byId: new Map(), selected: null, devices: [], query: "", channels: true, disabled: true, nodes: new Map(), edges: [], timer: null };
+  const state = { prepared: null, stats: null, live: new Map(), byId: new Map(), selected: null, devices: [], krakens: [], query: "", channels: true, disabled: true, nodes: new Map(), edges: [], timer: null };
 
   const search = h("input", { class: "topo-search__input", type: "search", placeholder: "Search label, topic, UID…" });
   const toggle = (name, label) => {
@@ -161,10 +162,13 @@ export async function mount(
     return null;
   }
 
-  const fetchDevices = () => getJSON(urls.devicesUrl, { fetchFn }).then((data) => data.devices);
-  state.devices = await fetchDevices().catch(() => []);
-  const devicesKey = (devices) => JSON.stringify(devices.map((device) => [device.host_uuid, device.device_uuid]).sort());
+  // The devices the hosts see and the status of the Kraken nodes (their names, hostnames, addresses and online state)
+  const fetchDevices = () => getJSON(urls.devicesUrl, { fetchFn }).then((data) => ({ devices: data.devices, nodes: data.nodes }));
+  ({ devices: state.devices, nodes: state.krakens } = await fetchDevices().catch(() => ({ devices: [], nodes: [] })));
+  const devicesKey = ({ devices, nodes }) =>
+    JSON.stringify([devices.map((device) => [device.host_uuid, device.device_uuid]).sort(), nodes.map((node) => [node.node_id, node.online, node.name, node.hostname, node.address, node.version])]);
   const prepare = () => {
+    setKnownNodes(state.krakens);
     state.prepared = prepareGraph(graph, state.devices);
     state.stats = graph.stats;
     state.byId = new Map(state.prepared.nodes.map((node) => [node.id, node]));
@@ -322,7 +326,7 @@ export async function mount(
     let devices;
     try {
       // A failing devices request keeps the current runtime links; the channels request reports the connection.
-      [state.live, devices] = await Promise.all([getJSON(urls.channelsUrl, { fetchFn }).then(liveMap), fetchDevices().catch(() => state.devices)]);
+      [state.live, devices] = await Promise.all([getJSON(urls.channelsUrl, { fetchFn }).then(liveMap), fetchDevices().catch(() => ({ devices: state.devices, nodes: state.krakens }))]);
     } catch (error) {
       // The header shows the "connection lost" / "session expired" notice; no redirect while the user reads the page.
       const connection = connectionState(error);
@@ -333,9 +337,9 @@ export async function mount(
       return;
     }
     report("ok");
-    if (devicesKey(devices) !== devicesKey(state.devices)) {
-      // A host found or lost a device: the runtime links change
-      state.devices = devices;
+    if (devicesKey(devices) !== devicesKey({ devices: state.devices, nodes: state.krakens })) {
+      // A host found or lost a device (the runtime links change) or a node changed its name or state
+      ({ devices: state.devices, nodes: state.krakens } = devices);
       prepare();
       renderStage();
       if (state.selected !== null) {

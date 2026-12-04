@@ -12,6 +12,7 @@ import { clear, h, icon, warningIcon } from "../lib/dom.js";
 import { findCollection, referencedSlugs } from "../config/descriptors.js";
 import { locText } from "../config/errors.js";
 import { listColumns } from "../config/columns.js";
+import { loadKnownNodes } from "../config/nodes.js";
 import { collectionUrl } from "../config/urls.js";
 import { hostSensors, withSensorsColumn } from "../config/sensors.js";
 import { applyChange, debounce, openConfigStream, relativeTime } from "../config/stream.js";
@@ -209,6 +210,8 @@ export async function mount(
 
   const load = async () => {
     const graph = fetchGraph(root, fetchFn);
+    // The names of the Kraken nodes in the node column of the hosts
+    const nodes = slug === "hosts" ? loadKnownNodes(root.dataset.devicesUrl, { fetchFn }) : null;
     const [schema, list] = await Promise.all([getJSON(root.dataset.schemaUrl, { fetchFn }), getJSON(root.dataset.collectionUrl, { fetchFn })]);
     const collection = findCollection(schema, slug);
     const store = { [slug]: list.documents };
@@ -220,6 +223,7 @@ export async function mount(
       }
     }
     await fetchMissing(doc, root, fetchFn, store);
+    await nodes;
     Object.assign(page, { collection, store, graph: await graph });
   };
 

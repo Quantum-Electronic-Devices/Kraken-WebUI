@@ -20,7 +20,7 @@ import { findCollection, hasHint, readOnlyFields, referencedSlugs } from "../con
 import { applyClientErrors, applyErrors } from "../config/errors.js";
 import { buildForm, clearMarks, markControl } from "../config/form.js";
 import { sameValue, threeWay } from "../config/merge.js";
-import { krakenNodeIds } from "../config/nodes.js";
+import { knownNodeIds, krakenNodeIds, loadKnownNodes } from "../config/nodes.js";
 import { fieldTitle } from "../config/present.js";
 import { clockTime, openConfigStream } from "../config/stream.js";
 import { collectionUrl } from "../config/urls.js";
@@ -117,15 +117,27 @@ async function loadReferences(collection, root, fetchFn) {
   return references;
 }
 
+/**
+ * The Kraken nodes to choose from: the nodes of the hosts in the graph and the nodes that published their status, e.g.
+ * a new node that serves no host yet. Loads the names of the nodes as well.
+ */
 async function loadNodeIds(collection, root, fetchFn) {
-  if (!hasHint(collection.form, "kraken-node-id") || !root.dataset.graphUrl) {
+  if (!hasHint(collection.form, "kraken-node-id")) {
     return [];
   }
-  try {
-    return krakenNodeIds(await getJSON(root.dataset.graphUrl, { fetchFn }));
-  } catch {
-    return [];
-  }
+  const graphIds = async () => {
+    if (!root.dataset.graphUrl) {
+      return [];
+    }
+    try {
+      return krakenNodeIds(await getJSON(root.dataset.graphUrl, { fetchFn }));
+    } catch {
+      return [];
+    }
+  };
+  const [ids] = await Promise.all([graphIds(), loadKnownNodes(root.dataset.devicesUrl, { fetchFn })]);
+  const seen = new Set(ids.map((id) => id.toLowerCase()));
+  return [...ids, ...knownNodeIds().filter((id) => !seen.has(id.toLowerCase()))];
 }
 
 /** Load and render the editor. Returns the editor state (for tests) or null if loading failed. */

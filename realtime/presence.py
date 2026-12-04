@@ -44,13 +44,33 @@ class InvalidPresenceError(ValueError):
 
 
 @dataclass(frozen=True, slots=True)
-class NodeStatus:
+class NodeStatus:  # pylint: disable=too-many-instance-attributes
     """What a Kraken node published about itself. None if it was not (yet) received."""
 
     node_id: str
     online: bool | None
     name: str | None
     started: float | None
+    hostname: str | None = None
+    address: str | None = None
+    version: str | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        """
+        Returns
+        -------
+        dict
+            The JSON-encodable representation.
+        """
+        return {
+            "node_id": self.node_id,
+            "online": self.online,
+            "name": self.name,
+            "hostname": self.hostname,
+            "address": self.address,
+            "version": self.version,
+            "started": self.started,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -200,7 +220,13 @@ class PresenceRegistry:
         if data is None:
             self._info.pop(node_id, None)
             return
-        self._info[node_id] = {"name": _text(data, "name") or None, "started": _timestamp(data, "started")}
+        self._info[node_id] = {
+            "name": _text(data, "name") or None,
+            "hostname": _text(data, "hostname") or None,
+            "address": _text(data, "address") or None,
+            "version": _text(data, "version") or None,
+            "started": _timestamp(data, "started"),
+        }
 
     def _handle_device(self, node_id: str, host_uuid: str, device_uuid: str, data: dict[str, Any] | None) -> None:
         key = (node_id, host_uuid, device_uuid)
@@ -230,12 +256,7 @@ class PresenceRegistry:
             Every node that published its online state or info, sorted by node id.
         """
         return [
-            NodeStatus(
-                node_id,
-                self._online.get(node_id),
-                self._info.get(node_id, {}).get("name"),
-                self._info.get(node_id, {}).get("started"),
-            )
+            NodeStatus(node_id, self._online.get(node_id), **self._info.get(node_id, {"name": None, "started": None}))
             for node_id in sorted(self._online.keys() | self._info.keys())
         ]
 
@@ -255,12 +276,9 @@ class PresenceRegistry:
         Returns
         -------
         dict
-            ``{"nodes": [{"node_id", "online", "name", "started"}], "devices": [Device.as_dict()]}``, JSON-encodable.
+            ``{"nodes": [NodeStatus.as_dict()], "devices": [Device.as_dict()]}``, JSON-encodable.
         """
         return {
-            "nodes": [
-                {"node_id": node.node_id, "online": node.online, "name": node.name, "started": node.started}
-                for node in self.nodes()
-            ],
+            "nodes": [node.as_dict() for node in self.nodes()],
             "devices": [device.as_dict() for device in self.devices()],
         }

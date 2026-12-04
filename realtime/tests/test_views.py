@@ -126,7 +126,20 @@ class JsonViewTests(ViewTestCase):
             response = await self.async_client.get(reverse("realtime:devices"))
         self.assertEqual(
             response.json(),
-            {"nodes": [{"node_id": node, "online": True, "name": None, "started": None}], "devices": []},
+            {
+                "nodes": [
+                    {
+                        "node_id": node,
+                        "online": True,
+                        "name": None,
+                        "hostname": None,
+                        "address": None,
+                        "version": None,
+                        "started": None,
+                    }
+                ],
+                "devices": [],
+            },
         )
         self.ensure_listener_started.assert_called()
 

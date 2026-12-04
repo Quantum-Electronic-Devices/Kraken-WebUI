@@ -54,6 +54,9 @@
 .topo-node--kraken { background: rgba(255, 255, 255, 0.07); border-color: var(--text-soft); }
 .topo-node--kraken .topo-node__sub { color: var(--muted); }
 .topo-node--virtual { background: var(--surface); border-color: var(--faint); }
+/* A Kraken node that published that it is offline */
+.topo-node--offline { border-style: dashed; }
+.topo-node--offline .topo-node__sub { color: var(--muted); }
 .topo-node--host { background: var(--accent-tint); border-color: var(--accent); }
 .topo-node--orphans { background: var(--danger-tint); border-color: var(--danger); }
 .topo-node--orphans .topo-node__label { color: var(--danger-text); }
