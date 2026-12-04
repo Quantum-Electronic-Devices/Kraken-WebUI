@@ -4,21 +4,29 @@ from datetime import UTC, datetime
 from unittest import mock
 from uuid import UUID, uuid4
 
+import bson.tz_util
 import pymongo.errors
 from bson import Binary
 from django.test import SimpleTestCase, override_settings
 
+from configdb import changes
 from configdb import repository as repository_module
 from configdb.repository import (
+    REVISION_LENGTH,
+    ConfigRepository,
     DatabaseUnavailable,
     DocumentNotFound,
     DuplicateKey,
+    RevisionMismatch,
     UnknownCollection,
     ValidationFailed,
+    compute_revision,
     from_bson,
     get_repository,
+    parse_revision,
     reset_repository,
     to_bson,
+    version_filter,
 )
 from configdb.schema import COLLECTIONS, CollectionSpec, SensorHostModel
 from service.tests.helpers import isolate_settings
@@ -249,6 +257,190 @@ class RepositoryTests(SimpleTestCase):
         for call in calls:
             with self.assertRaisesRegex(DatabaseUnavailable, "No servers found"):
                 call()
+
+
+class RevisionTests(SimpleTestCase):
+    """The revision of a stored document."""
+
+    def setUp(self):
+        self.repository = make_repository(uuidRepresentation="standard", tz_aware=True)
+        self.addCleanup(changes.reset_change_hub)
+
+    def raw_collection(self, slug):
+        """Return the MongoDB collection of a slug."""
+        return self.repository.database[COLLECTIONS[slug].collection]
+
+    def test_same_content_same_revision(self):
+        """The revision does not depend on the representation of UUIDs and UTC datetimes or on the key order."""
+        uuid, node = uuid4(), uuid4()
+        naive = datetime(2026, 1, 2, 3, 4, 5, 123000)
+        variants = [
+            {"_id": uuid, "node_id": node, "date": naive, "nested": {"a": 1, "b": [node]}},
+            {"_id": Binary.from_uuid(uuid), "node_id": Binary.from_uuid(node), "date": naive.replace(tzinfo=UTC),
+             "nested": {"b": [Binary.from_uuid(node)], "a": 1}},
+            {"nested": {"a": 1, "b": [node]}, "date": naive.replace(tzinfo=bson.tz_util.utc), "node_id": node,
+             "_id": Binary.from_uuid(uuid)},
+        ]  # fmt: skip
+        revisions = {compute_revision(variant) for variant in variants}
+        self.assertEqual(len(revisions), 1)
+        revision = revisions.pop()
+        self.assertRegex(revision, f"^[0-9a-f]{{{REVISION_LENGTH}}}$")
+        # Any change gives a new revision
+        changed = [
+            variants[0] | {"extra": None},
+            variants[0] | {"date": naive.replace(microsecond=124000)},
+            variants[0] | {"nested": {"a": 1.0, "b": [node]}},
+            {key: value for key, value in variants[0].items() if key != "node_id"},
+        ]
+        self.assertNotIn(revision, {compute_revision(variant) for variant in changed})
+        # Values without a JSON representation are converted to strings or base64
+        self.assertEqual(len(compute_revision({"_id": Binary(b"\x01" * 16, 3), "x": bson.ObjectId()})), 16)
+
+    def test_written_revision_is_read_back(self):
+        """The revision returned by a write is the one of the stored document, on every code path."""
+        host = self.repository.create("hosts", host_data(id="x", _revision="ignored"))
+        raw = self.raw_collection("hosts").find_one()
+        self.assertEqual(host["_revision"], compute_revision(raw))
+        self.assertNotIn("_revision", raw)
+        self.assertEqual(self.repository.get("hosts", host["id"])["_revision"], host["_revision"])
+        self.assertEqual(self.repository.list("hosts")[0]["_revision"], host["_revision"])
+        self.assertEqual(ConfigRepository.read_document("hosts", raw), host)
+        # The same document as returned by pymongo with uuidRepresentation="standard" (UUID objects)
+        self.assertEqual(ConfigRepository.read_document("hosts", from_bson(raw)), host)
+        updated = self.repository.update("hosts", host["id"], {"port": 2}, partial=True)
+        self.assertNotEqual(updated["_revision"], host["_revision"])
+        self.assertEqual(self.repository.get("hosts", host["id"])["_revision"], updated["_revision"])
+
+    def test_change_outside_the_web_interface(self):
+        """A change by mongosh changes the revision, even without touching date_modified; invalid documents too."""
+        host = self.repository.create("hosts", host_data())
+        self.raw_collection("hosts").update_one({}, {"$set": {"port": 0}})
+        invalid = self.repository.get("hosts", host["id"])
+        self.assertIn("_invalid", invalid)
+        self.assertNotEqual(invalid["_revision"], host["_revision"])
+        self.assertEqual(invalid["date_modified"], host["date_modified"])
+
+    def test_parse_revision(self):
+        """The If-Match value may be quoted."""
+        self.assertEqual(parse_revision(' "abc" '), "abc")
+        self.assertEqual(parse_revision("abc"), "abc")
+        self.assertEqual(parse_revision('"'), '"')
+
+    def test_version_filter(self):
+        """The filter matches exactly the stored version, even with values that look like expressions."""
+        collection = self.raw_collection("hosts")
+        collection.insert_one({"_id": 1, "a": "$a", "b": {"c": [1, 2]}})
+        raw = collection.find_one()
+        self.assertEqual(collection.count_documents(version_filter(raw)), 1)
+        collection.update_one({"_id": 1}, {"$set": {"z": 1}})
+        self.assertEqual(collection.count_documents(version_filter(raw)), 0)
+        collection.update_one({"_id": 1}, {"$unset": {"z": 1}, "$set": {"b.c": [1, 2, 3]}})
+        self.assertEqual(collection.count_documents(version_filter(raw)), 0)
+
+
+class ConditionalWriteTests(SimpleTestCase):
+    """Updates and deletions conditional on the revision, and the writers."""
+
+    def setUp(self):
+        self.repository = make_repository()
+        self.host = self.repository.create("hosts", host_data(), user="alice")
+        self.collection = self.repository.database[COLLECTIONS["hosts"].collection]
+        self.addCleanup(changes.reset_change_hub)
+
+    def change_before(self, method):
+        """Let another writer change the document right before the given method of the collection runs."""
+        original = getattr(self.collection, method)
+
+        def change_then_call(*args, **kwargs):
+            self.collection.update_one({}, {"$set": {"label": "theirs"}})
+            return original(*args, **kwargs)
+
+        return mock.patch.object(type(self.collection), method, side_effect=change_then_call, autospec=False)
+
+    def test_writers_are_remembered(self):
+        """The user of every write is remembered with the revision written; without a user nothing is."""
+        self.assertEqual(changes.lookup_writer("hosts", self.host["id"], self.host["_revision"]), "alice")
+        updated = self.repository.update("hosts", self.host["id"], {"port": 2}, True, revision=self.host["_revision"])
+        self.assertIsNone(changes.lookup_writer("hosts", self.host["id"], updated["_revision"]))
+        self.repository.delete("hosts", self.host["id"], user="bob")
+        self.assertEqual(changes.lookup_writer("hosts", self.host["id"], None), "bob")
+
+    def test_update_with_matching_revision(self):
+        """The revision may be quoted like an entity tag."""
+        updated = self.repository.update(
+            "hosts",
+            self.host["id"],
+            {"label": "mine"},
+            partial=True,
+            revision=f'"{self.host["_revision"]}"',
+            user="bob",
+        )
+        self.assertEqual(updated["label"], "mine")
+        self.assertEqual(changes.lookup_writer("hosts", self.host["id"], updated["_revision"]), "bob")
+
+    def test_update_with_stale_revision(self):
+        """A stale revision fails before validation, with the current document and its writer."""
+        current = self.repository.update("hosts", self.host["id"], {"label": "new"}, partial=True, user="carol")
+        with self.assertRaises(RevisionMismatch) as context:
+            self.repository.update("hosts", self.host["id"], {"port": "invalid"}, revision=self.host["_revision"])
+        self.assertEqual(context.exception.document, current)
+        self.assertEqual(context.exception.changed_by, "carol")
+        self.assertEqual(self.repository.get("hosts", self.host["id"]), current)
+
+    def test_update_race(self):
+        """A change between the check and the write is detected atomically: nothing is written."""
+        with self.change_before("replace_one"), self.assertRaises(RevisionMismatch) as context:
+            self.repository.update("hosts", self.host["id"], {"label": "mine"}, True, revision=self.host["_revision"])
+        self.assertEqual(context.exception.document["label"], "theirs")
+        self.assertIsNone(context.exception.changed_by)
+        self.assertEqual(self.repository.get("hosts", self.host["id"])["label"], "theirs")
+
+    def test_update_without_revision_overwrites(self):
+        """Without a revision, a change in between is overwritten (the former behaviour)."""
+        with self.change_before("replace_one"):
+            updated = self.repository.update("hosts", self.host["id"], {"label": "mine"}, partial=True)
+        self.assertEqual(self.repository.get("hosts", self.host["id"]), updated)
+
+    def test_deleted_during_conditional_update(self):
+        """A document deleted between the check and the write is not found."""
+        original = self.collection.replace_one
+
+        def delete_then_replace(*args, **kwargs):
+            self.collection.delete_many({})
+            return original(*args, **kwargs)
+
+        with mock.patch.object(type(self.collection), "replace_one", side_effect=delete_then_replace, autospec=False):
+            with self.assertRaises(DocumentNotFound):
+                self.repository.update("hosts", self.host["id"], {}, partial=True, revision=self.host["_revision"])
+
+    def test_delete_with_revision(self):
+        """A stale revision or a change in between prevent the deletion; a matching revision deletes."""
+        with self.assertRaises(RevisionMismatch):
+            self.repository.delete("hosts", self.host["id"], revision="0" * REVISION_LENGTH)
+        with self.change_before("delete_one"), self.assertRaises(RevisionMismatch) as context:
+            self.repository.delete("hosts", self.host["id"], revision=self.host["_revision"])
+        current = context.exception.document
+        self.assertEqual(current["label"], "theirs")
+        self.repository.delete("hosts", self.host["id"], revision=current["_revision"])
+        with self.assertRaises(DocumentNotFound):
+            self.repository.delete("hosts", self.host["id"], revision=current["_revision"])
+        with self.assertRaises(DocumentNotFound):
+            self.repository.delete("hosts", self.host["id"])
+
+    def test_writes_are_published_locally(self):
+        """Every write is handed to the change hub, which publishes it only without change streams."""
+        with mock.patch.object(repository_module, "publish_local_change") as publish:
+            created = self.repository.create("hosts", host_data(port=2))
+            updated = self.repository.update("hosts", created["id"], {"port": 3}, partial=True)
+            self.repository.delete("hosts", created["id"])
+        self.assertEqual(
+            publish.call_args_list,
+            [
+                mock.call("insert", "hosts", created["id"], created),
+                mock.call("update", "hosts", created["id"], updated),
+                mock.call("delete", "hosts", created["id"], None),
+            ],
+        )
 
 
 class GetRepositoryTests(SimpleTestCase):
