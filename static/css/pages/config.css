@@ -5,7 +5,11 @@
 .config-link { color: var(--muted); }
 .config-link:hover { color: var(--text); }
 .table__title.config-link { color: var(--text); }
-.table__title.config-link:hover { color: var(--text); text-decoration: underline; }
+.table__title.config-link:hover { color: var(--text); }
+/* The whole row opens the document (pages/config_list.js); the same hover as the rows of the QED webpage. */
+.config-row { cursor: pointer; transition: background-color 0.18s ease; }
+.config-row:hover, .config-row:focus-within { background: linear-gradient(180deg, rgba(255, 45, 33, 0.12), rgba(255, 255, 255, 0.04)); }
+.config-row .table__title.config-link:focus-visible { outline: none; }
 .is-disabled .table__title.config-link { color: var(--muted); }
 .config-table td.mono { font-size: 0.75rem; }
 .config-table .tag { white-space: nowrap; }

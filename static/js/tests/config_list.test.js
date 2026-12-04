@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 
-import { autoMount, firstProblem, mount, renderTable, setTabCounts } from "../pages/config_list.js";
+import { autoMount, firstProblem, linkRows, mount, renderTable, setTabCounts } from "../pages/config_list.js";
 import { NODE_ID, collectionOf, data, documentsOf, schema } from "./config_fixtures.js";
 import { fakeFetch, jsonResponse } from "./helpers.js";
 import { hostSensors, sensorsCell, withSensorsColumn } from "../config/sensors.js";
@@ -67,7 +67,7 @@ describe("config list page", () => {
     assert.equal(gpib.cells[2].textContent, "192.168.1.40:1234 · pad 22");
     assert.equal(dmm.cells[3].querySelector("[title]").title, NODE_ID);
     // The disabled, unassigned host
-    assert.equal(bus.className, "is-disabled");
+    assert.equal(bus.className, "config-row is-disabled");
     assert.equal(bus.querySelector(".tag").className, "tag tag--disabled");
     assert.equal(bus.cells[3].textContent, "Any node");
     assert.match(bus.cells[3].querySelector(".warning-icon").title, /^Unassigned/);
@@ -79,8 +79,10 @@ describe("config list page", () => {
     assert.equal(tinkerforge.cells[5].className, "config-sensors");
     assert.equal(dmm.querySelector(".tag").className, "tag");
     const actions = [...dmm.querySelectorAll(".table__actions a")];
-    assert.deepEqual(actions.map((a) => a.textContent), ["Edit", "Show in graph"]);
-    assert.equal(actions[1].getAttribute("href"), `/?collection=hosts&id=${documentsOf("hosts")[0].id}`);
+    assert.deepEqual(actions.map((a) => a.textContent), ["Show in graph"]);
+    assert.equal(dmm.dataset.href, `/config/hosts/${documentsOf("hosts")[0].id}/`);
+    assert.equal(dmm.querySelector(".table__title").getAttribute("href"), dmm.dataset.href);
+    assert.equal(actions[0].getAttribute("href"), `/?collection=hosts&id=${documentsOf("hosts")[0].id}`);
     assert.equal(root.querySelector(".alert"), null);
     assert.deepEqual(counts(), ["4", "1", "1", "2"]);
     assert.equal(document.querySelector("[aria-current=page] .count").className, "count count--current");
@@ -120,10 +122,11 @@ describe("config list page", () => {
     assert.equal(rows(root)[0].cells[2].textContent, "2");
   });
 
-  it("offers no edit affordances to non-staff users", async () => {
+  it("links the rows for non-staff users too (the page shows the document read-only)", async () => {
     const root = page("hosts", "false");
     await mount(root, { fetchFn: fakeFetch(routes()), document });
-    assert.equal(rows(root)[0].querySelector(".table__actions a").textContent, "View");
+    assert.deepEqual([...rows(root)[0].querySelectorAll(".table__actions a")].map((a) => a.textContent), ["Show in graph"]);
+    assert.match(rows(root)[0].dataset.href, /^\/config\/hosts\/.+\/$/);
   });
 
   it("shows an empty collection and documents without label", async () => {
@@ -233,5 +236,65 @@ describe("config list page", () => {
     } finally {
       globalThis.fetch = original;
     }
+  });
+});
+
+describe("clickable rows", () => {
+  /** A tbody with a linked row (label link, plain cell, "Show in graph" link) and a row without link. */
+  function table(selection = "") {
+    const calls = [];
+    const tbody = document.createElement("tbody");
+    tbody.innerHTML = '<tr data-href="/config/hosts/1/"><td><a href="/config/hosts/1/">Label</a></td><td><span>cell</span></td><td><a href="/?id=1">Show in graph</a></td></tr><tr><td>empty</td></tr>';
+    document.body.append(tbody);
+    linkRows(tbody, {
+      location: { assign: (url) => calls.push(["navigate", url]) },
+      open: (...args) => calls.push(["tab", ...args]),
+      getSelection: () => selection,
+    });
+    return { tbody, calls, cell: tbody.querySelector("span"), plain: tbody.rows[1].cells[0] };
+  }
+  const click = (el, init = {}) => el.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, ...init }));
+  const aux = (el, button) => el.dispatchEvent(new window.MouseEvent("auxclick", { bubbles: true, button }));
+  const TAB = ["tab", "/config/hosts/1/", "_blank", "noopener"];
+
+  afterEach(() => document.body.replaceChildren());
+
+  it("opens the document on a click anywhere in the row", () => {
+    const { calls, cell } = table();
+    click(cell);
+    assert.deepEqual(calls, [["navigate", "/config/hosts/1/"]]);
+  });
+
+  it("opens a new tab with Ctrl/Cmd or the middle button", () => {
+    const { calls, cell } = table();
+    click(cell, { ctrlKey: true });
+    click(cell, { metaKey: true });
+    aux(cell, 1);
+    aux(cell, 2); // the right button opens the context menu
+    assert.deepEqual(calls, [TAB, TAB, TAB]);
+  });
+
+  it("leaves links, selected text and rows without link alone", () => {
+    const { tbody, calls, plain } = table();
+    for (const link of tbody.querySelectorAll("a")) {
+      link.addEventListener("click", (event) => event.preventDefault()); // jsdom does not navigate
+      click(link);
+      aux(link, 1);
+    }
+    click(plain);
+    assert.deepEqual(calls, []);
+    const selected = table("Label");
+    click(selected.cell);
+    assert.deepEqual(selected.calls, []);
+  });
+
+  it("works without a selection API and uses the browser window by default", () => {
+    const calls = [];
+    const tbody = document.createElement("tbody");
+    tbody.innerHTML = '<tr data-href="/x/"><td>cell</td></tr>';
+    linkRows(tbody, { location: { assign: (url) => calls.push(url) } });
+    click(tbody.rows[0].cells[0]);
+    assert.deepEqual(calls, ["/x/"]);
+    assert.equal(linkRows(document.createElement("tbody")).tagName, "TBODY");
   });
 });
