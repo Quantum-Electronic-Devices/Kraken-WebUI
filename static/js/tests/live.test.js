@@ -452,7 +452,7 @@ describe("live page data flow", () => {
   });
 
   it("shows load errors and works without the configuration database", async () => {
-    const down = () => jsonResponse({ error: "MongoDB is not reachable." }, 503);
+    const down = () => jsonResponse({ error: "MongoDB is not reachable.", details: "localhost:27017: [Errno 111] Connection refused" }, 503);
     const { root, page } = await setup({ routes: { "/api/topology/graph/": down, "/api/live/history/": down } });
     const [overflow, config, error] = root.querySelectorAll(".alert");
     assert.equal(overflow.hidden, true);
@@ -463,6 +463,14 @@ describe("live page data flow", () => {
     assert.deepEqual(groups, ["Not in config database"]);
     // Without the graph every channel counts as enabled: the two °C channels share a chart, V goes on its right axis
     assert.deepEqual(page.selected, ["lab1/pid/setpoint", "lab1/temperature", "lab1/dmm/voltage"]);
+  });
+
+  it("shows the details of a rejected request", async () => {
+    const invalid = () => jsonResponse({ error: "Invalid query parameter.", details: "'lab/V+' is not a valid topic filter. '+' must occupy an entire level." }, 400);
+    const { root } = await setup({ routes: { "/api/live/history/": invalid } });
+    const error = root.querySelectorAll(".alert")[2];
+    assert.equal(error.hidden, false);
+    assert.equal(error.textContent, "Could not load the history: Invalid query parameter. 'lab/V+' is not a valid topic filter. '+' must occupy an entire level.");
   });
 
   it("starts with an empty list if the channels cannot be loaded", async () => {

@@ -293,7 +293,10 @@ export class LivePage {
           this.deps.onUnauthorized();
         }
       } else {
-        this.showAlert(alert, `${message} ${error.message}`);
+        // The details of a rejected request tell what is wrong with it, e.g. which topic filter is invalid. Those of a
+        // server error, e.g. an unreachable database, are too technical for the alert.
+        const details = error.status < 500 && typeof error.details === "string" && error.details ? ` ${error.details}` : "";
+        this.showAlert(alert, `${message} ${error.message}${details}`);
       }
       return null;
     }
