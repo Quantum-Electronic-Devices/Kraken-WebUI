@@ -143,6 +143,20 @@ class CreateTests(UserApiTestCase):
             response = self.send("post", USERS_URL, {"username": "heidi", "password": PASSWORD})
         self.assertEqual(response.status_code, 409)
 
+    def test_duplicate_email(self):
+        """An email address can only be used by one user, ignoring the case; an empty one by any number of users."""
+        self.editor.email = "Editor@Example.com"
+        self.editor.save()
+        response = self.send(
+            "post", USERS_URL, {"username": "ivan", "password": PASSWORD, "email": " editor@EXAMPLE.com "}
+        )
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json()["details"], {"email": ["The email address is already used by 'editor'."]})
+        self.assertFalse(User.objects.filter(username="ivan").exists())
+        for username in ("judy", "mallory"):
+            response = self.send("post", USERS_URL, {"username": username, "password": PASSWORD, "email": ""})
+            self.assertEqual(response.status_code, 201)
+
 
 class UpdateTests(UserApiTestCase):
     """Changing users."""
@@ -202,6 +216,19 @@ class UpdateTests(UserApiTestCase):
         self.assertEqual(self.send("patch", user_url(9999), {}).status_code, 404)
         self.assertEqual(self.send("delete", user_url(9999)).status_code, 404)
         self.assertEqual(self.send("patch", user_url(self.editor), "[]").status_code, 400)
+
+    def test_duplicate_email(self):
+        """The email address of another user is rejected, ignoring the case; the own address can be kept."""
+        self.editor.email = "editor@example.com"
+        self.editor.save()
+        response = self.send("patch", user_url(self.viewer), {"email": "EDITOR@example.com", "first_name": "V"})
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json()["details"], {"email": ["The email address is already used by 'editor'."]})
+        self.viewer.refresh_from_db()
+        self.assertEqual((self.viewer.email, self.viewer.first_name), ("", ""))
+        response = self.send("patch", user_url(self.editor), {"email": "Editor@Example.com"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["email"], "Editor@Example.com")
 
     def test_guard_self(self):
         """An admin cannot demote or deactivate themselves."""

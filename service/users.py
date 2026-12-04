@@ -69,6 +69,34 @@ def _email(value: Any) -> str:
     return value
 
 
+def email_in_use(email: str, exclude: AbstractUser | None = None) -> str | None:
+    """
+    Check that no other user has an email address, ignoring the case. Users can sign in with their email address
+    (see :mod:`service.backends`), which only works if it identifies a single user.
+
+    Parameters
+    ----------
+    email: str
+        The cleaned email address. An empty address is never in use.
+    exclude: User or None, default=None
+        The user being changed, who may keep their own address.
+
+    Returns
+    -------
+    str or None
+        The error message if another user has this email address, else None.
+    """
+    if not email:
+        return None
+    users = get_user_model().objects.filter(email__iexact=email)
+    if exclude is not None:
+        users = users.exclude(pk=exclude.pk)
+    owner = users.order_by("username").first()
+    if owner is None:
+        return None
+    return f"The email address is already used by {owner.get_username()!r}."
+
+
 def _password(value: Any) -> str:
     # The strength is checked by the password validators of Django once the user is known.
     if not isinstance(value, str) or not value:

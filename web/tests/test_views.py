@@ -97,7 +97,7 @@ class LoginTests(TestCase):
 
     @classmethod
     def setUpTestData(cls):
-        get_user_model().objects.create_user("alice", password="pw-123456!")
+        get_user_model().objects.create_user("alice", email="alice@example.com", password="pw-123456!")
 
     def setUp(self):
         isolate_settings(self)
@@ -115,11 +115,39 @@ class LoginTests(TestCase):
         self.assertNotContains(response, "site-header")
         self.assertContains(response, 'class="login__logo" src="/static/logo_small_dark.svg" alt="QED"')
         self.assertNotContains(response, "alert--error")
+        # One field for the username or the email address, still named "username" for password managers
+        self.assertContains(response, "Username or email")
+        self.assertContains(response, 'name="username" autocomplete="username"')
 
     def test_wrong_password(self):
         """Wrong credentials show the error banner."""
         response = self.client.post(reverse("login"), {"username": "alice", "password": "wrong"})
         self.assertContains(response, "alert--error")
+
+    def test_email(self):
+        """Users can sign in with their email address, ignoring the case; the input is kept on errors."""
+        response = self.client.post(reverse("login"), {"username": "Alice@Example.com", "password": "wrong"})
+        self.assertContains(response, "alert--error")
+        self.assertContains(response, 'value="Alice@Example.com"')
+        response = self.client.post(reverse("login"), {"username": "Alice@Example.com", "password": "pw-123456!"})
+        self.assertRedirects(response, "/", fetch_redirect_response=False)
+        self.assertEqual(self.client.session["_auth_user_id"], str(get_user_model().objects.get(username="alice").pk))
+        self.assertTrue(self.client.session.get_expire_at_browser_close())
+
+    def test_email_remember_me(self):
+        """The "keep me signed in" option works the same with the email address."""
+        self.client.post(
+            reverse("login"), {"username": "alice@example.com", "password": "pw-123456!", "remember_me": "1"}
+        )
+        self.assertEqual(self.client.session.get_expiry_age(), 14 * 86400)
+
+    def test_inactive_user(self):
+        """Inactive users cannot sign in with the username or the email address."""
+        get_user_model().objects.filter(username="alice").update(is_active=False)
+        for username in ("alice", "alice@example.com"):
+            response = self.client.post(reverse("login"), {"username": username, "password": "pw-123456!"})
+            self.assertEqual(response.status_code, 200, username)
+            self.assertNotIn("_auth_user_id", self.client.session)
 
     def test_session_ends_with_browser(self):
         """Without "keep me signed in" the session expires when the browser closes."""

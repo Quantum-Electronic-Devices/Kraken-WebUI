@@ -15,10 +15,10 @@
         {% if form.errors %}
         <div class="alert alert--error" role="alert">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M7 7L17 17M17 7L7 17"></path></svg>
-            <span>Please enter a correct username and password. Both fields may be case-sensitive.</span>
+            <span>Please enter a correct username or email address and password. The username and the password are case-sensitive.</span>
         </div>
         {% endif %}
-        <label class="field">Username
+        <label class="field">Username or email
             <input class="input login__input" type="text" name="username" autocomplete="username" autocapitalize="none" required autofocus value="{{ form.username.value|default:'' }}">
         </label>
         <label class="field">Password

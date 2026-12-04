@@ -21,7 +21,7 @@ A web interface for the [LabKraken sensor daemon](https://github.com/PatrickBaus
   a freshly opened plot is not empty.
 - User accounts with three roles: *viewer* (any active user, read-only), *editor* (staff, may change the sensor
   configuration) and *admin* (superuser, may additionally use the admin settings: connection settings and user
-  accounts).
+  accounts). Users sign in with their username or their email address.
 
 The web interface is a Django application served via ASGI by [uvicorn](https://www.uvicorn.org/). It runs as a single
 process, because the live data hub (MQTT subscription and history buffer) lives in the process. Its own SQLite
@@ -103,7 +103,16 @@ There is no user after the first start. Create a superuser (a staff account that
 docker compose exec kraken-webui python manage.py createsuperuser
 ```
 
-Further users can be created the same way or with `python manage.py shell`.
+Further users can be created by an admin on the users page of the admin settings, the same way or with
+`python manage.py shell`.
+
+### Signing in
+
+Users sign in with their username or their email address in the same field. The input is looked up as a username
+first (case-sensitive); only if no user has this username is it looked up as an email address, ignoring the case.
+Inactive users cannot sign in. The users page of the admin settings keeps email addresses unique (ignoring the case),
+but `createsuperuser` and `manage.py shell` do not check this: an email address shared by several active users cannot
+be used to sign in, those users sign in with their username.
 
 ### Environment Variables
 
