@@ -137,16 +137,37 @@ export function isEmptyGraph(graph) {
 
 /**
  * Drop the channels and/or disabled nodes, and the edges touching them. A Kraken node is inactive if it serves no
- * enabled host, even if disabled hosts are shown: the inactive nodes are dropped unless `inactive` is true, their
- * disabled hosts stay without them. "Any node" is always dropped if it is inactive.
+ * enabled host, even if disabled hosts are shown: the inactive nodes are dropped unless `inactive` is true, with
+ * everything that hangs only off them (their hosts, the sensors of those hosts and their channels). A node with another
+ * shown parent stays. "Any node" is always dropped if it has no shown host.
  */
 export function filterGraph({ nodes, edges }, { channels = true, disabled = true, inactive = true } = {}) {
   const visible = nodes.filter((node) => (channels || node.kind !== "channel") && (disabled || node.enabled));
+  const ids = new Set(visible.map((node) => node.id));
+  const kept = edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target));
   const enabled = new Set(visible.filter((node) => node.enabled).map((node) => node.id));
-  const serving = new Set(edges.filter((edge) => edge.kind === "serves" && enabled.has(edge.target)).map((edge) => edge.source));
-  const shown = visible.filter((node) => node.kind !== "kraken" || serving.has(node.id) || (inactive && node.id !== ANY_NODE_ID));
-  const ids = new Set(shown.map((node) => node.id));
-  return { nodes: shown, edges: edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target)) };
+  const serves = kept.filter((edge) => edge.kind === "serves");
+  const serving = new Set(serves.filter((edge) => enabled.has(edge.target)).map((edge) => edge.source));
+  const withHosts = new Set(serves.map((edge) => edge.source));
+  // Shown inactive nodes: all but "Any node" without any shown host
+  const keep = (node) => serving.has(node.id) || (inactive && (node.id !== ANY_NODE_ID || withHosts.has(node.id)));
+  const dropped = new Set(visible.filter((node) => node.kind === "kraken" && !keep(node)).map((node) => node.id));
+  // Drop the nodes whose parents are all dropped, down to the channels
+  const parents = new Map();
+  for (const edge of kept) {
+    parents.set(edge.target, [...(parents.get(edge.target) ?? []), edge.source]);
+  }
+  for (let changed = dropped.size > 0; changed; ) {
+    changed = false;
+    for (const [id, sources] of parents) {
+      if (!dropped.has(id) && sources.every((source) => dropped.has(source))) {
+        dropped.add(id);
+        changed = true;
+      }
+    }
+  }
+  const shown = visible.filter((node) => !dropped.has(node.id));
+  return { nodes: shown, edges: kept.filter((edge) => !dropped.has(edge.source) && !dropped.has(edge.target)) };
 }
 
 /**
