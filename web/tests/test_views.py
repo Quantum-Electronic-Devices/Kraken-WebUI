@@ -46,6 +46,7 @@ class PageTests(TestCase):
         self.assertContains(response, "js/pages/topology.js")
         self.assertContains(response, "js/pages/header.js")
         self.assertContains(response, 'src="/static/logo_small_dark.svg" alt="QED"')
+        self.assertContains(response, 'breadcrumbs__item--current" aria-current="page">Topology</span>')
         self.assertNotContains(response, "· editor")
 
     def test_live(self):
@@ -55,6 +56,7 @@ class PageTests(TestCase):
         self.assertContains(response, 'data-stream-url="/api/live/stream/"')
         self.assertContains(response, '<script id="live-selected-topics" type="application/json">["a/b", "c"]</script>')
         self.assertContains(response, "uPlot.min.css")
+        self.assertContains(response, 'breadcrumbs__item--current" aria-current="page">Live data</span>')
 
     def test_config_redirects_to_first_collection(self):
         """/config/ opens the first collection."""
