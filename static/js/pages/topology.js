@@ -97,7 +97,7 @@ export async function mount(
   } = {},
 ) {
   const urls = { ...root.dataset };
-  const state = { prepared: null, stats: null, live: new Map(), byId: new Map(), selected: null, logs: null, logsKey: null, devices: [], krakens: [], query: "", channels: true, disabled: true, hideEmpty: true, nodes: new Map(), edges: [], timer: null };
+  const state = { prepared: null, stats: null, live: new Map(), byId: new Map(), selected: null, logs: null, logsKey: null, devices: [], krakens: [], query: "", channels: true, disabled: true, hideInactive: true, nodes: new Map(), edges: [], timer: null };
 
   const search = h("input", { class: "topo-search__input", type: "search", placeholder: "Search label, topic, UID…" });
   const toggle = (name, label, title = null) => {
@@ -110,7 +110,7 @@ export async function mount(
     h("label", { class: "topo-search" }, searchIcon(), h("span", { class: "visually-hidden" }, "Search"), search),
     toggle("channels", "Channels"),
     toggle("disabled", "Disabled"),
-    toggle("hideEmpty", "Hide empty nodes", "Hide the Kraken nodes that serve no shown host, e.g. the nodes only seen on MQTT"),
+    toggle("hideInactive", "Hide inactive nodes", "Hide the Kraken nodes without an enabled host, e.g. the nodes only seen on MQTT"),
   );
   const body = h("div", { class: "topo-body" });
   // Floats in the upper right corner of the graph while a node is selected.
@@ -356,7 +356,7 @@ export async function mount(
   };
 
   const renderStage = () => {
-    const visible = filterGraph(state.prepared, { channels: state.channels, disabled: state.disabled, empty: !state.hideEmpty });
+    const visible = filterGraph(state.prepared, { channels: state.channels, disabled: state.disabled, inactive: !state.hideInactive });
     setKrakenCount(krakenCounts(state.prepared.nodes, visible.nodes));
     const layout = layoutForest(buildForest(visible));
     stage.style.width = `${layout.width}px`;

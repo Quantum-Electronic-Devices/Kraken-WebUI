@@ -7,7 +7,7 @@
  *
  * The graph only holds the Kraken nodes a host is assigned to. The nodes that publish their status on MQTT
  * (`nodes/<node_id>/online` and `nodes/<node_id>/info`, GET /api/live/devices/) without a host in the configuration
- * database are added as well: they are empty, i.e. they serve no host.
+ * database are added as well: they are inactive, i.e. they serve no host.
  */
 
 import { knownNode } from "../config/nodes.js";
@@ -121,7 +121,7 @@ function withMqttNodes(nodes, mqttNodeIds) {
 }
 
 /**
- * The number of Kraken nodes drawn and hidden (by "Hide empty nodes"): {drawn, hidden}. The virtual "Any node" is not
+ * The number of Kraken nodes drawn and hidden (by "Hide inactive nodes"): {drawn, hidden}. The virtual "Any node" is not
  * counted, like `stats.kraken_nodes` of the API. `all` and `visible` are the nodes before and after filterGraph().
  */
 export function krakenCounts(all, visible) {
@@ -136,16 +136,17 @@ export function isEmptyGraph(graph) {
 }
 
 /**
- * Drop the channels and/or disabled nodes, and the edges touching them. A Kraken node is empty if it serves none of the
- * remaining hosts: the empty nodes are dropped unless `empty` is true. "Any node" is always dropped if it is empty.
+ * Drop the channels and/or disabled nodes, and the edges touching them. A Kraken node is inactive if it serves no
+ * enabled host, even if disabled hosts are shown: the inactive nodes are dropped unless `inactive` is true, their
+ * disabled hosts stay without them. "Any node" is always dropped if it is inactive.
  */
-export function filterGraph({ nodes, edges }, { channels = true, disabled = true, empty = true } = {}) {
+export function filterGraph({ nodes, edges }, { channels = true, disabled = true, inactive = true } = {}) {
   const visible = nodes.filter((node) => (channels || node.kind !== "channel") && (disabled || node.enabled));
-  const ids = new Set(visible.map((node) => node.id));
-  const kept = edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target));
-  const serving = new Set(kept.filter((edge) => edge.kind === "serves").map((edge) => edge.source));
-  const shown = (node) => node.kind !== "kraken" || serving.has(node.id) || (empty && node.id !== ANY_NODE_ID);
-  return { nodes: visible.filter(shown), edges: kept };
+  const enabled = new Set(visible.filter((node) => node.enabled).map((node) => node.id));
+  const serving = new Set(edges.filter((edge) => edge.kind === "serves" && enabled.has(edge.target)).map((edge) => edge.source));
+  const shown = visible.filter((node) => node.kind !== "kraken" || serving.has(node.id) || (inactive && node.id !== ANY_NODE_ID));
+  const ids = new Set(shown.map((node) => node.id));
+  return { nodes: shown, edges: edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target)) };
 }
 
 /**
