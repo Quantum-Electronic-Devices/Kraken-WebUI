@@ -170,8 +170,30 @@ python3 -c "import secrets; print(secrets.token_urlsafe(50))"
 ```
 
 The result only contains letters, digits, `-` and `_`, so it needs no quoting in shell commands, `.env` files or
-Compose files. Generate a separate key for each deployment and keep it out of the repository and the image (e.g. in
-the untracked `secrets/` folder). Changing the key logs out all users.
+Compose files.
+
+OpenSSL works as well:
+
+```bash
+openssl rand -base64 48
+```
+
+Use `48`, not a larger number: OpenSSL wraps base64 output after 64 characters, and 48 random bytes are exactly one
+line. The result can also contain `+` and `/`, which are unproblematic in the formats above.
+
+Django's own generator (`get_random_secret_key()`) is equally secure, but its keys can contain `$` and `#`, which
+those formats interpret.
+
+To create the secret file used by the Compose example above:
+
+```bash
+mkdir -p secrets && openssl rand -base64 48 > secrets/django_secret_key
+```
+
+The trailing newline is removed when the file is read.
+
+Generate a separate key for each deployment and keep it out of the repository and the image (e.g. in the untracked
+`secrets/` folder). Changing the key logs out all users.
 
 ## Local Development
 
