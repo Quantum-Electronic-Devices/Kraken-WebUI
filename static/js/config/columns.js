@@ -10,7 +10,7 @@
 import { h, stateBadge, warningIcon } from "../lib/dom.js";
 import { formatDateTime } from "../lib/format.js";
 import { SCALAR_WIDGETS, editableFields } from "./descriptors.js";
-import { UNASSIGNED_WARNING, isUnassigned, nodeDisplay } from "./nodes.js";
+import { UNASSIGNED_WARNING, isUnassigned, knownNode, nodeDisplay } from "./nodes.js";
 import { COLUMN_PRIORITY, MONO_FIELDS, fieldTitle, isTinkerforgeUid, uidBase58 } from "./present.js";
 
 const TITLE_FIELDS = new Set(["label", "description", "enabled"]);
@@ -21,13 +21,17 @@ function empty(value) {
   return value === null || value === undefined || value === "";
 }
 
-/** The Kraken node of a host: an amber warning and "Any node" if unassigned, otherwise the short node id. */
+/**
+ * The Kraken node of a host: an amber warning and "Any node" if unassigned, otherwise the name of the node (the short
+ * node id if the node never published its name). The hostname, the address and the state are the tooltip.
+ */
 export function nodeCell(nodeId) {
   if (isUnassigned(nodeId)) {
     return h("span", { class: "config-node" }, warningIcon(UNASSIGNED_WARNING), "Any node");
   }
   const display = nodeDisplay(nodeId);
-  return h("span", { class: "mono config-node-id", title: display.title }, display.text);
+  const named = knownNode(nodeId)?.name;
+  return h("span", { class: [!named && "mono", "config-node-id", display.online === false && "config-node-id--offline"], title: display.title }, display.text);
 }
 
 /** "192.168.1.40:1234 · pad 22" */

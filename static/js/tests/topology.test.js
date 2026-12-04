@@ -46,6 +46,7 @@ const GRAPH_JSON = {"nodes":[{"id":"kraken:any","kind":"kraken","label":"Any nod
 
 const graph = () => structuredClone(GRAPH_JSON);
 const KRAKEN = "kraken:a4777632-3de5-4682-a0a7-3f86d879c74d";
+const NODE = "a4777632-3de5-4682-a0a7-3f86d879c74d";
 const TF = "sensor:tinkerforge:s-tf";
 const DMM = "sensor:generic:s-dmm";
 const LN = "sensor:labnode:s-ln";
@@ -655,6 +656,36 @@ describe("topology page", () => {
     await controller.poll();
     assert.equal(runtimeEdges(), 1);
     assert.ok(fetchFn.calls.some((call) => call.url === "/dev"));
+  });
+
+  it("shows the Kraken nodes by the name, hostname and address they published", async () => {
+    const lab1 = { node_id: NODE, online: true, name: "Lab 1", hostname: "lab1-pi", address: "192.168.1.23", version: "5.1.0", started: 1 };
+    let nodes = [lab1];
+    const { root, controller } = await setup({ "/dev": () => jsonResponse({ nodes, devices: DEVICES }) });
+    const kraken = () => nodeEl(root, KRAKEN);
+    const panel = () => root.querySelector(".topo-panel").textContent;
+    assert.equal(kraken().querySelector(".topo-node__label").textContent, "Lab 1");
+    assert.equal(kraken().querySelector(".topo-node__sub").textContent, "2 hosts");
+    assert.equal(kraken().title, `Lab 1\nlab1-pi (192.168.1.23)\nOnline\n${NODE}`);
+    assert.equal(matchesQuery(controller.state.byId.get(KRAKEN), "lab1-pi"), true);
+    assert.equal(matchesQuery(controller.state.byId.get(KRAKEN), "192.168.1.23"), true);
+    await controller.select(KRAKEN);
+    assert.match(panel(), /StateOnline.*Hostnamelab1-pi.*Address192\.168\.1\.23.*Version5\.1\.0/);
+    await controller.select("host:h-gpib");
+    assert.match(panel(), /Kraken nodeLab 1/);
+    // The node stops: the graph is rendered again
+    nodes = [{ ...lab1, online: false, address: null }];
+    await controller.poll();
+    assert.equal(kraken().querySelector(".topo-node__sub").textContent, "2 hosts · offline");
+    assert.ok(kraken().classList.contains("topo-node--offline"));
+    await controller.select(KRAKEN);
+    assert.match(panel(), /StateOffline.*Address–/);
+    // A node that never published its info keeps its id
+    nodes = [];
+    await controller.poll();
+    assert.equal(kraken().querySelector(".topo-node__label").textContent, `Kraken ${NODE}`);
+    assert.match(panel(), /Node ID/);
+    controller.stop();
   });
 
   it("starts without runtime links if the devices cannot be loaded", async () => {

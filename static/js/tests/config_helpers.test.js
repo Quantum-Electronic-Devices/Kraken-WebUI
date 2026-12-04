@@ -4,10 +4,26 @@ import { describe, it } from "node:test";
 import { addressText, listColumns, nodeCell } from "../config/columns.js";
 import { editableFields, findCollection, hasHint, humanize, initialValue, isComposite, readOnlyFields, referencedSlugs } from "../config/descriptors.js";
 import { constraintText, formatNumber, hintParts, typeLabel } from "../config/hints.js";
-import { UNASSIGNED_WARNING, ZERO_UUID, isUnassigned, krakenNodeIds, nodeDisplay } from "../config/nodes.js";
+import {
+  UNASSIGNED_WARNING,
+  ZERO_UUID,
+  hostText,
+  isUnassigned,
+  knownNode,
+  knownNodeIds,
+  krakenNodeIds,
+  loadKnownNodes,
+  nodeDisplay,
+  onlineText,
+  setKnownNodes,
+} from "../config/nodes.js";
 import { fieldTitle, isTinkerforgeUid, listLabels, liveHint, mapLabels, uidBase58 } from "../config/present.js";
 import { collectionUrl } from "../config/urls.js";
 import { HOST_ID, NODE_ID, collectionOf, data, documentsOf, fakeCollection, field, schema } from "./config_fixtures.js";
+import { fakeFetch, jsonResponse } from "./helpers.js";
+
+// What node a4777632 published about itself (GET /api/live/devices/, nodes)
+const LAB1 = { node_id: NODE_ID, online: true, name: "Lab 1", hostname: "lab1-pi", address: "192.168.1.23", version: "5.1.0", started: 1700000000 };
 
 const text = (node) => (typeof node === "string" ? node : node.textContent);
 
@@ -65,7 +81,51 @@ describe("config nodes", () => {
   });
 
   it("shows node ids in a short form", () => {
-    assert.deepEqual(nodeDisplay(NODE_ID), { text: "a4777632", title: NODE_ID });
+    setKnownNodes([]);
+    assert.deepEqual(nodeDisplay(NODE_ID), { text: "a4777632", title: NODE_ID, online: null });
+    assert.equal(knownNode(NODE_ID), null);
+  });
+
+  it("shows known nodes by their name, with the host, the address and the state as the tooltip", () => {
+    setKnownNodes([LAB1, null, {}]);
+    assert.deepEqual(knownNodeIds(), [NODE_ID]);
+    assert.equal(knownNode(NODE_ID.toUpperCase()), LAB1);
+    assert.deepEqual(nodeDisplay(NODE_ID.toUpperCase()), {
+      text: "Lab 1",
+      title: `Lab 1\nlab1-pi (192.168.1.23)\nOnline\n${NODE_ID.toUpperCase()}`,
+      online: true,
+    });
+    // A node that only published its online state
+    setKnownNodes([{ node_id: NODE_ID, online: false, name: null, hostname: null, address: null, version: null }]);
+    assert.deepEqual(nodeDisplay(NODE_ID), { text: "a4777632", title: `Offline\n${NODE_ID}`, online: false });
+    setKnownNodes([{ node_id: NODE_ID }]);
+    assert.equal(nodeDisplay(NODE_ID).online, null);
+    setKnownNodes(undefined);
+    assert.deepEqual(knownNodeIds(), []);
+  });
+
+  it("formats the host and the state of a node", () => {
+    assert.equal(hostText(LAB1), "lab1-pi (192.168.1.23)");
+    assert.equal(hostText({ hostname: "lab1-pi", address: null }), "lab1-pi");
+    assert.equal(hostText({ hostname: "", address: "192.168.1.23" }), "192.168.1.23");
+    assert.equal(hostText({}), null);
+    assert.equal(hostText(null), null);
+    assert.equal(onlineText({ online: true }), "Online");
+    assert.equal(onlineText({ online: false }), "Offline");
+    assert.equal(onlineText({ online: null }), "State unknown");
+    assert.equal(onlineText(null), "State unknown");
+  });
+
+  it("loads the known nodes", async () => {
+    setKnownNodes([]);
+    await loadKnownNodes(undefined);
+    assert.deepEqual(knownNodeIds(), []);
+    await loadKnownNodes("/dev", { fetchFn: fakeFetch({ "/dev": { nodes: [LAB1], devices: [] } }) });
+    assert.deepEqual(knownNodeIds(), [NODE_ID]);
+    // Errors keep the known nodes
+    await loadKnownNodes("/dev", { fetchFn: async () => jsonResponse({ error: "down" }, 503) });
+    assert.deepEqual(knownNodeIds(), [NODE_ID]);
+    setKnownNodes([]);
   });
 
   it("lists the Kraken nodes of the graph", () => {
@@ -172,6 +232,13 @@ describe("config list columns", () => {
     const node = nodeCell(NODE_ID);
     assert.equal(node.textContent, "a4777632");
     assert.equal(node.title, NODE_ID);
+    assert.equal(node.className, "mono config-node-id");
+    setKnownNodes([{ ...LAB1, online: false }]);
+    const named = nodeCell(NODE_ID);
+    assert.equal(named.textContent, "Lab 1");
+    assert.match(named.title, /lab1-pi \(192\.168\.1\.23\)\nOffline/);
+    assert.equal(named.className, "config-node-id config-node-id--offline");
+    setKnownNodes([]);
   });
 
   it("shows references by label", () => {

@@ -6,6 +6,7 @@
  * see realtime/presence.py). A sensor no host sees has no host at all.
  */
 
+import { knownNode } from "../config/nodes.js";
 import { base58 } from "../lib/format.js";
 
 /** The column of each node kind: Kraken nodes, hosts, sensors, channels. */
@@ -68,8 +69,12 @@ export function prepareGraph(graph, devices = []) {
     .filter((node) => node.kind !== "discovery")
     .map((node, order) => {
       const group = runtimeGroup.get(node.id);
+      // A Kraken node is shown by the name it published, see config/nodes.js
+      const status = node.kind === "kraken" && node.data?.node_id && !node.data.virtual ? knownNode(node.data.node_id) : null;
       return {
         ...node,
+        label: status?.name || node.label,
+        status,
         order,
         column: COLUMN_OF_KIND[node.kind],
         runtime: group ? group.data.driver : null,
@@ -146,7 +151,7 @@ export function matchesQuery(node, query) {
   if (!needle) {
     return true;
   }
-  const fields = [node.label, node.data.topic, node.data.hostname];
+  const fields = [node.label, node.data.topic, node.data.hostname, node.status?.hostname, node.status?.address];
   if (node.data.uid !== undefined) {
     fields.push(formatUid(node.data.uid, node.data.subkind));
   }

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { setKnownNodes } from "../config/nodes.js";
 import { afterEach, describe, it } from "node:test";
 
 import { autoMount, firstProblem, linkRows, mount, renderTable, setTabCounts } from "../pages/config_list.js";
@@ -139,6 +140,23 @@ describe("config list page", () => {
     await mount(root, { fetchFn: fakeFetch(routes({ "/api/config/hosts/": { documents: hosts } })), document });
     assert.equal(rows(root)[0].querySelector(".table__title").textContent, "(no label)");
     assert.equal(rows(root)[0].querySelector(".table__sub"), null);
+  });
+
+  it("names the Kraken nodes of the hosts, and only loads them for hosts", async () => {
+    let root = page("hosts");
+    root.dataset.devicesUrl = "/api/live/devices/";
+    const nodes = [{ node_id: NODE_ID, online: true, name: "Lab 1", hostname: "lab1-pi", address: "192.168.1.23", version: "5.1.0" }];
+    let fetchFn = fakeFetch(routes({ "/api/live/devices/": { nodes, devices: [] } }));
+    await mount(root, { fetchFn, document });
+    const cell = root.querySelector(".config-node-id");
+    assert.equal(cell.textContent, "Lab 1");
+    assert.match(cell.title, /lab1-pi \(192\.168\.1\.23\)/);
+    setKnownNodes([]);
+    root = page("generic-sensors");
+    root.dataset.devicesUrl = "/api/live/devices/";
+    fetchFn = fakeFetch(routes());
+    await mount(root, { fetchFn, document });
+    assert.equal(fetchFn.calls.some((call) => call.url.startsWith("/api/live/")), false);
   });
 
   it("shows a dash for the sensors if the topology graph fails, and only fetches it for hosts", async () => {

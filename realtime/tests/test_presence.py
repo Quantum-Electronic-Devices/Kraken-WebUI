@@ -62,7 +62,17 @@ class PresenceRegistryTests(SimpleTestCase):
         self.assertEqual(
             self.registry.as_dict(),
             {
-                "nodes": [{"node_id": NODE, "online": True, "name": "Lab 1", "started": STARTED}],
+                "nodes": [
+                    {
+                        "node_id": NODE,
+                        "online": True,
+                        "name": "Lab 1",
+                        "hostname": "lab1",
+                        "address": None,
+                        "version": "5.1.0",
+                        "started": STARTED,
+                    }
+                ],
                 "devices": [
                     {
                         "node_id": NODE,
@@ -94,6 +104,14 @@ class PresenceRegistryTests(SimpleTestCase):
         self.assertEqual(self.registry.nodes()[1], NodeStatus(OTHER_NODE, None, None, None))
         self.registry.handle(device_topic(node=OTHER_NODE), device())
         self.assertEqual(self.registry.devices(), [])
+
+    def test_hostname_and_address(self):
+        """The hostname and the address are shown in the web interface instead of the node id."""
+        self.registry.handle(f"nodes/{NODE}/info", info(address="192.168.1.23"))
+        self.assertEqual(
+            self.registry.nodes(),
+            [NodeStatus(NODE, None, "Lab 1", STARTED, hostname="lab1", address="192.168.1.23", version="5.1.0")],
+        )
 
     def test_delete_clear_and_unknown(self):
         """An empty payload deletes the retained message; clear() forgets everything; unknown topics are ignored."""
@@ -133,6 +151,8 @@ class PresenceRegistryTests(SimpleTestCase):
             (f"nodes/{NODE}/info", info(started="yesterday")),
             (f"nodes/{NODE}/info", info(started=True)),
             (f"nodes/{NODE}/info", info(name=5)),
+            (f"nodes/{NODE}/info", info(hostname=["lab1"])),
+            (f"nodes/{NODE}/info", info(address=192)),
             (f"nodes/{NODE}/hosts/x/devices/{SENSOR}", device()),
             (f"nodes/{NODE}/hosts/{HOST}/devices/125633", device()),  # The uid is not the device uuid
             (device_topic(), device(uid=True)),

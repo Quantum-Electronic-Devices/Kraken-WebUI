@@ -19,6 +19,7 @@
      data-config-url="{% url 'web:config' %}"
      data-topology-url="{% url 'web:topology' %}"
      data-graph-url="{% url 'topology:graph' %}"
+     data-devices-url="{% url 'realtime:devices' %}"
      data-stream-url="{% url 'configdb:stream' %}"
      data-can-edit="{{ user.is_staff|yesno:'true,false' }}"></div>
 {% endblock %}
