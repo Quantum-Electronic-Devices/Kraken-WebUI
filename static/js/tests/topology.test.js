@@ -70,6 +70,13 @@ describe("topology model", () => {
     assert.equal(prepareGraph(graph()).edges.some((edge) => edge.kind === "runtime"), false);
     const other = [{ ...DEVICES[0], host_uuid: "h-gpib" }, { ...DEVICES[0], uid: 1 }];
     assert.equal(prepareGraph(graph(), other).edges.some((edge) => edge.kind === "runtime"), false);
+    // LabNodes are matched by their uuid (the id of the sensor config), not by the uid
+    const labnode = graph();
+    labnode.nodes.push({ id: "host:h-ln", kind: "host", label: "LabNode", enabled: true, flags: [], data: { driver: "labnode" }, ref: { collection: "hosts", id: "h-ln" } });
+    labnode.edges.push({ id: "m", source: "host:h-ln", target: "discovery:labnode", kind: "may_discover" });
+    const ln = { host_uuid: "h-ln", uid: 999, device_uuid: "S-LN" };
+    assert.deepEqual(prepareGraph(labnode, [ln]).edges.filter((edge) => edge.kind === "runtime").map((edge) => edge.id), [`runtime:host:h-ln->${LN}`]);
+    assert.equal(prepareGraph(labnode, [{ ...ln, device_uuid: null, uid: 3 }]).edges.some((edge) => edge.kind === "runtime"), false);
     assert.equal(byId.get(TF).column, 2);
     assert.equal(byId.get(LN).noHosts, true);
     assert.equal(byId.get(DMM).runtime, null);

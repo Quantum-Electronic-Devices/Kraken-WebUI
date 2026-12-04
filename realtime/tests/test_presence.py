@@ -57,6 +57,7 @@ class PresenceRegistryTests(SimpleTestCase):
                         "device_type": "Humidity Bricklet 2.0",
                         "host_label": "Tinkerforge lab",
                         "seen_since": 1700000000.5,
+                        "device_uuid": None,
                     }
                 ],
             },
@@ -82,6 +83,9 @@ class PresenceRegistryTests(SimpleTestCase):
         self.registry.handle(device_topic(uid=1), device(uid=1, driver=None, device_type=None, host_label=None))
         self.assertEqual(len(self.registry.devices()), 2)
         self.assertEqual(self.registry.devices()[0].driver, "")
+        self.registry.handle(device_topic(uid=2), device(uid=2, device_uuid=HOST.upper()))
+        self.assertEqual(self.registry.devices()[1].device_uuid, HOST)
+        self.registry.handle(device_topic(uid=2), b"")
         self.registry.handle(device_topic(uid=1), b"")
         self.registry.handle(device_topic(uid=99), None)  # Deleting an unknown device is a no-op
         self.assertEqual(len(self.registry.devices()), 1)
@@ -109,6 +113,7 @@ class PresenceRegistryTests(SimpleTestCase):
             (device_topic(), device(session=None)),
             (device_topic(), device(driver=5)),
             (device_topic(), device(seen_since=float("inf"))),
+            (device_topic(), device(device_uuid="x")),
         ]
         for topic, payload in cases:
             with self.subTest(topic=topic, payload=payload), self.assertRaises(InvalidPresenceError):

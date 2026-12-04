@@ -9,8 +9,9 @@ UID on every host of their driver. Each node therefore publishes retained MQTT m
     ``{"state": "offline", "session": "<id>"}`` (its last will, or sent on shutdown) after it stopped. ``node_id`` is
     the UUID of the node or ``00000000-0000-0000-0000-000000000000`` if the node runs without one.
 ``kraken/nodes/<node_id>/hosts/<host_uuid>/devices/<uid>``
-    ``{"session": "<id>", "driver": str, "uid": int, "device_type": str, "host_label": str, "seen_since": <timestamp>}``
-    while the host sees the device. An empty payload deletes the retained message when the device is gone.
+    ``{"session": "<id>", "driver": str, "uid": int, "device_type": str, "host_label": str, "seen_since": <timestamp>,
+    "device_uuid": str | null}`` while the host sees the device. ``device_uuid`` is the uuid of a LabNode, which is the
+    id of its sensor config. An empty payload deletes the retained message when the device is gone.
 
 A node that crashes cannot delete its device messages. They are only trusted if their ``session`` matches the session
 of the node's current ``online`` status, so stale messages of a previous run are ignored.
@@ -56,6 +57,7 @@ class Device:  # pylint: disable=too-many-instance-attributes
     device_type: str
     host_label: str
     seen_since: float | None
+    device_uuid: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         """
@@ -72,6 +74,7 @@ class Device:  # pylint: disable=too-many-instance-attributes
             "device_type": self.device_type,
             "host_label": self.host_label,
             "seen_since": self.seen_since,
+            "device_uuid": self.device_uuid,
         }
 
 
@@ -190,6 +193,7 @@ class PresenceRegistry:
             return
         if data.get("uid", uid) != uid or isinstance(data.get("uid"), bool):
             raise InvalidPresenceError("'uid' does not match the topic.")
+        device_uuid = _text(data, "device_uuid", required=False)
         self._devices[key] = Device(
             node_id=node_id,
             host_uuid=host_uuid,
@@ -199,6 +203,7 @@ class PresenceRegistry:
             device_type=_text(data, "device_type", required=False),
             host_label=_text(data, "host_label", required=False),
             seen_since=_timestamp(data, "seen_since"),
+            device_uuid=_uuid(device_uuid, "device uuid") if device_uuid else None,
         )
 
     def nodes(self) -> list[NodeStatus]:

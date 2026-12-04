@@ -23,14 +23,15 @@ const deviceKey = (hostId, uid) => `${hostId.toLowerCase()}\n${uid}`;
 /**
  * Replace the discovery groups by runtime edges to the hosts that see the sensors and annotate the nodes.
  *
- * `devices` is the `devices` list of GET /api/live/devices/: [{host_uuid, uid, ...}]. Returns {nodes, edges}. Each node
+ * `devices` is the `devices` list of GET /api/live/devices/: [{host_uuid, uid, device_uuid, ...}]. Returns {nodes, edges}. Each node
  * gains `order` (its index, i.e. the API order), `column`, `runtime` (the driver if it is matched at runtime, else
  * null), `noHosts` (no host can discover it), `notFound` (matched at runtime, but no host sees it), `hostCount` (Kraken
  * nodes only) and `publisherNames` (channels: the label of each publishing sensor, with the sid if it has one).
  */
 export function prepareGraph(graph, devices = []) {
-  const seen = new Set(devices.map((device) => deviceKey(`host:${device.host_uuid}`, device.uid)));
-  const uids = new Map(graph.nodes.map((node) => [node.id, node.data.uid]));
+  // Tinkerforge devices are matched by UID. LabNodes by their uuid, which is the id of their sensor config.
+  const seen = new Set(devices.map((device) => deviceKey(`host:${device.host_uuid}`, device.device_uuid ? `uuid:${device.device_uuid.toLowerCase()}` : device.uid)));
+  const keys = new Map(graph.nodes.map((node) => [node.id, node.data.subkind === "labnode" ? `uuid:${node.ref.id.toLowerCase()}` : node.data.uid]));
   const groups = new Map();
   for (const node of graph.nodes) {
     if (node.kind === "discovery") {
@@ -51,7 +52,7 @@ export function prepareGraph(graph, devices = []) {
     if (edge.kind === "contains") {
       const group = groups.get(edge.source);
       runtimeGroup.set(edge.target, group.node);
-      for (const host of group.hosts.filter((id) => seen.has(deviceKey(id, uids.get(edge.target))))) {
+      for (const host of group.hosts.filter((id) => seen.has(deviceKey(id, keys.get(edge.target))))) {
         edges.push({ id: `runtime:${host}->${edge.target}`, source: host, target: edge.target, kind: "runtime" });
       }
     } else if (edge.kind !== "may_discover") {
