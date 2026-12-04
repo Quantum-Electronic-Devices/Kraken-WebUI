@@ -576,14 +576,22 @@ export async function mount(
       return false;
     }
     resetMessages();
+    // Hold back events like while saving: the own deletion arrives before the page has left and must not show as
+    // "deleted by someone"
+    live.saving = true;
+    refresh();
     try {
       await sendJSON(docUrl, "DELETE", undefined, { fetchFn, doc, headers: ifMatch() });
     } catch (error) {
-      if (error instanceof ApiError && error.status === 412 && error.details?.document) {
+      live.saving = false;
+      refresh();
+      const stale = error instanceof ApiError && error.status === 412;
+      if (stale && error.details?.document) {
         handleSaveError(error); // show what changed; the user may delete again
       } else if (!failed(error)) {
         showAlert(error.message);
       }
+      flushQueue(stale);
       return false;
     }
     location.assign(listUrl);

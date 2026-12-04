@@ -351,6 +351,51 @@ describe("config editor: conditional writes", () => {
     assert.equal(state.doc._revision, "r3");
   });
 
+  it("does not show the own deletion as deleted by someone", async () => {
+    let release;
+    const { source, state, location } = await editor({ put: () => new Promise((resolve) => (release = () => resolve(jsonResponse(undefined, 204)))) });
+    const removing = state.remove();
+    await tick();
+    assert.equal(state.saveButton.disabled, true);
+    source.emit("change", { op: "delete", slug: "hosts", id: HOST_ID, user: "me", time: TIME });
+    release();
+    assert.equal(await removing, true);
+    source.emit("change", { op: "delete", slug: "hosts", id: HOST_ID, user: "me", time: TIME }); // Before the page has left
+    assert.equal(state.deletedAlert.hidden, true);
+    assert.deepEqual(location.assigned, ["/config/hosts/"]);
+  });
+
+  it("replays the events held back while deleting, if deleting failed", async () => {
+    let release;
+    const { root, source, state } = await editor({ put: () => new Promise((resolve) => (release = () => resolve(jsonResponse({ error: "Down" }, 503)))) });
+    const removing = state.remove();
+    await tick();
+    source.emit("change", change(host({ _revision: "r2", port: 6 })));
+    assert.equal(input(root, "port").value, "5025");
+    release();
+    assert.equal(await removing, false);
+    assert.equal(input(root, "port").value, "6");
+    assert.equal(state.alert.textContent, "Down");
+    assert.equal(state.saveButton.disabled, false);
+  });
+
+  it("reloads after a 412 if events arrived while deleting", async () => {
+    let release;
+    const { source, state, fetchFn } = await editor({
+      doc: () => jsonResponse(host({ _revision: "r3", port: 7 })),
+      put: () => new Promise((resolve) => (release = () => resolve(jsonResponse({ error: "Changed.", details: { document: host({ _revision: "r2", port: 6 }), changed_by: "alice" } }, 412)))),
+    });
+    state.doc._revision = "r1";
+    const removing = state.remove();
+    await tick();
+    source.emit("change", change(host({ _revision: "r2", port: 6 })));
+    release();
+    assert.equal(await removing, false);
+    await tick();
+    assert.equal(fetchFn.calls.filter((call) => !call.init?.method && call.url === URL).length, 2);
+    assert.equal(state.doc._revision, "r3");
+  });
+
   it("reloads after a 412 if events arrived while saving", async () => {
     let release;
     let current = host({ _revision: "r3", port: 7 });
