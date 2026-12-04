@@ -208,9 +208,10 @@ describe("topology rendering", () => {
   it("collects warnings", () => {
     assert.deepEqual(nodeWarnings(node("kraken:any")), ["Unassigned: every running Kraken node will serve this host"]);
     assert.deepEqual(nodeWarnings(node("sensor:tinkerforge:s-bad")), ["Invalid: the document failed schema validation"]);
-    assert.deepEqual(nodeWarnings(node("channel:lab/dmm")), ["Conflict: 2 publishers share this topic"]);
+    assert.deepEqual(nodeWarnings(node("channel:lab/dmm")), ["Conflict: 2 publishers share this topic: HP 3458A DMM, Lost DMM"]);
     assert.deepEqual(nodeWarnings(node(LN)), ["No Labnode host: no host can discover this sensor"]);
-    assert.deepEqual(nodeWarnings(node(DMM)), []);
+    assert.deepEqual(nodeWarnings(node(DMM)), []);    assert.deepEqual(node("channel:lab/humidity").publisherNames, ["Humidity bricklet (sid 0)"]);
+    assert.equal(node(DMM).publisherNames, null);
   });
 
   it("builds hover texts", () => {

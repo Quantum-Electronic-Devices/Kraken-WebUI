@@ -18,7 +18,7 @@ export function nodeWarnings(node) {
     warnings.push("Invalid: the document failed schema validation");
   }
   if (node.flags.includes("conflict")) {
-    warnings.push(`Conflict: ${node.data.publishers.length} publishers share this topic`);
+    warnings.push(`Conflict: ${node.data.publishers.length} publishers share this topic: ${node.publisherNames.join(", ")}`);
   }
   if (node.noHosts) {
     warnings.push(`No ${RUNTIME_DRIVERS[node.runtime]} host: no host can discover this sensor`);
