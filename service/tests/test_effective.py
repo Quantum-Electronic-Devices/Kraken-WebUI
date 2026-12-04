@@ -132,6 +132,13 @@ class PrecedenceTests(TestCase):
             )
         self.assertEqual(effective.value("realtime_history_size"), 5)
 
+    def test_host_credentials_are_encoded(self):
+        """Special characters of the credentials in the host are percent-encoded, from the environment and stored."""
+        with mock.patch.dict(os.environ, {"SENSORS_DATABASE_HOST": "mongodb://kraken:p@ss/w+rd@env/x\n"}):
+            self.assertEqual(effective.config_database_settings()["host"], "mongodb://kraken:p%40ss%2Fw%2Brd@env/x")
+        self.store(config_db_host="mongodb://kraken:p@ss@ui")
+        self.assertEqual(effective.config_database_settings()["host"], "mongodb://kraken:p%40ss@ui")
+
     def test_overrides(self):
         """Unsaved values replace stored ones, None clears them; the environment still wins."""
         self.store(config_db_name="ui_db", config_db_username="ui-user")
@@ -608,8 +615,11 @@ class HostValidationTests(TestCase):
         self.assert_invalid({"config_db_host": MASKED}, {"config_db_host": "nothing else"})
 
     def test_unescaped(self):
-        """Special characters in the credentials must be encoded."""
-        self.assert_invalid({"config_db_host": "mongodb://kraken:p@ss@db"}, {"config_db_host": "percent-encoded"})
+        """Special characters in the credentials are encoded automatically."""
+        self.assertEqual(
+            clean_values({"config_db_host": "mongodb://kraken:p@ss/w+rd@db"}),
+            {"config_db_host": "mongodb://kraken:p%40ss%2Fw%2Brd@db"},
+        )
 
     def test_credentials_are_taken_from_the_host(self):
         """Username and password cannot be set while the (new) host contains credentials, but can be cleared."""

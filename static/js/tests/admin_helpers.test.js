@@ -293,15 +293,16 @@ describe("admin settings fields", () => {
     assert.equal(control.changed(), false);
   });
 
-  it("reads the credentials of a host like pymongo", () => {
+  it("reads the credentials of a host like the server", () => {
     const cases = [
       ["mongodb://kraken:s%40cret@db:27017/sensors", { username: "kraken", hasPassword: true }],
-      [" mongodb+srv://a%20b+c:********@cluster/x?tls=true ", { username: "a b c", hasPassword: true }],
+      [" mongodb+srv://a%20b+c:********@cluster/x?tls=true ", { username: "a b+c", hasPassword: true }],
+      ["mongodb://k@raken:p@ss/word@db/x", { username: "k@raken", hasPassword: true }],
+      ["mongodb://u%:p?w@db", { username: "u%", hasPassword: true }],
       ["mongodb://user@db1,db2", { username: "user", hasPassword: false }],
       ["mongodb://user:@db", { username: "user", hasPassword: false }],
       ["mongodb://bad%E0%A4%A:pw@db", { username: "bad%E0%A4%A", hasPassword: true }],
       ["mongodb://db:27017/?appName=a@b", null],
-      ["mongodb://db?x=a@b", null],
       ["http://u:pw@db", null],
       ["", null],
       [null, null],

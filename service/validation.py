@@ -74,7 +74,7 @@ def _host(value: Any) -> str | None:
     if host is not None and not host.startswith(MONGODB_SCHEMES):
         raise ValueError("Must be a MongoDB connection string starting with mongodb:// or mongodb+srv://.")
     if host is not None:
-        mongo_uri.check_escaped(host)
+        host = mongo_uri.encode_credentials(host)
         if mongo_uri.is_masked(host):
             host = mongo_uri.unmask(host, effective.value(HOST_FIELD))
     return host

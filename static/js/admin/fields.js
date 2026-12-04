@@ -105,19 +105,22 @@ function lockedNote(field) {
   return h("span", { class: "field__hint" }, "Set by ", h("span", { class: "mono" }, field.env_var), field.is_secret ? " (or its _FILE secret)" : "", ". Remove the variable to manage it here.");
 }
 
-/** Decode a percent-encoded user name like pymongo (unquote_plus). Invalid escapes are shown as typed. */
+/**
+ * Decode a user name as the server stores it (service.mongo_uri.encode_credentials): "%" with two hex digits is an
+ * escape, everything else is meant literally. Invalid escapes are shown as typed.
+ */
 function decodeUserinfo(text) {
   try {
-    return decodeURIComponent(text.replaceAll("+", " "));
+    return decodeURIComponent(text.replace(/%(?![0-9A-Fa-f]{2})/g, "%25").replaceAll("+", "%2B"));
   } catch {
     return text;
   }
 }
 
 /**
- * The credentials in a MongoDB connection string as pymongo reads them (like service.mongo_uri.credentials):
- * {username, hasPassword}, or null without user information. The user information ends at the last "@" before the
- * first "/" after the scheme.
+ * The credentials in a MongoDB connection string, found like the server does (service.mongo_uri, defensively, so that
+ * unencoded special characters, which the server encodes, are allowed): {username, hasPassword}, or null without user
+ * information. The user information ends at the last "@" before the "?" of the options.
  */
 export function hostCredentials(host) {
   const uri = String(host ?? "").trim();
@@ -125,12 +128,16 @@ export function hostCredentials(host) {
   if (!scheme) {
     return null;
   }
-  const authority = uri.slice(scheme[0].length).split("/")[0].split("?")[0];
-  const at = authority.lastIndexOf("@");
-  if (at < 0) {
+  const start = scheme[0].length;
+  const query = uri.indexOf("?", start);
+  let at = uri.lastIndexOf("@", query < 0 ? uri.length : query - 1);
+  if (at < start && query >= 0 && !uri.slice(start, query).includes("/")) {
+    at = uri.lastIndexOf("@"); // An unescaped "?" in the password
+  }
+  if (at < start) {
     return null;
   }
-  const userinfo = authority.slice(0, at);
+  const userinfo = uri.slice(start, at);
   const colon = userinfo.indexOf(":");
   return { username: decodeUserinfo(colon < 0 ? userinfo : userinfo.slice(0, colon)), hasPassword: colon >= 0 && colon < userinfo.length - 1 };
 }

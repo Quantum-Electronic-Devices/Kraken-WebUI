@@ -150,10 +150,12 @@ is ignored by git and not copied into the Docker image; with Docker Compose use 
 
 Instead of `SENSORS_DATABASE_USERNAME` and `SENSORS_DATABASE_PASSWORD`, the credentials can be part of the connection
 string, e.g. `SENSORS_DATABASE_HOST=mongodb://kraken:s%40cret@database-server:27017/?authSource=admin` (or
-`mongodb+srv://...`). Special characters in the user name and password must be percent-encoded
-([RFC 3986](https://www.rfc-editor.org/rfc/rfc3986#section-2.1)), e.g. `@` as `%40`, `:` as `%3A`, `/` as `%2F`, `%`
-as `%25`, `?` as `%3F` and `#` as `%23`; `+` is read as a space. To encode a password in Python:
-`urllib.parse.quote_plus("p@ss/word")`.
+`mongodb+srv://...`). Special characters in the user name and password (`@ : / ? # [ ] + %` and spaces) are
+percent-encoded automatically, in the environment variable and on the settings page, e.g.
+`mongodb://kraken:p@ss/word@db` is used as `mongodb://kraken:p%40ss%2Fword@db`. The user information ends at the last
+`@` before the `?` of the options, and the first `:` separates the user name from the password, so a user name must
+not contain a `:` (encode it as `%3A`). A `%` followed by two hex digits is taken as already encoded: write a literal
+`%41` in a password as `%2541`.
 
 If the host contains user information (`user@` or `user:password@`), the client takes the credentials from the URI
 only: the username and password settings, from the environment or the admin settings page, are ignored, and a warning

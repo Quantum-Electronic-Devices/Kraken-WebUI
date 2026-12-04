@@ -6,9 +6,10 @@ Two views of the user information (``user[:password]@``) are used:
 * :func:`credentials` follows the parser of pymongo: the user information ends at the last ``@`` before the first
   ``/`` after the scheme. It decides whether the client takes the credentials from the URI, so that the separate
   username and password settings are ignored.
-* :func:`mask`, :func:`unmask` and :func:`redact` hide the password. They are defensive: the user information ends at
-  the last ``@`` before the query string (``?``), so a password with an unescaped ``/`` or ``@`` (which pymongo
-  rejects) is hidden as well. The masked password is always :data:`MASK`, whatever its length.
+* :func:`encode_credentials`, :func:`mask`, :func:`unmask` and :func:`redact` are defensive: the user information
+  ends at the last ``@`` before the query string (``?``), so a password with an unescaped ``/`` or ``@`` (which
+  pymongo rejects) is found as well. :func:`encode_credentials` percent-encodes it, so that pymongo reads it as
+  typed. The masked password is always :data:`MASK`, whatever its length.
 
 The masking round trip of the admin settings page: the page shows the host masked. When a host with the masked
 password is sent back, :func:`unmask` puts the current password in again, but only if the URI is otherwise exactly
@@ -26,8 +27,10 @@ SCHEMES = ("mongodb://", "mongodb+srv://")
 MASK = "********"
 # A MongoDB connection string in free text, e.g. in an error message.
 URI_IN_TEXT = re.compile(r"mongodb(?:\+srv)?://[^\s'\"<>]+")
-# Characters that must be percent-encoded in the user name and password.
-UNESCAPED = re.compile(r"[@:/?#\[\]]|%(?![0-9A-Fa-f]{2})")
+# Characters that must be percent-encoded in the user name and password. "+" is included because pymongo decodes
+# the credentials with unquote_plus, which turns a literal "+" into a space. A "%" followed by two hex digits is an
+# escape that is already encoded.
+UNESCAPED = re.compile(r"[@:/?#\[\]+ ]|%(?![0-9A-Fa-f]{2})")
 
 
 def _scheme_length(uri: str) -> int | None:
@@ -69,10 +72,10 @@ def credentials(uri: str | None) -> tuple[str, str | None] | None:
     return unquote_plus(user), unquote_plus(password) if colon else None
 
 
-def _password_span(uri: str) -> tuple[int, int, int] | None:
+def _userinfo_span(uri: str) -> tuple[int, int] | None:
     """
-    Return the start of the user, the start and the end of the raw password in the URI, defensively (see the module
-    docstring). None if the URI has no ``user:password@`` part (the password may be empty).
+    Return the start and the end (the separating ``@``) of the raw user information in the URI, defensively (see the
+    module docstring). None if the URI has no ``...@`` part.
     """
     start = _scheme_length(uri)
     if start is None:
@@ -81,10 +84,55 @@ def _password_span(uri: str) -> tuple[int, int, int] | None:
     end = uri.rfind("@", start, len(uri) if query < 0 else query)
     if end < 0 <= query and "/" not in uri[start:query]:  # An unescaped "?" in the password
         end = uri.rfind("@", start)
-    colon = uri.find(":", start, max(end, start))
+    return None if end < 0 else (start, end)
+
+
+def _password_span(uri: str) -> tuple[int, int, int] | None:
+    """
+    Return the start of the user, the start and the end of the raw password in the URI, defensively (see the module
+    docstring). None if the URI has no ``user:password@`` part (the password may be empty).
+    """
+    span = _userinfo_span(uri)
+    if span is None:
+        return None
+    start, end = span
+    colon = uri.find(":", start, end)
     if colon < 0:
         return None
     return start, colon + 1, end
+
+
+def _escape(part: str) -> str:
+    """Percent-encode the characters of a user name or password that must be encoded, keep existing escapes."""
+    return UNESCAPED.sub(lambda match: "".join(f"%{byte:02X}" for byte in match.group(0).encode()), part)
+
+
+def encode_credentials(uri: str) -> str:
+    """
+    Percent-encode special characters in the user name and password of a MongoDB URI, as pymongo requires.
+
+    The user information is found defensively (see the module docstring): it ends at the last ``@`` before the query
+    string. The first ``:`` separates the user name from the password, so a user name cannot contain an unencoded
+    ``:``. ``@ : / ? # [ ] + %`` and spaces are encoded; a ``%`` followed by two hex digits is taken as an escape that
+    is already encoded, so encoding twice changes nothing.
+
+    Parameters
+    ----------
+    uri: str
+        The connection string, e.g. ``mongodb://kraken:p@ss/word@db``.
+
+    Returns
+    -------
+    str
+        The connection string with encoded credentials, e.g. ``mongodb://kraken:p%40ss%2Fword@db``. Other URIs are
+        returned unchanged.
+    """
+    span = _userinfo_span(uri)
+    if span is None:
+        return uri
+    start, end = span
+    user, colon, password = uri[start:end].partition(":")
+    return uri[:start] + _escape(user) + colon + _escape(password) + uri[end:]
 
 
 def mask(uri: str | None) -> str | None:
@@ -144,33 +192,6 @@ def unmask(uri: str, current: str | None) -> str:
             "Enter the password in the URI again."
         )
     return current
-
-
-def check_escaped(uri: str) -> None:
-    """
-    Check that special characters in the user name and password of a MongoDB URI are percent-encoded.
-
-    Parameters
-    ----------
-    uri: str
-        The connection string.
-
-    Raises
-    ------
-    ValueError
-        If the user information contains an unescaped ``@ : / ? # [ ]`` or ``%`` (besides the ``:`` between user and
-        password).
-    """
-    span = _password_span(uri)
-    if span is not None:
-        userinfo = uri[span[0] : span[1] - 1] + uri[span[1] : span[2]]
-    else:
-        userinfo = _userinfo(uri) or ""
-    if UNESCAPED.search(userinfo):
-        raise ValueError(
-            "Special characters in the user name and password must be percent-encoded, e.g. @ as %40, : as %3A, "
-            "/ as %2F and % as %25."
-        )
 
 
 def redact(text: str, *secrets: str | None) -> str:

@@ -170,6 +170,11 @@ class FieldSpec:  # pylint: disable=too-many-instance-attributes
         return 1 if self.kind == "integer" else None
 
 
+def _host_from_env(raw: str) -> str:
+    """Parse the host from the environment, percent-encoding special characters of the credentials."""
+    return mongo_uri.encode_credentials(text(raw))
+
+
 FIELDS: tuple[FieldSpec, ...] = (
     FieldSpec(
         "config_db_host",
@@ -178,6 +183,8 @@ FIELDS: tuple[FieldSpec, ...] = (
         "SENSORS_DATABASE_HOST",
         "host",
         "mongodb://localhost:27017",
+        env_cast=_host_from_env,
+        from_ui=mongo_uri.encode_credentials,
         display=mongo_uri.mask,
     ),
     FieldSpec(

@@ -98,30 +98,37 @@ class UnmaskTests(SimpleTestCase):
                 mongo_uri.unmask("mongodb://kraken:********@old", current)
 
 
-class EscapedTests(SimpleTestCase):
-    """Special characters in the user information must be percent-encoded."""
+class EncodeTests(SimpleTestCase):
+    """Special characters in the user information are percent-encoded automatically."""
 
-    def test_valid(self):
-        """Encoded characters, URIs without credentials and the mask are accepted."""
+    def test_encoded(self):
+        """Unescaped characters of the user name and password are encoded so that pymongo reads them as typed."""
+        for uri, expected in (
+            ("mongodb://u:p@ss@db", "mongodb://u:p%40ss@db"),
+            ("mongodb://u:pa/ss@db/x", "mongodb://u:pa%2Fss@db/x"),
+            ("mongodb://u:p:w@db", "mongodb://u:p%3Aw@db"),
+            ("mongodb://u:100%@db", "mongodb://u:100%25@db"),
+            ("mongodb://u[1]@db", "mongodb://u%5B1%5D@db"),
+            ("mongodb://u:a+b c@db", "mongodb://u:a%2Bb%20c@db"),
+            ("mongodb://u:p?w#x@db/?tls=true", "mongodb://u:p%3Fw%23x@db/?tls=true"),
+            ("mongodb+srv://k@raken:pä@db", "mongodb+srv://k%40raken:pä@db"),
+        ):
+            with self.subTest(uri=uri):
+                self.assertEqual(mongo_uri.encode_credentials(uri), expected)
+                self.assertEqual(mongo_uri.encode_credentials(expected), expected)  # Encoding twice changes nothing
+        self.assertEqual(mongo_uri.credentials("mongodb://u:a%2Bb%20c@db"), ("u", "a+b c"))
+
+    def test_unchanged(self):
+        """Encoded credentials, URIs without credentials, the mask and other strings are returned unchanged."""
         for uri in (
             "mongodb://k%40raken:p%40ss%3A%2F%25@db/x",
             "mongodb://user@db",
             "mongodb://db:27017/?appName=x",
             "mongodb://u:********@db",
+            "not a uri",
         ):
-            mongo_uri.check_escaped(uri)
-
-    def test_invalid(self):
-        """Unescaped characters are rejected with a hint."""
-        for uri in (
-            "mongodb://u:p@ss@db",
-            "mongodb://u:pa/ss@db/x",
-            "mongodb://u:p:w@db",
-            "mongodb://u:100%@db",
-            "mongodb://u[1]@db",
-        ):
-            with self.assertRaisesRegex(ValueError, "percent-encoded, e.g. @ as %40", msg=uri):
-                mongo_uri.check_escaped(uri)
+            with self.subTest(uri=uri):
+                self.assertEqual(mongo_uri.encode_credentials(uri), uri)
 
 
 class RedactTests(SimpleTestCase):
