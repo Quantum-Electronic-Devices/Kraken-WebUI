@@ -49,6 +49,10 @@
 .live-pause__icon { width: 12px; height: 12px; }
 .live-plots { display: flex; flex-direction: column; gap: 14px; }
 .live-plots:empty { display: none; }
+/* Shown instead of the page while the MQTT listener is not connected */
+.live-unavailable { flex: 1 1 100%; display: flex; flex-direction: column; gap: 12px; }
+.live-unavailable[hidden], .live > [hidden] { display: none; }
+
 .live-empty { color: var(--muted); text-align: center; padding: 40px 16px; }
 .live-empty[hidden] { display: none; }
 

@@ -28,6 +28,8 @@ export const DEFAULT_WINDOW = 300;
 /** Points older than the largest window are dropped from the buffers. */
 export const MAX_AGE = 3600;
 export const CHANNEL_POLL_INTERVAL = 5000;
+/** How often the state of the MQTT listener is checked. The page is disabled while it is not connected. */
+export const BROKER_POLL_INTERVAL = 5000;
 export const TICK_INTERVAL = 1000;
 export const CHART_HEIGHT = 220;
 export const NO_DATA_TEXT = "No data in this time window";
@@ -104,6 +106,7 @@ export class LivePage {
       channels: root.dataset.channelsUrl,
       history: root.dataset.historyUrl,
       graph: root.dataset.graphUrl,
+      status: root.dataset.statusUrl,
     };
     this.meta = new Map(); // topic -> {unit, value, timestamp, rate} from the channels API
     this.index = new Map(); // topic -> {group, enabled} from the topology graph
@@ -126,6 +129,8 @@ export class LivePage {
     this.pendingPlots = false;
     this.pendingResize = false;
     this.unauthorized = false;
+    this.started = false;
+    this.brokerState = null; // the state of the MQTT listener while it is not connected, else null
     this.timers = [];
     this.onResize = () => {
       this.pendingResize = true;
@@ -238,8 +243,45 @@ export class LivePage {
       this.emptyEl,
       h("div", { class: "card card--flush" }, table),
     );
+    this.unavailableText = h("span");
+    this.unavailableEl = h(
+      "div",
+      { class: "card live-unavailable", hidden: true },
+      h("h1", {}, "Live data"),
+      h("p", { class: "alert alert--error", role: "alert" }, icon("cross"), this.unavailableText),
+    );
+    this.content = [aside, main];
     this.root.classList.add("live");
-    this.root.replaceChildren(aside, main);
+    this.root.replaceChildren(this.unavailableEl, aside, main);
+  }
+
+  /** Disable the page while the MQTT listener is not connected (`state`, e.g. "disconnected"); null enables it. */
+  setBrokerState(state) {
+    this.brokerState = state;
+    this.unavailableText.textContent = state
+      ? `The MQTT broker is ${state}. The live data is shown again as soon as the broker is connected.`
+      : "";
+    this.unavailableEl.hidden = !state;
+    for (const el of this.content) {
+      el.hidden = Boolean(state);
+    }
+  }
+
+  /**
+   * Check the MQTT listener. Starts the page the first time it is connected. If the status cannot be fetched (the
+   * server is unreachable, which the header reports), the page stays as it is.
+   */
+  async checkBroker() {
+    let status;
+    try {
+      status = await getJSON(this.urls.status, { fetchFn: this.deps.fetchFn });
+    } catch {
+      return;
+    }
+    this.setBrokerState(status.connected ? null : status.state);
+    if (status.connected && !this.started) {
+      await this.begin();
+    }
   }
 
   showAlert(alert, message) {
@@ -257,7 +299,24 @@ export class LivePage {
 
   // ---- Loading ----
 
+  /**
+   * Start the page. With a status URL the data is only loaded once the MQTT listener is connected: without the broker
+   * there is no live data, and the page shows that instead of empty plots and errors.
+   */
   async start() {
+    if (!this.urls.status) {
+      return this.begin();
+    }
+    for (const el of this.content) {
+      el.hidden = true; // until the first check: no flash of an empty page
+    }
+    const { setIntervalFn } = this.deps; // a plain call: setInterval throws "Illegal invocation" as a method of deps
+    this.timers.push(setIntervalFn(() => this.checkBroker(), BROKER_POLL_INTERVAL));
+    return this.checkBroker();
+  }
+
+  async begin() {
+    this.started = true;
     const [channels, graph] = await Promise.all([
       this.load(this.urls.channels, this.errorAlert, "Could not load the channels:"),
       this.load(this.urls.graph, this.configAlert, "Channels are not grouped by sensor, the configuration could not be loaded:"),

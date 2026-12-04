@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import { CONNECTION_EVENT } from "../lib/connection.js";
 import { fakeFetch, jsonResponse, tick } from "./helpers.js";
 import {
+  BROKER_POLL_INTERVAL,
   CHANNEL_POLL_INTERVAL,
   CHART_HEIGHT,
   DEFAULT_WINDOW,
@@ -150,8 +151,12 @@ function setupDom(preset) {
   return root;
 }
 
-async function setup({ preset = [], routes = {}, nowMs = NOW * 1000 } = {}) {
+async function setup({ preset = [], routes = {}, nowMs = NOW * 1000, status } = {}) {
   const root = setupDom(preset);
+  if (status !== undefined) {
+    root.dataset.statusUrl = "/api/live/status/";
+    routes = { "/api/live/status/": status, ...routes };
+  }
   const frames = [];
   const intervals = [];
   const timeouts = [];
@@ -399,7 +404,7 @@ describe("live page data flow", () => {
     // E.g. an old bookmark of all the channels of a Kraken node
     const many = ["lab1/temperature", ...Array.from({ length: 24 }, (_, i) => `rack/ch${String(i).padStart(2, "0")}`)];
     const { page, root, fetchFn } = await setup({ preset: many });
-    const [, limit] = root.querySelectorAll(".alert");
+    const [, limit] = root.querySelectorAll(".live-main .alert");
     assert.deepEqual(page.selected, many.slice(0, 20));
     assert.equal(limit.hidden, false);
     assert.equal(limit.textContent, "Plotting the first 20 of 25 channels. At most 20 channels can be plotted at once.");
@@ -430,7 +435,7 @@ describe("live page data flow", () => {
 
   it("shows overflow notices and reloads the history", async () => {
     const { root, fetchFn } = await setup();
-    const alert = root.querySelector(".alert--warning");
+    const alert = root.querySelector(".live-main .alert--warning");
     lastSource().emit("overflow", { dropped: 0 });
     assert.equal(alert.hidden, true);
     const before = fetchFn.calls.length;
@@ -487,7 +492,7 @@ describe("live page data flow", () => {
   it("shows load errors and works without the configuration database", async () => {
     const down = () => jsonResponse({ error: "MongoDB is not reachable.", details: "localhost:27017: [Errno 111] Connection refused" }, 503);
     const { root, page } = await setup({ routes: { "/api/topology/graph/": down, "/api/live/history/": down } });
-    const [overflow, limit, config, error] = root.querySelectorAll(".alert");
+    const [overflow, limit, config, error] = root.querySelectorAll(".live-main .alert");
     assert.equal(limit.hidden, true);
     assert.equal(overflow.hidden, true);
     assert.equal(config.hidden, false);
@@ -502,14 +507,14 @@ describe("live page data flow", () => {
   it("shows the details of a rejected request", async () => {
     const invalid = () => jsonResponse({ error: "Invalid query parameter.", details: "'lab/V+' is not a valid topic filter. '+' must occupy an entire level." }, 400);
     const { root } = await setup({ routes: { "/api/live/history/": invalid } });
-    const error = root.querySelectorAll(".alert")[3];
+    const error = root.querySelectorAll(".live-main .alert")[3];
     assert.equal(error.hidden, false);
     assert.equal(error.textContent, "Could not load the history: Invalid query parameter. 'lab/V+' is not a valid topic filter. '+' must occupy an entire level.");
   });
 
   it("starts with an empty list if the channels cannot be loaded", async () => {
     const { root, page } = await setup({ routes: { "/api/live/channels/": () => jsonResponse("", 500) } });
-    assert.equal(root.querySelectorAll(".alert--error")[0].textContent, "Could not load the channels: Request failed (500)");
+    assert.equal(root.querySelectorAll(".live-main .alert--error")[0].textContent, "Could not load the channels: Request failed (500)");
     assert.deepEqual(page.selected, []);
     assert.equal(root.querySelectorAll(".live-channel").length, 5);
   });
@@ -809,6 +814,64 @@ async function withGlobals(globals, fn) {
 }
 
 const emptyApi = () => fakeFetch({ "/api/live/channels/": [], "/api/topology/graph/": { nodes: [], edges: [] } });
+
+describe("live page without the MQTT broker", () => {
+  const broker = { state: "disconnected", connected: false, fail: false };
+  const statusRoute = () => (broker.fail ? jsonResponse({ error: "Bad gateway" }, 502) : jsonResponse({ state: broker.state, connected: broker.connected }));
+  const notice = (root) => root.querySelector(".live-unavailable");
+  const content = (root) => [root.querySelector(".live-side"), root.querySelector(".live-main")];
+
+  beforeEach(() => Object.assign(broker, { state: "disconnected", connected: false, fail: false }));
+
+  it("is disabled until the broker is connected, then loads the data", async () => {
+    const { root, page, fetchFn, intervals } = await setup({ status: statusRoute });
+    assert.equal(notice(root).hidden, false);
+    assert.equal(
+      notice(root).textContent,
+      "Live dataThe MQTT broker is disconnected. The live data is shown again as soon as the broker is connected.",
+    );
+    assert.deepEqual(content(root).map((el) => el.hidden), [true, true]);
+    // Nothing else is loaded: no errors of the configuration or the channels
+    assert.deepEqual(fetchFn.calls.map((call) => call.url), ["/api/live/status/"]);
+    assert.equal(page.started, false);
+    const poll = intervals.find((entry) => entry?.ms === BROKER_POLL_INTERVAL);
+    broker.state = "stopped";
+    await poll.fn();
+    assert.match(notice(root).textContent, /The MQTT broker is stopped\./);
+    // An unreachable server leaves the page as it is (the header reports it)
+    broker.fail = true;
+    await poll.fn();
+    assert.match(notice(root).textContent, /The MQTT broker is stopped\./);
+    Object.assign(broker, { fail: false, state: "connected", connected: true });
+    await poll.fn();
+    await settle();
+    assert.equal(page.started, true);
+    assert.equal(notice(root).hidden, true);
+    assert.deepEqual(content(root).map((el) => el.hidden), [false, false]);
+    assert.ok(fetchFn.calls.some((call) => call.url === "/api/live/channels/"));
+    // A lost broker disables the page again; when it is back, the page continues without loading everything again
+    const calls = fetchFn.calls.length;
+    Object.assign(broker, { state: "disconnected", connected: false });
+    await poll.fn();
+    assert.equal(notice(root).hidden, false);
+    assert.deepEqual(content(root).map((el) => el.hidden), [true, true]);
+    Object.assign(broker, { state: "connected", connected: true });
+    await poll.fn();
+    assert.equal(notice(root).hidden, true);
+    assert.equal(fetchFn.calls.filter((call) => call.url === "/api/topology/graph/").length, 1);
+    assert.ok(fetchFn.calls.length > calls);
+    page.destroy();
+  });
+
+  it("starts at once if the broker is connected", async () => {
+    Object.assign(broker, { state: "connected", connected: true });
+    const { root, page } = await setup({ status: statusRoute });
+    assert.equal(page.started, true);
+    assert.equal(notice(root).hidden, true);
+    assert.ok(root.querySelector(".live-side input[type='search']"));
+    page.destroy();
+  });
+});
 
 describe("live page mounting", () => {
   it("uses the browser globals by default", async () => {

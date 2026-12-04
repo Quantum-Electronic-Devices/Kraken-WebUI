@@ -9,7 +9,8 @@
      data-stream-url="{% url 'realtime:stream' %}"
      data-channels-url="{% url 'realtime:channels' %}"
      data-history-url="{% url 'realtime:history' %}"
-     data-graph-url="{% url 'topology:graph' %}"><p class="muted">Loading the live data…</p></div>
+     data-graph-url="{% url 'topology:graph' %}"
+     data-status-url="{% url 'realtime:status' %}"><p class="muted">Loading the live data…</p></div>
 <noscript><p>The live data page needs JavaScript.</p></noscript>
 {% endblock %}
 {% block scripts %}{{ block.super }}<script type="module" src="{% static 'js/pages/live.js' %}"></script>{% endblock %}
