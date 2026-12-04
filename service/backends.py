@@ -95,5 +95,11 @@ class UsernameOrEmailBackend(ModelBackend):
     async def aauthenticate(  # type: ignore[override]
         self, request: HttpRequest | None, username: str | None = None, password: str | None = None, **kwargs: Any
     ) -> AbstractBaseUser | None:
-        """The async version of :meth:`authenticate`."""
+        """
+        The async version of :meth:`authenticate`.
+
+        The name is fixed by Django: :func:`django.contrib.auth.aauthenticate` calls ``aauthenticate()`` of every
+        backend (the leading "a" marks Django's async variants, like ``aget_user()``). It must be overridden, because
+        :class:`~django.contrib.auth.backends.ModelBackend` implements it separately and would skip the email lookup.
+        """
         return await sync_to_async(self.authenticate)(request, username, password, **kwargs)
