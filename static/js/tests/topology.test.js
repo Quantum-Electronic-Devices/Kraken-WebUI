@@ -411,7 +411,7 @@ describe("topology rendering", () => {
     assert.equal(fields("host:h-null").Address, "–");
     assert.equal(panelFields({ ...node("host:h-null"), data: { pad: 1 } }, [])[4].textContent, "Address–");
     // UUIDs have a copy button, "Any (unassigned)" has none
-    const copyLabel = (id) => panelFields(node(id), [])[0].querySelector(".copy-button")?.title ?? null;
+    const copyLabel = (id) => panelFields(node(id), [])[0].querySelector("dt .copy-button")?.title ?? null;
     assert.equal(copyLabel("host:h-gpib"), "Copy UUID");
     assert.equal(copyLabel(TF), "Copy UUID");
     assert.equal(copyLabel(KRAKEN), "Copy UUID");

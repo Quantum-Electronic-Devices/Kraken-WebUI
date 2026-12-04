@@ -270,8 +270,8 @@ export function panelFields(node, parents) {
   const data = node.data;
   const enabled = field("Enabled", stateBadge(data.self_enabled ?? node.enabled));
   const modified = field("Modified", "…", { id: "modified" });
-  // A UUID with a button to copy it
-  const uuidField = (id) => field("UUID", [id, copyButton(id, { label: "Copy UUID" })], { mono: true });
+  // A UUID with a button to copy it next to the label
+  const uuidField = (id) => field(["UUID", copyButton(id, { label: "Copy UUID" })], id, { mono: true });
   // The id of the configuration document of a host or sensor
   const uuid = () => uuidField(node.ref.id);
   switch (node.kind) {
