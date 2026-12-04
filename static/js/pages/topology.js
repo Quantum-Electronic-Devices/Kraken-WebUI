@@ -179,12 +179,10 @@ export async function mount(
   prepare();
   let receiving;
   let krakenCount;
-  /** "N" Kraken nodes drawn, "N (+M)" with M hidden ones, which the tooltip explains. */
+  /** "N" Kraken nodes drawn, "N (+M)" with M hidden ones, which the tooltip names. */
   const setKrakenCount = ({ drawn, hidden }) => {
     krakenCount.textContent = hidden ? `${drawn} (+${hidden})` : String(drawn);
-    krakenCount.title = hidden
-      ? `${drawn} drawn, ${hidden} hidden: ${hidden === 1 ? "this node serves" : "these nodes serve"} no shown host. Uncheck "Hide empty nodes" to show ${hidden === 1 ? "it" : "them"}.`
-      : "";
+    krakenCount.title = hidden ? `${drawn} drawn, ${hidden} hidden` : "";
   };
   const renderStats = () => {
     receiving = h("div", { class: "stat__value" }, `0 / ${graph.stats.channels}`);

@@ -730,11 +730,11 @@ describe("topology page", () => {
     const krakenTile = () => tile().textContent;
     // Drawn (+hidden), the tooltip explains the hidden ones
     assert.equal(krakenTile(), "1 (+2)");
-    assert.equal(tile().title, '1 drawn, 2 hidden: these nodes serve no shown host. Uncheck "Hide empty nodes" to show them.');
+    assert.equal(tile().title, "1 drawn, 2 hidden");
     nodes = [bench];
     await controller.poll();
     assert.equal(krakenTile(), "1 (+1)");
-    assert.equal(tile().title, '1 drawn, 1 hidden: this node serves no shown host. Uncheck "Hide empty nodes" to show it.');
+    assert.equal(tile().title, "1 drawn, 1 hidden");
     const [, , empty] = root.querySelectorAll(".topo-toggle input");
     assert.equal(empty.checked, true);
     assert.equal(empty.parentElement.textContent, "Hide empty nodes");
