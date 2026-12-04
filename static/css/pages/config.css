@@ -57,7 +57,13 @@
 .config-tool:disabled { opacity: 0.35; cursor: default; }
 .config-add { align-self: flex-start; border-color: var(--border-grey); color: var(--text-soft); }
 .config-group-error { margin: 0; }
-.config-node .input { flex: 1 1 auto; min-width: 0; }
+/* The Kraken node of a host: the warning of an unassigned host sits inside the box, right-aligned (left of the arrow). */
+.config-node-field { position: relative; display: flex; }
+.config-node-field[hidden] { display: none; }
+.config-node-field .input { flex: 1 1 auto; min-width: 0; padding-right: 34px; }
+.config-node-field select.input { padding-right: 56px; }
+.config-node-field .warning-icon { position: absolute; top: 50%; right: 10px; transform: translateY(-50%); cursor: help; }
+.config-node-field select + .warning-icon { right: 32px; pointer-events: none; }
 .config-uid { color: var(--secondary-text); }
 .config-form__lock:disabled .input { color: var(--text-soft); background: var(--surface-sunken); }
 .config-form__lock:disabled .config-add, .config-form__lock:disabled .config-tool { display: none; }

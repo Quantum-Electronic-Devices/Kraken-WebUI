@@ -172,6 +172,7 @@ h2 { margin: 0; font-size: 1rem; }
 .state-icon--enabled { color: var(--ok); }
 .state-icon--disabled { color: var(--danger); }
 .warning-icon { display: inline-flex; color: var(--secondary); }
+.warning-icon[hidden] { display: none; }
 .warning-icon svg { width: 14px; height: 14px; }
 .is-disabled { background: var(--disabled-bg); color: var(--muted); }
 

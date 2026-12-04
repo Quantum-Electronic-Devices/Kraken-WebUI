@@ -278,14 +278,21 @@ describe("config form: Kraken node", () => {
     assert.equal(value, "00000000-0000-0000-0000-000000000000");
     const warning = control.el.querySelector(".warning-icon");
     const other = control.el.querySelector("input");
+    const [selectBox, otherBox] = control.el.querySelectorAll(".config-node-field");
+    // No UUID: the warning is shown inside the select
     assert.equal(warning.hidden, false);
-    assert.equal(other.hidden, true);
+    assert.equal(warning.parentElement, selectBox);
+    assert.equal(otherBox.hidden, true);
     select(input, NODE_ID);
     assert.equal(warning.hidden, true);
     assert.equal(control.read([], ["node_id"]), NODE_ID);
+    // "Other…" without a UUID: the warning moves into the UUID field until one is typed
     select(input, "__other__");
-    assert.equal(other.hidden, false);
+    assert.equal(otherBox.hidden, false);
+    assert.equal(warning.hidden, false);
+    assert.equal(warning.parentElement, otherBox);
     type(other, "nope");
+    assert.equal(warning.hidden, true);
     const errors = [];
     control.read(errors, ["node_id"]);
     assert.equal(errors[0].message, "Not a valid UUID");

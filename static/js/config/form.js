@@ -147,15 +147,21 @@ function nodeInput(desc, value, opts, ctx) {
   select.append(h("option", { value: OTHER }, "Other…"));
   const other = h("input", { type: "text", class: "input input--mono", placeholder: "UUID of the Kraken node", aria: { label: `${fieldTitle(desc)} UUID` } });
   const warning = warningIcon(UNASSIGNED_WARNING);
+  const selectBox = h("span", { class: "config-node-field" }, select);
+  const otherBox = h("span", { class: "config-node-field" }, other);
   const assigned = !isUnassigned(value);
   const listed = ids.includes(value);
   select.value = !assigned ? "" : listed ? value : OTHER;
   other.value = assigned && !listed ? value : "";
+  // The warning sits inside the box that lacks the UUID: "Any node", or an empty "Other…" field.
   const sync = () => {
-    other.hidden = select.value !== OTHER;
-    warning.hidden = select.value !== "";
+    const isOther = select.value === OTHER;
+    otherBox.hidden = !isOther;
+    warning.hidden = isOther ? other.value.trim() !== "" : select.value !== "";
+    (isOther ? otherBox : selectBox).append(warning);
   };
   select.addEventListener("change", sync);
+  other.addEventListener("input", sync);
   sync();
   const read = () => {
     if (select.value === "") {
@@ -167,7 +173,7 @@ function nodeInput(desc, value, opts, ctx) {
     return PARSERS.uuid(other.value.trim());
   };
   const target = () => (select.value === OTHER ? other : select);
-  return { input: select, wrapper: h("span", { class: "config-node" }, warning, select), extra: other, read, target };
+  return { input: select, wrapper: selectBox, extra: otherBox, read, target };
 }
 
 function jsonInput(desc, value, opts) {
