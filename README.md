@@ -129,9 +129,9 @@ is ignored by git and not copied into the Docker image; with Docker Compose use 
 | `DJANGO_DEBUG`                | `false`                     | Debug mode. Never enable it in production                                                                                          |
 | `DJANGO_SECURE_COOKIES`       | `true` (unless debug)       | Send the session and CSRF cookies only via HTTPS. Set to `false` when testing the image without TLS on another host than localhost |
 | `DJANGO_DATABASE_PATH`*       | `/data/webui.sqlite3`       | The SQLite database with the user accounts and sessions                                                                            |
-| `SENSORS_DATABASE_HOST`*      | `mongodb://localhost:27017` | MongoDB connection string of the daemon configuration database                                                                     |
-| `SENSORS_DATABASE_USERNAME`*  | (none)                      | MongoDB user name                                                                                                                  |
-| `SENSORS_DATABASE_PASSWORD`*  | (none)                      | MongoDB password                                                                                                                   |
+| `SENSORS_DATABASE_HOST`*      | `mongodb://localhost:27017` | MongoDB connection string of the daemon configuration database. May contain the credentials, see [below](#credentials-in-the-database-host) |
+| `SENSORS_DATABASE_USERNAME`*  | (none)                      | MongoDB user name. Ignored if the host contains credentials                                                                        |
+| `SENSORS_DATABASE_PASSWORD`*  | (none)                      | MongoDB password. Ignored if the host contains credentials                                                                         |
 | `SENSORS_DATABASE_NAME`*      | `sensor_config`             | Name of the configuration database. The daemon uses `sensor_config`                                                                |
 | `SENSORS_DATABASE_TIMEOUT`*   | `2.0`                       | Server selection timeout of the configuration database in seconds                                                                  |
 | `MQTT_HOST`*                  | `localhost`                 | The MQTT broker(s) the daemon publishes to, `host[:port]`, comma-separated                                                         |
@@ -146,6 +146,21 @@ is ignored by git and not copied into the Docker image; with Docker Compose use 
 | `UVICORN_PORT`                | `8000`                      | Read by uvicorn: the port the web interface listens on inside the container. The health check follows it                          |
 | `UVICORN_HOST`                | `0.0.0.0`                   | Read by uvicorn: the address the web interface listens on inside the container                                                    |
 
+#### Credentials in the database host
+
+Instead of `SENSORS_DATABASE_USERNAME` and `SENSORS_DATABASE_PASSWORD`, the credentials can be part of the connection
+string, e.g. `SENSORS_DATABASE_HOST=mongodb://kraken:s%40cret@database-server:27017/?authSource=admin` (or
+`mongodb+srv://...`). Special characters in the user name and password must be percent-encoded
+([RFC 3986](https://www.rfc-editor.org/rfc/rfc3986#section-2.1)), e.g. `@` as `%40`, `:` as `%3A`, `/` as `%2F`, `%`
+as `%25`, `?` as `%3F` and `#` as `%23`; `+` is read as a space. To encode a password in Python:
+`urllib.parse.quote_plus("p@ss/word")`.
+
+If the host contains user information (`user@` or `user:password@`), the client takes the credentials from the URI
+only: the username and password settings, from the environment or the admin settings page, are ignored, and a warning
+naming them (without the password) is logged at startup. The admin settings page never shows the password of the
+host: it is replaced by `********` there, in connection test results and in error messages. The username and password
+fields are locked ("Taken from the host URL") as long as the host contains credentials.
+
 ### Admin Settings
 
 Admins can override the connection settings of the configuration database (`SENSORS_DATABASE_*`) and of the MQTT
@@ -154,6 +169,12 @@ broker (`MQTT_*`, `REALTIME_HISTORY_SIZE`), the session length (`DJANGO_SESSION_
 to a non-empty value (or its `_FILE` secret) wins and locks the setting in the web interface; otherwise the value
 stored in the web interface is used, otherwise the default above. The stored values, including the passwords, are
 kept in the SQLite database, so protect it like the environment file.
+
+A host with credentials stored on the settings page is shown as `mongodb://user:********@host...`. Saving it with the
+eight stars unchanged keeps the stored password, also if the rest of the URI (hosts, database, options) was changed,
+but only for the same user: with another user name the stars are rejected and the password has to be entered again.
+Any other password replaces the stored one. A password that really is `********` must be percent-encoded
+(`%2A%2A%2A%2A%2A%2A%2A%2A`).
 
 Changes take effect without a restart: the MongoDB client is reconnected on the next request, the history size of the
 live data is changed in place, the MQTT listener is restarted with the new settings and a new log level is set on the
