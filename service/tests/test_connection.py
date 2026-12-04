@@ -104,6 +104,26 @@ class ConfigDatabaseTests(SimpleTestCase):
         self.assertNotIn("username", options)
         self.assertNotIn("password", options)
 
+    def test_credentials_in_host(self):
+        """Credentials in the host replace the separate username and password."""
+        check_config_database(CONFIG_DATABASE | {"host": "mongodb://u:pw@db"}, FakeMongoClient)
+        options = FakeMongoClient.instances[0].options
+        self.assertNotIn("username", options)
+        self.assertNotIn("password", options)
+
+    def test_failure_hides_passwords(self):
+        """Passwords echoed by pymongo are not returned."""
+
+        def factory(host, **options):
+            raise pymongo.errors.InvalidURI(f"Cannot parse {host} (secret, s@cret)")
+
+        result = check_config_database(CONFIG_DATABASE | {"host": "mongodb://u:s%40cret@db"}, factory)
+        self.assertEqual(
+            result["message"],
+            "Cannot connect to the configuration database: InvalidURI: Cannot parse mongodb://u:********@db "
+            "(********, ********)",
+        )
+
     def test_failure(self):
         """A failed connection is reported; the client is closed."""
         result = check_config_database(CONFIG_DATABASE, FakeMongoClient.failing)

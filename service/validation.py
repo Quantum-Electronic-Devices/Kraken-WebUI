@@ -7,9 +7,10 @@ from typing import Any
 
 from realtime.hub import validate_topic_filter
 from realtime.mqtt import parse_hosts
-from service.effective import FIELDS_BY_NAME, FieldSpec, is_locked
+from service import effective, mongo_uri
+from service.effective import CREDENTIAL_FIELDS, FIELDS_BY_NAME, HOST_FIELD, FieldSpec, is_locked
 
-MONGODB_SCHEMES = ("mongodb://", "mongodb+srv://")
+MONGODB_SCHEMES = mongo_uri.SCHEMES
 # Characters MongoDB does not allow in database names (on any platform).
 INVALID_DATABASE_NAME = re.compile(r'[/\\. "$*<>:|?\x00]')
 
@@ -72,6 +73,10 @@ def _host(value: Any) -> str | None:
     host = _string(value, 2048)
     if host is not None and not host.startswith(MONGODB_SCHEMES):
         raise ValueError("Must be a MongoDB connection string starting with mongodb:// or mongodb+srv://.")
+    if host is not None:
+        mongo_uri.check_escaped(host)
+        if mongo_uri.is_masked(host):
+            host = mongo_uri.unmask(host, effective.value(HOST_FIELD))
     return host
 
 
@@ -189,7 +194,13 @@ def clean_values(data: dict[str, Any]) -> dict[str, Any]:
     LockedFieldsError
         If a field is given in the environment. Checked first.
     InvalidValuesError
-        If a field is unknown or a value is invalid.
+        If a field is unknown or a value is invalid, or if a username or password of the configuration database is
+        given while its (new) host contains credentials.
+
+    Notes
+    -----
+    A host whose password is the mask ``********``, as shown by the settings page, gets the current password back,
+    see :func:`service.mongo_uri.unmask`.
     """
     locked = [name for name in data if name in FIELDS_BY_NAME and is_locked(name)]
     if locked:
@@ -206,6 +217,16 @@ def clean_values(data: dict[str, Any]) -> dict[str, Any]:
                 cleaned[name] = CLEANERS[name](raw)
             except ValueError as exc:
                 errors[name] = [str(exc)]
+    if HOST_FIELD not in errors:
+        _check_host_credentials(cleaned, errors)
     if errors:
         raise InvalidValuesError(errors)
     return cleaned
+
+
+def _check_host_credentials(cleaned: dict[str, Any], errors: dict[str, list[str]]) -> None:
+    """Reject a username or password if the (new) host of the configuration database contains credentials."""
+    given = [name for name in CREDENTIAL_FIELDS if cleaned.get(name) is not None]
+    if given and mongo_uri.credentials(effective.resolve(FIELDS_BY_NAME[HOST_FIELD], cleaned)[0]) is not None:
+        for name in given:
+            errors[name] = ["Taken from the host URL. Remove the credentials from the host to set it here."]

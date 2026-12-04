@@ -376,10 +376,7 @@ def get_repository() -> ConfigRepository:
                 "tz_aware": True,
                 "serverSelectionTimeoutMS": int(config["timeout"] * 1000),
             }
-            if config.get("username"):
-                options["username"] = config["username"]
-            if config.get("password"):
-                options["password"] = config["password"]
+            options.update(effective.config_database_credentials(config))
             _repository = ConfigRepository(pymongo.MongoClient(config["host"], **options), config["database"])
         return _repository
 

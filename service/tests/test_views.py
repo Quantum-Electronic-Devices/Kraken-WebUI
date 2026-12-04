@@ -200,6 +200,53 @@ class SettingsTests(ApiTestCase):
         self.assertEqual((fields["mqtt_password"]["is_set"], fields["mqtt_password"]["source"]), (False, "default"))
         self.assertIsNone(ServiceSettings.objects.get().mqtt_password)
 
+    def assert_hidden(self, response):
+        """The password s@cret is not in the response, neither encoded nor decoded."""
+        self.assertNotContains(response, "s%40cret")
+        self.assertNotContains(response, "s@cret")
+
+    def test_host_credentials_round_trip(self):
+        """The password in the host is never returned; saving the masked host keeps it, a new one replaces it."""
+        with self.assertLogs("service", level="INFO") as logs:
+            response = self.send("patch", SETTINGS_URL, {"config_db_host": "mongodb://kraken:s%40cret@db/x"})
+        self.assertEqual(response.status_code, 200)
+        self.assert_hidden(response)
+        self.assertNotIn("s%40cret", "\n".join(logs.output))
+        fields = self.fields(response.json())
+        self.assertEqual(fields["config_db_host"]["value"], "mongodb://kraken:********@db/x")
+        self.assertEqual(fields["config_db_username"]["overridden_by"], "config_db_host")
+        self.assert_hidden(self.client.get(SETTINGS_URL))
+
+        # Sent back unchanged or with another host: the password is kept
+        self.apply_settings.reset_mock()
+        response = self.send("patch", SETTINGS_URL, {"config_db_host": "mongodb://kraken:********@db/x"})
+        self.apply_settings.assert_not_called()
+        response = self.send("patch", SETTINGS_URL, {"config_db_host": "mongodb://kraken:********@db2/x"})
+        self.assert_hidden(response)
+        self.assertEqual(ServiceSettings.objects.get().config_db_host, "mongodb://kraken:s%40cret@db2/x")
+
+        # Another user needs the password; username and password cannot be set while the host has credentials
+        response = self.send(
+            "patch",
+            SETTINGS_URL,
+            {"config_db_host": "mongodb://admin:********@db2/x", "config_db_username": "user"},
+        )
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(set(response.json()["details"]), {"config_db_host"})
+        response = self.send("patch", SETTINGS_URL, {"config_db_username": "user"})
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("Taken from the host URL", response.json()["details"]["config_db_username"][0])
+
+        # A new password replaces the stored one
+        response = self.send("patch", SETTINGS_URL, {"config_db_host": "mongodb://admin:n3w@db2/x"})
+        self.assertNotContains(response, "n3w")
+        self.assertEqual(ServiceSettings.objects.get().config_db_host, "mongodb://admin:n3w@db2/x")
+
+        # Without credentials, the separate fields can be used again
+        response = self.send("patch", SETTINGS_URL, {"config_db_host": "mongodb://db2/x", "config_db_username": "u"})
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(self.fields(response.json())["config_db_username"]["overridden_by"])
+
     def test_locked(self):
         """Fields set in the environment cannot be changed."""
         with mock.patch.dict(os.environ, {"MQTT_HOST": "env-broker"}):
@@ -283,6 +330,20 @@ class ApplyTests(ApiTestCase):
                 apply_startup_settings()
             self.assertEqual(root.level, logging.WARNING)
 
+    def test_warning_at_startup(self):
+        """Credentials in the host that replace a username are reported once at startup."""
+        from service.apply import apply_startup_settings  # pylint: disable=import-outside-toplevel
+
+        root = logging.getLogger()
+        self.addCleanup(root.setLevel, root.level)
+        environ = {"SENSORS_DATABASE_HOST": "mongodb://kraken:s%40cret@db", "SENSORS_DATABASE_USERNAME": "user"}
+        with override_settings(KRAKEN_WEB=DEFAULT_WEB), mock.patch.dict(os.environ, environ):
+            with self.assertLogs("service.effective", level="WARNING") as logs:
+                apply_startup_settings()
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn("SENSORS_DATABASE_USERNAME is ignored", logs.output[0])
+        self.assertNotIn("cret", logs.output[0])
+
     async def test_apply_without_listener(self):
         """Applying is safe if no listener runs: none is started."""
         from service.apply import apply_settings  # pylint: disable=import-outside-toplevel
@@ -322,6 +383,40 @@ class ConnectionTestTests(ApiTestCase):
         self.assertEqual(client.options["username"], "stored-user")
         self.assertEqual(client.options["serverSelectionTimeoutMS"], 1000)
         self.assertFalse(ServiceSettings.objects.filter(config_db_host__isnull=False).exists())  # Nothing saved
+
+    def test_config_db_host_credentials(self):
+        """A masked host is tested with the stored password and without the separate credentials."""
+        ServiceSettings.objects.create(config_db_host="mongodb://kraken:s%40cret@db", config_db_password="pw")
+        FakeMongoClient.instances.clear()
+        with mock.patch("service.connection.pymongo.MongoClient", FakeMongoClient):
+            response = self.send(
+                "post",
+                TEST_URL,
+                {"target": "config_db", "overrides": {"config_db_host": "mongodb://kraken:********@new"}},
+            )
+        self.assertTrue(response.json()["ok"])
+        client = FakeMongoClient.instances[0]
+        self.assertEqual(client.host, "mongodb://kraken:s%40cret@new")
+        self.assertNotIn("username", client.options)
+        self.assertNotIn("password", client.options)
+        response = self.send(
+            "post", TEST_URL, {"target": "config_db", "overrides": {"config_db_host": "mongodb://other:********@new"}}
+        )
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("config_db_host", response.json()["details"])
+
+    def test_config_db_failure_hides_password(self):
+        """The password is not returned if pymongo echoes it."""
+        ServiceSettings.objects.create(config_db_host="mongodb://kraken:s%40cret@db")
+
+        def factory(host, **options):
+            raise ValueError(f"bad {host}")
+
+        with mock.patch("service.connection.pymongo.MongoClient", factory):
+            response = self.send("post", TEST_URL, {"target": "config_db"})
+        self.assertEqual(response.json()["ok"], False)
+        self.assertIn("mongodb://kraken:********@db", response.json()["message"])
+        self.assertNotContains(response, "cret")
 
     def test_config_db_failure(self):
         """A failed connection is reported, not raised."""
