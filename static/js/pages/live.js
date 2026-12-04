@@ -310,7 +310,8 @@ export class LivePage {
     for (const el of this.content) {
       el.hidden = true; // until the first check: no flash of an empty page
     }
-    this.timers.push(this.deps.setIntervalFn(() => this.checkBroker(), BROKER_POLL_INTERVAL));
+    const { setIntervalFn } = this.deps; // a plain call: setInterval throws "Illegal invocation" as a method of deps
+    this.timers.push(setIntervalFn(() => this.checkBroker(), BROKER_POLL_INTERVAL));
     return this.checkBroker();
   }
 
