@@ -194,30 +194,22 @@ def unmask(uri: str, current: str | None) -> str:
     return current
 
 
-def redact(text: str, *secrets: str | None) -> str:
+def redact(text: str) -> str:
     """
-    Hide passwords in free text, e.g. an error message of pymongo.
+    Hide the passwords of the MongoDB connection strings in free text, e.g. an error message of pymongo.
+
+    Only the password part of a connection string is replaced. The password is deliberately not searched for anywhere
+    else: if parts of the text can be chosen by an attacker (e.g. a host or database name echoed in an error), a
+    replaced word would confirm a guessed password.
 
     Parameters
     ----------
     text: str
         The text.
-    *secrets: str or None
-        Connection strings whose password (raw and decoded) is hidden wherever it appears, and plain passwords.
 
     Returns
     -------
     str
-        The text with every MongoDB URI masked and every given password replaced with :data:`MASK`.
+        The text with the password of every MongoDB URI replaced with :data:`MASK`.
     """
-    words: set[str] = set()
-    for secret in filter(None, secrets):
-        if _scheme_length(secret) is None:
-            words.add(secret)
-        elif (span := _password_span(secret)) is not None and span[1] < span[2]:
-            raw = secret[span[1] : span[2]]
-            words.update((raw, unquote_plus(raw)))
-    text = URI_IN_TEXT.sub(lambda match: str(mask(match.group(0))), text)
-    for word in sorted(words, key=len, reverse=True):
-        text = text.replace(word, MASK)
-    return text
+    return URI_IN_TEXT.sub(lambda match: str(mask(match.group(0))), text)

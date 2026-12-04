@@ -5,7 +5,7 @@ from django.views.decorators.http import require_GET
 
 from configdb.repository import DatabaseUnavailable, get_repository
 from core.api import api_login_required, error_response
-from service.effective import redact_config_database
+from service import mongo_uri
 from topology.graph import build_graph
 
 
@@ -35,6 +35,6 @@ def graph(request: HttpRequest) -> JsonResponse:  # pylint: disable=unused-argum
         )
     except DatabaseUnavailable as exc:
         # pymongo may echo parts of the URI: never return a password to the browser.
-        details = redact_config_database(str(exc)) or None
+        details = mongo_uri.redact(str(exc)) or None
         return error_response("The configuration database is unavailable.", status=503, details=details)
     return JsonResponse(result)

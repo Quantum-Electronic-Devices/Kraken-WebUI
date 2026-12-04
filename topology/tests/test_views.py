@@ -86,12 +86,12 @@ class GraphViewTests(TestCase):
 
     @override_settings(KRAKEN_CONFIG_DATABASE=DEFAULT_CONFIG_DATABASE | {"host": "mongodb://u:s%40cret@db"})
     def test_database_unavailable_hides_password(self):
-        """The password of the configuration database is not returned if pymongo echoes it."""
+        """The password in a URI echoed by pymongo is not returned; other text is left alone (no guessing oracle)."""
         isolate_settings(self)
         self.client.force_login(self.user)
         self.get_repository.side_effect = DatabaseUnavailable("mongodb://u:s%40cret@db: s@cret")
         response = self.client.get(self.url)
-        self.assertEqual(response.json()["details"], "mongodb://u:********@db: ********")
+        self.assertEqual(response.json()["details"], "mongodb://u:********@db: s@cret")
 
     def test_database_unavailable_while_listing(self):
         """An outage during a query is reported as 503 as well."""

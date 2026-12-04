@@ -135,11 +135,17 @@ class RedactTests(SimpleTestCase):
     """Passwords are hidden in free text."""
 
     def test_redact(self):
-        """URIs in the text are masked and the given passwords are hidden, raw and decoded."""
-        text = "Failed: mongodb://u:s%40cret@db:1/x, 'mongodb://v:other@db2'. Password s@cret or s%40cret, plain pw1"
+        """The password of every URI in the text is masked."""
+        text = "Failed: mongodb://u:s%40cret@db:1/x, 'mongodb+srv://v:other@db2'. mongodb://nopw@db mongodb://u:@db"
         self.assertEqual(
-            mongo_uri.redact(text, "mongodb://u:s%40cret@db:1/x", "pw1", None, "", "mongodb://nopw@db"),
-            "Failed: mongodb://u:********@db:1/x, 'mongodb://v:********@db2'. Password ******** or ********, "
-            "plain ********",
+            mongo_uri.redact(text),
+            "Failed: mongodb://u:********@db:1/x, 'mongodb+srv://v:********@db2'. mongodb://nopw@db mongodb://u:@db",
         )
-        self.assertEqual(mongo_uri.redact("nothing secret", "mongodb://u:@db"), "nothing secret")
+        self.assertEqual(mongo_uri.redact("nothing secret"), "nothing secret")
+
+    def test_redact_is_no_oracle(self):
+        """A password outside a URI is left alone, so text chosen by an attacker cannot confirm a guessed password."""
+        self.assertEqual(
+            mongo_uri.redact("Unknown database 's@cret' at mongodb://u:s%40cret@db"),
+            "Unknown database 's@cret' at mongodb://u:********@db",
+        )

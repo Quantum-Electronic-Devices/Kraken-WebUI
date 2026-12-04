@@ -138,14 +138,14 @@ class CollectionViewTests(ApiTestCase):
 
     @override_settings(KRAKEN_CONFIG_DATABASE=DEFAULT_CONFIG_DATABASE | {"password": "pw-1"})
     def test_database_unavailable_hides_passwords(self):
-        """The passwords of the configuration database are not returned if pymongo echoes them."""
+        """Passwords in URIs echoed by pymongo are not returned; other text is left alone (no guessing oracle)."""
         isolate_settings(self)
         self.repository.database = mock.MagicMock()
         self.repository.database.__getitem__.return_value.find.side_effect = pymongo.errors.ConfigurationError(
             "mongodb://u:other@db with pw-1"
         )
         response = self.client.get(reverse("configdb:collection", args=["hosts"]))
-        self.assertEqual(response.json()["details"], "mongodb://u:********@db with ********")
+        self.assertEqual(response.json()["details"], "mongodb://u:********@db with pw-1")
 
 
 class DocumentViewTests(ApiTestCase):

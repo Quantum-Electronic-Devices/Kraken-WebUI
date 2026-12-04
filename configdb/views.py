@@ -19,7 +19,7 @@ from uuid import UUID
 from django.http import HttpRequest, HttpResponse, JsonResponse
 
 from core.api import api_login_required, error_response, parse_json_body, staff_required_for_writes
-from service.effective import redact_config_database
+from service import mongo_uri
 
 from .repository import (
     DatabaseUnavailable,
@@ -46,7 +46,7 @@ def _repository_error_response(exc: RepositoryError) -> JsonResponse:
         return error_response(str(exc), status=409, details={"fields": list(exc.fields)})
     if isinstance(exc, DatabaseUnavailable):
         # pymongo may echo parts of the URI: never return a password to the browser.
-        details = redact_config_database(str(exc))
+        details = mongo_uri.redact(str(exc))
         return error_response("The configuration database is unavailable.", status=503, details=details)
     # UnknownCollection and DocumentNotFound
     return error_response(str(exc), status=404)

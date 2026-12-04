@@ -468,26 +468,6 @@ def config_database_credentials(config: dict[str, Any]) -> dict[str, Any]:
     return {key: config[key] for key in ("username", "password") if config.get(key)}
 
 
-def redact_config_database(message: str, config: dict[str, Any] | None = None) -> str:
-    """
-    Hide the passwords of the configuration database in a text, e.g. an error message of pymongo.
-
-    Parameters
-    ----------
-    message: str
-        The text.
-    config: dict or None, default=None
-        The settings, see :func:`config_database_settings`. Defaults to the effective settings.
-
-    Returns
-    -------
-    str
-        The text with the password in the host URI and the separate password replaced by ``********``.
-    """
-    config = config_database_settings() if config is None else config
-    return mongo_uri.redact(message, config["host"], config.get("password"))
-
-
 def warn_ignored_credentials() -> None:
     """Warn if the host of the configuration database contains credentials and a username or password is set, too."""
     host = value(HOST_FIELD)

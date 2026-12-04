@@ -534,16 +534,6 @@ class HostCredentialsTests(TestCase):
         self.store(config_db_host="mongodb://db")
         self.assertIsNone(self.describe()["config_db_username"]["overridden_by"])
 
-    def test_redact(self):
-        """The password of the host and the separate password are hidden."""
-        self.store(config_db_host=self.HOST, config_db_password="pw-1")
-        self.assertEqual(
-            effective.redact_config_database("s@cret s%40cret pw-1 mongodb://kraken:s%40cret@db:27017"),
-            "******** ******** ******** mongodb://kraken:********@db:27017",
-        )
-        config = {"host": "mongodb://u:other@db", "password": None}
-        self.assertEqual(effective.redact_config_database("other s@cret", config), "******** s@cret")
-
     def test_warning(self):
         """A warning without the password names the ignored settings."""
         with self.assertNoLogs("service.effective", "WARNING"):

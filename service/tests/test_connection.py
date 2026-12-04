@@ -112,7 +112,7 @@ class ConfigDatabaseTests(SimpleTestCase):
         self.assertNotIn("password", options)
 
     def test_failure_hides_passwords(self):
-        """Passwords echoed by pymongo are not returned."""
+        """Passwords in URIs echoed by pymongo are not returned; other text is left alone (no guessing oracle)."""
 
         def factory(host, **options):
             raise pymongo.errors.InvalidURI(f"Cannot parse {host} (secret, s@cret)")
@@ -121,7 +121,7 @@ class ConfigDatabaseTests(SimpleTestCase):
         self.assertEqual(
             result["message"],
             "Cannot connect to the configuration database: InvalidURI: Cannot parse mongodb://u:********@db "
-            "(********, ********)",
+            "(secret, s@cret)",
         )
 
     def test_failure(self):

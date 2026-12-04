@@ -15,7 +15,8 @@ import aiomqtt
 import pymongo
 
 from realtime.mqtt import format_host, parse_hosts
-from service.effective import config_database_credentials, redact_config_database
+from service import mongo_uri
+from service.effective import config_database_credentials
 
 # Upper bound of the timeouts in seconds, so that a test never blocks a request for long.
 MAX_TEST_TIMEOUT = 10.0
@@ -64,7 +65,7 @@ def check_config_database(config: dict[str, Any], client_factory: Callable[..., 
     except Exception as exc:  # pylint: disable=broad-exception-caught
         # pymongo may echo parts of the URI: never return a password to the browser.
         message = f"Cannot connect to the configuration database: {type(exc).__name__}: {exc}"
-        return _failure(redact_config_database(message, config))
+        return _failure(mongo_uri.redact(message))
     return {
         "ok": True,
         "message": f"Connected to MongoDB {info.get('version', '(unknown version)')}.",
