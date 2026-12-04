@@ -35,6 +35,21 @@ class PageTests(TestCase):
             self.assertEqual(response.status_code, 302, url)
             self.assertTrue(response["Location"].startswith(reverse("login")), url)
 
+    def test_pages_span_the_whole_screen(self):
+        """The pages of the navigation use the full width of the window."""
+        superuser = get_user_model().objects.create_superuser("root", password="pw-123456!")
+        self.client.force_login(superuser)
+        for url in (
+            reverse("web:topology"),
+            reverse("web:live"),
+            reverse("web:config-list", args=["hosts"]),
+            reverse("web:config-new", args=["hosts"]),
+            reverse("web:config-edit", args=["hosts", uuid4()]),
+            reverse("web:admin-settings"),
+            reverse("web:admin-users"),
+        ):
+            self.assertContains(self.client.get(url), '<main class="page page--wide">', msg_prefix=url)
+
     def test_topology(self):
         """The topology page links the graph API and marks the navigation."""
         self.client.force_login(self.user)
@@ -46,6 +61,7 @@ class PageTests(TestCase):
         self.assertContains(response, "js/pages/topology.js")
         self.assertContains(response, "js/pages/header.js")
         self.assertContains(response, 'src="/static/logo_small_dark.svg" alt="QED"')
+        self.assertContains(response, 'breadcrumbs__item--current" aria-current="page">Topology</span>')
         self.assertNotContains(response, "· editor")
 
     def test_live(self):
@@ -55,6 +71,7 @@ class PageTests(TestCase):
         self.assertContains(response, 'data-stream-url="/api/live/stream/"')
         self.assertContains(response, '<script id="live-selected-topics" type="application/json">["a/b", "c"]</script>')
         self.assertContains(response, "uPlot.min.css")
+        self.assertContains(response, 'breadcrumbs__item--current" aria-current="page">Live data</span>')
 
     def test_config_redirects_to_first_collection(self):
         """/config/ opens the first collection."""

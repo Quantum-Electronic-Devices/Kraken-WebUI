@@ -65,13 +65,18 @@ def _spec_or_404(slug: str) -> Any:
 @login_required
 def topology(request: HttpRequest) -> HttpResponse:
     """The sensor topology graph."""
-    return render(request, "web/topology.html", {"nav": "topology"})
+    return render(request, "web/topology.html", {"nav": "topology", "breadcrumbs": [{"label": "Topology"}]})
 
 
 @login_required
 def live(request: HttpRequest) -> HttpResponse:
     """The live data plots. ``?topic=`` preselects channels."""
-    return render(request, "web/live.html", {"nav": "live", "selected_topics": request.GET.getlist("topic")})
+    context = {
+        "nav": "live",
+        "selected_topics": request.GET.getlist("topic"),
+        "breadcrumbs": [{"label": "Live data"}],
+    }
+    return render(request, "web/live.html", context)
 
 
 @login_required
