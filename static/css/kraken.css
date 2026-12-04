@@ -3,7 +3,7 @@
  *
  * Conventions used across all pages:
  *  - Red (--accent) is the QED accent: active navigation, primary buttons, laser lines. It never means "error".
- *  - Hosts are red-outlined, sensors amber (--secondary), Kraken nodes blue (--info), channels grey boxes. No rounded corners, except for round dots.
+ *  - Hosts are red-outlined, sensors amber (--secondary), Kraken nodes blue (--kraken), channels grey boxes. No rounded corners, except for round dots.
  *  - Disabled: grey background (--disabled-bg) plus a small soft-red cross (.state-icon--disabled).
  *  - Enabled: green check (.state-icon--enabled).
  *  - Dashed lines exclusively mean "linked at runtime" (matched by UID). Nothing else is dashed.
@@ -42,6 +42,9 @@
     /* Live updates of the configuration: values changed by someone else, flashed table rows */
     --info: #7fb6ff;
     --info-tint: rgba(80, 160, 255, 0.14);
+    /* Kraken nodes of the topology. The same blue as the config diff, but changeable on its own. */
+    --kraken: var(--info);
+    --kraken-tint: var(--info-tint);
     --ok: #4ade80;
     --danger: #f87171;
     --danger-tint: rgba(239, 68, 68, 0.12);
