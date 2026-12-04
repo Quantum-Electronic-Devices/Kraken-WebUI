@@ -6,6 +6,7 @@ import { CONNECTION_EVENT, connectionState, reportConnection } from "../lib/conn
 import { COPY_FEEDBACK_MS, copyButton } from "../lib/clipboard.js";
 import { clear, h, icon, s, stateBadge, warningIcon } from "../lib/dom.js";
 import { base58, formatDateTime, formatRate, formatValue } from "../lib/format.js";
+import { onPageRestore } from "../lib/page.js";
 import { EXPIRED_TEXT, LOST_TEXT, POLL_INTERVAL, RETRY_INTERVAL, autoMount, mount, renderNotice, updateStatus } from "../pages/header.js";
 import { fakeFetch, jsonResponse, tick } from "./helpers.js";
 
@@ -439,5 +440,26 @@ describe("copy button", () => {
     assert.equal(button.title, "Copied");
     await new Promise((resolve) => setTimeout(resolve, COPY_FEEDBACK_MS + 50));
     assert.equal(button.title, "Copy");
+  });
+});
+
+describe("page", () => {
+  const pageshow = (persisted) => Object.assign(new Event("pageshow"), { persisted });
+
+  it("calls back when the page is restored from the back/forward cache", () => {
+    const win = new globalThis.window.EventTarget();
+    let calls = 0;
+    onPageRestore(() => calls++, win);
+    win.dispatchEvent(pageshow(false)); // A normal load
+    assert.equal(calls, 0);
+    win.dispatchEvent(pageshow(true));
+    assert.equal(calls, 1);
+  });
+
+  it("listens on the window by default", () => {
+    let calls = 0;
+    onPageRestore(() => calls++);
+    globalThis.window.dispatchEvent(pageshow(true));
+    assert.equal(calls, 1);
   });
 });

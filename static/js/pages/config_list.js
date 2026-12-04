@@ -9,6 +9,7 @@
 
 import { ApiError, getJSON, loginRedirect } from "../lib/api.js";
 import { clear, h, icon, warningIcon } from "../lib/dom.js";
+import { onPageRestore } from "../lib/page.js";
 import { findCollection, referencedSlugs } from "../config/descriptors.js";
 import { locText } from "../config/errors.js";
 import { listColumns } from "../config/columns.js";
@@ -200,6 +201,7 @@ export async function mount(
     clearTimeoutFn = globalThis.clearTimeout,
     setIntervalFn = globalThis.setInterval,
     now = () => Date.now(),
+    window: win = globalThis.window,
   } = {},
 ) {
   const { slug } = root.dataset;
@@ -304,6 +306,8 @@ export async function mount(
     }
     render();
   };
+  // After the back button, e.g. from the editor after saving, the browser may show the list as it was left
+  onPageRestore(reload, win);
   if (openConfigStream(root.dataset.streamUrl, { EventSourceClass, onStatus, onChange, onReset: reload })) {
     setIntervalFn(updateLive, LIVE_REFRESH);
   }

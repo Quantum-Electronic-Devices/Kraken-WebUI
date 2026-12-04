@@ -63,7 +63,7 @@ function timers() {
   };
 }
 
-async function list(slug = "hosts", { routes = {}, stream = true } = {}) {
+async function list(slug = "hosts", { routes = {}, stream = true, window = undefined } = {}) {
   const fixture = data();
   const fetchFn = fakeFetch({
     "/api/config/schema/": schema(),
@@ -74,7 +74,7 @@ async function list(slug = "hosts", { routes = {}, stream = true } = {}) {
   const root = page(slug, { stream });
   const clock = { now: NOW };
   const timer = timers();
-  const collection = await mount(root, { fetchFn, document, EventSourceClass: FakeEventSource, now: () => clock.now, ...timer });
+  const collection = await mount(root, { fetchFn, document, EventSourceClass: FakeEventSource, now: () => clock.now, ...timer, window });
   return { root, fetchFn, clock, timer, collection, source: FakeEventSource.instances.at(-1), live: document.querySelector(".config-live") };
 }
 
@@ -179,6 +179,17 @@ describe("config list: live updates", () => {
     await tick();
     assert.deepEqual(labels(root), ["Prologix GPIB"]);
     assert.equal(fetchFn.calls.filter((call) => call.url === "/api/config/hosts/").length, 3);
+  });
+
+  it("reloads everything when the browser restores the page, e.g. after the back button", async () => {
+    let hosts = data().documents.hosts;
+    const win = new globalThis.window.EventTarget();
+    const { root } = await list("hosts", { routes: { "/api/config/hosts/": () => jsonResponse(hosts) }, window: win });
+    hosts = { documents: [host(2, { label: "Saved label" })] };
+    win.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    await tick();
+    await tick();
+    assert.deepEqual(labels(root), ["Saved label"]);
   });
 
   it("works without stream and without page title", async () => {
