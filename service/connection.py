@@ -15,7 +15,7 @@ import aiomqtt
 import pymongo
 
 from realtime.mqtt import format_host, parse_hosts
-from service import mongo_uri
+from service import mongo_uri, postgres
 from service.effective import config_database_credentials
 
 # Upper bound of the timeouts in seconds, so that a test never blocks a request for long.
@@ -69,6 +69,55 @@ def check_config_database(config: dict[str, Any], client_factory: Callable[..., 
     return {
         "ok": True,
         "message": f"Connected to MongoDB {info.get('version', '(unknown version)')}.",
+        "latency_ms": _latency_ms(start),
+    }
+
+
+# The privileges the web interface needs to sync the table "sensors", see configdb.datadb.
+DATA_DATABASE_PRIVILEGES = """
+    SELECT version(),
+           has_table_privilege('sensors', 'SELECT') AND has_table_privilege('sensors', 'INSERT')
+               AND has_table_privilege('sensors', 'UPDATE')
+               AND has_sequence_privilege(pg_get_serial_sequence('sensors', 'id'), 'USAGE')
+"""
+
+
+def check_data_database(config: dict[str, Any], connection_factory: Callable[..., Any] | None = None) -> dict[str, Any]:
+    """
+    Try to connect to the sensor data database and check the privileges on the table ``sensors``.
+
+    The user needs ``SELECT``, ``INSERT`` and ``UPDATE`` on ``sensors`` and ``USAGE`` on the sequence of its ``id``.
+
+    Parameters
+    ----------
+    config: dict
+        The settings, see :func:`service.effective.data_database_settings`.
+    connection_factory: callable or None, default=None
+        Opens the connection, see :func:`service.postgres.connect`.
+
+    Returns
+    -------
+    dict
+        ``ok`` (bool), ``message`` (str) and ``latency_ms`` (float or None if the connection failed).
+    """
+    if not config["host"]:
+        return _failure("No host is configured.")
+    start = time.monotonic()
+    try:
+        with postgres.connect(config, connection_factory) as connection:
+            # The table check comes first: the privilege functions fail if the table does not exist.
+            if not connection.execute("SELECT to_regclass('sensors') IS NOT NULL").fetchone()[0]:
+                return _failure(f"Connected, but the database {config['database']!r} has no table sensors.")
+            version, privileged = connection.execute(DATA_DATABASE_PRIVILEGES).fetchone()
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        return _failure(f"Cannot connect to the sensor data database: {type(exc).__name__}: {exc}")
+    if not privileged:
+        return _failure(
+            "Connected, but the user lacks SELECT, INSERT or UPDATE on the table sensors or USAGE on its id sequence."
+        )
+    return {
+        "ok": True,
+        "message": f"Connected to {' '.join(str(version).split()[:2])}.",
         "latency_ms": _latency_ms(start),
     }
 

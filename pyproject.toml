@@ -13,6 +13,7 @@ dependencies = [
     "Django>=6.0.4,<6.2",
     "django-environ>=0.14,<0.15",
     "pydantic>=2.12,<3",
+    "psycopg[binary]>=3.2,<4",
     "pymongo>=4.13,<5",
     "whitenoise[brotli]>=6.12.0,<7",
 ]

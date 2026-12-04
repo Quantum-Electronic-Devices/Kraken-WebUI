@@ -7,7 +7,7 @@ from typing import Any
 
 from realtime.hub import validate_topic_filter
 from realtime.mqtt import parse_hosts
-from service import effective, mongo_uri
+from service import effective, mongo_uri, postgres
 from service.effective import CREDENTIAL_FIELDS, FIELDS_BY_NAME, HOST_FIELD, FieldSpec, is_locked
 
 MONGODB_SCHEMES = mongo_uri.SCHEMES
@@ -77,6 +77,13 @@ def _host(value: Any) -> str | None:
         host = mongo_uri.encode_credentials(host)
         if mongo_uri.is_masked(host):
             host = mongo_uri.unmask(host, effective.value(HOST_FIELD))
+    return host
+
+
+def _postgres_host(value: Any) -> str | None:
+    host = _string(value, 255)
+    if host is not None:
+        postgres.parse_host(host)
     return host
 
 
@@ -165,6 +172,10 @@ CLEANERS: dict[str, Callable[[Any], Any]] = {
     "config_db_password": _secret,
     "config_db_name": _database_name,
     "config_db_timeout": _number(FIELDS_BY_NAME["config_db_timeout"]),
+    "data_db_host": _postgres_host,
+    "data_db_username": lambda value: _string(value, 255),
+    "data_db_password": _secret,
+    "data_db_name": lambda value: _string(value, 63),
     "mqtt_hosts": _mqtt_hosts,
     "mqtt_username": lambda value: _string(value, 255),
     "mqtt_password": _secret,

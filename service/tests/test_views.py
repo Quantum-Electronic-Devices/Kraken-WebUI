@@ -8,6 +8,7 @@ from django.contrib.auth import get_user_model
 from django.test import Client, override_settings
 from django.urls import reverse
 
+from configdb.tests.fake_postgres import FakeServer
 from service.models import ServiceSettings
 from service.tests.base import PASSWORD, ApiTestCase
 from service.tests.helpers import DEFAULT_CONFIG_DATABASE, DEFAULT_MQTT, DEFAULT_WEB
@@ -426,6 +427,14 @@ class ConnectionTestTests(ApiTestCase):
         self.assertEqual(response.status_code, 422)
         self.assertEqual(len(FakeMongoClient.instances), 1)  # The other server was never contacted
         self.assertIn("config_db_host", response.json()["details"])
+
+    def test_data_db(self):
+        """The sensor data database is tested with the unsaved overrides."""
+        server = FakeServer()
+        with mock.patch("service.postgres.psycopg.connect", server.connect):
+            response = self.send("post", TEST_URL, {"target": "data_db", "overrides": {"data_db_host": "pg:6000"}})
+        self.assertEqual(response.json()["message"], "Connected to PostgreSQL 16.4.")
+        self.assertEqual((server.connections[0].options["host"], server.connections[0].options["port"]), ("pg", 6000))
 
     def test_config_db_failure_hides_password(self):
         """The password is not returned if pymongo echoes it."""

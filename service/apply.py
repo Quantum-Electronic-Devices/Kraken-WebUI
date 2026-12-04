@@ -11,6 +11,7 @@ setting (groups ``config_db`` and ``mqtt``) is applied like this:
 * The history size of the live data hub is changed in place (the oldest points are dropped when shrinking).
 * The MQTT listener is stopped and, if it was running, started again with the new settings on the same loop.
 
+A change of the ``data_db`` group needs no action, every sync opens a new connection (see :mod:`configdb.datadb`).
 A change of the ``web`` group sets the new log level (:func:`apply_log_level`). The session length needs no action:
 it is read at every login with "keep me signed in", existing sessions keep their expiry.
 
@@ -72,7 +73,8 @@ async def apply_settings(changed: Collection[str] | None = None) -> None:
         The changed fields. Only the groups of these fields are applied; None applies every group.
     """
     groups = set(effective.GROUPS) if changed is None else {effective.FIELDS_BY_NAME[name].group for name in changed}
-    if groups & set(effective.CONNECTION_GROUPS):
+    # The sensor data database needs no action: every write opens a new connection with the current settings.
+    if groups & {effective.GROUP_CONFIG_DB, effective.GROUP_MQTT}:
         await sync_to_async(reset_repository)()
         await restart_watcher()
         apply_history_size()
