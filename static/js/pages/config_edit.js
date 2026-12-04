@@ -5,6 +5,11 @@
  * The form is generated from the collection's form descriptors (config/form.js). The side panel shows the server
  * managed fields, the validation errors of the last save and a live JSON preview of the document, which can also be
  * edited as raw JSON.
+ *
+ * Live updates: the page subscribes to the change stream of the configuration database (config/stream.js). Saves send
+ * `If-Match` with the revision the editor started from (`state.doc._revision`). When someone else changes the document,
+ * the fields the user did not touch are updated in place, fields both changed are shown as conflicts that must be
+ * resolved before saving, and a banner explains what happened. A 412 on save is handled like such a change.
  */
 
 import { ApiError, getJSON, loginRedirect, sendJSON } from "../lib/api.js";
@@ -13,8 +18,10 @@ import { formatDateTime } from "../lib/format.js";
 import { findCollection, hasHint, readOnlyFields, referencedSlugs } from "../config/descriptors.js";
 import { applyClientErrors, applyErrors } from "../config/errors.js";
 import { buildForm, clearMarks, markControl } from "../config/form.js";
+import { sameValue, threeWay } from "../config/merge.js";
 import { krakenNodeIds } from "../config/nodes.js";
 import { fieldTitle } from "../config/present.js";
+import { clockTime, openConfigStream } from "../config/stream.js";
 import { collectionUrl } from "../config/urls.js";
 
 /** "Tinkerforge sensors" -> "tinkerforge sensor" */
@@ -61,6 +68,42 @@ function plural(count, word) {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
 
+/** The name of whoever changed the document if the server does not know it (written outside the web UI). */
+export const OUTSIDE = "someone outside the web UI";
+/** The name of whoever changed the document if it is unknown (412 or reload without user). */
+export const SOMEONE = "someone";
+
+/** The first letter in upper case. */
+export function capitalize(text) {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** A value of the other version as shown in a conflict box. */
+export function displayValue(value) {
+  if (value === null || value === undefined) {
+    return "none";
+  }
+  return typeof value === "string" ? value : JSON.stringify(value);
+}
+
+/** The second sentence of the "changed while you were editing" banner. */
+export function bannerSummary(name, { conflicts = 0, taken = 0, raw = false } = {}) {
+  if (raw) {
+    return "Your raw JSON could not be parsed, so your changes could not be compared. Fix it and go back to the form, or discard your changes.";
+  }
+  const parts = [];
+  if (conflicts) {
+    parts.push(`${plural(conflicts, "field")} you changed ${conflicts === 1 ? "was" : "were"} also changed by ${name}. Pick a value for each before saving.`);
+  }
+  if (taken) {
+    parts.push(`${plural(taken, "field")} you did not touch ${taken === 1 ? "was" : "were"} updated to the new value.`);
+  }
+  if (!conflicts) {
+    parts.push("Your changes are kept and will be saved on top of the new version.");
+  }
+  return parts.join(" ");
+}
+
 async function loadReferences(collection, root, fetchFn) {
   const references = {};
   for (const slug of referencedSlugs(collection.form)) {
@@ -87,7 +130,14 @@ async function loadNodeIds(collection, root, fetchFn) {
 /** Load and render the editor. Returns the editor state (for tests) or null if loading failed. */
 export async function mount(
   root,
-  { fetchFn = globalThis.fetch, location = globalThis.location, confirm = globalThis.confirm, document: doc = globalThis.document } = {},
+  {
+    fetchFn = globalThis.fetch,
+    location = globalThis.location,
+    confirm = globalThis.confirm,
+    document: doc = globalThis.document,
+    EventSourceClass = globalThis.EventSource,
+    now = () => Date.now(),
+  } = {},
 ) {
   const { slug, docId, listUrl } = root.dataset;
   const canEdit = root.dataset.canEdit === "true";
@@ -118,8 +168,15 @@ export async function mount(
   }
 
   const state = { collection, doc: documentData, form: null, raw: false };
-  const title = () => (state.doc ? state.doc.label || "(no label)" : `New ${singular(collection.label)}`);
+  // base: the form value of state.doc (the version the edits started from); conflicts: field name -> {value, name, box};
+  // pending: a change that arrived while the raw JSON could not be parsed; queue: events received while saving.
+  const live = { base: null, conflicts: new Map(), pending: null, deleted: false, saving: false, queue: [], stream: null };
+  const thing = singular(collection.label);
+  const title = () => (state.doc ? state.doc.label || "(no label)" : `New ${thing}`);
   const heading = h("h1", {}, title());
+  const liveNote = h("p", { class: "config-live-note", hidden: true });
+  const banner = h("div", { class: "alert alert--warning config-banner", role: "alert", hidden: true });
+  const deletedAlert = h("div", { class: "alert alert--error config-deleted", role: "alert", hidden: true });
   const alert = h("div", { class: "alert alert--error", role: "alert", hidden: true });
   const status = h("span", { class: "config-status", role: "status" });
   const summary = h("section", { class: "config-summary", aria: { live: "polite" }, hidden: true });
@@ -133,21 +190,237 @@ export async function mount(
     alert.hidden = false;
     alert.replaceChildren(icon("warning"), h("span", {}, message));
   };
+  const setStatus = (text, kind = null) => {
+    status.textContent = text;
+    status.className = kind ? `config-status config-status--${kind}` : "config-status";
+  };
   const resetMessages = () => {
     alert.hidden = true;
     summary.hidden = true;
-    status.textContent = "";
+    setStatus("");
     clearMarks(formSlot);
   };
   const updatePreview = () => {
     preview.textContent = JSON.stringify(state.form.read().value, null, 2);
   };
+  const formOptions = { readOnly: !canEdit, references, nodeIds };
+  /** The form value of a document: compared with the current form value, defaults and normalisation apply alike. */
+  const normalize = (value) => buildForm(collection, value, formOptions).read().value;
   const renderForm = (value) => {
-    state.form = buildForm(collection, value, { readOnly: !canEdit, references, nodeIds, onChange: updatePreview });
+    state.form = buildForm(collection, value, { ...formOptions, onChange: updatePreview });
     formSlot.replaceChildren(state.form.el);
     panelSlot.replaceChildren(documentPanel(collection, state.doc));
+    for (const key of live.conflicts.keys()) {
+      attachConflict(key);
+    }
     updatePreview();
   };
+  const showTitle = () => {
+    heading.textContent = title();
+    const crumb = doc.querySelector(".breadcrumbs__item--current");
+    if (crumb && state.doc) {
+      crumb.textContent = title();
+    }
+  };
+
+  // ---- Live updates ----
+
+  /** Save is disabled while conflicts are unresolved, the document was deleted, a change waits for the raw JSON. */
+  const blocked = () => live.conflicts.size > 0 || live.deleted || live.pending !== null || live.saving;
+  const refresh = () => {
+    saveButton.disabled = blocked();
+    const count = live.conflicts.size;
+    if (count) {
+      setStatus(`Resolve ${plural(count, "conflict")} to save`, "warning");
+    } else if (live.pending) {
+      setStatus("Fix the raw JSON to compare the changes", "warning");
+    } else if (status.classList.contains("config-status--warning")) {
+      setStatus("");
+    }
+    reviewButton.hidden = count === 0;
+    dismissButton.hidden = count > 0;
+  };
+  const detachConflict = (key) => {
+    const conflict = live.conflicts.get(key);
+    if (conflict) {
+      conflict.box.remove();
+      state.form.control(key).el.classList.remove("config-conflict");
+      live.conflicts.delete(key);
+    }
+  };
+  /** Show the conflict box of a field below its control (again, after the form was rebuilt). */
+  const attachConflict = (key) => {
+    const conflict = live.conflicts.get(key);
+    const control = state.form.control(key);
+    const useTheirs = () => {
+      live.conflicts.delete(key);
+      state.form.replace(key, conflict.value);
+      refresh();
+    };
+    const keepMine = () => {
+      detachConflict(key);
+      refresh();
+    };
+    conflict.box?.remove();
+    conflict.box = h(
+      "div",
+      { class: "config-theirs" },
+      h("strong", { class: "config-theirs__who" }, `${conflict.name} set`),
+      h("code", { class: "config-theirs__value" }, displayValue(conflict.value)),
+      h(
+        "span",
+        { class: "config-theirs__actions" },
+        h("button", { type: "button", class: "button button--small config-use-theirs", on: { click: useTheirs } }, "Use theirs"),
+        h("button", { type: "button", class: "button button--small config-keep-mine", on: { click: keepMine } }, "Keep mine"),
+      ),
+    );
+    control.el.classList.add("config-conflict");
+    control.el.append(conflict.box);
+  };
+  const setConflict = (key, value, name) => {
+    if (!state.form.control(key)) {
+      // A key the form does not show (only editable as raw JSON): take theirs
+      state.form.replace(key, value);
+      return;
+    }
+    live.conflicts.get(key)?.box.remove();
+    live.conflicts.set(key, { value, name, box: null });
+    attachConflict(key);
+  };
+  const markUpdated = (control, user) => {
+    control.el.classList.add("config-updated");
+    control.el.querySelector(":scope > label, :scope > legend").append(h("span", { class: "config-updated-tag" }, user ? `updated by ${user}` : "updated"));
+  };
+
+  const showBanner = (name, at, counts) => {
+    banner.hidden = false;
+    banner.replaceChildren(
+      h("div", { class: "config-banner__body" }, h("strong", {}, `${capitalize(name)} changed this ${thing} at ${at} while you were editing.`), " ", bannerSummary(name, counts)),
+      h("div", { class: "config-banner__actions" }, reviewButton, discardButton, dismissButton),
+    );
+  };
+
+  /**
+   * Merge a newer version of the document (from the stream, a 412 or a reload) into the editor. `name` is who changed
+   * it, `user` the user name if known, `time` the ISO time of the change (or null for now).
+   */
+  const applyUpdate = (theirsDoc, name, user, time) => {
+    const at = clockTime(time, new Date(now()));
+    if (state.raw && !setRaw(false)) {
+      live.pending = { doc: theirsDoc, name, user, time };
+      showBanner(name, at, { raw: true });
+      refresh();
+      return;
+    }
+    const theirs = normalize(theirsDoc);
+    const mine = state.form.read().value;
+    const merge = threeWay(live.base, theirs, mine);
+    for (const key of merge.take) {
+      detachConflict(key);
+      const control = state.form.replace(key, theirsDoc[key]);
+      if (control) {
+        markUpdated(control, user);
+      }
+    }
+    // Both changed it alike, or the user typed in the other version of a conflict
+    for (const key of [...merge.same, ...live.conflicts.keys()].filter((name) => sameValue(mine[name], theirs[name]))) {
+      detachConflict(key);
+    }
+    for (const key of merge.conflicts) {
+      setConflict(key, theirsDoc[key], user ?? name);
+    }
+    state.doc = theirsDoc;
+    live.base = theirs;
+    showTitle();
+    panelSlot.replaceChildren(documentPanel(collection, state.doc));
+    if (!merge.dirty && !live.conflicts.size) {
+      banner.hidden = true;
+      setStatus(`Updated by ${user ?? name} at ${at}`, "muted");
+    } else {
+      showBanner(name, at, { conflicts: live.conflicts.size, taken: merge.take.length });
+    }
+    refresh();
+  };
+
+  const markDeleted = (name, time) => {
+    live.deleted = true;
+    banner.hidden = true;
+    deletedAlert.hidden = false;
+    deletedAlert.replaceChildren(
+      icon("warning"),
+      h("span", {}, `${capitalize(name)} deleted this ${thing} at ${clockTime(time, new Date(now()))}. It can no longer be saved; copy your changes from the JSON panel if you need them.`),
+    );
+    if (deleteButton) {
+      deleteButton.hidden = true;
+    }
+    refresh();
+  };
+
+  /** Reload the document after events may have been missed, and merge it if it changed. */
+  const reload = async () => {
+    if (live.saving) {
+      live.queue.push(reload);
+      return;
+    }
+    let fresh;
+    try {
+      fresh = await getJSON(docUrl, { fetchFn });
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404 && !live.deleted) {
+        markDeleted(SOMEONE, null);
+      }
+      return;
+    }
+    if (!live.deleted && fresh._revision !== state.doc._revision) {
+      applyUpdate(fresh, SOMEONE, null, null);
+    }
+  };
+
+  const onChange = (change) => {
+    if (change.slug !== slug || change.id !== state.doc.id || live.deleted) {
+      return;
+    }
+    if (live.saving) {
+      live.queue.push(() => onChange(change));
+      return;
+    }
+    if (change.op === "delete") {
+      markDeleted(change.user ?? OUTSIDE, change.time);
+    } else if (change.document && (change.revision ?? change.document._revision) !== state.doc._revision) {
+      applyUpdate(change.document, change.user ?? OUTSIDE, change.user, change.time);
+    }
+  };
+
+  const onStatus = ({ live: isLive, reason }) => {
+    liveNote.hidden = Boolean(isLive);
+    liveNote.textContent = isLive ? "" : `Live updates unavailable${reason ? `: ${reason}` : ""}`;
+  };
+
+  /** "Discard mine, load theirs": show the current version of the document, dropping all edits. */
+  const discard = () => {
+    if (live.pending) {
+      state.doc = live.pending.doc;
+      live.pending = null;
+    }
+    if (state.raw) {
+      rawInput.value = "{}";
+      setRaw(false);
+    }
+    live.conflicts.clear();
+    resetMessages();
+    renderForm(state.doc);
+    live.base = state.form.read().value;
+    showTitle();
+    banner.hidden = true;
+    refresh();
+  };
+  const reviewButton = h(
+    "button",
+    { type: "button", class: "button button--small config-review", on: { click: () => [...live.conflicts.keys()].map((key) => state.form.control(key))[0].focus() } },
+    "Review conflicts",
+  );
+  const discardButton = h("button", { type: "button", class: "button button--small config-discard", on: { click: discard } }, "Discard mine, load theirs");
+  const dismissButton = h("button", { type: "button", class: "button button--small config-dismiss", on: { click: () => (banner.hidden = true) } }, "Dismiss");
 
   /** Switch between the form and raw JSON editing. Returns false if the raw JSON could not be parsed. */
   const setRaw = (raw) => {
@@ -176,7 +449,15 @@ export async function mount(
     formSlot.querySelector(".config-form__lock").disabled = raw;
     return true;
   };
-  const rawToggle = h("button", { type: "button", class: "button button--small config-json__toggle", aria: { pressed: "false" }, on: { click: () => setRaw(!state.raw) } }, "Edit raw");
+  /** The "Edit raw" / "Back to form" button. A change that waited for the raw JSON is merged once it parses. */
+  const toggleRaw = () => {
+    if (setRaw(!state.raw) && !state.raw && live.pending) {
+      const { doc: theirs, name, user, time } = live.pending;
+      live.pending = null;
+      applyUpdate(theirs, name, user, time);
+    }
+  };
+  const rawToggle = h("button", { type: "button", class: "button button--small config-json__toggle", aria: { pressed: "false" }, on: { click: toggleRaw } }, "Edit raw");
 
   const handleSaveError = (error) => {
     if (failed(error)) {
@@ -196,13 +477,29 @@ export async function mount(
         return { path: name, message: "already used by another document", control };
       });
       summaryBox(summary, "Duplicate", entries, error.message);
+    } else if (error instanceof ApiError && error.status === 412 && error.details?.document) {
+      // Someone else saved first: handled like a change event
+      applyUpdate(error.details.document, error.details.changed_by ?? SOMEONE, error.details.changed_by ?? null, null);
     } else {
       showAlert(error.message);
     }
   };
+  /** If-Match with the revision the edits started from (none for documents without revision). */
+  const ifMatch = () => (state.doc?._revision ? { "If-Match": `"${state.doc._revision}"` } : {});
+  /** Process the events that arrived while saving. After a 412 they may be older than the version shown: reload. */
+  const flushQueue = (stale) => {
+    const queued = live.queue.splice(0);
+    if (stale && queued.length) {
+      return reload();
+    }
+    for (const run of queued) {
+      run();
+    }
+    return null;
+  };
 
   const save = async () => {
-    if (state.raw && !setRaw(false)) {
+    if (blocked() || (state.raw && !setRaw(false))) {
       return null;
     }
     resetMessages();
@@ -212,15 +509,23 @@ export async function mount(
       errors[0].control.focus();
       return null;
     }
-    saveButton.disabled = true;
+    live.saving = true;
+    refresh();
     let saved = null;
+    let stale = false;
     try {
-      saved = state.doc ? await sendJSON(docUrl, "PUT", value, { fetchFn, doc }) : await sendJSON(root.dataset.collectionUrl, "POST", value, { fetchFn, doc });
+      saved = state.doc
+        ? await sendJSON(docUrl, "PUT", value, { fetchFn, doc, headers: ifMatch() })
+        : await sendJSON(root.dataset.collectionUrl, "POST", value, { fetchFn, doc });
     } catch (error) {
+      live.saving = false;
+      stale = error instanceof ApiError && error.status === 412;
       handleSaveError(error);
     }
-    saveButton.disabled = false;
+    live.saving = false;
+    refresh();
     if (!saved) {
+      flushQueue(stale);
       return null;
     }
     if (!state.doc) {
@@ -229,8 +534,11 @@ export async function mount(
     }
     state.doc = saved;
     renderForm(saved);
-    heading.textContent = title();
-    status.textContent = "Saved";
+    live.base = state.form.read().value;
+    banner.hidden = true;
+    showTitle();
+    setStatus("Saved");
+    flushQueue(false);
     return saved;
   };
 
@@ -240,9 +548,11 @@ export async function mount(
     }
     resetMessages();
     try {
-      await sendJSON(docUrl, "DELETE", undefined, { fetchFn, doc });
+      await sendJSON(docUrl, "DELETE", undefined, { fetchFn, doc, headers: ifMatch() });
     } catch (error) {
-      if (!failed(error)) {
+      if (error instanceof ApiError && error.status === 412 && error.details?.document) {
+        handleSaveError(error); // show what changed; the user may delete again
+      } else if (!failed(error)) {
         showAlert(error.message);
       }
       return false;
@@ -271,20 +581,23 @@ export async function mount(
   );
 
   renderForm(state.doc);
+  live.base = state.form.read().value;
   clear(root).append(
-    h("div", { class: "page-head config-head" }, heading, actions),
+    h("div", { class: "page-head config-head" }, h("div", { class: "config-head__title" }, heading, liveNote), actions),
+    deletedAlert,
+    banner,
     alert,
     h("div", { class: "split" }, h("div", { class: "split__main" }, formSlot), h("aside", { class: "split__side", aria: { label: "Document details" } }, panelSlot, summary, jsonPanel)),
   );
-  const crumb = doc.querySelector(".breadcrumbs__item--current");
-  if (crumb && state.doc) {
-    crumb.textContent = title();
-  }
+  showTitle();
   if (state.doc?._invalid) {
     const entries = applyErrors(state.form, state.doc._invalid);
     summaryBox(summary, plural(entries.length, "validation error"), entries, "The stored document does not match the current schema. The daemon skips it until it is fixed.");
   }
-  Object.assign(state, { save, remove, setRaw, summary, alert, preview, rawInput, rawError, rawToggle, heading, status, saveButton });
+  if (state.doc) {
+    live.stream = openConfigStream(root.dataset.streamUrl, { EventSourceClass, onStatus, onChange, onReset: reload });
+  }
+  Object.assign(state, { save, remove, setRaw, summary, alert, preview, rawInput, rawError, rawToggle, heading, status, saveButton, live, banner, deletedAlert, liveNote, discard, reload, onChange });
   return state;
 }
 
