@@ -1,4 +1,4 @@
-/* Topology page. Uses the tokens of kraken.css; dashes exclusively mark runtime (UID) links. */
+/* Topology page. Uses the tokens of kraken.css. */
 
 /* ---- Toolbar ---- */
 .topo-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -28,7 +28,6 @@
 .topo-edges { position: absolute; left: 0; top: 0; pointer-events: none; }
 .topo-edge { fill: none; stroke: var(--border-grey); stroke-width: 1.6; transition: opacity 0.15s; }
 .topo-edge--live { stroke: var(--accent); }
-.topo-edge--runtime { stroke: var(--faint); stroke-dasharray: 9 6; }
 .topo-edge--dim { opacity: 0.18; }
 .topo-column-label {
     position: absolute; top: 14px; font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.8px; color: var(--muted); text-transform: uppercase;

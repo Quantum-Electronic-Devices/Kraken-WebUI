@@ -30,7 +30,7 @@ from django.views.decorators.http import require_GET
 
 from core.api import async_api_login_required, error_response
 from realtime.hub import Subscription, get_hub, json_safe, validate_topic_filter
-from realtime.mqtt import ensure_listener_started, get_listener_status
+from realtime.mqtt import ensure_listener_started, get_listener_status, get_presence
 
 # The time in seconds data points are collected before they are sent as one event.
 BATCH_INTERVAL = 0.2
@@ -219,6 +219,28 @@ async def history(request: HttpRequest) -> HttpResponseBase:
         data["values"] = [json_safe(point.value) for point in points]
         result.append(data)
     return _json_response(result)
+
+
+@require_GET
+@async_api_login_required
+async def devices(request: HttpRequest) -> HttpResponseBase:  # pylint: disable=unused-argument
+    """
+    Return the Kraken nodes and the devices their hosts currently see, see :mod:`realtime.presence`.
+
+    Parameters
+    ----------
+    request: HttpRequest
+        The request.
+
+    Returns
+    -------
+    HttpResponseBase
+        ``{"nodes": [...], "devices": [...]}``, see :meth:`realtime.presence.PresenceRegistry.as_dict`. Both lists are
+        empty if the listener is not running.
+    """
+    ensure_listener_started()
+    presence = get_presence()
+    return _json_response(presence.as_dict() if presence is not None else {"nodes": [], "devices": []})
 
 
 @require_GET

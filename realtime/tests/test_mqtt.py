@@ -18,6 +18,7 @@ from realtime.mqtt import (
     ensure_listener_started,
     format_host,
     get_listener_status,
+    get_presence,
     parse_host,
     parse_hosts,
     parse_payload,
@@ -242,7 +243,7 @@ class ListenerTests(SimpleTestCase):
         first = factory.clients[0]
         self.assertEqual(first.kwargs["username"], "user")
         self.assertIsNone(first.kwargs["password"])  # Empty credentials are not sent
-        self.assertEqual(first.subscriptions, [("sensors/#", 0), ("other/+", 0)])
+        self.assertEqual(first.subscriptions, [("sensors/#", 0), ("other/+", 0), ("kraken/nodes/#", 0)])
 
         status = listener.status()
         self.assertEqual(status["state"], "connected")
@@ -268,6 +269,42 @@ class ListenerTests(SimpleTestCase):
         self.assertEqual(listener.status()["state"], "stopped")
         self.assertIsNone(listener.status()["broker"])
         await listener.stop()  # Stopping twice is a no-op
+
+    async def test_presence(self):
+        """Presence messages go to the registry, not the hub; the registry is rebuilt after every reconnect."""
+        node, host = "00000000-0000-0000-0000-000000000000", "11111111-2222-4333-8444-555555555555"
+        status = json.dumps({"state": "online", "session": "s"}).encode()
+        found = json.dumps({"session": "s", "uid": 1}).encode()
+        factory = FakeClientFactory(
+            {
+                "messages": [
+                    message(f"kraken/nodes/{node}/status", status),
+                    message(f"kraken/nodes/{node}/hosts/{host}/devices/1", found),
+                    message(f"kraken/nodes/{node}/hosts/{host}/devices/x", found),
+                ],
+                "error": aiomqtt.MqttError("Disconnected during message iteration"),
+            },
+            {"messages": [message(f"kraken/nodes/{node}/status", status)], "hang": True},
+        )
+        listener = self.make_listener(factory)
+        with self.assertLogs("realtime.mqtt", level="DEBUG"):
+            listener.handle_message(f"kraken/nodes/{node}/hosts/{host}/devices/1", found)
+            task = listener.start()
+            await wait_until(lambda: len(factory.clients) == 2 and listener.presence.nodes())
+            self.assertIs(listener.start(), task)
+        self.assertEqual(listener.presence.devices(), [])  # Cleared on reconnect, the device was not sent again
+        self.assertEqual(listener.messages_invalid, 1)
+        self.assertEqual(self.hub.channels(), [])
+        await listener.stop()
+
+    def test_subscriptions(self):
+        """The presence topics are only added if the configured filters do not cover them."""
+        listener = self.make_listener(FakeClientFactory())
+        self.assertEqual(listener.subscriptions, ["sensors/#", "other/+", "kraken/nodes/#"])
+        listener.topics = ["#"]
+        self.assertEqual(listener.subscriptions, ["#"])
+        listener.topics = ["kraken/nodes/#"]
+        self.assertEqual(listener.subscriptions, ["kraken/nodes/#"])
 
     async def test_stop_finished_task(self):
         """Stopping a listener whose task has already finished."""
@@ -311,10 +348,12 @@ class EnsureListenerTests(SimpleTestCase):
         """The listener is started once per event loop and restarted if it died or belongs to another loop."""
         factory = FakeClientFactory()
         self.assertEqual(get_listener_status()["state"], "stopped")
+        self.assertIsNone(get_presence())
         try:
             with mock.patch("aiomqtt.Client", factory):
                 listener = ensure_listener_started()
                 self.assertIs(ensure_listener_started(), listener)
+                self.assertIs(get_presence(), listener.presence)
                 self.assertIs(listener.hub, get_hub())
                 await wait_until(lambda: listener.state == ListenerState.CONNECTED)
                 self.assertEqual(get_listener_status()["broker"], "broker1:1883")

@@ -38,6 +38,9 @@ export function nodeTitle(node) {
   if (node.runtime) {
     const driver = RUNTIME_DRIVERS[node.runtime];
     parts.push(parts.length ? `${driver}, matched by UID at runtime` : `${driver} · matched by UID at runtime`);
+    if (node.notFound) {
+      parts.push("not found by any host");
+    }
   }
   if (node.flags.includes("orphan")) {
     parts.push("Missing host: the configured host does not exist");
@@ -204,12 +207,6 @@ export function renderLegend() {
     swatch("host", "Host"),
     swatch("sensor", "Sensor"),
     swatch("channel", "Channel"),
-    h(
-      "span",
-      { class: "topo-legend__item" },
-      s("svg", { class: "topo-legend__line", width: "28", height: "4", aria: { hidden: "true" } }, s("line", { class: "topo-edge topo-edge--runtime", x1: "0", y1: "2", x2: "28", y2: "2" })),
-      "Linked at runtime (UID)",
-    ),
     swatch("disabled", "Disabled"),
   );
 }
@@ -279,7 +276,7 @@ export function panelFields(node, parents) {
       return [
         data.subkind === "generic" ? field("Driver", text(data.driver), { mono: true }) : field("UID", formatUid(data.uid, data.subkind), { mono: true }),
         enabled,
-        field(node.runtime ? "Seen on" : "Host", parents.length ? parents.map((parent) => parent.label).join(", ") : "–"),
+        field("Host", parents.length ? parents.map((parent) => parent.label).join(", ") : node.notFound ? "Not found" : "–"),
         modified,
       ];
     default:
