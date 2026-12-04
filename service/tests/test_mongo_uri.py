@@ -64,26 +64,38 @@ class UnmaskTests(SimpleTestCase):
 
     CURRENT = "mongodb://kraken:s%40cret@old:27017/sensors"
 
-    def test_kept_for_the_same_user(self):
-        """The masked password is replaced with the current one if the user is unchanged; the rest may change."""
+    def test_kept_if_unchanged(self):
+        """The masked password is replaced with the current one if the rest of the URI is unchanged."""
         masked = mongo_uri.mask(self.CURRENT)
         self.assertEqual(mongo_uri.unmask(masked, self.CURRENT), self.CURRENT)
-        self.assertEqual(
-            mongo_uri.unmask("mongodb+srv://kraken:********@new/other?tls=true", self.CURRENT),
-            "mongodb+srv://kraken:s%40cret@new/other?tls=true",
-        )
 
     def test_new_password(self):
         """A password other than the mask replaces the current one; URIs without a password are unchanged."""
         for uri in ("mongodb://kraken:new@old", "mongodb://kraken@old", "mongodb://old", "mongodb://kraken:*@old"):
             self.assertEqual(mongo_uri.unmask(uri, self.CURRENT), uri)
 
-    def test_rejected(self):
-        """The mask is rejected for another user and if there is no current password."""
-        for current in (self.CURRENT, "mongodb://other:pw@old", "mongodb://kraken@old", "mongodb://kraken:@old", None):
-            uri = "mongodb://admin:********@old" if current == self.CURRENT else "mongodb://kraken:********@old"
-            with self.assertRaisesRegex(ValueError, "only kept for the same user"):
-                mongo_uri.unmask(uri, current)
+    def test_rejected_if_anything_else_changed(self):
+        """
+        The mask is rejected if the user, the hosts, the port, the database or the options changed, so that the stored
+        password is never sent to another server.
+        """
+        for uri in (
+            "mongodb://admin:********@old:27017/sensors",
+            "mongodb://kraken:********@attacker.example.com:27017/sensors",
+            "mongodb://kraken:********@old:27018/sensors",
+            "mongodb://kraken:********@old:27017,attacker.example.com/sensors",
+            "mongodb+srv://kraken:********@old/sensors",
+            "mongodb://kraken:********@old:27017/other",
+            "mongodb://kraken:********@old:27017/sensors?authSource=admin",
+        ):
+            with self.subTest(uri=uri), self.assertRaisesRegex(ValueError, "only kept if nothing else"):
+                mongo_uri.unmask(uri, self.CURRENT)
+
+    def test_rejected_without_current_password(self):
+        """The mask is rejected if there is no current password."""
+        for current in ("mongodb://kraken@old", "mongodb://kraken:@old", "mongodb://old", None):
+            with self.subTest(current=current), self.assertRaisesRegex(ValueError, "only kept if nothing else"):
+                mongo_uri.unmask("mongodb://kraken:********@old", current)
 
 
 class EscapedTests(SimpleTestCase):

@@ -171,9 +171,9 @@ stored in the web interface is used, otherwise the default above. The stored val
 kept in the SQLite database, so protect it like the environment file.
 
 A host with credentials stored on the settings page is shown as `mongodb://user:********@host...`. Saving it with the
-eight stars unchanged keeps the stored password, also if the rest of the URI (hosts, database, options) was changed,
-but only for the same user: with another user name the stars are rejected and the password has to be entered again.
-Any other password replaces the stored one. A password that really is `********` must be percent-encoded
+eight stars unchanged keeps the stored password, but only if nothing else in the URI changed. If the user, a host, a
+port, the database or an option is changed, the stars are rejected and the password has to be entered again, so that
+the stored password is never sent to another server. Any other password replaces the stored one. A password that really is `********` must be percent-encoded
 (`%2A%2A%2A%2A%2A%2A%2A%2A`).
 
 Changes take effect without a restart: the MongoDB client is reconnected on the next request, the history size of the

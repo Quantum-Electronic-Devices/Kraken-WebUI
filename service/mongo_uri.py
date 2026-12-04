@@ -11,10 +11,11 @@ Two views of the user information (``user[:password]@``) are used:
   rejects) is hidden as well. The masked password is always :data:`MASK`, whatever its length.
 
 The masking round trip of the admin settings page: the page shows the host masked. When a host with the masked
-password is sent back, :func:`unmask` puts the current password in again, but only if the user (the text between the
-scheme and the first ``:``) is unchanged; the rest of the URI may change. The masked password with another user is
-rejected, so a stored password is never reused for another account. Any other password replaces the current one. A
-password that really is ``********`` has to be percent-encoded, e.g. ``%2A%2A%2A%2A%2A%2A%2A%2A``.
+password is sent back, :func:`unmask` puts the current password in again, but only if the URI is otherwise exactly
+the current one (same user, hosts, database and options). The masked password with any other change is rejected, so
+a stored password is never sent to another server or used for another account: whoever changes the URI has to enter
+the password again. Any other password replaces the current one. A password that really is ``********`` has to be
+percent-encoded, e.g. ``%2A%2A%2A%2A%2A%2A%2A%2A``.
 """
 
 import re
@@ -132,17 +133,17 @@ def unmask(uri: str, current: str | None) -> str:
     Raises
     ------
     ValueError
-        If the password is masked but the user changed or there is no current password.
+        If the password is masked but anything else in the URI changed or there is no current password.
     """
-    span = _password_span(uri)
-    if span is None or not is_masked(uri):
+    if not is_masked(uri):
         return uri
     old = None if current is None else _password_span(current)
-    if old is None or old[1] == old[2] or current is None or current[old[0] : old[1]] != uri[span[0] : span[1]]:
+    if current is None or old is None or old[1] == old[2] or mask(current) != uri:
         raise ValueError(
-            f"The password {MASK} is hidden and only kept for the same user. Enter the password in the URI again."
+            f"The password {MASK} is hidden and only kept if nothing else in the host changes. "
+            "Enter the password in the URI again."
         )
-    return uri[: span[1]] + current[old[1] : old[2]] + uri[span[2] :]
+    return current
 
 
 def check_escaped(uri: str) -> None:

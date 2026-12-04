@@ -583,12 +583,9 @@ class HostValidationTests(TestCase):
             self.assertIn(message, context.exception.errors[name][0])
 
     def test_masked_password_is_kept(self):
-        """The masked host gets the stored password back; for the same user, the rest of the URI may change."""
+        """The unchanged masked host gets the stored password back."""
         self.assertEqual(clean_values({"config_db_host": MASKED}), {"config_db_host": self.HOST})
-        self.assertEqual(
-            clean_values({"config_db_host": " mongodb://kraken:********@other/x "}),
-            {"config_db_host": "mongodb://kraken:s%40cret@other/x"},
-        )
+        self.assertEqual(clean_values({"config_db_host": f" {MASKED} "}), {"config_db_host": self.HOST})
 
     def test_new_password(self):
         """A new password replaces the stored one."""
@@ -597,12 +594,18 @@ class HostValidationTests(TestCase):
             {"config_db_host": "mongodb://kraken:new%2Fpw@db"},
         )
 
-    def test_masked_password_of_another_user(self):
-        """The masked password is not kept for another user or without a stored password."""
-        self.assert_invalid({"config_db_host": "mongodb://admin:********@db"}, {"config_db_host": "same user"})
+    def test_masked_password_with_other_changes(self):
+        """
+        The masked password is not kept if anything else in the host changed (e.g. another server, which would receive
+        the stored password) or without a stored password.
+        """
+        self.assert_invalid({"config_db_host": "mongodb://admin:********@db"}, {"config_db_host": "nothing else"})
+        self.assert_invalid(
+            {"config_db_host": "mongodb://kraken:********@attacker.example.com/x"}, {"config_db_host": "nothing else"}
+        )
         ServiceSettings.objects.update(config_db_host="mongodb://kraken@db")
         effective.invalidate()
-        self.assert_invalid({"config_db_host": MASKED}, {"config_db_host": "same user"})
+        self.assert_invalid({"config_db_host": MASKED}, {"config_db_host": "nothing else"})
 
     def test_unescaped(self):
         """Special characters in the credentials must be encoded."""

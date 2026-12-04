@@ -920,7 +920,7 @@
     "error": "Some settings are invalid.",
     "details": {
       "config_db_host": [
-        "The password ******** is hidden and only kept for the same user. Enter the password in the URI again."
+        "The password ******** is hidden and only kept if nothing else in the host changes. Enter the password in the URI again."
       ]
     }
   }

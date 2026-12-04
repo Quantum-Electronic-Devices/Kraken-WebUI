@@ -120,9 +120,9 @@ describe("admin settings page", () => {
     assert.equal(control(root, "config_db_username").value, "admin");
     await state.save();
     const patch = fetchFn.calls.find((call) => call.init.method === "PATCH");
-    // The masked password is sent as shown; the server keeps the stored one for the same user only
+    // The masked password is sent as shown; the server keeps the stored one only for an otherwise unchanged host
     assert.deepEqual(JSON.parse(patch.init.body), { config_db_host: "mongodb://admin:********@db.example.com:27017/sensor_config" });
-    assert.match(errorOf(root, "config_db_host").textContent, /only kept for the same user/);
+    assert.match(errorOf(root, "config_db_host").textContent, /only kept if nothing else/);
   });
 
   it("shows 409 and other errors in the alert", async () => {

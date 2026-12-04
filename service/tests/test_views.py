@@ -202,8 +202,8 @@ class SettingsTests(ApiTestCase):
 
     def assert_hidden(self, response):
         """The password s@cret is not in the response, neither encoded nor decoded."""
-        self.assertNotContains(response, "s%40cret")
-        self.assertNotContains(response, "s@cret")
+        self.assertNotContains(response, "s%40cret", status_code=response.status_code)
+        self.assertNotContains(response, "s@cret", status_code=response.status_code)
 
     def test_host_credentials_round_trip(self):
         """The password in the host is never returned; saving the masked host keeps it, a new one replaces it."""
@@ -217,19 +217,22 @@ class SettingsTests(ApiTestCase):
         self.assertEqual(fields["config_db_username"]["overridden_by"], "config_db_host")
         self.assert_hidden(self.client.get(SETTINGS_URL))
 
-        # Sent back unchanged or with another host: the password is kept
+        # Sent back unchanged: the password is kept
         self.apply_settings.reset_mock()
         response = self.send("patch", SETTINGS_URL, {"config_db_host": "mongodb://kraken:********@db/x"})
+        self.assertEqual(response.status_code, 200)
         self.apply_settings.assert_not_called()
-        response = self.send("patch", SETTINGS_URL, {"config_db_host": "mongodb://kraken:********@db2/x"})
-        self.assert_hidden(response)
-        self.assertEqual(ServiceSettings.objects.get().config_db_host, "mongodb://kraken:s%40cret@db2/x")
 
-        # Another user needs the password; username and password cannot be set while the host has credentials
+        # Another server or user needs the password, so that the stored one is never sent elsewhere. Username and
+        # password cannot be set while the host has credentials.
+        response = self.send("patch", SETTINGS_URL, {"config_db_host": "mongodb://kraken:********@db2/x"})
+        self.assertEqual(response.status_code, 422)
+        self.assert_hidden(response)
+        self.assertEqual(ServiceSettings.objects.get().config_db_host, "mongodb://kraken:s%40cret@db/x")
         response = self.send(
             "patch",
             SETTINGS_URL,
-            {"config_db_host": "mongodb://admin:********@db2/x", "config_db_username": "user"},
+            {"config_db_host": "mongodb://admin:********@db/x", "config_db_username": "user"},
         )
         self.assertEqual(response.status_code, 422)
         self.assertEqual(set(response.json()["details"]), {"config_db_host"})
@@ -385,24 +388,32 @@ class ConnectionTestTests(ApiTestCase):
         self.assertFalse(ServiceSettings.objects.filter(config_db_host__isnull=False).exists())  # Nothing saved
 
     def test_config_db_host_credentials(self):
-        """A masked host is tested with the stored password and without the separate credentials."""
+        """
+        The unchanged masked host is tested with the stored password and without the separate credentials. The masked
+        host with another server is refused, so that the stored password is not sent there.
+        """
         ServiceSettings.objects.create(config_db_host="mongodb://kraken:s%40cret@db", config_db_password="pw")
         FakeMongoClient.instances.clear()
         with mock.patch("service.connection.pymongo.MongoClient", FakeMongoClient):
             response = self.send(
                 "post",
                 TEST_URL,
-                {"target": "config_db", "overrides": {"config_db_host": "mongodb://kraken:********@new"}},
+                {"target": "config_db", "overrides": {"config_db_host": "mongodb://kraken:********@db"}},
             )
         self.assertTrue(response.json()["ok"])
         client = FakeMongoClient.instances[0]
-        self.assertEqual(client.host, "mongodb://kraken:s%40cret@new")
+        self.assertEqual(client.host, "mongodb://kraken:s%40cret@db")
         self.assertNotIn("username", client.options)
         self.assertNotIn("password", client.options)
         response = self.send(
             "post", TEST_URL, {"target": "config_db", "overrides": {"config_db_host": "mongodb://other:********@new"}}
         )
         self.assertEqual(response.status_code, 422)
+        response = self.send(
+            "post", TEST_URL, {"target": "config_db", "overrides": {"config_db_host": "mongodb://kraken:********@new"}}
+        )
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(len(FakeMongoClient.instances), 1)  # The other server was never contacted
         self.assertIn("config_db_host", response.json()["details"])
 
     def test_config_db_failure_hides_password(self):
