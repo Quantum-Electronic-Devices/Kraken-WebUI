@@ -31,7 +31,7 @@ export function nodeWarnings(node) {
 /** The hover text of a node: disabled state, runtime matching and missing host. Falls back to the label. */
 export function nodeTitle(node) {
   if (node.status) {
-    return nodeDisplay(node.data.node_id).title; // name, hostname (address), state, version and id
+    return nodeDisplay(node.data.node_id).title; // name, hostname (address), state and id
   }
   const parts = [];
   if (node.kind === "orphans") {

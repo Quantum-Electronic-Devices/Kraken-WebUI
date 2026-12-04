@@ -666,7 +666,7 @@ describe("topology page", () => {
     const panel = () => root.querySelector(".topo-panel").textContent;
     assert.equal(kraken().querySelector(".topo-node__label").textContent, "Lab 1");
     assert.equal(kraken().querySelector(".topo-node__sub").textContent, "2 hosts");
-    assert.equal(kraken().title, `Lab 1\nlab1-pi (192.168.1.23)\nOnline\nKraken 5.1.0\n${NODE}`);
+    assert.equal(kraken().title, `Lab 1\nlab1-pi (192.168.1.23)\nOnline\n${NODE}`);
     assert.equal(matchesQuery(controller.state.byId.get(KRAKEN), "lab1-pi"), true);
     assert.equal(matchesQuery(controller.state.byId.get(KRAKEN), "192.168.1.23"), true);
     await controller.select(KRAKEN);

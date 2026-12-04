@@ -83,7 +83,7 @@ export function nodeDisplay(nodeId) {
   if (node === null) {
     return { text: short, title: id, online: null };
   }
-  const lines = [node.name, hostText(node), onlineText(node), node.version && `Kraken ${node.version}`, id];
+  const lines = [node.name, hostText(node), onlineText(node), id];
   return { text: node.name || short, title: lines.filter((line) => line).join("\n"), online: node.online ?? null };
 }
 

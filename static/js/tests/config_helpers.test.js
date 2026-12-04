@@ -92,7 +92,7 @@ describe("config nodes", () => {
     assert.equal(knownNode(NODE_ID.toUpperCase()), LAB1);
     assert.deepEqual(nodeDisplay(NODE_ID.toUpperCase()), {
       text: "Lab 1",
-      title: `Lab 1\nlab1-pi (192.168.1.23)\nOnline\nKraken 5.1.0\n${NODE_ID.toUpperCase()}`,
+      title: `Lab 1\nlab1-pi (192.168.1.23)\nOnline\n${NODE_ID.toUpperCase()}`,
       online: true,
     });
     // A node that only published its online state
