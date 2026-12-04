@@ -1,8 +1,9 @@
 /**
  * Pure helpers that turn the graph of GET /api/topology/graph/ (see topology/graph.py) into what the page draws.
  *
- * Discovery groups are not drawn: each `may_discover` + `contains` pair becomes a direct `runtime` edge from every host
- * of that driver to the sensor ("linked at runtime, matched by UID").
+ * Discovery groups are not drawn. Tinkerforge and LabNode sensors are matched by UID at runtime: a sensor is only
+ * linked (`runtime` edge) to the hosts that currently see it, as published by the Kraken nodes (GET /api/live/devices/,
+ * see realtime/presence.py). A sensor no host sees has no host at all.
  */
 
 import { base58 } from "../lib/format.js";
@@ -10,20 +11,27 @@ import { base58 } from "../lib/format.js";
 /** The column of each node kind: Kraken nodes, hosts, sensors, channels. */
 export const COLUMN_OF_KIND = { kraken: 0, host: 1, orphans: 1, sensor: 2, channel: 3 };
 
-/** Display names of the drivers whose sensors are matched by UID at runtime. */
 /** The virtual root of the hosts without a Kraken node. */
 export const ANY_NODE_ID = "kraken:any";
 
+/** Display names of the drivers whose sensors are matched by UID at runtime. */
 export const RUNTIME_DRIVERS = { tinkerforge: "Tinkerforge", labnode: "Labnode" };
 
+/** The key of a device seen by a host: the host node id and the sensor document id, both compared lower-cased. */
+const deviceKey = (hostId, sensorId) => `${hostId.toLowerCase()}\n${String(sensorId).toLowerCase()}`;
+
 /**
- * Replace the discovery groups by runtime edges and annotate the nodes.
+ * Replace the discovery groups by runtime edges to the hosts that see the sensors and annotate the nodes.
  *
- * Returns {nodes, edges}. Each node gains `order` (its index, i.e. the API order), `column`, `runtime` (the driver
- * if it is matched at runtime, else null), `noHosts` (no host can discover it), `hostCount` (Kraken nodes only) and
- * `publisherNames` (channels: the label of each publishing sensor, with the sid if it has one).
+ * `devices` is the `devices` list of GET /api/live/devices/: [{host_uuid, device_uuid, ...}]. Returns {nodes, edges}. Each node
+ * gains `order` (its index, i.e. the API order), `column`, `runtime` (the driver if it is matched at runtime, else
+ * null), `noHosts` (no host can discover it), `notFound` (matched at runtime, but no host sees it), `hostCount` (Kraken
+ * nodes only) and `publisherNames` (channels: the label of each publishing sensor, with the sid if it has one).
  */
-export function prepareGraph(graph) {
+export function prepareGraph(graph, devices = []) {
+  // A device is published by the id of its sensor config, not by its UID, which can be changed in the device.
+  const seen = new Set(devices.map((device) => deviceKey(`host:${device.host_uuid}`, device.device_uuid)));
+  const keys = new Map(graph.nodes.map((node) => [node.id, node.ref?.id]));
   const groups = new Map();
   for (const node of graph.nodes) {
     if (node.kind === "discovery") {
@@ -44,7 +52,7 @@ export function prepareGraph(graph) {
     if (edge.kind === "contains") {
       const group = groups.get(edge.source);
       runtimeGroup.set(edge.target, group.node);
-      for (const host of group.hosts) {
+      for (const host of group.hosts.filter((id) => seen.has(deviceKey(id, keys.get(edge.target))))) {
         edges.push({ id: `runtime:${host}->${edge.target}`, source: host, target: edge.target, kind: "runtime" });
       }
     } else if (edge.kind !== "may_discover") {
@@ -66,6 +74,7 @@ export function prepareGraph(graph) {
         column: COLUMN_OF_KIND[node.kind],
         runtime: group ? group.data.driver : null,
         noHosts: group ? group.flags.includes("no_hosts") : false,
+        notFound: group ? !edges.some((edge) => edge.target === node.id && edge.kind === "runtime") : false,
         hostCount: node.kind === "kraken" ? (served.get(node.id) ?? 0) : null,
         publisherNames: node.kind === "channel" ? node.data.publishers.map(publisherName) : null,
       };

@@ -10,6 +10,11 @@ Instruments report overloads as NaN or +-Infinity, which the daemon encodes as t
 
 The listener is started lazily by :func:`ensure_listener_started` from the event loop of the ASGI server, when the
 first client requests live data. There is one listener per process.
+
+The listener also always subscribes to the presence messages of the Kraken nodes (which host discovered which device),
+see :mod:`realtime.presence`. They are kept in :attr:`MqttListener.presence` and never published to the hub. After
+subscribing, it asks the nodes to publish them again, so the MQTT user of the web interface must be allowed to publish
+to ``nodes/announce``.
 """
 
 from __future__ import annotations
@@ -32,6 +37,7 @@ import aiomqtt
 
 from core.subscription import cancel_task
 from realtime.hub import DataPoint, LiveDataHub, get_hub, validate_topic_filter
+from realtime.presence import ANNOUNCE_TOPIC, PRESENCE_TOPIC_FILTER, InvalidPresenceError, PresenceRegistry
 from service import effective
 
 logger = logging.getLogger(__name__)
@@ -41,6 +47,8 @@ HOST_PORT_REGEX = re.compile(r"^(?:\[(?P<ipv6>[^\]]+)\]|(?P<hostname>[^:\[\]]+))
 HOSTNAME_LABEL_REGEX = re.compile(r"^[0-9A-Za-z_](?:[0-9A-Za-z_-]{0,61}[0-9A-Za-z_])?$")
 DEFAULT_MQTT_PORT = 1883
 
+# The QoS of the request to the nodes to publish their status again. The request must not get lost.
+ANNOUNCE_QOS = 1
 # The QoS used to subscribe. The live view does not need guaranteed delivery, so the cheapest level is used.
 SUBSCRIBE_QOS = 0
 # Bound the number of messages queued in the MQTT client, so that memory cannot grow without limit.
@@ -242,6 +250,7 @@ class MqttListener:  # pylint: disable=too-many-instance-attributes
         self.hub = hub
         self.hosts = list(hosts)
         self.topics = list(topics)
+        self.presence = PresenceRegistry()
         self._username = username or None
         self._password = password or None
         self._client_factory = client_factory
@@ -286,6 +295,18 @@ class MqttListener:  # pylint: disable=too-many-instance-attributes
             username=config["username"],
             password=config["password"],
         )
+
+    @property
+    def subscriptions(self) -> list[str]:
+        """
+        Returns
+        -------
+        list of str
+            The configured topic filters plus the presence topics, unless "#" already covers them.
+        """
+        if "#" in self.topics or PRESENCE_TOPIC_FILTER in self.topics:
+            return list(self.topics)
+        return [*self.topics, PRESENCE_TOPIC_FILTER]
 
     @property
     def running(self) -> bool:
@@ -347,6 +368,12 @@ class MqttListener:  # pylint: disable=too-many-instance-attributes
         """
         self.last_message_time = time.time()
         self.messages_received += 1
+        if self.presence.is_presence_topic(topic):
+            try:
+                self.presence.handle(topic, payload)
+            except InvalidPresenceError as exc:
+                self._report_invalid_payload(topic, exc)
+            return
         try:
             point = parse_payload(topic, payload)
         except InvalidPayloadError as exc:
@@ -354,7 +381,7 @@ class MqttListener:  # pylint: disable=too-many-instance-attributes
         else:
             self.hub.publish(point)
 
-    def _report_invalid_payload(self, topic: str, exc: InvalidPayloadError) -> None:
+    def _report_invalid_payload(self, topic: str, exc: ValueError) -> None:
         """
         Log an invalid payload. A warning is logged at most once per ``INVALID_PAYLOAD_LOG_INTERVAL``.
 
@@ -362,8 +389,8 @@ class MqttListener:  # pylint: disable=too-many-instance-attributes
         ----------
         topic: str
             The MQTT topic of the message.
-        exc: InvalidPayloadError
-            The reason why the payload is invalid.
+        exc: ValueError
+            The reason why the payload is invalid (InvalidPayloadError or InvalidPresenceError).
         """
         self.messages_invalid += 1
         self._invalid_since_warning += 1
@@ -415,11 +442,17 @@ class MqttListener:  # pylint: disable=too-many-instance-attributes
             identifier=self._identifier,
             max_queued_incoming_messages=MAX_QUEUED_INCOMING_MESSAGES,
         ) as client:
-            for topic in self.topics:
+            # The retained presence messages are delivered again after subscribing.
+            self.presence.clear()
+            for topic in self.subscriptions:
                 await client.subscribe(topic, qos=SUBSCRIBE_QOS)
+            # Some brokers do not deliver retained messages to subscriptions with wildcards: ask the nodes instead.
+            await client.publish(ANNOUNCE_TOPIC, qos=ANNOUNCE_QOS)
             self.state = ListenerState.CONNECTED
             self.last_error = self._previous_error = None
-            logger.info("Connected to MQTT broker %s, subscribed to %s.", format_host(host), ", ".join(self.topics))
+            logger.info(
+                "Connected to MQTT broker %s, subscribed to %s.", format_host(host), ", ".join(self.subscriptions)
+            )
             async for message in client.messages:
                 self.handle_message(message.topic.value, message.payload)
 
@@ -518,6 +551,17 @@ async def restart_listener() -> MqttListener | None:
         was_started = _listener is not None or _config_error is not None
     await stop_listener()
     return ensure_listener_started() if was_started else None
+
+
+def get_presence() -> PresenceRegistry | None:
+    """
+    Returns
+    -------
+    PresenceRegistry or None
+        The presence registry of the running listener, or None if there is no listener.
+    """
+    with _listener_lock:
+        return _listener.presence if _listener is not None else None
 
 
 def get_listener_status() -> dict[str, Any]:

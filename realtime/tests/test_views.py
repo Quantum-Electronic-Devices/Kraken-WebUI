@@ -12,6 +12,7 @@ from django.urls import reverse
 from realtime import hub as hub_module
 from realtime import views
 from realtime.hub import LiveDataHub, get_hub, reset_hub
+from realtime.presence import PresenceRegistry
 from realtime.tests.test_hub import make_point
 
 
@@ -111,6 +112,23 @@ class JsonViewTests(ViewTestCase):
         self.assertEqual([channel["timestamps"] for channel in response.json()], [[2.0], [1.5]])
         response = await self.async_client.get(reverse("realtime:history"), {"since": "yesterday"})
         self.assertEqual(response.status_code, 400)
+
+    async def test_devices(self):
+        """The presence registry of the listener, or empty lists without a listener."""
+        await self.async_client.aforce_login(self.user)
+        with mock.patch.object(views, "get_presence", return_value=None):
+            response = await self.async_client.get(reverse("realtime:devices"))
+        self.assertEqual(response.json(), {"nodes": [], "devices": []})
+        registry = PresenceRegistry()
+        node = "00000000-0000-0000-0000-000000000000"
+        registry.handle(f"nodes/{node}/online", b"true")
+        with mock.patch.object(views, "get_presence", return_value=registry):
+            response = await self.async_client.get(reverse("realtime:devices"))
+        self.assertEqual(
+            response.json(),
+            {"nodes": [{"node_id": node, "online": True, "name": None, "started": None}], "devices": []},
+        )
+        self.ensure_listener_started.assert_called()
 
     async def test_status(self):
         """The listener state plus the hub statistics."""
