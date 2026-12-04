@@ -30,6 +30,7 @@ from uuid import uuid4
 
 import aiomqtt
 
+from core.subscription import cancel_task
 from realtime.hub import DataPoint, LiveDataHub, get_hub, validate_topic_filter
 from service import effective
 
@@ -307,12 +308,7 @@ class MqttListener:  # pylint: disable=too-many-instance-attributes
     async def stop(self) -> None:
         """Stop the listener and wait until the task has finished."""
         task, self._task = self._task, None
-        if task is not None and not task.done():
-            task.cancel()
-            try:
-                await task
-            except asyncio.CancelledError:
-                pass
+        await cancel_task(task)
         self.state = ListenerState.STOPPED
         self.broker = None
 
