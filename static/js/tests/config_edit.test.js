@@ -288,11 +288,19 @@ describe("config editor: saving", () => {
     const root = page("hosts", HOST_ID);
     const url = `/api/config/hosts/${HOST_ID}/`;
     let status = 503;
-    const fetchFn = fakeFetch(routes({ [url]: (requestUrl, init) => (init.method === "PUT" ? jsonResponse({ error: `Error ${status}` }, status) : jsonResponse(documentsOf("hosts")[0])) }));
+    let details;
+    const fetchFn = fakeFetch(routes({ [url]: (requestUrl, init) => (init.method === "PUT" ? jsonResponse({ error: `Error ${status}`, details }, status) : jsonResponse(documentsOf("hosts")[0])) }));
     const location = fakeLocation();
     const state = await mount(root, { fetchFn, location, document });
     await state.save();
     assert.equal(state.alert.hidden, false);
+    assert.equal(state.alert.textContent, "Error 503");
+    // The reason given by the database, e.g. for 503
+    details = "No replica set members match selector";
+    await state.save();
+    assert.equal(state.alert.textContent, "Error 503 (No replica set members match selector)");
+    details = "";
+    await state.save();
     assert.equal(state.alert.textContent, "Error 503");
     status = 401;
     await state.save();

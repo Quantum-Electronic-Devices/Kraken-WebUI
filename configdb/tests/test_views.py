@@ -148,9 +148,11 @@ class CollectionViewTests(ApiTestCase):
         self.repository.database.__getitem__.return_value.find.side_effect = pymongo.errors.ServerSelectionTimeoutError(
             "timeout"
         )
-        response = self.client.get(reverse("configdb:collection", args=["hosts"]))
+        with self.assertLogs("configdb.views", "WARNING") as logs:
+            response = self.client.get(reverse("configdb:collection", args=["hosts"]))
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.json(), {"error": "The configuration database is unavailable.", "details": "timeout"})
+        self.assertEqual(logs.output, ["WARNING:configdb.views:The configuration database is unavailable: timeout"])
 
     def test_database_refused(self):
         """A request the database refuses results in 502 with the reason, e.g. a user who may not write."""
@@ -161,10 +163,12 @@ class CollectionViewTests(ApiTestCase):
         self.repository.database = mock.MagicMock()
         self.repository.database.__getitem__.return_value.find_one.return_value = None
         self.repository.database.__getitem__.return_value.insert_one.side_effect = error
-        response = self.client.post(
-            reverse("configdb:collection", args=["hosts"]), host_data(), content_type="application/json"
-        )
+        with self.assertLogs("configdb.views", "WARNING") as logs:
+            response = self.client.post(
+                reverse("configdb:collection", args=["hosts"]), host_data(), content_type="application/json"
+            )
         self.assertEqual(response.status_code, 502)
+        self.assertIn("(Unauthorized)", logs.output[0])
         self.assertEqual(
             response.json(),
             {

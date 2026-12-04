@@ -516,7 +516,8 @@ export async function mount(
       // Someone else saved first: handled like a change event
       applyUpdate(error.details.document, error.details.changed_by ?? SOMEONE, error.details.changed_by ?? null, null);
     } else {
-      showAlert(error.message);
+      // e.g. the reason pymongo gave for an unavailable database
+      showAlert(typeof error.details === "string" && error.details ? `${error.message} (${error.details})` : error.message);
     }
   };
   /** If-Match with the revision the edits started from (none for documents without revision). */
