@@ -6,18 +6,19 @@ Every setting is resolved in this order:
 1. An environment variable set explicitly to a non-empty value, or its ``_FILE`` secret (Docker secrets convention),
    wins. The field is *locked*: it cannot be changed on the admin settings page.
 2. Otherwise the value stored on the admin settings page (:class:`service.models.ServiceSettings`), if set.
-3. Otherwise the built-in default, i.e. ``settings.KRAKEN_CONFIG_DATABASE`` / ``settings.KRAKEN_MQTT`` /
-   ``settings.KRAKEN_WEB``. As no environment variable is set at this point, these dicts hold the defaults (tests
-   override them with ``override_settings``).
+3. Otherwise the built-in default, i.e. ``settings.KRAKEN_CONFIG_DATABASE`` / ``settings.KRAKEN_DATA_DATABASE`` /
+   ``settings.KRAKEN_MQTT`` / ``settings.KRAKEN_WEB``. As no environment variable is set at this point, these dicts
+   hold the defaults (tests override them with ``override_settings``).
 
-The settings are grouped: ``config_db`` (the sensor configuration database), ``mqtt`` (the MQTT broker and the live
-data) and ``web`` (the web interface itself: session length and log level).
+The settings are grouped: ``config_db`` (the sensor configuration database), ``data_db`` (the sensor data database
+of the database logger), ``mqtt`` (the MQTT broker and the live data) and ``web`` (the web interface itself: session
+length and log level).
 
 :func:`describe` returns one dict per setting, which the admin settings page renders generically::
 
     {
         "name": "realtime_history_size",   # the field name, also the key of PATCH settings/
-        "group": "mqtt",                   # "config_db", "mqtt" or "web"
+        "group": "mqtt",                   # "config_db", "data_db", "mqtt" or "web"
         "group_label": "MQTT broker",
         "label": "History size",
         "help": "...",                     # an explanation shown below the input, or None
@@ -76,14 +77,25 @@ Source = Literal["environment", "ui", "default"]
 Kind = Literal["string", "integer", "number", "choice"]
 
 GROUP_CONFIG_DB = "config_db"
+GROUP_DATA_DB = "data_db"
 GROUP_MQTT = "mqtt"
 GROUP_WEB = "web"
-GROUPS = (GROUP_CONFIG_DB, GROUP_MQTT, GROUP_WEB)
+GROUPS = (GROUP_CONFIG_DB, GROUP_DATA_DB, GROUP_MQTT, GROUP_WEB)
 # The groups whose connection can be tested on the settings page.
-CONNECTION_GROUPS = (GROUP_CONFIG_DB, GROUP_MQTT)
-GROUP_LABELS = {GROUP_CONFIG_DB: "Configuration database", GROUP_MQTT: "MQTT broker", GROUP_WEB: "Web interface"}
+CONNECTION_GROUPS = (GROUP_CONFIG_DB, GROUP_DATA_DB, GROUP_MQTT)
+GROUP_LABELS = {
+    GROUP_CONFIG_DB: "Configuration database",
+    GROUP_DATA_DB: "Sensor data database",
+    GROUP_MQTT: "MQTT broker",
+    GROUP_WEB: "Web interface",
+}
 # The settings dict of each group, the environment/default layer.
-GROUP_SETTINGS = {GROUP_CONFIG_DB: "KRAKEN_CONFIG_DATABASE", GROUP_MQTT: "KRAKEN_MQTT", GROUP_WEB: "KRAKEN_WEB"}
+GROUP_SETTINGS = {
+    GROUP_CONFIG_DB: "KRAKEN_CONFIG_DATABASE",
+    GROUP_DATA_DB: "KRAKEN_DATA_DATABASE",
+    GROUP_MQTT: "KRAKEN_MQTT",
+    GROUP_WEB: "KRAKEN_WEB",
+}
 
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 
@@ -114,7 +126,7 @@ class FieldSpec:  # pylint: disable=too-many-instance-attributes
     name: str
         The field of :class:`service.models.ServiceSettings`.
     group: str
-        ``"config_db"``, ``"mqtt"`` or ``"web"``.
+        ``"config_db"``, ``"data_db"``, ``"mqtt"`` or ``"web"``.
     label: str
         A human readable label.
     env_var: str
@@ -214,6 +226,31 @@ FIELDS: tuple[FieldSpec, ...] = (
         max_value=60.0,
         help_text="Server selection timeout of the configuration database in seconds.",
     ),
+    FieldSpec(
+        "data_db_host",
+        GROUP_DATA_DB,
+        "Host",
+        "DATABASE_HOST",
+        "host",
+        None,
+        optional_text,
+        help_text=(
+            "hostname or hostname:port of the PostgreSQL database of the database logger, default port 5432. "
+            "Required to store the data of sensors in the database."
+        ),
+    ),
+    FieldSpec("data_db_username", GROUP_DATA_DB, "Username", "DATABASE_USER", "username", None, optional_text),
+    FieldSpec(
+        "data_db_password",
+        GROUP_DATA_DB,
+        "Password",
+        "DATABASE_PASSWORD",
+        "password",
+        None,
+        optional_text,
+        is_secret=True,
+    ),
+    FieldSpec("data_db_name", GROUP_DATA_DB, "Database name", "DATABASE_NAME", "database", "sensors"),
     FieldSpec("mqtt_hosts", GROUP_MQTT, "Brokers", "MQTT_HOST", "hosts", "localhost"),
     FieldSpec("mqtt_username", GROUP_MQTT, "Username", "MQTT_CLIENT_USER", "username", None, optional_text),
     FieldSpec(
@@ -485,6 +522,24 @@ def warn_ignored_credentials() -> None:
             mongo_uri.mask(host),
             " and ".join(ignored) + (" is" if len(ignored) == 1 else " are"),
         )
+
+
+def data_database_settings(overrides: dict[str, Any] | None = None) -> dict[str, Any]:
+    """
+    Return the effective settings of the sensor data database (PostgreSQL) of the database logger.
+
+    Parameters
+    ----------
+    overrides: dict or None, default=None
+        Unsaved values of the settings page, see :func:`resolve`.
+
+    Returns
+    -------
+    dict
+        The keys ``host`` (None if not configured), ``username``, ``password`` and ``database``, like
+        ``settings.KRAKEN_DATA_DATABASE``.
+    """
+    return _group_settings(GROUP_DATA_DB, overrides)
 
 
 def mqtt_settings(overrides: dict[str, Any] | None = None) -> dict[str, Any]:

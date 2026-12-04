@@ -14,7 +14,13 @@ from service import effective
 from service.context_processors import user_role
 from service.models import ServiceSettings
 from service.roles import role_of, set_role
-from service.tests.helpers import DEFAULT_CONFIG_DATABASE, DEFAULT_MQTT, DEFAULT_WEB, isolate_settings
+from service.tests.helpers import (
+    DEFAULT_CONFIG_DATABASE,
+    DEFAULT_DATA_DATABASE,
+    DEFAULT_MQTT,
+    DEFAULT_WEB,
+    isolate_settings,
+)
 from service.validation import InvalidValuesError, LockedFieldsError, clean_values
 
 # field: (environment value, parsed environment value, stored value, effective stored value, default)
@@ -24,6 +30,10 @@ MATRIX = {
     "config_db_password": ("env-pw", "env-pw", "ui-pw", "ui-pw", None),
     "config_db_name": ("env_db", "env_db", "ui_db", "ui_db", None),
     "config_db_timeout": ("3.5", 3.5, 4.5, 4.5, None),
+    "data_db_host": ("env-pg:5433", "env-pg:5433", "ui-pg", "ui-pg", None),
+    "data_db_username": ("env-user", "env-user", "ui-user", "ui-user", None),
+    "data_db_password": ("env-pw", "env-pw", "ui-pw", "ui-pw", None),
+    "data_db_name": ("env_db", "env_db", "ui_db", "ui_db", None),
     "mqtt_hosts": ("env-broker:1884", "env-broker:1884", "ui-broker", "ui-broker", None),
     "mqtt_username": ("env-user", "env-user", "ui-user", "ui-user", None),
     "mqtt_password": ("env-pw", "env-pw", "ui-pw", "ui-pw", None),
@@ -39,6 +49,10 @@ DEFAULTS = {
     "config_db_password": None,
     "config_db_name": "sensor_config",
     "config_db_timeout": 2.0,
+    "data_db_host": None,
+    "data_db_username": None,
+    "data_db_password": None,
+    "data_db_name": "sensors",
     "mqtt_hosts": "default-broker",
     "mqtt_username": None,
     "mqtt_password": None,
@@ -49,7 +63,12 @@ DEFAULTS = {
 }
 
 
-@override_settings(KRAKEN_CONFIG_DATABASE=DEFAULT_CONFIG_DATABASE, KRAKEN_MQTT=DEFAULT_MQTT, KRAKEN_WEB=DEFAULT_WEB)
+@override_settings(
+    KRAKEN_CONFIG_DATABASE=DEFAULT_CONFIG_DATABASE,
+    KRAKEN_DATA_DATABASE=DEFAULT_DATA_DATABASE,
+    KRAKEN_MQTT=DEFAULT_MQTT,
+    KRAKEN_WEB=DEFAULT_WEB,
+)
 class PrecedenceTests(TestCase):
     """Environment > settings page > default, for every field."""
 
@@ -120,11 +139,15 @@ class PrecedenceTests(TestCase):
 
     def test_group_settings(self):
         """The settings dicts have the shape of KRAKEN_CONFIG_DATABASE and KRAKEN_MQTT."""
-        self.store(config_db_name="ui_db", mqtt_topics="x/#", realtime_history_size=5)
-        with mock.patch.dict(os.environ, {"SENSORS_DATABASE_USERNAME": "env-user", "MQTT_HOST": "env-broker"}):
+        self.store(config_db_name="ui_db", data_db_host="pg", mqtt_topics="x/#", realtime_history_size=5)
+        environ = {"SENSORS_DATABASE_USERNAME": "env-user", "MQTT_HOST": "env-broker", "DATABASE_USER": "kraken"}
+        with mock.patch.dict(os.environ, environ):
             self.assertEqual(
                 effective.config_database_settings(),
                 DEFAULT_CONFIG_DATABASE | {"database": "ui_db", "username": "env-user"},
+            )
+            self.assertEqual(
+                effective.data_database_settings(), DEFAULT_DATA_DATABASE | {"host": "pg", "username": "kraken"}
             )
             self.assertEqual(
                 effective.mqtt_settings(),
@@ -151,7 +174,7 @@ class PrecedenceTests(TestCase):
         self.assertEqual(config["host"], "mongodb://env:27017")
         self.assertEqual(effective.mqtt_settings({"mqtt_topics": "a,b"})["topics"], ["a", "b"])
 
-    @override_settings(KRAKEN_CONFIG_DATABASE={}, KRAKEN_MQTT={}, KRAKEN_WEB={})
+    @override_settings(KRAKEN_CONFIG_DATABASE={}, KRAKEN_DATA_DATABASE={}, KRAKEN_MQTT={}, KRAKEN_WEB={})
     def test_builtin_defaults(self):
         """Keys missing in the settings dicts fall back to the built-in defaults."""
         self.assertEqual(
@@ -163,6 +186,10 @@ class PrecedenceTests(TestCase):
                 "database": "sensor_config",
                 "timeout": 2.0,
             },
+        )
+        self.assertEqual(
+            effective.data_database_settings(),
+            {"host": None, "username": None, "password": None, "database": "sensors"},
         )
         self.assertEqual(
             effective.mqtt_settings(),
@@ -418,6 +445,9 @@ class ValidationTests(TestCase):
             self.assert_invalid("config_db_timeout", value, "Must be a number")
         for value in (0, 0.05, -1, 61):
             self.assert_invalid("config_db_timeout", value, "between 0.1 and 60")
+        for value in ("bad host", "pg:0", "pg:65536", "pg:", "postgres://pg"):
+            self.assert_invalid("data_db_host", value, "Must be a hostname or hostname:port")
+        self.assert_invalid("data_db_name", "x" * 64, "At most 63")
         self.assert_invalid("mqtt_hosts", "bad host", "not a valid hostname")
         self.assert_invalid("mqtt_topics", "a/#/b", "not a valid topic filter")
         self.assert_invalid("mqtt_topics", " , ", "At least one topic")
@@ -433,6 +463,13 @@ class ValidationTests(TestCase):
             self.assert_invalid("session_days", value, "between 1 and 365")
         self.assert_invalid("log_level", "verbose", "Must be one of DEBUG, INFO, WARNING, ERROR, CRITICAL")
         self.assert_invalid("log_level", 10, "Must be a string")
+
+    def test_data_database(self):
+        """A PostgreSQL host is a hostname, a Docker service name or an IPv4 address, with an optional port."""
+        values = {"data_db_host": " db_timescale:5433 ", "data_db_username": "kraken", "data_db_name": "sensors"}
+        self.assertEqual(clean_values(values), values | {"data_db_host": "db_timescale:5433"})
+        self.assertEqual(clean_values({"data_db_host": "192.0.2.1"}), {"data_db_host": "192.0.2.1"})
+        self.assertEqual(clean_values({"data_db_host": ""}), {"data_db_host": None})
 
     def test_several_errors(self):
         """All errors are reported at once."""

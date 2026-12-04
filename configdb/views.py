@@ -23,8 +23,8 @@ are atomic. Without the header the response is ``428``. If the document was chan
      "details": {"document": {..., "_revision": "..."}, "changed_by": "alice"}}
 
 Errors: ``404`` unknown collection or document, ``422`` validation failed (``details`` holds the pydantic errors),
-``409`` duplicate unique key, ``428`` missing ``If-Match``, ``412`` revision mismatch, ``503`` database unavailable,
-``405`` method not allowed.
+``409`` duplicate unique key, ``428`` missing ``If-Match``, ``412`` revision mismatch, ``503`` configuration database
+or sensor data database unavailable (nothing was written, see :mod:`configdb.datadb`), ``405`` method not allowed.
 """
 
 import asyncio
@@ -49,6 +49,7 @@ from service import mongo_uri
 from .changes import STATUS, StreamEvent, get_change_hub, status_event
 from .repository import (
     DatabaseUnavailable,
+    DataDatabaseUnavailable,
     DuplicateKey,
     RepositoryError,
     RevisionMismatch,
@@ -84,6 +85,8 @@ def _repository_error_response(exc: RepositoryError) -> JsonResponse:
         return error_response(str(exc), status=409, details={"fields": list(exc.fields)})
     if isinstance(exc, RevisionMismatch):
         return error_response(str(exc), status=412, details={"document": exc.document, "changed_by": exc.changed_by})
+    if isinstance(exc, DataDatabaseUnavailable):
+        return error_response("The sensor data database is unavailable.", status=503, details=str(exc))
     if isinstance(exc, DatabaseUnavailable):
         # pymongo may echo parts of the URI: never return a password to the browser.
         details = mongo_uri.redact(str(exc))
