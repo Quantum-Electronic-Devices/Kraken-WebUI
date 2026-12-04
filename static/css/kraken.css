@@ -169,6 +169,20 @@ h2 { margin: 0; font-size: 1rem; }
 .alert--warning { background: rgba(255, 188, 64, 0.10); border-color: var(--secondary); color: var(--secondary-text); }
 .alert--error { background: var(--danger-tint); border-color: var(--danger); color: var(--danger-text); }
 .alert[hidden] { display: none; }
+/* Connection lost / session expired notice (pages/header.js). It floats over the page at the top right, right below the
+   site header. The dock has no height, so the page does not move, and sticks to the top of the window when scrolling. */
+.connection-notice-dock { position: sticky; top: 0; z-index: 50; height: 0; }
+.connection-notice {
+    position: absolute; top: 12px; right: 24px;
+    width: min(380px, calc(100% - 32px));
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
+    -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+}
+.connection-notice.alert--warning { background: rgba(48, 36, 10, 0.72); }
+.connection-notice.alert--error { background: rgba(52, 14, 14, 0.72); }
+@media (max-width: 640px) { .connection-notice { right: 16px; } }
+.connection-notice__login { color: inherit; font-weight: 600; }
+.connection-notice__login:hover { color: var(--text); }
 
 /* ---- Tables ---- */
 .table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }

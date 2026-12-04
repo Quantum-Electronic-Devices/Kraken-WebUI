@@ -8,7 +8,8 @@
  * animation frame; while paused the buffers keep filling but the plots and the statistics are frozen.
  */
 
-import { getJSON, loginRedirect } from "../lib/api.js";
+import { getJSON } from "../lib/api.js";
+import { reportConnection } from "../lib/connection.js";
 import { h, icon, s } from "../lib/dom.js";
 import { formatRate, formatValue } from "../lib/format.js";
 import { DEFAULT_CAPACITY, RingBuffer } from "../live/buffer.js";
@@ -279,7 +280,7 @@ export class LivePage {
     win.addEventListener("resize", this.onResize);
   }
 
-  /** GET JSON. Errors are shown in the alert (401 redirects to the login page) and give null. */
+  /** GET JSON. Errors are shown in the alert (401 shows the "session expired" notice) and give null. */
   async load(url, alert, message) {
     try {
       const data = await getJSON(url, { fetchFn: this.deps.fetchFn });
@@ -383,6 +384,7 @@ export class LivePage {
 
   onOpen() {
     this.setStatus("connected");
+    this.deps.report("ok");
     if (this.hadError) {
       this.hadError = false;
       this.backfill(); // fill the gap while the stream was down
@@ -391,6 +393,7 @@ export class LivePage {
 
   onError(source) {
     this.hadError = true;
+    this.deps.report("lost"); // the header checks whether the server is down or the session expired (401)
     this.setStatus(source.readyState === EVENTSOURCE_CLOSED ? "closed" : "reconnecting");
   }
 
@@ -779,6 +782,7 @@ export class LivePage {
 /** Mount the page. All browser APIs can be injected for the tests; `uPlot` (the constructor) is required. */
 export function mount(root, deps = {}) {
   const win = deps.win ?? globalThis.window;
+  const doc = deps.doc ?? globalThis.document;
   const page = new LivePage(root, {
     fetchFn: globalThis.fetch,
     EventSourceClass: globalThis.EventSource,
@@ -787,13 +791,14 @@ export function mount(root, deps = {}) {
     setTimeoutFn: globalThis.setTimeout,
     requestFrame: (fn) => globalThis.requestAnimationFrame(fn),
     now: () => Date.now(),
-    doc: globalThis.document,
     BlobClass: globalThis.Blob,
     urlApi: globalThis.URL,
-    onUnauthorized: () => loginRedirect(win.location),
+    report: (state) => reportConnection(state, doc),
+    onUnauthorized: () => reportConnection("expired", doc),
     capacity: DEFAULT_CAPACITY,
     ...deps,
     win,
+    doc,
   });
   page.ready = page.start();
   return page;

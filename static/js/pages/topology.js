@@ -6,6 +6,7 @@
  */
 
 import { getJSON, loginRedirect } from "../lib/api.js";
+import { connectionState, reportConnection } from "../lib/connection.js";
 import { clear, h, icon } from "../lib/dom.js";
 import { formatDateTime } from "../lib/format.js";
 import { layoutForest } from "../topology/layout.js";
@@ -30,9 +31,18 @@ export const POLL_INTERVAL = 5000;
 const LEAD = "Kraken nodes → hosts → sensors → data channels, built from the config database. Click a node for details.";
 const PANEL_HINT = "Click a node to see its details.";
 
+/** True if the graph request is retried: the config database is unavailable or the server is unreachable. */
+export function isRetryable(error) {
+  const connection = connectionState(error);
+  return connection === "lost" || (connection === "ok" && error.status === 503);
+}
+
 /** A human-readable message for a failed graph request. */
 export function graphErrorMessage(error) {
-  if (error.status === 503) {
+  if (connectionState(error) === "lost") {
+    return "The connection to the server is lost. The topology is shown again as soon as the server is reachable.";
+  }
+  if (isRetryable(error)) {
     return `${error.message} The topology is shown again as soon as the database is reachable.`;
   }
   return `Could not load the topology: ${error.message}`;
@@ -57,7 +67,10 @@ function emptyState(urls) {
  *
  * `query` (default: location.search) may preselect a node with ?collection=<slug>&id=<document id>.
  * `now` (ms) is the clock of the value tooltips ("Last value 3 h ago").
- * Resolves to a controller {state, select(id), poll(), stop()} or to null if there is no graph to show.
+ * If the config database or the server is unavailable, the error is shown and the graph is loaded again every
+ * POLL_INTERVAL ms, as long as `root` is in the document.
+ * Resolves to a controller {state, select(id), poll(), stop()} once the graph is shown, or to null if there is no graph
+ * to show.
  */
 export async function mount(
   root,
@@ -65,7 +78,9 @@ export async function mount(
     fetchFn = globalThis.fetch,
     setIntervalFn = globalThis.setInterval,
     clearIntervalFn = globalThis.clearInterval,
+    setTimeoutFn = globalThis.setTimeout,
     redirect = loginRedirect,
+    report = reportConnection,
     query = globalThis.location.search,
     now = () => Date.now(),
   } = {},
@@ -97,17 +112,40 @@ export async function mount(
   );
 
   let graph;
-  try {
-    graph = await getJSON(urls.graphUrl, { fetchFn });
-  } catch (error) {
-    if (error.status === 401) {
-      redirect();
-    } else {
+  let alert = null;
+  for (let attempt = 0; graph === undefined; attempt += 1) {
+    try {
+      graph = await getJSON(urls.graphUrl, { fetchFn });
+    } catch (error) {
+      const connection = connectionState(error);
+      if (connection === "expired") {
+        // On the first load, go to the login page; later the header asks to log in again.
+        if (attempt === 0) {
+          redirect();
+        } else {
+          report(connection);
+        }
+        return null;
+      }
+      report(connection);
       toolbar.hidden = true;
-      body.append(errorAlert(graphErrorMessage(error)));
+      const message = graphErrorMessage(error);
+      if (alert?.textContent !== message) {
+        const next = errorAlert(message);
+        alert ? alert.replaceWith(next) : body.append(next);
+        alert = next;
+      }
+      if (!isRetryable(error)) {
+        return null;
+      }
+      await new Promise((resolve) => setTimeoutFn(resolve, POLL_INTERVAL));
+      if (!root.isConnected) {
+        return null; // the page is gone
+      }
     }
-    return null;
   }
+  alert?.remove();
+  toolbar.hidden = false;
   if (isEmptyGraph(graph)) {
     toolbar.hidden = true;
     body.append(emptyState(urls));
@@ -224,12 +262,15 @@ export async function mount(
     try {
       state.live = liveMap(await getJSON(urls.channelsUrl, { fetchFn }));
     } catch (error) {
-      if (error.status === 401) {
+      // The header shows the "connection lost" / "session expired" notice; no redirect while the user reads the page.
+      const connection = connectionState(error);
+      if (connection === "expired") {
         stop();
-        redirect();
       }
+      report(connection);
       return;
     }
+    report("ok");
     updateLive();
   };
 

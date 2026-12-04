@@ -35,7 +35,7 @@ import {
   searchIcon,
   statTile,
 } from "../topology/render.js";
-import { POLL_INTERVAL, autoMount, graphErrorMessage, mount } from "../pages/topology.js";
+import { POLL_INTERVAL, autoMount, graphErrorMessage, isRetryable, mount } from "../pages/topology.js";
 import { ApiError } from "../lib/api.js";
 import { h } from "../lib/dom.js";
 import { fakeFetch, jsonResponse, tick } from "./helpers.js";
@@ -436,11 +436,19 @@ describe("topology page", () => {
   ];
 
   async function setup(routes = {}, query = "", extra = {}) {
+    const { root, ...rest } = start(routes, query, extra);
+    return { root, ...rest, controller: await rest.mounted };
+  }
+
+  /** Mount without waiting for the graph (it may be retried). */
+  function start(routes = {}, query = "", extra = {}) {
     const root = makeRoot();
+    const retries = [];
     let live = LIVE;
     const timers = [];
     const cleared = [];
     const redirects = [];
+    const reports = [];
     const fetchFn = fakeFetch({
       "/g": graph(),
       "/c": () => jsonResponse(live),
@@ -449,15 +457,17 @@ describe("topology page", () => {
       "/doc/tinkerforge-sensors/s-tf/": { id: "s-tf", date_modified: "2026-11-28T14:02:00Z" },
       ...routes,
     });
-    const controller = await mount(root, {
+    const mounted = mount(root, {
       fetchFn,
       setIntervalFn: (fn, ms) => (timers.push({ fn, ms }), 42),
       clearIntervalFn: (id) => cleared.push(id),
+      setTimeoutFn: (fn, ms) => retries.push({ fn, ms }),
       redirect: () => redirects.push(true),
+      report: (state) => reports.push(state),
       query,
       ...extra,
     });
-    return { root, controller, fetchFn, timers, cleared, redirects, setLive: (value) => (live = value) };
+    return { root, mounted, fetchFn, timers, cleared, retries, redirects, reports, setLive: (value) => (live = value) };
   }
 
   const nodeEl = (root, id) => [...root.querySelectorAll(".topo-node")].find((el) => el.dataset.id === id) ?? null;
@@ -585,25 +595,30 @@ describe("topology page", () => {
     assert.equal(other.querySelector(".topo-panel__kicker").textContent, "Kraken node");
   });
 
-  it("stops polling and redirects on 401, ignores other polling errors", async () => {
+  it("reports the connection state of the polls and stops on 401 without redirecting", async () => {
     let status = 500;
-    const { root, timers, cleared, redirects } = await setup({ "/c": () => jsonResponse({ error: "x" }, status) });
+    let failure = null;
+    const { root, timers, cleared, redirects, reports } = await setup({ "/c": () => (failure ? Promise.reject(failure) : jsonResponse({ error: "x" }, status)) });
     assert.equal(root.querySelector(".stat--accent .stat__value").textContent, "0 / 5");
-    assert.deepEqual(cleared, []);
+    assert.deepEqual(reports, ["ok"]);
+    failure = new TypeError("Failed to fetch");
+    await timers[0].fn();
+    assert.deepEqual(reports, ["ok", "lost"]);
+    failure = null;
     status = 401;
     await timers[0].fn();
     assert.deepEqual(cleared, [42]);
-    assert.equal(redirects.length, 1);
+    assert.deepEqual(reports, ["ok", "lost", "expired"]);
+    assert.equal(redirects.length, 0, "the header asks to log in again");
+  });
+
+  it("reports a working poll", async () => {
+    const { timers, reports } = await setup();
+    await timers[0].fn();
+    assert.deepEqual(reports, ["ok", "ok"]);
   });
 
   it("shows errors and the empty state", async () => {
-    const unavailable = await setup({ "/g": () => jsonResponse({ error: "The configuration database is unavailable." }, 503) });
-    assert.equal(unavailable.controller, null);
-    const alert = unavailable.root.querySelector(".alert.alert--error");
-    assert.match(alert.textContent, /database is unavailable\. The topology is shown again/);
-    assert.equal(unavailable.root.querySelector(".topo-toolbar").hidden, true);
-    assert.deepEqual(unavailable.timers, []);
-
     const broken = await setup({ "/g": () => jsonResponse("<html>", 500) });
     assert.match(broken.root.querySelector(".alert--error").textContent, /Could not load the topology: Request failed \(500\)/);
 
@@ -618,8 +633,81 @@ describe("topology page", () => {
   });
 
   it("formats graph errors", () => {
-    assert.equal(graphErrorMessage(new ApiError("Down.", 503)), "Down. The topology is shown again as soon as the database is reachable.");
-    assert.equal(graphErrorMessage(new TypeError("Failed to fetch")), "Could not load the topology: Failed to fetch");
+    assert.equal(graphErrorMessage(new ApiError("Down.", 503, null, true)), "Down. The topology is shown again as soon as the database is reachable.");
+    assert.match(graphErrorMessage(new TypeError("Failed to fetch")), /connection to the server is lost\. The topology is shown again as soon as the server is reachable/);
+    assert.match(graphErrorMessage(new ApiError("Request failed (502)", 502)), /connection to the server is lost/);
+    assert.equal(graphErrorMessage(new ApiError("Boom", 500, null, true)), "Could not load the topology: Boom");
+    assert.equal(isRetryable(new ApiError("Down.", 503, null, true)), true);
+    assert.equal(isRetryable(new ApiError("Boom", 500, null, true)), false);
+    assert.equal(isRetryable(new ApiError("Login", 401, null, true)), false);
+  });
+
+  const settle = async () => {
+    for (let i = 0; i < 10; i += 1) {
+      await tick();
+    }
+  };
+  const unavailable = () => jsonResponse({ error: "The configuration database is unavailable." }, 503);
+
+  it("retries the graph while the database or the server is unavailable", async () => {
+    let route = unavailable;
+    const run = start({ "/g": () => route() });
+    document.body.append(run.root);
+    try {
+      await settle();
+      const alert = run.root.querySelector(".alert.alert--error");
+      assert.match(alert.textContent, /database is unavailable\. The topology is shown again as soon as the database is reachable/);
+      assert.equal(run.root.querySelector(".topo-toolbar").hidden, true);
+      assert.deepEqual(run.timers, []);
+      assert.equal(run.retries.length, 1);
+      assert.equal(run.retries[0].ms, POLL_INTERVAL);
+      run.retries[0].fn();
+      await settle();
+      assert.equal(run.retries.length, 2, "one timer at a time");
+      assert.equal(run.root.querySelector(".alert"), alert, "the same message is not rebuilt");
+      route = () => Promise.reject(new TypeError("Failed to fetch"));
+      run.retries[1].fn();
+      await settle();
+      assert.match(run.root.querySelector(".alert").textContent, /connection to the server is lost/);
+      assert.equal(run.root.querySelectorAll(".alert").length, 1);
+      assert.deepEqual(run.reports, ["ok", "ok", "lost"]);
+      route = () => jsonResponse(graph());
+      run.retries[2].fn();
+      const controller = await run.mounted;
+      assert.ok(controller);
+      assert.equal(run.root.querySelector(".alert"), null);
+      assert.equal(run.root.querySelector(".topo-toolbar").hidden, false);
+      assert.ok(run.root.querySelector(".topo-node"));
+      assert.equal(run.timers.length, 1, "the channel poll runs");
+      assert.equal(run.retries.length, 3);
+    } finally {
+      run.root.remove();
+    }
+  });
+
+  it("stops retrying when the page is gone", async () => {
+    const run = start({ "/g": unavailable });
+    await settle();
+    run.retries[0].fn(); // the root is not in the document
+    assert.equal(await run.mounted, null);
+    assert.equal(run.fetchFn.calls.filter((call) => call.url === "/g").length, 1);
+  });
+
+  it("reports an expired session instead of redirecting when a retry gets a 401", async () => {
+    let route = unavailable;
+    const run = start({ "/g": () => route() });
+    document.body.append(run.root);
+    try {
+      await settle();
+      route = () => jsonResponse({ error: "Authentication required." }, 401);
+      run.retries[0].fn();
+      assert.equal(await run.mounted, null);
+      assert.deepEqual(run.reports, ["ok", "expired"]);
+      assert.equal(run.redirects.length, 0);
+      assert.equal(run.retries.length, 1);
+    } finally {
+      run.root.remove();
+    }
   });
 
   it("mounts automatically only when the mount element is present", async () => {
