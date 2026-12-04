@@ -71,12 +71,13 @@ class PermissionTests(ApiTestCase):
         with mock.patch("service.views.apply_settings") as apply_settings:
             response = self.send("patch", SETTINGS_URL, {"mqtt_hosts": "broker"}, client=client)
             self.assertEqual(response.status_code, 403)
+            self.assertIn("rejected by the CSRF protection (CSRF cookie not set.)", response.json()["error"])
             response = self.send("post", USERS_URL, {"username": "x", "password": PASSWORD}, client=client)
             self.assertEqual(response.status_code, 403)
             self.assertFalse(ServiceSettings.objects.exists())
 
             client.get(reverse("web:topology"))  # Sets the CSRF cookie
-            token = client.cookies["csrftoken"].value
+            token = client.cookies["kraken_csrftoken"].value
             response = self.send("patch", SETTINGS_URL, {"mqtt_hosts": "broker"}, client=client, HTTP_X_CSRFTOKEN=token)
             self.assertEqual(response.status_code, 200)
             response = self.send(

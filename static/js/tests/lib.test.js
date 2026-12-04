@@ -10,7 +10,8 @@ import { fakeFetch, jsonResponse, tick } from "./helpers.js";
 
 describe("api", () => {
   it("reads the CSRF token from the cookie", () => {
-    assert.equal(csrfToken({ cookie: "a=b; csrftoken=abc%3D" }), "abc=");
+    assert.equal(csrfToken({ cookie: "a=b; csrftoken=other; kraken_csrftoken=abc%3D" }), "abc=");
+    assert.equal(csrfToken({ cookie: "csrftoken=other" }), "");
     assert.equal(csrfToken({ cookie: "" }), "");
   });
 
@@ -39,7 +40,7 @@ describe("api", () => {
 
   it("sends JSON with the CSRF token", async () => {
     const fetchFn = fakeFetch({ "/x": { ok: true } });
-    await sendJSON("/x", "POST", { a: 1 }, { fetchFn, doc: { cookie: "csrftoken=t" } });
+    await sendJSON("/x", "POST", { a: 1 }, { fetchFn, doc: { cookie: "kraken_csrftoken=t" } });
     const { init } = fetchFn.calls[0];
     assert.equal(init.method, "POST");
     assert.equal(init.headers["X-CSRFToken"], "t");
@@ -54,7 +55,7 @@ describe("api", () => {
     await getJSON("/x", { fetchFn, headers: { "If-None-Match": '"r1"' } });
     assert.equal(fetchFn.calls[0].init.headers["If-None-Match"], '"r1"');
     assert.equal(fetchFn.calls[0].init.headers.Accept, "application/json");
-    await sendJSON("/x", "PUT", {}, { fetchFn, doc: { cookie: "csrftoken=t" }, headers: { "If-Match": '"r2"', "X-CSRFToken": "forged" } });
+    await sendJSON("/x", "PUT", {}, { fetchFn, doc: { cookie: "kraken_csrftoken=t" }, headers: { "If-Match": '"r2"', "X-CSRFToken": "forged" } });
     assert.equal(fetchFn.calls[1].init.headers["If-Match"], '"r2"');
     assert.equal(fetchFn.calls[1].init.headers["X-CSRFToken"], "t");
   });

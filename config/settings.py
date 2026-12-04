@@ -162,6 +162,13 @@ SECURE_REFERRER_POLICY = "same-origin"
 SESSION_COOKIE_SECURE = env.bool("DJANGO_SECURE_COOKIES", default=not DEBUG)
 CSRF_COOKIE_SECURE = SESSION_COOKIE_SECURE
 SESSION_COOKIE_HTTPONLY = True
+# Own cookie names. Browsers share cookies between all ports of a host, so another Django site on the same host (e.g.
+# on localhost during development) would otherwise overwrite the session or shadow the CSRF token, and every API
+# request that changes something would fail with 403.
+SESSION_COOKIE_NAME = "kraken_sessionid"
+CSRF_COOKIE_NAME = "kraken_csrftoken"
+# API requests get a JSON error with the reason instead of Django's HTML page.
+CSRF_FAILURE_VIEW = "core.api.csrf_failure"
 X_FRAME_OPTIONS = "DENY"
 
 SECURE_CSP = {

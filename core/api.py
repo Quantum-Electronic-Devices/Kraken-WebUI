@@ -15,6 +15,7 @@ from typing import Any
 
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.http.response import HttpResponseBase
+from django.views import csrf
 
 
 def error_response(message: str, status: int, details: Any = None) -> JsonResponse:
@@ -23,6 +24,30 @@ def error_response(message: str, status: int, details: Any = None) -> JsonRespon
     if details is not None:
         body["details"] = details
     return JsonResponse(body, status=status)
+
+
+def csrf_failure(request: HttpRequest, reason: str = "") -> HttpResponse:
+    """
+    Report a failed CSRF check. API requests get a JSON error that names the reason, other requests Django's page.
+
+    Parameters
+    ----------
+    request: HttpRequest
+        The rejected request.
+    reason: str, default=""
+        Why Django rejected the request, e.g. "CSRF token from the 'X-Csrftoken' HTTP header incorrect."
+
+    Returns
+    -------
+    HttpResponse
+        A ``403`` response.
+    """
+    if request.path.startswith("/api/"):
+        return error_response(
+            f"The request was rejected by the CSRF protection ({reason}) Reload the page and try again.",
+            status=403,
+        )
+    return csrf.csrf_failure(request, reason)
 
 
 def api_login_required(view: Callable[..., HttpResponse]) -> Callable[..., HttpResponse]:

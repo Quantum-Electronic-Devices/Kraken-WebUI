@@ -25,7 +25,7 @@ function fakeWindow() {
   return { handlers: [], addEventListener(name, fn) { this.handlers.push([name, fn]); } };
 }
 
-const deps = (fetchFn, extra = {}) => ({ fetchFn, location: fakeLocation(), document: { cookie: "csrftoken=t" }, window: fakeWindow(), ...extra });
+const deps = (fetchFn, extra = {}) => ({ fetchFn, location: fakeLocation(), document: { cookie: "kraken_csrftoken=t" }, window: fakeWindow(), ...extra });
 const type = (input, value) => {
   input.value = value;
   input.dispatchEvent(new Event("input", { bubbles: true }));
