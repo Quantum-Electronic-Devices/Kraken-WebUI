@@ -285,24 +285,24 @@ export function panelFields(node, parents) {
       ];
     case "host":
       return [
-        field("Address", data.hostname === null || data.hostname === undefined ? "–" : `${data.hostname}:${data.port}`, { mono: true }),
+        uuid(),
+        enabled,
         field("Driver", text(data.driver), { mono: true }),
+        modified,
+        field("Address", data.hostname === null || data.hostname === undefined ? "–" : `${data.hostname}:${data.port}`, { mono: true }),
         ...(data.pad === null || data.pad === undefined ? [] : [field("PAD / SAD", `${data.pad} / ${text(data.sad)}`, { mono: true })]),
         // The name of the node if it published one, otherwise its id
         knownNode(data.node_id ?? "")?.name ? field("Kraken node", knownNode(data.node_id).name) : field("Kraken node", data.node_id ?? "Any (unassigned)", { mono: true }),
-        enabled,
-        modified,
-        uuid(),
       ];
     case "orphans":
       return [];
     case "sensor":
       return [
-        data.subkind === "generic" ? field("Driver", text(data.driver), { mono: true }) : field("UID", formatUid(data.uid, data.subkind), { mono: true }),
+        uuid(),
         enabled,
         field("Host", parents.length ? parents.map((parent) => parent.label).join(", ") : node.notFound ? "Not found" : "–"),
         modified,
-        uuid(),
+        data.subkind === "generic" ? field("Driver", text(data.driver), { mono: true }) : field("UID", formatUid(data.uid, data.subkind), { mono: true }),
       ];
     default:
       return [

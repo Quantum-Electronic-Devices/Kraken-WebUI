@@ -409,7 +409,12 @@ describe("topology rendering", () => {
     assert.deepEqual(fields("host:h-gpib"), { Address: "192.168.1.40:1234", Driver: "prologix_gpib", "PAD / SAD": "22 / 0", "Kraken node": "a4777632-3de5-4682-a0a7-3f86d879c74d", Enabled: "Yes", Modified: "…", UUID: "h-gpib" });
     assert.deepEqual(fields("host:h-off"), { Address: "10.0.0.5:5025", Driver: "generic_ethernet", "Kraken node": "Any (unassigned)", Enabled: "No", Modified: "…", UUID: "h-off" });
     assert.equal(fields("host:h-null").Address, "–");
-    assert.equal(panelFields({ ...node("host:h-null"), data: { pad: 1 } }, [])[0].textContent, "Address–");
+    assert.equal(panelFields({ ...node("host:h-null"), data: { pad: 1 } }, [])[4].textContent, "Address–");
+    // UUID and Enabled first, then the driver of a host or the host of a sensor and Modified
+    const labels = (id) => panelFields(node(id), []).map((el) => el.querySelector("dt").textContent);
+    assert.deepEqual(labels("host:h-gpib"), ["UUID", "Enabled", "Driver", "Modified", "Address", "PAD / SAD", "Kraken node"]);
+    assert.deepEqual(labels(TF), ["UUID", "Enabled", "Host", "Modified", "UID"]);
+    assert.deepEqual(labels(DMM), ["UUID", "Enabled", "Host", "Modified", "Driver"]);
     assert.equal(fields({ ...node("host:h-gpib") }.id).Driver, "prologix_gpib");
     assert.deepEqual(panelFields(node("orphans"), []), []);
     assert.deepEqual(fields(TF, [node("host:h-tf")]), { UID: "125633 (Dm6)", Enabled: "Yes", Host: "Tinkerforge lab", Modified: "…", UUID: "s-tf" });
