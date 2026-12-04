@@ -3,10 +3,11 @@
 from unittest import mock
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from configdb.repository import DatabaseUnavailable
+from service.tests.helpers import DEFAULT_CONFIG_DATABASE, isolate_settings
 
 HOST_ID = "aaaaaaaa-0000-0000-0000-000000000001"
 SENSOR_ID = "bbbbbbbb-0000-0000-0000-000000000001"
@@ -82,6 +83,15 @@ class GraphViewTests(TestCase):
             response = self.client.get(self.url)
             self.assertEqual(response.status_code, 503)
             self.assertEqual(response.json(), expected)
+
+    @override_settings(KRAKEN_CONFIG_DATABASE=DEFAULT_CONFIG_DATABASE | {"host": "mongodb://u:s%40cret@db"})
+    def test_database_unavailable_hides_password(self):
+        """The password of the configuration database is not returned if pymongo echoes it."""
+        isolate_settings(self)
+        self.client.force_login(self.user)
+        self.get_repository.side_effect = DatabaseUnavailable("mongodb://u:s%40cret@db: s@cret")
+        response = self.client.get(self.url)
+        self.assertEqual(response.json()["details"], "mongodb://u:********@db: ********")
 
     def test_database_unavailable_while_listing(self):
         """An outage during a query is reported as 503 as well."""
