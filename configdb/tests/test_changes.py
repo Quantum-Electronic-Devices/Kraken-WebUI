@@ -1,0 +1,205 @@
+"""Tests of the change hub of the configuration database."""
+
+import asyncio
+import json
+import threading
+from datetime import UTC, datetime, timedelta, timezone
+from unittest import mock
+
+from django.test import SimpleTestCase
+
+from configdb import changes
+from configdb.changes import (
+    ChangeHub,
+    StreamEvent,
+    WriterRegistry,
+    change_event,
+    format_time,
+    get_change_hub,
+    lookup_writer,
+    publish_local_change,
+    remember_writer,
+    reset_change_hub,
+    reset_event,
+    status_event,
+)
+
+
+def make_change(revision="r1"):
+    """A change event of a host."""
+    document = {"id": "a", "label": "Host", "_revision": revision}
+    return change_event("update", "hosts", "a", document, None, time=datetime(2026, 1, 1, tzinfo=UTC))
+
+
+class EventTests(SimpleTestCase):
+    """The events and their format."""
+
+    def test_format(self):
+        """Events are formatted as Server-Sent Events with compact JSON."""
+        self.assertEqual(status_event(True).format(), 'event: status\ndata: {"live":true}\n\n')
+        self.assertEqual(
+            status_event(False, "down").format(), 'event: status\ndata: {"live":false,"reason":"down"}\n\n'
+        )
+        self.assertEqual(status_event(False).data, {"live": False, "reason": ""})
+        self.assertEqual(reset_event().format(), "event: reset\ndata: {}\n\n")
+
+    def test_change_event(self):
+        """Change events carry the document, its revision, the user and the time."""
+        event = make_change()
+        self.assertEqual(event.name, "change")
+        self.assertEqual(
+            json.loads(event.format().split("data: ", 1)[1]),
+            {
+                "op": "update",
+                "slug": "hosts",
+                "id": "a",
+                "document": {"id": "a", "label": "Host", "_revision": "r1"},
+                "revision": "r1",
+                "user": None,
+                "time": "2026-01-01T00:00:00.000Z",
+            },
+        )
+        deleted = change_event("delete", "hosts", "a", None, "alice")
+        self.assertEqual(
+            (deleted.data["document"], deleted.data["revision"], deleted.data["user"]), (None, None, "alice")
+        )
+        self.assertTrue(deleted.data["time"].endswith("Z"))
+
+    def test_format_time(self):
+        """Times are formatted in UTC with milliseconds, naive times are UTC."""
+        self.assertEqual(format_time(datetime(2026, 12, 4, 10, 32, 7, 123456)), "2026-12-04T10:32:07.123Z")
+        berlin = timezone(timedelta(hours=1))
+        self.assertEqual(format_time(datetime(2026, 12, 4, 11, 32, 7, tzinfo=berlin)), "2026-12-04T10:32:07.000Z")
+
+
+class HubTests(SimpleTestCase):
+    """Fan-out to the subscribers."""
+
+    async def test_publish(self):
+        """Events are handed to all subscribers; unchanged status events are not published again."""
+        hub = ChangeHub()
+        with hub.subscribe() as first, hub.subscribe() as second:
+            self.assertEqual(hub.subscriber_count, 2)
+            self.assertIsNone(hub.status)
+            hub.publish(status_event(True))
+            hub.publish(status_event(True))
+            hub.publish(make_change())
+            self.assertEqual(hub.status, status_event(True))
+            for subscription in (first, second):
+                self.assertEqual(len(subscription), 2)
+                self.assertTrue(await subscription.wait(0))
+                self.assertEqual([event.name for event in subscription.drain()], ["status", "change"])
+                self.assertFalse(await subscription.wait(0.001))
+            hub.publish(status_event(False, "down"))
+            self.assertEqual(first.drain(), [status_event(False, "down")])
+        self.assertEqual(hub.subscriber_count, 0)
+        first.close()  # Closing twice is a no-op
+        self.assertTrue(await first.wait())
+        hub.unsubscribe(first)  # Unknown subscribers are ignored
+
+    async def test_wait_is_woken_up(self):
+        """A waiting subscriber is woken up by an event or by closing the hub."""
+        hub = ChangeHub()
+        subscription = hub.subscribe()
+        asyncio.get_running_loop().call_later(0.001, hub.publish, reset_event())
+        self.assertTrue(await subscription.wait(1))
+        self.assertEqual(subscription.drain(), [reset_event()])
+        asyncio.get_running_loop().call_later(0.001, hub.close)
+        self.assertTrue(await subscription.wait(1))
+        self.assertTrue(subscription.closed)
+        self.assertEqual(hub.subscriber_count, 0)
+
+    def test_overflow(self):
+        """A subscriber that cannot keep up gets a reset and the current status instead of the missed events."""
+        hub = ChangeHub(queue_size=2)
+        with hub.subscribe() as subscription, hub.subscribe(maxsize=10) as large:
+            for revision in ("r1", "r2", "r3"):
+                hub.publish(make_change(revision))
+            self.assertEqual(subscription.drain(), [reset_event(), make_change("r3")])
+            self.assertEqual(len(large), 3)
+            hub.publish(status_event(True))
+            for revision in ("r4", "r5"):
+                hub.publish(make_change(revision))
+            self.assertEqual(subscription.drain(), [reset_event(), status_event(True), make_change("r5")])
+        with self.assertRaises(ValueError):
+            ChangeHub(queue_size=0)
+
+    async def test_local_publishing(self):
+        """Writes are only published if enabled, from any thread, on the loop of the hub."""
+        hub = ChangeHub()
+        event = make_change()
+        with hub.subscribe() as subscription:
+            self.assertFalse(hub.publishes_local_changes)
+            self.assertFalse(hub.publish_local(event))
+            hub.set_local_publishing(asyncio.get_running_loop())
+            self.assertTrue(hub.publishes_local_changes)
+            thread = threading.Thread(target=hub.publish_local, args=(event,))
+            thread.start()
+            thread.join()
+            self.assertTrue(await subscription.wait(1))
+            self.assertEqual(subscription.drain(), [event])
+            closed_loop = asyncio.new_event_loop()
+            closed_loop.close()
+            hub.set_local_publishing(closed_loop)
+            self.assertFalse(hub.publish_local(event))
+            hub.set_local_publishing(None)
+            self.assertFalse(hub.publishes_local_changes)
+
+
+class WriterTests(SimpleTestCase):
+    """The users who wrote the revisions."""
+
+    def setUp(self):
+        self.addCleanup(reset_change_hub)
+
+    def test_registry(self):
+        """The registry is bounded, the oldest entries are forgotten first."""
+        registry = WriterRegistry(size=2)
+        registry.remember("hosts", "a", "r1", "alice")
+        registry.remember("hosts", "a", "r2", "bob")
+        registry.remember("hosts", "a", "r1", "alice")  # Refreshed
+        registry.remember("hosts", "a", None, "carol")
+        self.assertEqual(registry.lookup("hosts", "a", "r1"), "alice")
+        self.assertIsNone(registry.lookup("hosts", "a", "r2"))
+        self.assertEqual(registry.lookup("hosts", "a", None), "carol")
+        self.assertIsNone(registry.lookup("generic-sensors", "a", "r1"))
+        registry.clear()
+        self.assertIsNone(registry.lookup("hosts", "a", "r1"))
+
+    def test_module_functions(self):
+        """Writes without a user are not remembered."""
+        remember_writer("hosts", "a", "r1", "alice")
+        remember_writer("hosts", "a", "r2", None)
+        self.assertEqual(lookup_writer("hosts", "a", "r1"), "alice")
+        self.assertIsNone(lookup_writer("hosts", "a", "r2"))
+
+
+class PublishLocalChangeTests(SimpleTestCase):
+    """The writes of this process without change streams."""
+
+    def setUp(self):
+        reset_change_hub()
+        self.addCleanup(reset_change_hub)
+
+    def test_without_hub(self):
+        """Without a hub nobody listens: nothing is created."""
+        self.assertFalse(publish_local_change("delete", "hosts", "a", None))
+        self.assertIsNone(changes._hub)  # pylint: disable=protected-access
+
+    async def test_with_hub(self):
+        """The event names the writer of the revision."""
+        hub = get_change_hub()
+        self.assertIs(get_change_hub(), hub)
+        remember_writer("hosts", "a", "r1", "alice")
+        document = {"id": "a", "_revision": "r1"}
+        self.assertFalse(publish_local_change("update", "hosts", "a", document))  # Not enabled
+        hub.set_local_publishing(asyncio.get_running_loop())
+        with hub.subscribe() as subscription, mock.patch.object(changes, "datetime") as datetime_mock:
+            datetime_mock.now.return_value = datetime(2026, 1, 1, tzinfo=UTC)
+            self.assertTrue(publish_local_change("update", "hosts", "a", document))
+            await subscription.wait(1)
+            (event,) = subscription.drain()
+        self.assertIsInstance(event, StreamEvent)
+        self.assertEqual(event.data["user"], "alice")
+        self.assertEqual(event.data["revision"], "r1")
+        self.assertEqual(event.data["time"], "2026-01-01T00:00:00.000Z")
