@@ -11,5 +11,6 @@ urlpatterns: list[URLPattern] = [
     path("channels/", views.channels, name="channels"),
     path("history/", views.history, name="history"),
     path("devices/", views.devices, name="devices"),
+    path("nodes/<uuid:node_id>/logs/", views.node_logs, name="node_logs"),
     path("status/", views.status, name="status"),
 ]

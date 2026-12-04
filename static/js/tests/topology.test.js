@@ -19,7 +19,9 @@ import {
   channelValueTitle,
   formatAge,
   isLiveEdge,
+  hasNodeLogs,
   kindLabel,
+  LOGS_ID,
   nodeSubtitle,
   nodeTitle,
   nodeWarnings,
@@ -29,6 +31,7 @@ import {
   renderColumnLabels,
   renderEdges,
   renderLegend,
+  renderLogs,
   renderNode,
   renderPanel,
   renderSparkline,
@@ -485,10 +488,86 @@ describe("topology rendering", () => {
     const kraken = h("aside", {}, renderPanel(node(KRAKEN), { parents: [], channels: [], topics: [], editRef: null, live, urls }));
     assert.equal(kraken.querySelector(".topo-panel__description"), null);
   });
+
+  it("offers the logs of Kraken nodes only", () => {
+    const urls = { liveUrl: "/live/", configUrl: "/config/" };
+    const panelOf = (id) => h("aside", {}, renderPanel(node(id), { parents: [], channels: [], topics: [], editRef: null, live: new Map(), urls }));
+    const kraken = panelOf(KRAKEN);
+    const button = kraken.querySelector(".topo-panel__actions [data-logs]");
+    assert.equal(button.textContent, "Show logs");
+    assert.equal(button.className, "button");
+    assert.equal(button.getAttribute("aria-expanded"), "false");
+    assert.equal(button.getAttribute("aria-controls"), LOGS_ID);
+    const section = kraken.querySelector(`#${LOGS_ID}`);
+    assert.equal(section.hidden, true);
+    assert.ok(section.classList.contains("topo-logs"));
+    assert.equal(panelOf("kraken:any").querySelector("[data-logs], .topo-logs"), null);
+    assert.equal(panelOf("host:h-tf").querySelector("[data-logs], .topo-logs"), null);
+    assert.equal(hasNodeLogs(node(KRAKEN)), true);
+    assert.equal(hasNodeLogs(node("kraken:any")), false);
+    assert.equal(hasNodeLogs({ ...node(KRAKEN), data: { node_id: null } }), false);
+    assert.equal(hasNodeLogs(node(TF)), false);
+  });
+
+  it("renders the logs of a node, the newest first", () => {
+    const text = (parts) => h("div", {}, parts.filter(Boolean)).textContent;
+    const none = { errors: null, warnings: null };
+    assert.match(text(renderLogs(none, true)), /has not published any logs\. Older versions/);
+    assert.match(text(renderLogs(none, false)), /No logs received from this node\. It is offline\.$/);
+    assert.match(text(renderLogs(none, null)), /No logs received from this node\.$/);
+    for (const logs of [{ errors: [], warnings: [] }, { errors: null, warnings: [] }]) {
+      const ok = h("div", {}, renderLogs(logs, true));
+      assert.equal(ok.querySelector(".topo-logs__note--ok").textContent, "No errors or warnings");
+      assert.ok(ok.querySelector(".topo-logs__note--ok .icon--check"));
+    }
+    const logs = {
+      errors: [
+        { timestamp: 1700000000, level: "ERROR", logger: "managers", message: "First", exception: "Traceback (most recent call last):\n  boom" },
+        { timestamp: 1700000060, level: "CRITICAL", logger: "kraken", message: "Second", exception: null },
+      ],
+      warnings: null,
+    };
+    const el = h("div", {}, renderLogs(logs, true).filter(Boolean));
+    assert.equal(el.querySelector(".topo-logs__title").textContent, "Last errors and warnings");
+    assert.deepEqual([...el.querySelectorAll(".topo-panel__heading")].map((heading) => heading.textContent), ["Errors · 2", "Warnings · 0"]);
+    const entries = [...el.querySelectorAll(".topo-log--errors")];
+    assert.deepEqual(entries.map((entry) => entry.querySelector(".topo-log__message").textContent), ["Second", "First"]);
+    assert.equal(entries[0].querySelector(".topo-log__level").textContent, "CRITICAL");
+    assert.match(entries[0].querySelector(".topo-log__time").textContent, /^2023-11-1\d \d\d:\d4:20$/);
+    assert.equal(entries[0].querySelector("time").getAttribute("datetime"), "2023-11-14T22:14:20.000Z");
+    assert.equal(entries[0].querySelector("details"), null);
+    const trace = entries[1].querySelector("details.topo-log__trace");
+    assert.equal(trace.open, false);
+    assert.equal(trace.querySelector("summary").textContent, "Traceback");
+    assert.equal(trace.querySelector("pre").textContent, "Traceback (most recent call last):\n  boom");
+    assert.equal(entries[1].querySelector(".topo-log__logger").textContent, "managers");
+    assert.equal(el.querySelector(".topo-logs__group:last-child .topo-logs__note").textContent, "No warnings");
+    assert.equal(el.textContent.includes("offline"), false);
+    // Missing fields of a warning; an offline node
+    const warning = { timestamp: 1700000000, level: "", logger: "", message: "", exception: null };
+    const offline = h("div", {}, renderLogs({ errors: [], warnings: [warning] }, false).filter(Boolean));
+    assert.match(offline.querySelector(".topo-logs__note").textContent, /offline\. These are the last logs/);
+    assert.equal(offline.querySelector(".topo-logs__group .topo-logs__note").textContent, "No errors");
+    const entry = offline.querySelector(".topo-log--warnings");
+    assert.equal(entry.querySelector(".topo-log__level").textContent, "WARNING");
+    assert.equal(entry.querySelector(".topo-log__logger"), null);
+    assert.equal(entry.querySelector(".topo-log__message").textContent, "–");
+    const error = h("div", {}, renderLogs({ errors: [{ ...warning, level: "" }], warnings: [] }, true).filter(Boolean));
+    assert.equal(error.querySelector(".topo-log__level").textContent, "ERROR");
+  });
 });
 
 describe("topology page", () => {
-  const URLS = { graphUrl: "/g", channelsUrl: "/c", historyUrl: "/hist", devicesUrl: "/dev", liveUrl: "/live/", configUrl: "/config/", documentUrl: "/doc/" };
+  const URLS = {
+    graphUrl: "/g",
+    channelsUrl: "/c",
+    historyUrl: "/hist",
+    devicesUrl: "/dev",
+    nodeLogsUrl: "/nodes/00000000-0000-0000-0000-000000000000/logs/",
+    liveUrl: "/live/",
+    configUrl: "/config/",
+    documentUrl: "/doc/",
+  };
   const makeRoot = () => h("div", { id: "topology", dataset: URLS }, h("p", {}, "Loading"));
   const LIVE = [
     { topic: "lab/temp", value: 22.41, unit: "°C" },
@@ -709,6 +788,114 @@ describe("topology page", () => {
     await controller.poll();
     assert.equal(kraken().querySelector(".topo-node__label").textContent, `Kraken ${NODE}`);
     assert.match(panel(), /UUID/);
+    controller.stop();
+  });
+
+  it("shows the logs of a Kraken node and updates them on every poll", async () => {
+    const lab1 = { node_id: NODE, online: true, name: "Lab 1", hostname: "lab1-pi", address: null, version: "5.1.0", started: 1 };
+    let nodes = [lab1];
+    const entry = (message, exception = null) => ({ timestamp: 1700000000, level: "ERROR", logger: "managers", message, exception });
+    let logs = { errors: [entry("Boom", "Traceback ...")], warnings: [] };
+    const LOGS = `/nodes/${NODE}/logs/`;
+    const { root, controller, fetchFn } = await setup({ "/dev": () => jsonResponse({ nodes, devices: DEVICES }), [LOGS]: () => (logs instanceof Error ? jsonResponse({ error: logs.message }, 503) : jsonResponse(logs)) });
+    const panel = root.querySelector(".topo-panel");
+    const button = () => panel.querySelector("[data-logs]");
+    const section = () => panel.querySelector(".topo-logs");
+    const logCalls = () => fetchFn.calls.filter((call) => call.url === LOGS).length;
+    const settle = async () => {
+      for (let i = 0; i < 5; i += 1) {
+        await tick();
+      }
+    };
+    await controller.select(KRAKEN);
+    assert.equal(section().hidden, true);
+    button().click();
+    assert.equal(button().textContent, "Hide logs");
+    assert.equal(button().getAttribute("aria-expanded"), "true");
+    assert.equal(section().textContent, "Loading the logs…");
+    await settle();
+    assert.equal(section().hidden, false);
+    assert.equal(section().querySelector(".topo-log__message").textContent, "Boom");
+    assert.equal(logCalls(), 1);
+    // An unchanged poll keeps the open traceback
+    section().querySelector("details").open = true;
+    const shown = section().querySelector(".topo-log");
+    await controller.poll();
+    assert.equal(logCalls(), 2);
+    assert.equal(section().querySelector(".topo-log"), shown);
+    // A failing poll keeps the logs shown
+    logs = new Error("down");
+    await controller.poll();
+    assert.equal(section().querySelector(".topo-log"), shown);
+    // New errors are shown
+    logs = { errors: [entry("Boom", "Traceback ..."), entry("Again")], warnings: [] };
+    await controller.poll();
+    assert.deepEqual([...section().querySelectorAll(".topo-log__message")].map((el) => el.textContent), ["Again", "Boom"]);
+    // The panel is drawn again, e.g. the node changed its name: the logs shown are kept, nothing is loading
+    const again = section().querySelector(".topo-log");
+    const trace = section().querySelector("details");
+    trace.open = true;
+    nodes = [{ ...lab1, name: "Lab 1a" }];
+    const redrawn = controller.poll();
+    assert.equal(section().querySelector(".topo-log"), again);
+    assert.doesNotMatch(section().textContent, /Loading the logs/);
+    await redrawn;
+    await settle();
+    assert.equal(section().querySelector(".topo-log"), again);
+    assert.equal(section().querySelector("details"), trace);
+    assert.equal(trace.open, true);
+    assert.equal(button().textContent, "Hide logs");
+    assert.equal(button().getAttribute("aria-expanded"), "true");
+    // The node stops: the panel is rendered again with the logs open
+    nodes = [{ ...lab1, online: false }];
+    await controller.poll();
+    assert.equal(button().textContent, "Hide logs");
+    assert.match(section().textContent, /The node is offline/);
+    // Hide the logs
+    button().click();
+    assert.equal(section().hidden, true);
+    assert.equal(section().childElementCount, 0);
+    assert.equal(button().textContent, "Show logs");
+    assert.equal(button().getAttribute("aria-expanded"), "false");
+    assert.equal(controller.state.logs, null);
+    const calls = logCalls();
+    await controller.poll();
+    assert.equal(logCalls(), calls);
+    // The logs are closed when another node is selected
+    button().click();
+    await settle();
+    await controller.select("host:h-tf");
+    await controller.select(KRAKEN);
+    assert.equal(section().hidden, true);
+    // No logs, and the error if they cannot be loaded
+    logs = { errors: null, warnings: null };
+    button().click();
+    await settle();
+    assert.match(section().textContent, /No logs received from this node\. It is offline\./);
+    button().click();
+    logs = new Error("Service unavailable");
+    button().click();
+    await settle();
+    assert.equal(section().querySelector(".alert--error").textContent, "Could not load the logs: Service unavailable");
+    controller.stop();
+  });
+
+  it("ignores logs that arrive after the panel changed", async () => {
+    const pending = [];
+    const LOGS = `/nodes/${NODE}/logs/`;
+    const { root, controller } = await setup({ [LOGS]: () => new Promise((resolve) => pending.push(resolve)) });
+    const panel = root.querySelector(".topo-panel");
+    for (const response of [jsonResponse({ errors: [], warnings: [] }), jsonResponse({ error: "down" }, 503)]) {
+      await controller.select(KRAKEN);
+      panel.querySelector("[data-logs]").click();
+      await tick();
+      const section = panel.querySelector(".topo-logs");
+      panel.querySelector(".topo-panel__close").click();
+      pending.shift()(response);
+      await tick();
+      assert.equal(section.textContent, "Loading the logs…");
+      assert.equal(controller.state.logsKey, null);
+    }
     controller.stop();
   });
 

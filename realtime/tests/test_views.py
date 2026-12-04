@@ -48,8 +48,10 @@ class AuthTests(ViewTestCase):
 
     async def test_anonymous(self):
         """Anonymous users get a 401 JSON error."""
-        for name in ("stream", "channels", "history", "status"):
-            response = await self.async_client.get(reverse(f"realtime:{name}"))
+        urls = [reverse(f"realtime:{name}") for name in ("stream", "channels", "history", "devices", "status")]
+        urls.append(reverse("realtime:node_logs", args=["4a7c2b8e-0000-4000-8000-000000000001"]))
+        for name in urls:
+            response = await self.async_client.get(name)
             self.assertEqual(response.status_code, 401, msg=name)
             self.assertEqual(response.json(), {"error": "Authentication required."})
         self.ensure_listener_started.assert_not_called()
@@ -142,6 +144,24 @@ class JsonViewTests(ViewTestCase):
             },
         )
         self.ensure_listener_started.assert_called()
+
+    async def test_node_logs(self):
+        """The logs of a node, or null lists without a listener or logs."""
+        await self.async_client.aforce_login(self.user)
+        node = "4a7c2b8e-0000-4000-8000-000000000001"
+        url = reverse("realtime:node_logs", args=[node])
+        with mock.patch.object(views, "get_presence", return_value=None):
+            response = await self.async_client.get(url)
+        self.assertEqual(response.json(), {"node_id": node, "errors": None, "warnings": None})
+        registry = PresenceRegistry()
+        entry = {"timestamp": 1.5, "level": "ERROR", "logger": "managers", "message": "Failed", "exception": None}
+        registry.handle(f"nodes/{node}/logs/errors", json.dumps([entry]))
+        with mock.patch.object(views, "get_presence", return_value=registry):
+            response = await self.async_client.get(url)
+        self.assertEqual(response.json(), {"node_id": node, "errors": [entry], "warnings": None})
+        self.ensure_listener_started.assert_called()
+        response = await self.async_client.get("/api/live/nodes/not-a-uuid/logs/")
+        self.assertEqual(response.status_code, 404)
 
     async def test_status(self):
         """The listener state plus the hub statistics."""

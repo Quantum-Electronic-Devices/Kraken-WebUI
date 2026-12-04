@@ -176,6 +176,7 @@ describe("format", () => {
   it("formats dates", () => {
     assert.match(formatDateTime("2026-11-28T14:02:00Z"), /^2026-11-2\d \d\d:02$/);
     assert.match(formatDateTime(0), /^19(70|69)-/);
+    assert.match(formatDateTime(1700000007.9, { seconds: true }), /^2023-11-1\d \d\d:\d3:27$/);
     assert.equal(formatDateTime(null), "–");
     assert.equal(formatDateTime(undefined), "–");
     assert.equal(formatDateTime(""), "–");
