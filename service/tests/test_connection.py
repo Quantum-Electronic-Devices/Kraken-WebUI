@@ -18,7 +18,7 @@ CONFIG_DATABASE = {
 MQTT = {"hosts": "broker1,broker2:1884", "username": "user", "password": "", "topics": ["#"], "history_size": 10}
 
 
-class FakeMongoClient:
+class FakeMongoClient:  # pylint: disable=too-many-instance-attributes
     """A fake MongoClient. ``failing`` creates one whose server cannot be reached."""
 
     instances: list["FakeMongoClient"] = []
@@ -31,6 +31,8 @@ class FakeMongoClient:
         }
     }
     read_error: Exception | None = None
+    # The answer to hello: by default a standalone server
+    hello: dict = {"isWritablePrimary": True}
 
     def __init__(self, host, **options):
         self.host = host
@@ -66,8 +68,15 @@ class FakeMongoClient:
             raise self.read_error
         return []
 
+    @property
+    def admin(self):
+        """The admin database."""
+        return self
+
     def command(self, command):
-        """Answer connectionStatus."""
+        """Answer hello and connectionStatus."""
+        if command == "hello":
+            return self.hello
         assert command == {"connectionStatus": 1, "showPrivileges": True}
         return self.status
 
@@ -157,6 +166,33 @@ class ConfigDatabaseTests(SimpleTestCase):
         self.assertTrue(check_config_database(CONFIG_DATABASE, client({"authInfo": {"authenticatedUsers": []}}))["ok"])
         self.assertEqual(check_config_database(CONFIG_DATABASE, client({}))["ok"], True)
         self.assertEqual(check_config_database(CONFIG_DATABASE, client(privileges({})))["ok"], False)
+
+    def test_secondary(self):
+        """A secondary member of a replica set is reported, with the primary if known; a primary is fine."""
+
+        def client(hello):
+            def factory(host, **options):
+                instance = FakeMongoClient(host, **options)
+                instance.hello = hello
+                return instance
+
+            return factory
+
+        secondary = {"setName": "rs0", "isWritablePrimary": False, "secondary": True, "primary": "db1:27017"}
+        result = check_config_database(CONFIG_DATABASE, client(secondary))
+        self.assertEqual(result["ok"], False)
+        self.assertEqual(
+            result["message"],
+            "Connected to MongoDB 8.0.4, but to a secondary member of the replica set rs0, which cannot save changes. "
+            "Connect to the replica set instead: remove directConnection=true from the host, or list its members with "
+            "?replicaSet=rs0. The primary is db1:27017.",
+        )
+        self.assertGreaterEqual(result["latency_ms"], 0)
+        result = check_config_database(CONFIG_DATABASE, client({"setName": "rs0", "isWritablePrimary": False}))
+        self.assertTrue(result["message"].endswith("?replicaSet=rs0."))
+        self.assertTrue(
+            check_config_database(CONFIG_DATABASE, client({"setName": "rs0", "isWritablePrimary": True}))["ok"]
+        )
 
     def test_refused(self):
         """The server requires a login or the login fails: the reason is reported; the client is closed."""

@@ -285,6 +285,21 @@ class DatabaseErrorTests(SimpleTestCase):
         """Errors without an answer of the server: the database is unavailable."""
         for error in (pymongo.errors.ServerSelectionTimeoutError("No servers"), pymongo.errors.AutoReconnect("reset")):
             self.assertIsInstance(database_error(error, "db"), DatabaseUnavailable)
+        # The answer of the server that pymongo appends is left out
+        error = pymongo.errors.AutoReconnect("connection reset, full error: {'ok': 0.0,\n 'errmsg': 'x'}")
+        self.assertEqual(str(database_error(error, "db")), "connection reset")
+
+    def test_not_primary(self):
+        """A write to a secondary member of a replica set: a message for the administrator, without the raw answer."""
+        details = {"ok": 0.0, "errmsg": "not primary", "code": 10107, "codeName": "NotWritablePrimary"}
+        error = pymongo.errors.NotPrimaryError(f"not primary, full error: {details}", details)
+        refused = database_error(error, "db")
+        self.assertIsInstance(refused, DatabaseRefused)
+        self.assertTrue(
+            str(refused).startswith("The configuration database cannot save changes: the web interface is ")
+        )
+        self.assertIn("remove directConnection=true from the host on the settings page", str(refused))
+        self.assertNotIn("full error", str(refused))
 
     def test_refused(self):
         """Answers with an error: the reason, with hints for privileges and authentication."""

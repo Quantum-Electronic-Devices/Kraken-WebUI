@@ -68,6 +68,17 @@ class DatabaseRefused(RepositoryError):
 # The command that MongoDB echoes in some error messages
 COMMAND_DUMP = re.compile(r"command \{ (\w+): .*\}", re.DOTALL)
 
+# pymongo appends the whole answer of the server to some messages
+FULL_ERROR = re.compile(r", full error: .*$", re.DOTALL)
+
+# Writes to a secondary member of a replica set, e.g. with directConnection=true in the host
+NOT_PRIMARY_MESSAGE = (
+    "The configuration database cannot save changes: the web interface is connected to a secondary member of a "
+    "replica set, which is read-only. Connect to the replica set instead: remove directConnection=true from the host "
+    "on the settings page, or list its members, e.g. mongodb://host1,host2/?replicaSet=rs0. If the replica set is "
+    "electing a new primary, try again in a few seconds."
+)
+
 # MongoDB error codes with a hint for the administrator
 UNAUTHORIZED = 13
 AUTHENTICATION_FAILED = 18
@@ -88,11 +99,14 @@ def database_error(exc: pymongo.errors.PyMongoError, database_name: str) -> Repo
     -------
     RepositoryError
         :class:`DatabaseRefused` if the server answered with an error (:class:`pymongo.errors.OperationFailure`), with
-        the reason of the server and a hint for missing privileges or failed authentication. Otherwise
-        :class:`DatabaseUnavailable`, e.g. if the server cannot be reached.
+        the reason of the server and a hint for missing privileges or failed authentication, or if a write went to a
+        secondary member of a replica set. Otherwise :class:`DatabaseUnavailable`, e.g. if the server cannot be
+        reached; the answer of the server that pymongo appends is left out.
     """
+    if isinstance(exc, pymongo.errors.NotPrimaryError):
+        return DatabaseRefused(NOT_PRIMARY_MESSAGE)
     if not isinstance(exc, pymongo.errors.OperationFailure):
-        return DatabaseUnavailable(str(exc))
+        return DatabaseUnavailable(FULL_ERROR.sub("", str(exc)))
     details = exc.details or {}
     # "... to execute command { insert: "Host", ordered: true, lsid: ... }" -> "... to execute command insert"
     reason = COMMAND_DUMP.sub(r"command \1", details.get("errmsg") or str(exc))

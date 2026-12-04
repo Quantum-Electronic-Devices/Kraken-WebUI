@@ -81,7 +81,6 @@ def check_config_database(config: dict[str, Any], client_factory: Callable[..., 
     dict
         ``ok`` (bool), ``message`` (str) and ``latency_ms`` (float or None if the connection failed).
     """
-    factory = client_factory or pymongo.MongoClient
     timeout_ms = int(min(float(config["timeout"]), MAX_TEST_TIMEOUT) * 1000)
     options: dict[str, Any] = {
         "serverSelectionTimeoutMS": timeout_ms,
@@ -91,15 +90,14 @@ def check_config_database(config: dict[str, Any], client_factory: Callable[..., 
     options.update(config_database_credentials(config))
     start = time.monotonic()
     try:
-        client = factory(config["host"], **options)
+        client = (client_factory or pymongo.MongoClient)(config["host"], **options)
         try:
             info = client.server_info()
+            hello = client.admin.command("hello")
             database = client[config["database"]]
             # Reading fails if the server requires a login; the privileges tell whether the user may write.
             database.list_collection_names()
-            missing = missing_actions(
-                database.command({"connectionStatus": 1, "showPrivileges": True}), config["database"]
-            )
+            status = database.command({"connectionStatus": 1, "showPrivileges": True})
         finally:
             client.close()
     except pymongo.errors.OperationFailure as exc:
@@ -110,15 +108,32 @@ def check_config_database(config: dict[str, Any], client_factory: Callable[..., 
         # pymongo may echo parts of the URI: never return a password to the browser.
         message = f"Cannot connect to the configuration database: {type(exc).__name__}: {exc}"
         return _failure(mongo_uri.redact(message))
-    version = info.get("version", "(unknown version)")
+    problem = _write_problem(hello, status, config["database"])
+    connected = f"Connected to MongoDB {info.get('version', '(unknown version)')}"
+    return {
+        "ok": problem is None,
+        "message": f"{connected}, but {problem}" if problem else f"{connected}.",
+        "latency_ms": _latency_ms(start),
+    }
+
+
+def _write_problem(hello: dict[str, Any], status: dict[str, Any], database: str) -> str | None:
+    """Why the web interface cannot save changes on the connected server, or None if it can."""
+    replica_set = hello.get("setName")
+    if replica_set and not hello.get("isWritablePrimary"):
+        primary = f" The primary is {hello['primary']}." if hello.get("primary") else ""
+        return (
+            f"to a secondary member of the replica set {replica_set}, which cannot save changes. Connect to the "
+            f"replica set instead: remove directConnection=true from the host, or list its members with "
+            f"?replicaSet={replica_set}.{primary}"
+        )
+    missing = missing_actions(status, database)
     if missing:
-        return {
-            "ok": False,
-            "message": f"Connected to MongoDB {version}, but the user may not change the database {config['database']} "
-            f"(missing: {', '.join(missing)}). Grant it the role readWrite on the database.",
-            "latency_ms": _latency_ms(start),
-        }
-    return {"ok": True, "message": f"Connected to MongoDB {version}.", "latency_ms": _latency_ms(start)}
+        return (
+            f"the user may not change the database {database} (missing: {', '.join(missing)}). Grant it the role "
+            "readWrite on the database."
+        )
+    return None
 
 
 async def check_mqtt(
