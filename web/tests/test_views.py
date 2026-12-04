@@ -35,6 +35,21 @@ class PageTests(TestCase):
             self.assertEqual(response.status_code, 302, url)
             self.assertTrue(response["Location"].startswith(reverse("login")), url)
 
+    def test_pages_span_the_whole_screen(self):
+        """The pages of the navigation use the full width of the window."""
+        superuser = get_user_model().objects.create_superuser("root", password="pw-123456!")
+        self.client.force_login(superuser)
+        for url in (
+            reverse("web:topology"),
+            reverse("web:live"),
+            reverse("web:config-list", args=["hosts"]),
+            reverse("web:config-new", args=["hosts"]),
+            reverse("web:config-edit", args=["hosts", uuid4()]),
+            reverse("web:admin-settings"),
+            reverse("web:admin-users"),
+        ):
+            self.assertContains(self.client.get(url), '<main class="page page--wide">', msg_prefix=url)
+
     def test_topology(self):
         """The topology page links the graph API and marks the navigation."""
         self.client.force_login(self.user)
