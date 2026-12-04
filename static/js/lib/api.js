@@ -40,15 +40,18 @@ async function parse(response) {
   return data;
 }
 
-/** GET a JSON document. */
-export async function getJSON(url, { fetchFn = globalThis.fetch } = {}) {
-  const response = await fetchFn(url, { headers: { Accept: "application/json" }, credentials: "same-origin" });
+/** GET a JSON document. `headers` are added to the request. */
+export async function getJSON(url, { fetchFn = globalThis.fetch, headers = {} } = {}) {
+  const response = await fetchFn(url, { headers: { Accept: "application/json", ...headers }, credentials: "same-origin" });
   return parse(response);
 }
 
-/** Send a JSON body with POST, PUT, PATCH or DELETE. The CSRF token is added automatically. */
-export async function sendJSON(url, method, body = undefined, { fetchFn = globalThis.fetch, doc = globalThis.document } = {}) {
-  const headers = { Accept: "application/json", "X-CSRFToken": csrfToken(doc) };
+/**
+ * Send a JSON body with POST, PUT, PATCH or DELETE. The CSRF token is added automatically; `headers` (e.g.
+ * {"If-Match": '"<revision>"'}) are added to the request.
+ */
+export async function sendJSON(url, method, body = undefined, { fetchFn = globalThis.fetch, doc = globalThis.document, headers: extra = {} } = {}) {
+  const headers = { Accept: "application/json", ...extra, "X-CSRFToken": csrfToken(doc) };
   const init = { method, headers, credentials: "same-origin" };
   if (body !== undefined) {
     headers["Content-Type"] = "application/json";
