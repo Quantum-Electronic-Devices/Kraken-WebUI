@@ -43,7 +43,7 @@
 .config-field--checkbox .field__error { display: block; }
 .config-group__body { display: flex; flex-direction: column; gap: 12px; }
 .config-items { display: flex; flex-direction: column; gap: 12px; }
-.config-item { border: 1px solid #2a2a2a; border-radius: 8px; padding: 14px; display: flex; gap: 12px; align-items: flex-start; }
+.config-item { border: 1px solid #2a2a2a; border-radius: 0; padding: 14px; display: flex; gap: 12px; align-items: flex-start; }
 .config-item > .config-item__grid { flex: 1 1 auto; min-width: 0; }
 .config-span-all { grid-column: 1 / -1; }
 .config-item.fieldset--invalid { border-color: var(--danger); }
@@ -73,16 +73,16 @@
 .config-dl { margin: 0; display: flex; flex-direction: column; gap: 8px; font-size: 0.75rem; }
 .config-dl dt { color: var(--muted); }
 .config-dl dd { margin: 2px 0 0; word-break: break-all; }
-.config-summary { background: var(--danger-tint); border: 1px solid var(--danger); border-radius: 10px; padding: 14px 16px; font-size: 0.82rem; color: var(--danger-text); display: flex; flex-direction: column; gap: 6px; }
+.config-summary { background: var(--danger-tint); border: 1px solid var(--danger); border-radius: 0; padding: 14px 16px; font-size: 0.82rem; color: var(--danger-text); display: flex; flex-direction: column; gap: 6px; }
 .config-summary[hidden] { display: none; }
 .config-summary__note { margin: 0; }
 .config-summary__list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
 .config-summary .link-button { color: var(--danger-text); font-size: 0.75rem; }
 .config-summary .mono { font-size: 0.75rem; }
-.config-json { background: var(--surface-sunken); border: 1px solid var(--border); color: var(--text-soft); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.config-json { background: var(--surface-sunken); border: 1px solid var(--border); color: var(--text-soft); border-radius: 0; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
 .config-json__head { display: flex; justify-content: space-between; align-items: center; }
 .config-json__head h2 { color: var(--text); }
-.config-json__toggle { min-height: 0; padding: 4px 8px; font-size: 0.75rem; border-color: var(--border-grey); background: transparent; color: var(--text-soft); border-radius: 0; }
+.config-json__toggle { min-height: 0; padding: 4px 8px; font-size: 0.75rem; }
 .config-json__preview { margin: 0; font-family: var(--mono); font-size: 0.7rem; line-height: 1.5; white-space: pre-wrap; word-break: break-word; color: #d4d4d4; max-height: 60vh; overflow: auto; }
 .config-json__raw { font-size: 0.72rem; line-height: 1.5; min-height: 320px; }
 .config-json [hidden] { display: none; }
