@@ -73,8 +73,10 @@ describe("config editor: loading", () => {
     assert.deepEqual([...root.querySelectorAll(".config-actions .button")].map((node) => node.textContent), ["Delete", "Cancel", "Save"]);
     assert.equal(root.querySelector(".config-cancel").getAttribute("href"), "/config/tinkerforge-sensors/");
     const panel = [...root.querySelectorAll(".config-dl dt, .config-dl dd")].map((node) => node.textContent);
-    assert.equal(panel[0], "id (read-only)");
+    assert.equal(panel[0], "UUID (read-only)");
     assert.equal(panel[1], TF_ID);
+    assert.equal(root.querySelector(".config-dl dt .copy-button").title, "Copy UUID");
+    assert.equal(root.querySelectorAll(".config-dl .copy-button").length, 1);
     assert.equal(panel[2], "Created");
     assert.match(panel[3], /^2026-03-11 \d\d:14$/);
     assert.equal(panel[4], "Modified");
@@ -148,6 +150,8 @@ describe("config editor: loading", () => {
     assert.equal(root.querySelector(".config-delete"), null);
     assert.deepEqual(preview(root), { enabled: true, label: null, description: "", uid: "", config: {}, on_connect: [] });
     assert.equal(root.querySelectorAll(".config-dl dd")[0].textContent, "Set when saved");
+    // Nothing to copy before the document was saved
+    assert.equal(root.querySelector(".config-dl .copy-button"), null);
   });
 
   it("is read-only for non-staff users", async () => {

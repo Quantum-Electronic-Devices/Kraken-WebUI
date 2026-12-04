@@ -13,7 +13,7 @@
  */
 
 import { ApiError, getJSON, loginRedirect, sendJSON } from "../lib/api.js";
-import { copyText } from "../lib/clipboard.js";
+import { copyButton, copyText } from "../lib/clipboard.js";
 import { clear, h, icon } from "../lib/dom.js";
 import { formatDateTime } from "../lib/format.js";
 import { findCollection, hasHint, readOnlyFields, referencedSlugs } from "../config/descriptors.js";
@@ -35,8 +35,12 @@ export function documentPanel(collection, doc) {
   const rows = readOnlyFields(collection.form).map((field) => {
     const value = doc ? doc[field.name] : null;
     const text = field.widget === "datetime" ? formatDateTime(value) : (value ?? "–");
-    const title = field.name === "id" ? "id (read-only)" : fieldTitle(field).replace(/^Date (\w)/, (match, first) => first.toUpperCase());
-    return h("div", {}, h("dt", {}, title), h("dd", { class: field.widget === "uuid" ? "mono" : null }, doc ? String(text) : "Set when saved"));
+    if (field.name === "id") {
+      // The UUID of the document, with a button to copy it once it was saved
+      return h("div", {}, h("dt", {}, "UUID (read-only)", doc ? copyButton(String(text), { label: "Copy UUID" }) : null), h("dd", { class: "mono" }, doc ? String(text) : "Set when saved"));
+    }
+    const title = fieldTitle(field).replace(/^Date (\w)/, (match, first) => first.toUpperCase());
+    return h("div", {}, h("dt", {}, title), h("dd", {}, doc ? String(text) : "Set when saved"));
   });
   rows.push(h("div", {}, h("dt", {}, "Collection"), h("dd", { class: "mono" }, collection.collection)));
   return h("section", { class: "card config-panel", aria: { label: "Document" } }, h("h2", {}, "Document"), h("dl", { class: "config-dl" }, rows));
