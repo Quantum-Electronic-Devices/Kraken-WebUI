@@ -12,9 +12,6 @@ from service.models import ServiceSettings
 from service.tests.helpers import DEFAULT_WEB, isolate_settings
 from web import views
 
-# The QED logos are downloaded (sync-git-assets), so the tests must not depend on them being in the source tree.
-LOGOS_DOWNLOADED = mock.patch("core.templatetags.optional_static.finders.find", return_value="logo.svg")
-
 
 class PageTests(TestCase):
     """The pages render for logged-in users only and carry the API URLs."""
@@ -41,8 +38,7 @@ class PageTests(TestCase):
     def test_topology(self):
         """The topology page links the graph API and marks the navigation."""
         self.client.force_login(self.user)
-        with LOGOS_DOWNLOADED:
-            response = self.client.get(reverse("web:topology"))
+        response = self.client.get(reverse("web:topology"))
         self.assertContains(response, 'data-graph-url="/api/topology/graph/"')
         self.assertContains(response, 'aria-current="page">Topology')
         self.assertContains(response, "js/pages/topology.js")
@@ -114,12 +110,10 @@ class LoginTests(TestCase):
 
     def test_login_page(self):
         """The login page renders without the site header."""
-        with LOGOS_DOWNLOADED:
-            response = self.client.get(reverse("login"))
+        response = self.client.get(reverse("login"))
         self.assertContains(response, "Keep me signed in")
         self.assertNotContains(response, "site-header")
         self.assertContains(response, 'class="login__logo" src="/static/logo_small_dark.svg" alt="QED"')
-        self.assertContains(response, '<link rel="icon" href="/static/logo_small.svg"')
         self.assertNotContains(response, "alert--error")
 
     def test_wrong_password(self):

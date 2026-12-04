@@ -1,12 +1,11 @@
-{% extends "base.html" %}{% load optional_static %}
+{% extends "base.html" %}{% load static %}
 {% block title %}Sign in{% endblock %}
 {% block header %}{% endblock %}
 {% block scripts %}{% endblock %}
 {% block body %}
 <main class="login">
     <div class="login__brand">
-        {% optional_static 'logo_small_dark.svg' as logo %}
-        {% if logo %}<img class="login__logo" src="{{ logo }}" alt="QED" width="191" height="80">{% else %}<span class="login__logo logo-text">QED</span>{% endif %}
+        <img class="login__logo" src="{% static 'logo_small_dark.svg' %}" alt="QED" width="191" height="80">
         <h1 class="login__title">Kraken</h1>
         <div class="laser" aria-hidden="true"></div>
         <p class="muted">Sign in to configure sensors and watch live data.</p>

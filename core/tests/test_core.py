@@ -15,7 +15,6 @@ from django.test import RequestFactory, SimpleTestCase, TestCase
 from django.urls import reverse
 
 from config.env import env, is_set, optional_text, text
-from core import git_assets
 from core.api import (
     admin_required,
     api_login_required,
@@ -41,8 +40,6 @@ class HealthCheckTests(SimpleTestCase):
 SAMPLE_DOTENV = settings.BASE_DIR / ".env.example"
 # Listed in .env.example, but read by uvicorn (in the container environment), not by the settings.
 UVICORN_VARIABLES = ("UVICORN_PORT", "UVICORN_HOST", "FORWARDED_ALLOW_IPS")
-# Read by `manage.py sync_git_assets` (core.git_assets), not by the settings
-GIT_ASSETS_VARIABLES = (git_assets.DEFAULT_GITHUB_TOKEN_ENV,)
 
 
 class EnvTests(SimpleTestCase):
@@ -112,10 +109,8 @@ class EnvTests(SimpleTestCase):
             source = file.read()
         self.assertGreater(len(names), 15)
         for name in names:
-            if name not in UVICORN_VARIABLES + GIT_ASSETS_VARIABLES:
+            if name not in UVICORN_VARIABLES:
                 self.assertIn(f'"{name}"', source, name)
-        for name in GIT_ASSETS_VARIABLES:
-            self.assertIn(name, names)
         with open(settings.BASE_DIR / "Dockerfile", encoding="utf-8") as file:
             dockerfile = file.read()
         for name in UVICORN_VARIABLES:

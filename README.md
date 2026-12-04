@@ -204,6 +204,10 @@ docker compose down -v                      # stop and delete all data (user dat
 The container runs as UID 5556, so the mounted source tree must be readable by all users. Commands that write to the
 source tree (e.g. `makemigrations`) are best run outside the container or with `docker compose exec -u root`.
 
+The mounted source tree replaces the application directory of the image, including the QED logos downloaded by the
+image build. Run `sync-git-assets` on the host once (see [Sync GitHub Assets](#sync-github-assets)), so that the
+logos are part of the source tree.
+
 Run the tests in the development container:
 
 ```bash
@@ -218,18 +222,17 @@ Install the project locally. The `--group` parameter requires [pip >= 25.1](http
 python -m pip install --require-hashes -r requirements.txt
 python -m pip install --group dev -e .
 pre-commit install  # Install pre-commit hooks
-python manage.py sync_git_assets  # Download the QED logos, see below
 ```
 
-`python manage.py sync_git_assets` downloads the QED logos. They are not part of the repository, but release assets of
-the private repository [Quantum-Electronic-Devices/Logos](https://github.com/Quantum-Electronic-Devices/Logos), in the
-version pinned in `.logos_version`. Run it again whenever `.logos_version` changes (the Docker build does this by
-itself). It needs a GitHub token with read access to that repository: either set `GITHUB_TOKEN` (in the environment or
-in `.env`) or log in once with the [GitHub CLI](https://cli.github.com/) (`gh auth login`), whose token is used when
-`GITHUB_TOKEN` is not set.
+Fetch the release assets (the QED logos, see [Sync GitHub Assets](#sync-github-assets)) and
+[collect the static files](https://docs.djangoproject.com/en/6.0/ref/contrib/staticfiles/). Run both commands from
+the project directory. `collectstatic` can be skipped when the env variable `DJANGO_DEBUG=true` is set, because the
+debug mode serves the static files directly from `static/`:
 
-The logos are saved in `static/` (ignored by git). Without them, the pages show the text "QED" instead of the logo and
-`python manage.py check` (also run by `migrate`) warns about the missing files (`core.W001`).
+```bash
+sync-git-assets
+python manage.py collectstatic --noinput  # only required if DJANGO_DEBUG is not set to true
+```
 
 Start MongoDB and Mosquitto, e.g. with `docker compose up mongodb mongo-seed mosquitto`, then run the server with
 `python manage.py serve`, which starts uvicorn (the live data needs ASGI). The variables can be exported or put in a
@@ -254,15 +257,19 @@ it, uvicorn polls every file four times a second, which keeps the CPU busy.
 ### Tests and Linters
 
 100 % test coverage is enforced (`pyproject.toml`). The tests do not need MongoDB or an MQTT broker (MongoDB is
-replaced by `mongomock`):
+replaced by `mongomock`). Run the test suite locally without requiring fetched release assets:
 
 ```bash
-coverage run manage.py test && coverage report
+coverage run manage.py test --exclude-tag build-only && coverage report
 isort --check-only config core configdb topology realtime web service
 black --check config core configdb topology realtime web service
 pylint config core configdb topology realtime web service
 mypy config core configdb topology realtime web service
 ```
+
+The tests tagged `build-only` check that the release assets configured in `pyproject.toml` exist. They run in the
+CI and the Docker build after `sync-git-assets`; locally, run `sync-git-assets` first to include them
+(`coverage run manage.py test`).
 
 The browser JavaScript has its own unit tests, also with 100 % line, branch and function coverage (`package.json`).
 They run with Node 22 and jsdom. Node is only needed for these tests, not for running the web interface:
@@ -271,6 +278,46 @@ They run with Node 22 and jsdom. Node is only needed for these tests, not for ru
 npm ci
 npm test
 ```
+
+## Sync GitHub Assets
+
+The QED logos are not part of the repository, but release assets of the private repository
+[Quantum-Electronic-Devices/Logos](https://github.com/Quantum-Electronic-Devices/Logos), in the version pinned in
+`.logos_version`. `sync-git-assets` (installed with the project) downloads the assets configured in `pyproject.toml`
+into `static/` (ignored by git). Run it from the project directory, and again whenever a version file changes (the
+"Update statics" workflow bumps them). The Docker build runs it by itself.
+
+```bash
+sync-git-assets --list
+sync-git-assets
+```
+
+To add another asset, add a new source under `[tool.git_assets.sources.<name>]` in `pyproject.toml`, create a matching
+version file like `.<name>_version`, then run:
+
+```bash
+sync-git-assets <name>
+```
+
+### Private Repositories
+
+- By default, `sync-git-assets` reads a token from `GITHUB_TOKEN`.
+- If `GITHUB_TOKEN` is unset, it falls back to `gh auth token` when the [GitHub CLI](https://cli.github.com/) is
+  installed and authenticated (`gh auth login`). The fallback can be disabled in `pyproject.toml` with
+  `github_token_use_gh_cli_fallback = false` under `[tool.git_assets]`.
+- The token must have at least read access to the private source repositories (for classic PATs: `repo` scope; for
+  fine-grained PATs: repository `Contents: Read`).
+
+```bash
+gh auth login
+sync-git-assets
+
+# Optional override with an explicit token:
+export GITHUB_TOKEN=<token-with-read-access>
+sync-git-assets
+```
+
+In GitHub Actions, the secret `QED_LOGO_PA` is passed as `GITHUB_TOKEN` to the steps that run `sync-git-assets`.
 
 ## Docker Image
 
