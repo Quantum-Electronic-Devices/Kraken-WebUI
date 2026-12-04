@@ -11,6 +11,9 @@ import { base58 } from "../lib/format.js";
 export const COLUMN_OF_KIND = { kraken: 0, host: 1, orphans: 1, sensor: 2, channel: 3 };
 
 /** Display names of the drivers whose sensors are matched by UID at runtime. */
+/** The virtual root of the hosts without a Kraken node. */
+export const ANY_NODE_ID = "kraken:any";
+
 export const RUNTIME_DRIVERS = { tinkerforge: "Tinkerforge", labnode: "Labnode" };
 
 /**
@@ -75,11 +78,16 @@ export function isEmptyGraph(graph) {
   return graph.stats.hosts === 0 && graph.stats.sensors === 0;
 }
 
-/** Drop the channels and/or disabled nodes, and the edges touching them. */
+/**
+ * Drop the channels and/or disabled nodes, and the edges touching them. "Any node" is dropped as well if it serves
+ * none of the remaining hosts.
+ */
 export function filterGraph({ nodes, edges }, { channels = true, disabled = true } = {}) {
   const visible = nodes.filter((node) => (channels || node.kind !== "channel") && (disabled || node.enabled));
   const ids = new Set(visible.map((node) => node.id));
-  return { nodes: visible, edges: edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target)) };
+  const kept = edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target));
+  const servesHosts = kept.some((edge) => edge.source === ANY_NODE_ID);
+  return { nodes: servesHosts ? visible : visible.filter((node) => node.id !== ANY_NODE_ID), edges: kept };
 }
 
 /**
