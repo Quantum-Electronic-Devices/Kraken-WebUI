@@ -390,3 +390,93 @@ describe("config editor: helpers", () => {
     assert.equal(box.querySelector("li button"), null);
   });
 });
+
+describe("config editor: copy JSON", () => {
+  /** Timers that run when `flush()` is called. */
+  function fakeTimers() {
+    const timers = new Map();
+    let next = 1;
+    return {
+      setTimeoutFn: (fn) => {
+        timers.set(next, fn);
+        return next++;
+      },
+      clearTimeoutFn: (id) => timers.delete(id),
+      flush: () => {
+        for (const [id, fn] of [...timers]) {
+          timers.delete(id);
+          fn();
+        }
+      },
+      timers,
+    };
+  }
+
+  async function editor({ canEdit = "true", clipboard } = {}) {
+    const timers = fakeTimers();
+    const state = await mount(page("hosts", HOST_ID, { canEdit }), { fetchFn: fakeFetch(routes()), location: fakeLocation(), clipboard, ...timers });
+    return { state, timers };
+  }
+
+  it("copies the JSON preview with the Clipboard API and resets the label", async () => {
+    const written = [];
+    const { state, timers } = await editor({ clipboard: { writeText: async (text) => written.push(text) } });
+    assert.equal(state.copyButton.textContent, "Copy");
+    assert.equal(state.copyButton.nextElementSibling, state.rawToggle);
+    assert.equal(await state.copy(), true);
+    assert.deepEqual(written, [state.preview.textContent]);
+    assert.deepEqual(JSON.parse(written[0]).port, documentsOf("hosts").find((doc) => doc.id === HOST_ID).port);
+    assert.equal(state.copyButton.textContent, "Copied");
+    await state.copy(); // A second copy restarts the timer
+    assert.equal(timers.timers.size, 1);
+    timers.flush();
+    assert.equal(state.copyButton.textContent, "Copy");
+  });
+
+  it("copies the raw JSON while it is edited", async () => {
+    const written = [];
+    const { state } = await editor({ clipboard: { writeText: async (text) => written.push(text) } });
+    state.setRaw(true);
+    state.rawInput.value = '{"label": "edited"}';
+    click(state.copyButton);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.deepEqual(written, ['{"label": "edited"}']);
+  });
+
+  it("falls back to execCommand without the Clipboard API, also for read-only users", async () => {
+    const { state } = await editor({ canEdit: "false", clipboard: undefined });
+    assert.equal(document.querySelector(".config-json__toggle"), null); // No "Edit raw", but "Copy"
+    assert.equal(document.querySelector(".config-json__copy"), state.copyButton);
+    const copied = [];
+    document.execCommand = (command) => {
+      const area = document.querySelector("textarea.visually-hidden");
+      copied.push([command, area.value, area.selectionEnd === area.value.length]);
+      return true;
+    };
+    state.copyButton.focus();
+    try {
+      assert.equal(await state.copy(), true);
+    } finally {
+      delete document.execCommand;
+    }
+    assert.deepEqual(copied, [["copy", state.preview.textContent, true]]);
+    assert.equal(document.querySelector("textarea.visually-hidden"), null);
+    assert.equal(document.activeElement, state.copyButton);
+  });
+
+  it("reports when copying failed", async () => {
+    const denied = { writeText: async () => Promise.reject(new Error("denied")) };
+    const { state } = await editor({ clipboard: denied });
+    // jsdom has no execCommand: the fallback fails too
+    assert.equal(await state.copy(), false);
+    assert.equal(state.copyButton.textContent, "Copy failed");
+    document.execCommand = () => {
+      throw new Error("not allowed");
+    };
+    try {
+      assert.equal(await state.copy(), false);
+    } finally {
+      delete document.execCommand;
+    }
+  });
+});
