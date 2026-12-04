@@ -36,7 +36,7 @@ function page({ stream = true } = {}) {
 }
 
 /** Mount the editor of the DMM host. `doc` answers GET of the document, `put` (function) answers PUT and DELETE. */
-async function editor({ doc = () => jsonResponse(host()), put = null, stream = true, newDoc = false, now = () => NOW } = {}) {
+async function editor({ doc = () => jsonResponse(host()), put = null, stream = true, newDoc = false, now = () => NOW, window = undefined } = {}) {
   const fixture = data();
   const root = page({ stream });
   if (newDoc) {
@@ -49,7 +49,7 @@ async function editor({ doc = () => jsonResponse(host()), put = null, stream = t
     "/api/config/hosts/": fixture.documents.hosts,
   });
   const location = { pathname: "/", search: "", assigned: [], assign: (url) => location.assigned.push(url) };
-  const state = await mount(root, { fetchFn, document, EventSourceClass: FakeEventSource, ...(now ? { now } : {}), location, confirm: () => true });
+  const state = await mount(root, { fetchFn, document, EventSourceClass: FakeEventSource, ...(now ? { now } : {}), location, confirm: () => true, window });
   return { root, state, fetchFn, source: FakeEventSource.instances.at(-1), location };
 }
 
@@ -429,6 +429,20 @@ describe("config editor: conditional writes", () => {
     await saving;
     assert.equal(input(root, "port").value, "6");
     assert.equal(state.alert.textContent, "Down");
+  });
+});
+
+describe("config editor: back button", () => {
+  it("loads the document again when the browser restores the page", async () => {
+    let current = host();
+    const win = new globalThis.window.EventTarget();
+    const { root, state } = await editor({ doc: () => jsonResponse(current), window: win });
+    current = host({ _revision: "r2", label: "Saved label" });
+    win.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    await tick();
+    await tick();
+    assert.equal(input(root, "label").value, "Saved label");
+    assert.equal(state.doc._revision, "r2");
   });
 });
 

@@ -16,6 +16,7 @@ import { ApiError, getJSON, loginRedirect, sendJSON } from "../lib/api.js";
 import { copyButton, copyText } from "../lib/clipboard.js";
 import { clear, h, icon } from "../lib/dom.js";
 import { formatDateTime } from "../lib/format.js";
+import { onPageRestore } from "../lib/page.js";
 import { findCollection, hasHint, readOnlyFields, referencedSlugs } from "../config/descriptors.js";
 import { applyClientErrors, applyErrors } from "../config/errors.js";
 import { buildForm, clearMarks, markControl } from "../config/form.js";
@@ -157,6 +158,7 @@ export async function mount(
     clipboard = globalThis.navigator?.clipboard,
     setTimeoutFn = globalThis.setTimeout,
     clearTimeoutFn = globalThis.clearTimeout,
+    window: win = globalThis.window,
   } = {},
 ) {
   const { slug, docId, listUrl } = root.dataset;
@@ -637,6 +639,8 @@ export async function mount(
   }
   if (state.doc) {
     live.stream = openConfigStream(root.dataset.streamUrl, { EventSourceClass, onStatus, onChange, onReset: reload });
+    // After the back button the browser may show the document as it was left: load it again and merge the changes
+    onPageRestore(reload, win);
   }
   Object.assign(state, { save, remove, setRaw, copy, summary, alert, preview, rawInput, rawError, rawToggle, copyButton, heading, status, saveButton, live, banner, deletedAlert, liveNote, discard, reload, onChange });
   return state;
