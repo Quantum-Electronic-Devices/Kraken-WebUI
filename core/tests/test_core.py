@@ -213,7 +213,10 @@ class ApiHelperTests(TestCase):
         self.assertEqual(
             json.loads(response.content),
             {
-                "error": "The request was rejected by the CSRF protection (CSRF token incorrect.) Reload the page and try again."
+                "error": (
+                    "The request was rejected by the CSRF protection (CSRF token incorrect.) "
+                    "Reload the page and try again."
+                )
             },
         )
         response = csrf_failure(self.factory.post("/accounts/logout/"), "CSRF token incorrect.")
