@@ -31,7 +31,14 @@ from service.apply import apply_settings
 from service.connection import check_config_database, check_mqtt
 from service.models import ServiceSettings
 from service.roles import set_role
-from service.users import CREATE_FIELDS, UPDATE_FIELDS, clean_user_data, guard_admin_change, user_dict
+from service.users import (
+    CREATE_FIELDS,
+    UPDATE_FIELDS,
+    clean_user_data,
+    email_in_use,
+    guard_admin_change,
+    user_dict,
+)
 from service.validation import InvalidValuesError, LockedFieldsError, clean_values
 from web.views import app_version
 
@@ -200,6 +207,8 @@ def _create_user(request: HttpRequest) -> HttpResponse:
     for name in ("username", "password"):
         if name not in data:
             errors[name] = ["This field is required."]
+    if "email" in cleaned and (message := email_in_use(cleaned["email"])) is not None:
+        errors["email"] = [message]
     if errors:
         return error_response("The user is invalid.", status=422, details=errors)
     if User.objects.filter(username=cleaned["username"]).exists():
@@ -229,7 +238,7 @@ def users(request: HttpRequest) -> HttpResponse:
     ``GET`` returns a list of users, see :func:`service.users.user_dict`. ``POST`` with ``{"username": ...,
     "password": ..., "role": "viewer" | "editor" | "admin", "first_name": ..., "last_name": ..., "email": ...,
     "is_active": ...}`` creates a user (201). The password must pass the password validators (422). A duplicate
-    username is rejected with 409.
+    username is rejected with 409, an email address of another user (ignoring the case) with 422.
     """
     if request.method == "POST":
         return _create_user(request)
@@ -242,6 +251,8 @@ def _update_user(request: HttpRequest, user: Any) -> HttpResponse:
     except ValueError as exc:
         return error_response(str(exc), status=400)
     cleaned, errors = clean_user_data(data, UPDATE_FIELDS)
+    if "email" in cleaned and (message := email_in_use(cleaned["email"], exclude=user)) is not None:
+        errors["email"] = [message]
     if errors:
         return error_response("The user is invalid.", status=422, details=errors)
     reason = guard_admin_change(request.user, user, role=cleaned.get("role"), is_active=cleaned.get("is_active"))
@@ -271,7 +282,8 @@ def user_detail(request: HttpRequest, user_id: int) -> HttpResponse:
     Change or delete a user account.
 
     ``PATCH`` with any of ``role``, ``is_active``, ``first_name``, ``last_name``, ``email`` and ``password`` returns
-    the changed user. ``DELETE`` returns 204. An admin cannot demote, deactivate or delete their own account, and the
+    the changed user; an email address of another user (ignoring the case) is rejected with 422. ``DELETE`` returns
+    204. An admin cannot demote, deactivate or delete their own account, and the
     last active admin can never be demoted, deactivated or deleted (409).
     """
     user = User.objects.filter(pk=user_id).first()
