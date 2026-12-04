@@ -18,16 +18,27 @@ CONFIG_DATABASE = {
 MQTT = {"hosts": "broker1,broker2:1884", "username": "user", "password": "", "topics": ["#"], "history_size": 10}
 
 
-class FakeMongoClient:
+class FakeMongoClient:  # pylint: disable=too-many-instance-attributes
     """A fake MongoClient. ``failing`` creates one whose server cannot be reached."""
 
     instances: list["FakeMongoClient"] = []
     error: Exception | None = None
+    # The result of connectionStatus: by default the user may do everything
+    status: dict = {
+        "authInfo": {
+            "authenticatedUsers": [{"user": "kraken", "db": "admin"}],
+            "authenticatedUserPrivileges": [{"resource": {"anyResource": True}, "actions": ["anyAction"]}],
+        }
+    }
+    read_error: Exception | None = None
+    # The answer to hello: by default a standalone server
+    hello: dict = {"isWritablePrimary": True}
 
     def __init__(self, host, **options):
         self.host = host
         self.options = options
         self.closed = False
+        self.database_name = None
         FakeMongoClient.instances.append(self)
 
     @classmethod
@@ -46,6 +57,28 @@ class FakeMongoClient:
     def close(self):
         """Record the close."""
         self.closed = True
+
+    def __getitem__(self, name):
+        self.database_name = name
+        return self
+
+    def list_collection_names(self):
+        """Read the collections or raise the read error."""
+        if self.read_error is not None:
+            raise self.read_error
+        return []
+
+    @property
+    def admin(self):
+        """The admin database."""
+        return self
+
+    def command(self, command):
+        """Answer hello and connectionStatus."""
+        if command == "hello":
+            return self.hello
+        assert command == {"connectionStatus": 1, "showPrivileges": True}
+        return self.status
 
 
 class FakeMqttClient:
@@ -95,6 +128,101 @@ class ConfigDatabaseTests(SimpleTestCase):
             },
         )
         self.assertTrue(client.closed)
+
+    def test_privileges(self):
+        """A user who may not write is reported, with the missing actions; without a login the server is not asked."""
+
+        def client(status):
+            def factory(host, **options):
+                instance = FakeMongoClient(host, **options)
+                instance.status = status
+                return instance
+
+            return factory
+
+        def privileges(*items):
+            users = [{"user": "kraken", "db": "sensor_config"}]
+            return {"authInfo": {"authenticatedUsers": users, "authenticatedUserPrivileges": list(items)}}
+
+        read_only = privileges(
+            {"resource": {"db": "sensor_config", "collection": ""}, "actions": ["find", "listCollections"]},
+            {"resource": {"db": "sensor_config", "collection": "system.js"}, "actions": ["insert", "update", "remove"]},
+            {"resource": {"db": "other", "collection": ""}, "actions": ["insert", "update", "remove"]},
+            {"resource": {"cluster": True}, "actions": ["insert"]},
+        )
+        result = check_config_database(CONFIG_DATABASE, client(read_only))
+        self.assertEqual(result["ok"], False)
+        self.assertEqual(
+            result["message"],
+            "Connected to MongoDB 8.0.4, but the user may not change the database sensor_config (missing: insert, "
+            "update, remove). Grant it the role readWrite on the database.",
+        )
+        self.assertGreaterEqual(result["latency_ms"], 0)
+        self.assertEqual(FakeMongoClient.instances[-1].database_name, "sensor_config")
+        read_write = privileges(
+            {"resource": {"db": "", "collection": ""}, "actions": ["find", "insert", "update", "remove"]}
+        )
+        self.assertTrue(check_config_database(CONFIG_DATABASE, client(read_write))["ok"])
+        self.assertTrue(check_config_database(CONFIG_DATABASE, client({"authInfo": {"authenticatedUsers": []}}))["ok"])
+        self.assertEqual(check_config_database(CONFIG_DATABASE, client({}))["ok"], True)
+        self.assertEqual(check_config_database(CONFIG_DATABASE, client(privileges({})))["ok"], False)
+
+    def test_secondary(self):
+        """A secondary member of a replica set is reported, with the primary if known; a primary is fine."""
+
+        def client(hello):
+            def factory(host, **options):
+                instance = FakeMongoClient(host, **options)
+                instance.hello = hello
+                return instance
+
+            return factory
+
+        secondary = {"setName": "rs0", "isWritablePrimary": False, "secondary": True, "primary": "db1:27017"}
+        result = check_config_database(CONFIG_DATABASE, client(secondary))
+        self.assertEqual(result["ok"], False)
+        self.assertEqual(
+            result["message"],
+            "Connected to MongoDB 8.0.4, but to a secondary member of the replica set rs0, which cannot save changes. "
+            "Connect to the replica set instead: remove directConnection=true from the host, or list its members with "
+            "?replicaSet=rs0. The primary is db1:27017.",
+        )
+        self.assertGreaterEqual(result["latency_ms"], 0)
+        result = check_config_database(CONFIG_DATABASE, client({"setName": "rs0", "isWritablePrimary": False}))
+        self.assertTrue(result["message"].endswith("?replicaSet=rs0."))
+        self.assertTrue(
+            check_config_database(CONFIG_DATABASE, client({"setName": "rs0", "isWritablePrimary": True}))["ok"]
+        )
+
+    def test_refused(self):
+        """The server requires a login or the login fails: the reason is reported; the client is closed."""
+
+        def factory(error):
+            def create(host, **options):
+                instance = FakeMongoClient(host, **options)
+                instance.read_error = error
+                return instance
+
+            return create
+
+        error = pymongo.errors.OperationFailure("x", 13, {"errmsg": "Command listCollections requires authentication"})
+        result = check_config_database(CONFIG_DATABASE, factory(error))
+        self.assertEqual(
+            result,
+            {
+                "ok": False,
+                "message": "Connected, but the configuration database refused the request: Command listCollections "
+                "requires authentication",
+                "latency_ms": None,
+            },
+        )
+        self.assertTrue(FakeMongoClient.instances[-1].closed)
+        result = check_config_database(
+            CONFIG_DATABASE, factory(pymongo.errors.OperationFailure("Authentication failed.", 18))
+        )
+        self.assertEqual(
+            result["message"], "Connected, but the configuration database refused the request: Authentication failed."
+        )
 
     def test_timeout_is_capped(self):
         """Long timeouts are capped and credentials are only passed if set."""

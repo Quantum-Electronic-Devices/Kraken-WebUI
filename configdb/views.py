@@ -24,10 +24,12 @@ are atomic. Without the header the response is ``428``. If the document was chan
 
 Errors: ``404`` unknown collection or document, ``422`` validation failed (``details`` holds the pydantic errors),
 ``409`` duplicate unique key, ``428`` missing ``If-Match``, ``412`` revision mismatch, ``503`` database unavailable,
+``502`` database refused the request (e.g. the user may not write; the message says why),
 ``405`` method not allowed.
 """
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator, Callable
 from typing import Any
 from uuid import UUID
@@ -48,6 +50,7 @@ from service import mongo_uri
 
 from .changes import STATUS, StreamEvent, get_change_hub, status_event
 from .repository import (
+    DatabaseRefused,
     DatabaseUnavailable,
     DuplicateKey,
     RepositoryError,
@@ -70,6 +73,9 @@ CONNECTING_REASON = "Connecting to the configuration database."
 PRECONDITION_REQUIRED_MESSAGE = "If-Match header with the document revision is required."
 
 
+logger = logging.getLogger(__name__)
+
+
 def _method_not_allowed(allowed: tuple[str, ...]) -> JsonResponse:
     response = error_response("Method not allowed.", status=405)
     response["Allow"] = ", ".join(allowed)
@@ -84,9 +90,14 @@ def _repository_error_response(exc: RepositoryError) -> JsonResponse:
         return error_response(str(exc), status=409, details={"fields": list(exc.fields)})
     if isinstance(exc, RevisionMismatch):
         return error_response(str(exc), status=412, details={"document": exc.document, "changed_by": exc.changed_by})
+    if isinstance(exc, DatabaseRefused):
+        message = mongo_uri.redact(str(exc))
+        logger.warning("%s", message)
+        return error_response(message, status=502)
     if isinstance(exc, DatabaseUnavailable):
         # pymongo may echo parts of the URI: never return a password to the browser.
         details = mongo_uri.redact(str(exc))
+        logger.warning("The configuration database is unavailable: %s", details)
         return error_response("The configuration database is unavailable.", status=503, details=details)
     # UnknownCollection and DocumentNotFound
     return error_response(str(exc), status=404)

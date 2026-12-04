@@ -17,6 +17,7 @@ converted explicitly, so that the repository works independent of the UUID repre
 
 import hashlib
 import json
+import re
 import threading
 from collections.abc import Mapping
 from datetime import UTC, datetime
@@ -54,7 +55,68 @@ class DocumentNotFound(RepositoryError):
 
 
 class DatabaseUnavailable(RepositoryError):
-    """The database cannot be reached or returned an error."""
+    """The database cannot be reached."""
+
+
+class DatabaseRefused(RepositoryError):
+    """
+    The database was reached but refused the request, e.g. the user may not write or the authentication failed. The
+    message says why, see :func:`database_error`.
+    """
+
+
+# The command that MongoDB echoes in some error messages
+COMMAND_DUMP = re.compile(r"command \{ (\w+): .*\}", re.DOTALL)
+
+# pymongo appends the whole answer of the server to some messages
+FULL_ERROR = re.compile(r", full error: .*$", re.DOTALL)
+
+# Writes to a secondary member of a replica set, e.g. with directConnection=true in the host
+NOT_PRIMARY_MESSAGE = (
+    "The configuration database cannot save changes: the web interface is connected to a secondary member of a "
+    "replica set, which is read-only. Connect to the replica set instead: remove directConnection=true from the host "
+    "on the settings page, or list its members, e.g. mongodb://host1,host2/?replicaSet=rs0. If the replica set is "
+    "electing a new primary, try again in a few seconds."
+)
+
+# MongoDB error codes with a hint for the administrator
+UNAUTHORIZED = 13
+AUTHENTICATION_FAILED = 18
+
+
+def database_error(exc: pymongo.errors.PyMongoError, database_name: str) -> RepositoryError:
+    """
+    Classify an error of pymongo.
+
+    Parameters
+    ----------
+    exc: pymongo.errors.PyMongoError
+        The error.
+    database_name: str
+        The name of the configuration database, for the hints.
+
+    Returns
+    -------
+    RepositoryError
+        :class:`DatabaseRefused` if the server answered with an error (:class:`pymongo.errors.OperationFailure`), with
+        the reason of the server and a hint for missing privileges or failed authentication, or if a write went to a
+        secondary member of a replica set. Otherwise :class:`DatabaseUnavailable`, e.g. if the server cannot be
+        reached; the answer of the server that pymongo appends is left out.
+    """
+    if isinstance(exc, pymongo.errors.NotPrimaryError):
+        return DatabaseRefused(NOT_PRIMARY_MESSAGE)
+    if not isinstance(exc, pymongo.errors.OperationFailure):
+        return DatabaseUnavailable(FULL_ERROR.sub("", str(exc)))
+    details = exc.details or {}
+    # "... to execute command { insert: "Host", ordered: true, lsid: ... }" -> "... to execute command insert"
+    reason = COMMAND_DUMP.sub(r"command \1", details.get("errmsg") or str(exc))
+    name = details.get("codeName") or f"error {exc.code}"
+    message = f"The configuration database refused the request ({name}): {reason.rstrip('.')}."
+    if exc.code == UNAUTHORIZED:
+        message += f" The database user needs the role readWrite on the database {database_name}."
+    elif exc.code == AUTHENTICATION_FAILED:
+        message += " Check the username and password of the configuration database on the settings page."
+    return DatabaseRefused(message)
 
 
 class DuplicateKey(RepositoryError):
@@ -250,6 +312,7 @@ class ConfigRepository:
 
     def __init__(self, client: Any, database_name: str) -> None:
         self.client = client
+        self.database_name = database_name
         self.database = client[database_name]
 
     @staticmethod
@@ -381,7 +444,7 @@ class ConfigRepository:
         except pymongo.errors.DuplicateKeyError:
             raise DuplicateKey(spec.unique_fields) from None
         except pymongo.errors.PyMongoError as exc:
-            raise DatabaseUnavailable(str(exc)) from exc
+            raise database_error(exc, self.database_name) from exc
         publish_local_change("insert" if replace_filter is None else "update", spec.slug, result["id"], result)
         return result
 
@@ -389,7 +452,7 @@ class ConfigRepository:
         try:
             raw = self._collection(spec).find_one({"_id": Binary.from_uuid(doc_id)})
         except pymongo.errors.PyMongoError as exc:
-            raise DatabaseUnavailable(str(exc)) from exc
+            raise database_error(exc, self.database_name) from exc
         if raw is None:
             raise DocumentNotFound(f"No document with id {doc_id}.")
         return raw
@@ -412,12 +475,13 @@ class ConfigRepository:
         ------
         UnknownCollection
         DatabaseUnavailable
+        DatabaseRefused
         """
         spec = self.spec(slug)
         try:
             documents = list(self._collection(spec).find())
         except pymongo.errors.PyMongoError as exc:
-            raise DatabaseUnavailable(str(exc)) from exc
+            raise database_error(exc, self.database_name) from exc
         return [self._read(spec, document) for document in documents]
 
     def get(self, slug: str, doc_id: UUID | str) -> dict[str, Any]:
@@ -429,6 +493,7 @@ class ConfigRepository:
         UnknownCollection
         DocumentNotFound
         DatabaseUnavailable
+        DatabaseRefused
         """
         spec = self.spec(slug)
         return self._read(spec, self._find_raw(spec, _parse_uuid(doc_id)))
@@ -457,6 +522,7 @@ class ConfigRepository:
         ValidationFailed
         DuplicateKey
         DatabaseUnavailable
+        DatabaseRefused
         """
         spec = self.spec(slug)
         data = {key: value for key, value in data.items() if key not in SERVER_FIELDS}
@@ -508,6 +574,7 @@ class ConfigRepository:
         ValidationFailed
         DuplicateKey
         DatabaseUnavailable
+        DatabaseRefused
         """
         spec = self.spec(slug)
         uuid = _parse_uuid(doc_id)
@@ -550,6 +617,7 @@ class ConfigRepository:
         RevisionMismatch
             If a revision was given and the document has another one.
         DatabaseUnavailable
+        DatabaseRefused
         """
         spec = self.spec(slug)
         uuid = _parse_uuid(doc_id)
@@ -562,7 +630,7 @@ class ConfigRepository:
         try:
             result = self._collection(spec).delete_one(query)
         except pymongo.errors.PyMongoError as exc:
-            raise DatabaseUnavailable(str(exc)) from exc
+            raise database_error(exc, self.database_name) from exc
         if result.deleted_count == 0:
             raise self._conflict(spec, uuid)
         publish_local_change("delete", slug, str(uuid), None)
