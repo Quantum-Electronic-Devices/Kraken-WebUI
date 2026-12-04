@@ -2,8 +2,8 @@
 Track which Kraken nodes are online and which host of a node discovered which device, as published by the daemon.
 
 Tinkerforge bricklets and APQ LabNodes are not linked to a host in the configuration database: the daemon finds them on
-every host of their driver. Each node therefore publishes retained MQTT messages (``node_id`` is the UUID of the node or
-``00000000-0000-0000-0000-000000000000`` if it runs without one):
+every host of their driver. Each node with a node id therefore publishes retained MQTT messages (``node_id`` is the UUID
+of the node). Generic sensors are published as well, while their host is connected; they have no uid:
 
 ``nodes/<node_id>/online``
     ``true`` while the node is connected, ``false`` after it stopped (also its last will).
