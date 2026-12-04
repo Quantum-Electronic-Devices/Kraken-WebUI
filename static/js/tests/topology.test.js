@@ -410,6 +410,12 @@ describe("topology rendering", () => {
     assert.deepEqual(fields("host:h-off"), { Address: "10.0.0.5:5025", Driver: "generic_ethernet", "Kraken node": "Any (unassigned)", Enabled: "No", Modified: "…", UUID: "h-off" });
     assert.equal(fields("host:h-null").Address, "–");
     assert.equal(panelFields({ ...node("host:h-null"), data: { pad: 1 } }, [])[4].textContent, "Address–");
+    // UUIDs have a copy button, "Any (unassigned)" has none
+    const copyLabel = (id) => panelFields(node(id), [])[0].querySelector("dt .copy-button")?.title ?? null;
+    assert.equal(copyLabel("host:h-gpib"), "Copy UUID");
+    assert.equal(copyLabel(TF), "Copy UUID");
+    assert.equal(copyLabel(KRAKEN), "Copy UUID");
+    assert.equal(copyLabel("kraken:any"), null);
     // UUID and Enabled first, then the driver of a host or the host of a sensor and Modified
     const labels = (id) => panelFields(node(id), []).map((el) => el.querySelector("dt").textContent);
     assert.deepEqual(labels("host:h-gpib"), ["UUID", "Enabled", "Driver", "Modified", "Address", "PAD / SAD", "Kraken node"]);

@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 
 import { ApiError, csrfToken, getJSON, loginRedirect, loginUrl, sendJSON } from "../lib/api.js";
 import { CONNECTION_EVENT, connectionState, reportConnection } from "../lib/connection.js";
+import { COPY_FEEDBACK_MS, copyButton } from "../lib/clipboard.js";
 import { clear, h, icon, s, stateBadge, warningIcon } from "../lib/dom.js";
 import { base58, formatDateTime, formatRate, formatValue } from "../lib/format.js";
 import { EXPIRED_TEXT, LOST_TEXT, POLL_INTERVAL, RETRY_INTERVAL, autoMount, mount, renderNotice, updateStatus } from "../pages/header.js";
@@ -142,6 +143,7 @@ describe("dom", () => {
     assert.equal(icon("warning", { label: "W" }).getAttribute("aria-label"), "W");
     assert.equal(icon("warning").querySelectorAll("path").length, 2);
     assert.equal(icon("runtime").querySelectorAll("path").length, 2);
+    assert.equal(icon("copy").querySelectorAll("path").length, 2);
     assert.throws(() => icon("nope"), /Unknown icon/);
   });
 
@@ -368,5 +370,74 @@ describe("header status", () => {
       globalThis.fetch = originalFetch;
       globalThis.setTimeout = originalTimeout;
     }
+  });
+});
+
+describe("copy button", () => {
+  function timers() {
+    const pending = new Map();
+    let next = 0;
+    return {
+      pending,
+      setTimeoutFn: (fn, ms) => {
+        pending.set(++next, { fn, ms });
+        return next;
+      },
+      clearTimeoutFn: (id) => pending.delete(id),
+    };
+  }
+
+  it("copies the text and shows a check mark for a moment", async () => {
+    const written = [];
+    const t = timers();
+    const button = copyButton("abc", { label: "Copy UUID", clipboard: { writeText: async (text) => written.push(text) }, ...t });
+    assert.equal(button.type, "button");
+    assert.equal(button.title, "Copy UUID");
+    assert.equal(button.getAttribute("aria-label"), "Copy UUID");
+    assert.ok(button.querySelector(".icon--copy"));
+
+    button.click();
+    await tick();
+    assert.deepEqual(written, ["abc"]);
+    assert.equal(button.title, "Copied");
+    assert.equal(button.getAttribute("aria-label"), "Copied");
+    assert.ok(button.querySelector(".icon--check"));
+    assert.equal(button.classList.contains("copy-button--failed"), false);
+
+    // A second click restarts the timer
+    button.click();
+    await tick();
+    assert.equal(t.pending.size, 1);
+    const [{ fn, ms }] = t.pending.values();
+    assert.equal(ms, COPY_FEEDBACK_MS);
+    fn();
+    assert.equal(button.title, "Copy UUID");
+    assert.ok(button.querySelector(".icon--copy"));
+  });
+
+  it("shows a cross if the browser refused", async () => {
+    const doc = globalThis.document;
+    const execCommand = doc.execCommand;
+    doc.execCommand = () => false;
+    try {
+      const button = copyButton("abc", { clipboard: undefined, ...timers() });
+      assert.equal(button.title, "Copy");
+      button.click();
+      await tick();
+      assert.equal(button.title, "Copy failed");
+      assert.ok(button.querySelector(".icon--cross"));
+      assert.ok(button.classList.contains("copy-button--failed"));
+    } finally {
+      doc.execCommand = execCommand;
+    }
+  });
+
+  it("uses the global timers by default", async () => {
+    const button = copyButton("abc", { clipboard: { writeText: async () => {} } });
+    button.click();
+    await tick();
+    assert.equal(button.title, "Copied");
+    await new Promise((resolve) => setTimeout(resolve, COPY_FEEDBACK_MS + 50));
+    assert.equal(button.title, "Copy");
   });
 });

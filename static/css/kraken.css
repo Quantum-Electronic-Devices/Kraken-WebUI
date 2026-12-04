@@ -162,6 +162,16 @@ h2 { margin: 0; font-size: 1rem; }
     box-shadow: 0 0 0 1px rgba(255, 45, 33, 0.22);
 }
 .button:disabled, .button:disabled:hover, .button[aria-disabled="true"], .button[aria-disabled="true"]:hover, .button[aria-disabled="true"]:focus-visible { background: #141414; border-color: var(--border); color: var(--faint); cursor: default; }
+/* A small icon button next to a value, e.g. a UUID, that copies it */
+.copy-button {
+    display: inline-flex; vertical-align: -2px; margin-left: 6px; padding: 1px; border: 0; background: none;
+    color: var(--muted); cursor: pointer;
+}
+.copy-button:hover, .copy-button:focus-visible { color: var(--text); outline: none; }
+.copy-button:focus-visible { box-shadow: 0 0 0 2px var(--accent-soft); }
+.copy-button .icon { width: 14px; height: 14px; }
+.copy-button .icon--check { color: var(--ok); }
+.copy-button--failed { color: var(--danger); }
 .button[aria-pressed="true"], .button[aria-pressed="true"]:hover { background: rgba(255, 45, 33, 0.32); border-color: var(--accent); color: #ffffff; font-weight: 700; }
 .button-group { display: inline-flex; flex-wrap: wrap; gap: 0; }
 .button-group > .button + .button { margin-left: -1px; }
