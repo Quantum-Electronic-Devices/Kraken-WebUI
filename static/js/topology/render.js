@@ -1,5 +1,6 @@
 /** DOM builders of the topology page: graph nodes, edges, toolbar parts and the detail panel. Safe DOM only. */
 
+import { copyButton } from "../lib/clipboard.js";
 import { h, icon, s, stateBadge, warningIcon } from "../lib/dom.js";
 import { formatValue } from "../lib/format.js";
 import { MAX_PLOTTED } from "../live/channels.js";
@@ -269,19 +270,21 @@ export function panelFields(node, parents) {
   const data = node.data;
   const enabled = field("Enabled", stateBadge(data.self_enabled ?? node.enabled));
   const modified = field("Modified", "…", { id: "modified" });
+  // A UUID with a button to copy it
+  const uuidField = (id) => field("UUID", [id, copyButton(id, { label: "Copy UUID" })], { mono: true });
   // The id of the configuration document of a host or sensor
-  const uuid = () => field("UUID", node.ref.id, { mono: true });
+  const uuid = () => uuidField(node.ref.id);
   switch (node.kind) {
     case "kraken":
       if (!node.status) {
-        return [field("UUID", data.node_id ?? "Any (unassigned)", { mono: true }), field("Hosts", String(node.hostCount))];
+        return [data.node_id ? uuidField(data.node_id) : field("UUID", "Any (unassigned)", { mono: true }), field("Hosts", String(node.hostCount))];
       }
       return [
         field("State", onlineText(node.status)),
         field("Hostname", text(node.status.hostname), { mono: true }),
         field("Address", text(node.status.address), { mono: true }),
         field("Version", text(node.status.version), { mono: true }),
-        field("UUID", data.node_id, { mono: true }),
+        uuidField(data.node_id),
         field("Hosts", String(node.hostCount)),
       ];
     case "host":
