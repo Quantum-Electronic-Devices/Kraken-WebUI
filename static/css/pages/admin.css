@@ -19,7 +19,7 @@
     font-family: var(--mono); font-size: 0.6875rem; font-weight: 400; padding: 2px 7px; border-radius: 0;
 }
 .source-tag .icon { width: 11px; height: 11px; }
-.source-tag--environment { background: rgba(184, 184, 184, 0.12); color: #d4d4d4; }
+.source-tag--environment, .source-tag--host { background: rgba(184, 184, 184, 0.12); color: #d4d4d4; }
 .source-tag--ui { background: var(--accent-tint); color: var(--accent-text); }
 .source-tag--default { color: var(--faint); border: 1px solid var(--border-strong); padding: 1px 6px; }
 .admin-legend { display: flex; flex-wrap: wrap; gap: 18px; font-size: 0.75rem; color: var(--muted); }

@@ -3,7 +3,20 @@ import { describe, it } from "node:test";
 
 import { ApiError } from "../lib/api.js";
 import { adminTabs, errorAlert, guardUnload, handleAuthError, lockIcon, plural, setAlert } from "../admin/common.js";
-import { GROUPS, HINTS, changedValues, fieldControl, isNumeric, parseValue, sectionsOf, sourceLegend, sourceTag } from "../admin/fields.js";
+import {
+  GROUPS,
+  HINTS,
+  MASK,
+  changedValues,
+  fieldControl,
+  hostCredentials,
+  isNumeric,
+  linkHostCredentials,
+  parseValue,
+  sectionsOf,
+  sourceLegend,
+  sourceTag,
+} from "../admin/fields.js";
 import { buildSection, startupEntries, startupLabel, startupPanel, testResult } from "../admin/sections.js";
 import {
   PASSWORD_HINT,
@@ -188,7 +201,7 @@ describe("admin settings fields", () => {
     assert.equal(user.control.value, "");
     assert.equal(user.control.placeholder, "Not set");
     assert.equal(user.control.classList.contains("input--mono"), false);
-    assert.equal(user.el.querySelector(".field__hint"), null);
+    assert.equal(user.el.querySelector(".field__hint:not(.admin-override)"), null);
   });
 
   it("renders choices as a select", () => {
@@ -280,6 +293,121 @@ describe("admin settings fields", () => {
     assert.equal(control.changed(), false);
   });
 
+  it("reads the credentials of a host like pymongo", () => {
+    const cases = [
+      ["mongodb://kraken:s%40cret@db:27017/sensors", { username: "kraken", hasPassword: true }],
+      [" mongodb+srv://a%20b+c:********@cluster/x?tls=true ", { username: "a b c", hasPassword: true }],
+      ["mongodb://user@db1,db2", { username: "user", hasPassword: false }],
+      ["mongodb://user:@db", { username: "user", hasPassword: false }],
+      ["mongodb://bad%E0%A4%A:pw@db", { username: "bad%E0%A4%A", hasPassword: true }],
+      ["mongodb://db:27017/?appName=a@b", null],
+      ["mongodb://db?x=a@b", null],
+      ["http://u:pw@db", null],
+      ["", null],
+      [null, null],
+    ];
+    for (const [host, expected] of cases) {
+      assert.deepEqual(hostCredentials(host), expected, host);
+    }
+  });
+
+  it("shows the host tag with a lock", () => {
+    const tag = sourceTag("host");
+    assert.equal(tag.textContent, "host URL");
+    assert.ok(tag.classList.contains("source-tag--host"));
+    assert.ok(tag.querySelector(".icon--lock"));
+  });
+
+  it("locks a field while it is overridden and restores it", () => {
+    const control = fieldControl(field("config_db_name"));
+    const hint = control.el.querySelector(".admin-override");
+    assert.equal(hint.hidden, true);
+    type(control.control, "typed");
+    control.setOverride("kraken");
+    assert.equal(control.control.disabled, true);
+    assert.equal(control.control.value, "kraken");
+    assert.equal(control.control.classList.contains("input--changed"), false);
+    assert.equal(control.changed(), false);
+    assert.equal(hint.hidden, false);
+    assert.equal(hint.textContent, "Taken from the host URL. Remove the credentials from the host to set it here.");
+    assert.equal(control.el.querySelector(".source-tag").textContent, "host URL");
+    control.setOverride(null);
+    assert.equal(control.control.disabled, false);
+    assert.equal(control.control.value, "sensor_config");
+    assert.equal(control.el.querySelector(".source-tag").textContent, "set here");
+    assert.equal(hint.hidden, true);
+    // A field with a hint hides it while overridden; an environment lock stays
+    const hosts = fieldControl(field("mqtt_hosts"));
+    const lockedHint = hosts.el.querySelector(".field__hint");
+    hosts.setOverride("x");
+    assert.equal(lockedHint.hidden, true);
+    hosts.setOverride(null);
+    assert.equal(lockedHint.hidden, false);
+    assert.equal(hosts.control.disabled, true);
+  });
+
+  it("locks a password while it is overridden and restores it", () => {
+    const control = fieldControl(field("mqtt_password"));
+    const input = control.control;
+    const clearButton = control.el.querySelector(".admin-secret__clear");
+    const override = control.el.querySelector(".admin-override");
+    type(input, "typed");
+    control.setOverride(MASK);
+    assert.equal(input.disabled, true);
+    assert.equal(input.value, "");
+    assert.equal(input.placeholder, MASK);
+    assert.equal(clearButton.hidden, true);
+    assert.equal(override.hidden, false);
+    assert.equal(control.changed(), false);
+    assert.equal(control.el.querySelector(".source-tag").textContent, "host URL");
+    control.setOverride("Not set");
+    assert.equal(input.placeholder, "Not set");
+    control.setOverride(null);
+    assert.equal(input.disabled, false);
+    assert.equal(input.placeholder, MASK);
+    assert.equal(clearButton.hidden, false);
+    assert.equal(override.hidden, true);
+    assert.equal(control.changed(), false);
+    // Unset, not stored here: Clear stays hidden
+    const unset = fieldControl({ ...field("mqtt_password"), source: "default", is_set: false });
+    unset.setOverride(null);
+    assert.equal(unset.control.placeholder, "Not set");
+    assert.equal(unset.el.querySelector(".admin-secret__clear").hidden, true);
+    // Set by the environment: the lock note is hidden while overridden
+    const locked = fieldControl(field("config_db_password"));
+    const lockNote = [...locked.el.querySelectorAll(".field__hint")].find((el) => el.textContent.startsWith("Set by"));
+    locked.setOverride(MASK);
+    assert.equal(lockNote.hidden, true);
+    locked.setOverride(null);
+    assert.equal(lockNote.hidden, false);
+    assert.equal(locked.control.disabled, true);
+    assert.equal(locked.el.querySelector(".admin-secret__clear").hidden, false);
+  });
+
+  it("locks username and password while the host has credentials, also while typing", () => {
+    const controls = ["config_db_host", "config_db_username", "config_db_password"].map((name) => fieldControl(field(name)));
+    const [host, username, password] = controls;
+    linkHostCredentials(controls);
+    assert.equal(username.control.disabled, false);
+    assert.equal(username.control.value, "kraken");
+    type(host.control, "mongodb://ad%40min:pw@db/x");
+    assert.equal(username.control.disabled, true);
+    assert.equal(username.control.value, "ad@min");
+    assert.equal(password.control.placeholder, MASK);
+    assert.deepEqual(changedValues(controls), { config_db_host: "mongodb://ad%40min:pw@db/x" });
+    type(host.control, "mongodb://admin@db/x");
+    assert.equal(password.control.placeholder, "Not set");
+    type(host.control, "mongodb://db/x");
+    assert.equal(username.control.disabled, false);
+    assert.equal(username.control.value, "kraken");
+    assert.equal(password.control.disabled, true); // Still set by the environment
+    // A host without username and password fields, and controls without a host
+    const alone = [fieldControl(field("config_db_host"))];
+    linkHostCredentials(alone);
+    type(alone[0].control, "mongodb://u:p@db");
+    linkHostCredentials([fieldControl(field("mqtt_hosts"))]);
+  });
+
   it("collects the changed values", () => {
     const controls = ["config_db_name", "config_db_timeout", "mqtt_hosts"].map((name) => fieldControl(field(name)));
     assert.deepEqual(changedValues(controls), {});
@@ -319,6 +447,17 @@ describe("admin settings sections", () => {
     assert.ok(section.el.querySelector(".admin-result--ok"));
     section.setResult(null);
     assert.equal(section.el.querySelector(".admin-result"), null);
+  });
+
+  it("renders the username and password locked by the credentials in the host", () => {
+    const [configDb] = sectionsOf(data().settings_host_credentials.fields);
+    const section = buildSection(configDb, { onTest: () => {} });
+    const byName = (name) => section.controls.find((control) => control.name === name);
+    assert.equal(byName("config_db_host").control.value, "mongodb://kraken:********@db.example.com:27017/sensor_config?authSource=admin");
+    assert.equal(byName("config_db_username").control.disabled, true);
+    assert.equal(byName("config_db_username").control.value, "kraken");
+    assert.equal(byName("config_db_password").control.placeholder, MASK);
+    assert.equal(byName("config_db_password").el.querySelector(".source-tag").textContent, "host URL");
   });
 
   it("renders sections without a test and subtitle", () => {

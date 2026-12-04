@@ -103,6 +103,28 @@ describe("admin settings page", () => {
     assert.equal(second.alert.textContent, "Invalid.");
   });
 
+  it("keeps the masked password of the host and locks the credentials while typing", async () => {
+    const root = page();
+    const initial = data().settings_host_credentials;
+    const invalid = data().host_credentials_422;
+    const fetchFn = fakeFetch({ [SETTINGS_URL]: (url, init) => (init.method === "PATCH" ? jsonResponse(invalid, 422) : jsonResponse(initial)) });
+    const state = await mount(root, deps(fetchFn));
+    const host = control(root, "config_db_host");
+    assert.equal(host.value, "mongodb://kraken:********@db.example.com:27017/sensor_config?authSource=admin");
+    assert.equal(control(root, "config_db_username").disabled, true);
+    assert.equal(state.hasChanges(), false);
+    type(host, "mongodb://db.example.com/sensor_config");
+    assert.equal(control(root, "config_db_username").disabled, false);
+    type(control(root, "config_db_username"), "kraken");
+    type(host, "mongodb://admin:********@db.example.com:27017/sensor_config");
+    assert.equal(control(root, "config_db_username").value, "admin");
+    await state.save();
+    const patch = fetchFn.calls.find((call) => call.init.method === "PATCH");
+    // The masked password is sent as shown; the server keeps the stored one for the same user only
+    assert.deepEqual(JSON.parse(patch.init.body), { config_db_host: "mongodb://admin:********@db.example.com:27017/sensor_config" });
+    assert.match(errorOf(root, "config_db_host").textContent, /only kept for the same user/);
+  });
+
   it("shows 409 and other errors in the alert", async () => {
     const root = page();
     const conflict = data().settings_409;
