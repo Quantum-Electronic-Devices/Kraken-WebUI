@@ -9,6 +9,8 @@ import {
   isEmptyGraph,
   liveMap,
   matchesQuery,
+  MQTT_ONLY_TEXT,
+  mqttOnlyCount,
   neighbours,
   prepareGraph,
   receivingCount,
@@ -127,6 +129,43 @@ describe("topology model", () => {
     const enabledOnly = filterGraph(prepared, { disabled: false });
     assert.equal(enabledOnly.nodes.some((node) => node.id === "kraken:any"), false);
     assert.equal(enabledOnly.edges.some((edge) => edge.source === "kraken:any"), false);
+  });
+
+  it("adds the Kraken nodes only seen on MQTT after the other Kraken nodes", () => {
+    const MQTT = "0f2c4b6a-1111-4222-8333-944455556666";
+    const prepared = prepareGraph(graph(), [], [NODE.toUpperCase(), "FFFFFFFF-1111-4222-8333-944455556666", MQTT.toUpperCase(), MQTT]);
+    const krakens = prepared.nodes.filter((node) => node.kind === "kraken");
+    assert.deepEqual(krakens.map((node) => node.id), ["kraken:any", KRAKEN, `kraken:${MQTT}`, "kraken:ffffffff-1111-4222-8333-944455556666"]);
+    assert.deepEqual(krakens.map((node) => node.order), [0, 1, 2, 3]);
+    assert.equal(prepared.nodes[4].kind, "host");
+    const mqtt = krakens[2];
+    assert.equal(mqtt.mqttOnly, true);
+    assert.equal(mqtt.hostCount, 0);
+    assert.equal(mqtt.label, `Kraken ${MQTT}`);
+    assert.deepEqual(mqtt.data, { node_id: MQTT, virtual: false, description: MQTT_ONLY_TEXT });
+    assert.equal(mqtt.ref, null);
+    assert.equal(krakens[1].mqttOnly, false);
+    assert.equal(mqttOnlyCount(prepared.nodes), 2);
+    assert.equal(mqttOnlyCount(prepareGraph(graph()).nodes), 0);
+    // Without other Kraken nodes, they come first
+    const bare = { nodes: graph().nodes.filter((node) => node.kind !== "kraken"), edges: [] };
+    assert.equal(prepareGraph(bare, [], [MQTT]).nodes[0].id, `kraken:${MQTT}`);
+  });
+
+  it("hides the empty Kraken nodes unless asked to show them", () => {
+    const MQTT = "0f2c4b6a-1111-4222-8333-944455556666";
+    const prepared = prepareGraph(graph(), [], [MQTT]);
+    const krakens = (options) => filterGraph(prepared, options).nodes.filter((node) => node.kind === "kraken").map((node) => node.id);
+    assert.deepEqual(krakens(), ["kraken:any", KRAKEN, `kraken:${MQTT}`]);
+    assert.deepEqual(krakens({ empty: false }), ["kraken:any", KRAKEN]);
+    // A node whose hosts are all hidden is empty as well
+    const disabled = graph();
+    for (const node of disabled.nodes.filter((node) => node.kind === "host")) {
+      node.enabled = false;
+    }
+    const hidden = prepareGraph(disabled, [], [MQTT]);
+    assert.deepEqual(filterGraph(hidden, { disabled: false }).nodes.filter((node) => node.kind === "kraken").map((node) => node.id), [KRAKEN, `kraken:${MQTT}`]);
+    assert.equal(filterGraph(hidden, { disabled: false, empty: false }).nodes.some((node) => node.kind === "kraken"), false);
   });
 
   it("builds the forest in tree order, placing shared children under their first parent", () => {
@@ -265,6 +304,7 @@ describe("topology rendering", () => {
   it("builds subtitles", () => {
     assert.equal(nodeSubtitle(node("kraken:any")), "unassigned hosts");
     assert.equal(nodeSubtitle(node(KRAKEN)), "2 hosts");
+    assert.equal(nodeSubtitle({ ...node(KRAKEN), hostCount: 0, mqttOnly: true }), "0 hosts · MQTT only");
     assert.equal(nodeSubtitle({ ...node(KRAKEN), hostCount: 1 }), "1 host");
     assert.equal(nodeSubtitle(node("host:h-gpib")), "192.168.1.40:1234 · pad 22");
     assert.equal(nodeSubtitle(node("host:h-tf")), "192.168.1.60:4223");
@@ -678,6 +718,39 @@ describe("topology page", () => {
     channels.dispatchEvent(new Event("change"));
     assert.equal(nodeEl(root, "channel:lab/pid"), null);
     assert.ok(nodeEl(root, "channel:lab/temp"));
+  });
+
+  it("hides the empty Kraken nodes by default and adds the nodes only seen on MQTT", async () => {
+    const MQTT = "0f2c4b6a-1111-4222-8333-944455556666";
+    let nodes = [{ node_id: MQTT, online: true, name: "bench-pi", hostname: "bench", address: null, version: "1.0", started: 1 }];
+    const { root, controller } = await setup({ "/dev": () => jsonResponse({ nodes, devices: DEVICES }) });
+    const krakenTile = () => root.querySelector(".stat .stat__value").textContent;
+    assert.equal(krakenTile(), "2");
+    const [, , empty] = root.querySelectorAll(".topo-toggle input");
+    assert.equal(empty.checked, true);
+    assert.equal(empty.parentElement.textContent, "Hide empty nodes");
+    assert.match(empty.parentElement.title, /^Hide the Kraken nodes that serve no shown host/);
+    assert.equal(controller.state.hideEmpty, true);
+    assert.equal(nodeEl(root, `kraken:${MQTT}`), null);
+    assert.ok(nodeEl(root, KRAKEN));
+    empty.checked = false;
+    empty.dispatchEvent(new Event("change"));
+    const el = nodeEl(root, `kraken:${MQTT}`);
+    assert.equal(el.querySelector(".topo-node__label").textContent, "bench-pi");
+    assert.equal(el.querySelector(".topo-node__sub").textContent, "0 hosts · MQTT only");
+    await controller.select(`kraken:${MQTT}`);
+    assert.equal(root.querySelector(".topo-panel__description").textContent, MQTT_ONLY_TEXT);
+    // The node is configured now: it is no longer counted twice
+    nodes = [{ ...nodes[0], node_id: NODE }];
+    await controller.poll();
+    assert.equal(krakenTile(), "1");
+    assert.equal(nodeEl(root, `kraken:${MQTT}`), null);
+    // The selected node is gone
+    assert.equal(controller.state.selected, null);
+    assert.equal(root.querySelector(".topo-panel").hidden, true);
+    empty.checked = true;
+    empty.dispatchEvent(new Event("change"));
+    assert.ok(nodeEl(root, KRAKEN));
   });
 
   it("shows the details of a selected sensor with sparklines and the modified date", async () => {

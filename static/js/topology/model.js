@@ -4,6 +4,10 @@
  * Discovery groups are not drawn. Tinkerforge and LabNode sensors are matched by UID at runtime: a sensor is only
  * linked (`runtime` edge) to the hosts that currently see it, as published by the Kraken nodes (GET /api/live/devices/,
  * see realtime/presence.py). A sensor no host sees has no host at all.
+ *
+ * The graph only holds the Kraken nodes a host is assigned to. The nodes that publish their status on MQTT
+ * (`nodes/<node_id>/online` and `nodes/<node_id>/info`, GET /api/live/devices/) without a host in the configuration
+ * database are added as well: they are empty, i.e. they serve no host.
  */
 
 import { knownNode } from "../config/nodes.js";
@@ -18,6 +22,9 @@ export const ANY_NODE_ID = "kraken:any";
 /** Display names of the drivers whose sensors are matched by UID at runtime. */
 export const RUNTIME_DRIVERS = { tinkerforge: "Tinkerforge", labnode: "Labnode" };
 
+/** The description of a Kraken node that is only known from MQTT. */
+export const MQTT_ONLY_TEXT = "Seen on MQTT only: no host in the configuration database is assigned to this node";
+
 /** The key of a device seen by a host: the host node id and the sensor document id, both compared lower-cased. */
 const deviceKey = (hostId, sensorId) => `${hostId.toLowerCase()}\n${String(sensorId).toLowerCase()}`;
 
@@ -27,9 +34,13 @@ const deviceKey = (hostId, sensorId) => `${hostId.toLowerCase()}\n${String(senso
  * `devices` is the `devices` list of GET /api/live/devices/: [{host_uuid, device_uuid, ...}]. Returns {nodes, edges}. Each node
  * gains `order` (its index, i.e. the API order), `column`, `runtime` (the driver if it is matched at runtime, else
  * null), `noHosts` (no host can discover it), `notFound` (matched at runtime, but no host sees it), `hostCount` (Kraken
- * nodes only) and `publisherNames` (channels: the label of each publishing sensor, with the sid if it has one).
+ * nodes only), `mqttOnly` (Kraken nodes only known from MQTT) and `publisherNames` (channels: the label of each
+ * publishing sensor, with the sid if it has one).
+ *
+ * `mqttNodeIds` are the ids of the Kraken nodes seen on MQTT (see `knownNodeIds()` of config/nodes.js). Those missing
+ * from the graph are added after the other Kraken nodes, sorted by id, as `kraken:<node id>` without hosts.
  */
-export function prepareGraph(graph, devices = []) {
+export function prepareGraph(graph, devices = [], mqttNodeIds = []) {
   // A device is published by the id of its sensor config, not by its UID, which can be changed in the device.
   const seen = new Set(devices.map((device) => deviceKey(`host:${device.host_uuid}`, device.device_uuid)));
   const keys = new Map(graph.nodes.map((node) => [node.id, node.ref?.id]));
@@ -65,7 +76,7 @@ export function prepareGraph(graph, devices = []) {
     const label = labels.get(publisher.node) ?? publisher.sensor;
     return publisher.sid === null || publisher.sid === undefined ? label : `${label} (sid ${publisher.sid})`;
   };
-  const nodes = graph.nodes
+  const nodes = withMqttNodes(graph.nodes, mqttNodeIds)
     .filter((node) => node.kind !== "discovery")
     .map((node, order) => {
       const group = runtimeGroup.get(node.id);
@@ -81,10 +92,37 @@ export function prepareGraph(graph, devices = []) {
         noHosts: group ? group.flags.includes("no_hosts") : false,
         notFound: group ? !edges.some((edge) => edge.target === node.id && edge.kind === "runtime") : false,
         hostCount: node.kind === "kraken" ? (served.get(node.id) ?? 0) : null,
+        mqttOnly: Boolean(node.mqttOnly),
         publisherNames: node.kind === "channel" ? node.data.publishers.map(publisherName) : null,
       };
     });
   return { nodes, edges };
+}
+
+/** The nodes of the graph with a Kraken node for each MQTT node id that is not in the graph, see prepareGraph(). */
+function withMqttNodes(nodes, mqttNodeIds) {
+  const configured = new Set(nodes.filter((node) => node.kind === "kraken" && node.data?.node_id).map((node) => node.data.node_id.toLowerCase()));
+  const extra = [...new Set(mqttNodeIds.map((id) => id.toLowerCase()))]
+    .filter((id) => !configured.has(id))
+    .sort()
+    .map((id) => ({
+      id: `kraken:${id}`,
+      kind: "kraken",
+      label: `Kraken ${id}`,
+      enabled: true,
+      invalid: false,
+      flags: [],
+      data: { node_id: id, virtual: false, description: MQTT_ONLY_TEXT },
+      ref: null,
+      mqttOnly: true,
+    }));
+  const index = nodes.findLastIndex((node) => node.kind === "kraken") + 1;
+  return [...nodes.slice(0, index), ...extra, ...nodes.slice(index)];
+}
+
+/** The number of Kraken nodes only known from MQTT. */
+export function mqttOnlyCount(nodes) {
+  return nodes.filter((node) => node.mqttOnly).length;
 }
 
 /** True if the graph holds nothing worth drawing (no hosts and no sensors). */
@@ -93,15 +131,16 @@ export function isEmptyGraph(graph) {
 }
 
 /**
- * Drop the channels and/or disabled nodes, and the edges touching them. "Any node" is dropped as well if it serves
- * none of the remaining hosts.
+ * Drop the channels and/or disabled nodes, and the edges touching them. A Kraken node is empty if it serves none of the
+ * remaining hosts: the empty nodes are dropped unless `empty` is true. "Any node" is always dropped if it is empty.
  */
-export function filterGraph({ nodes, edges }, { channels = true, disabled = true } = {}) {
+export function filterGraph({ nodes, edges }, { channels = true, disabled = true, empty = true } = {}) {
   const visible = nodes.filter((node) => (channels || node.kind !== "channel") && (disabled || node.enabled));
   const ids = new Set(visible.map((node) => node.id));
   const kept = edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target));
-  const servesHosts = kept.some((edge) => edge.source === ANY_NODE_ID);
-  return { nodes: servesHosts ? visible : visible.filter((node) => node.id !== ANY_NODE_ID), edges: kept };
+  const serving = new Set(kept.filter((edge) => edge.kind === "serves").map((edge) => edge.source));
+  const shown = (node) => node.kind !== "kraken" || serving.has(node.id) || (empty && node.id !== ANY_NODE_ID);
+  return { nodes: visible.filter(shown), edges: kept };
 }
 
 /**
