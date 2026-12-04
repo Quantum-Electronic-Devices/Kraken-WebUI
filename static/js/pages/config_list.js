@@ -44,7 +44,39 @@ function invalidBanner(invalid, collection) {
  * Render the table of documents. The hosts get a "Sensors" column from `sensors` (see config/sensors.js; null if
  * the topology graph could not be loaded).
  */
-export function renderTable(collection, documents, { canEdit, configUrl, topologyUrl, references, sensors = null }) {
+/** Elements that keep their own click behaviour inside a clickable row. */
+const INTERACTIVE = "a, button, input, select, textarea, summary, label";
+
+/**
+ * Make the rows with a `data-href` clickable: a click opens the document, a middle click or a click with Ctrl/Cmd
+ * opens it in a new tab. Links inside the row (the label, "Show in graph", references) and selecting text keep working.
+ */
+export function linkRows(tbody, win = globalThis) {
+  const navigate = (url) => win.location.assign(url);
+  const openTab = (url) => win.open(url, "_blank", "noopener");
+  const target = (event) => {
+    const row = event.target.closest("tr[data-href]");
+    if (!row || event.target.closest(INTERACTIVE) || String(win.getSelection?.() ?? "")) {
+      return null;
+    }
+    return row.dataset.href;
+  };
+  tbody.addEventListener("click", (event) => {
+    const href = target(event);
+    if (href) {
+      (event.ctrlKey || event.metaKey ? openTab : navigate)(href);
+    }
+  });
+  tbody.addEventListener("auxclick", (event) => {
+    const href = event.button === 1 ? target(event) : null;
+    if (href) {
+      openTab(href);
+    }
+  });
+  return tbody;
+}
+
+export function renderTable(collection, documents, { configUrl, topologyUrl, references, sensors = null, win = globalThis }) {
   const generated = listColumns(collection);
   const columns = collection.slug === "hosts" ? withSensorsColumn(generated) : generated;
   const head = h(
@@ -68,13 +100,11 @@ export function renderTable(collection, documents, { canEdit, configUrl, topolog
     const actions = h(
       "td",
       { class: "table__actions" },
-      h("a", { class: "config-link", href: editUrl }, canEdit ? "Edit" : "View"),
-      " · ",
       h("a", { class: "config-link", href: graphUrl }, "Show in graph"),
     );
     return h(
       "tr",
-      { class: [doc.enabled === false && "is-disabled", doc._invalid && "config-row--invalid"], dataset: { id: doc.id } },
+      { class: ["config-row", doc.enabled === false && "is-disabled", doc._invalid && "config-row--invalid"], dataset: { id: doc.id, href: editUrl } },
       title,
       columns.map((column) => h("td", { class: column.className }, column.cell(doc, { references, sensors }))),
       actions,
@@ -83,7 +113,7 @@ export function renderTable(collection, documents, { canEdit, configUrl, topolog
   const body = rows.length
     ? rows
     : [h("tr", {}, h("td", { class: "config-empty", colspan: columns.length + 2 }, `No ${collection.label.toLowerCase()} yet.`))];
-  return h("div", { class: "card card--flush" }, h("table", { class: "table config-table" }, h("thead", {}, head), h("tbody", {}, body)));
+  return h("div", { class: "card card--flush" }, h("table", { class: "table config-table" }, h("thead", {}, head), linkRows(h("tbody", {}, body), win)));
 }
 
 /** Fill the counts of the collection tabs. `counts` maps slug -> number of documents. */
@@ -130,7 +160,6 @@ async function fetchGraph(root, fetchFn) {
 /** Load and render the page. */
 export async function mount(root, { fetchFn = globalThis.fetch, location = globalThis.location, document: doc = globalThis.document } = {}) {
   const { slug } = root.dataset;
-  const canEdit = root.dataset.canEdit === "true";
   clear(root).append(h("p", { class: "muted config-loading" }, "Loading …"));
   try {
     const graph = fetchGraph(root, fetchFn);
@@ -147,7 +176,7 @@ export async function mount(root, { fetchFn = globalThis.fetch, location = globa
     const invalid = list.documents.filter((item) => item._invalid);
     clear(root).append(
       ...(invalid.length ? [invalidBanner(invalid, collection)] : []),
-      renderTable(collection, list.documents, { canEdit, configUrl: root.dataset.configUrl, topologyUrl: root.dataset.topologyUrl, references, sensors: hostSensors(await graph) }),
+      renderTable(collection, list.documents, { configUrl: root.dataset.configUrl, topologyUrl: root.dataset.topologyUrl, references, sensors: hostSensors(await graph) }),
       h("p", { class: "config-note" }, collection.description, " Columns and forms are generated from the daemon's schema."),
     );
     setTabCounts(doc, await fetchCounts(doc, root, fetchFn, { ...references, [slug]: list.documents }));
