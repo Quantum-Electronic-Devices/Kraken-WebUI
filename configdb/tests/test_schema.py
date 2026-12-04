@@ -1,5 +1,6 @@
 """Tests of the data models and the form descriptors derived from them."""
 
+from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
@@ -59,6 +60,14 @@ class SchemaTests(SimpleTestCase):
         self.assertEqual(first.node_id, UUID(int=0))
         self.assertTrue(first.enabled)
         self.assertIsNotNone(first.date_created.tzinfo)
+
+    def test_new_documents_are_created_and_modified_at_the_same_time(self):
+        """date_modified defaults to date_created (as in the daemon), not to a second, slightly later now()."""
+        for _ in range(100):
+            document = SensorHostModel(**host_data())
+            self.assertEqual(document.date_modified, document.date_created)
+        created = datetime(2024, 1, 2, 3, 4, 5, tzinfo=UTC)
+        self.assertEqual(SensorHostModel(**host_data(date_created=created)).date_modified, created)
 
     def test_tinkerforge_interval_is_given_in_s(self):
         """The interval of a Tinkerforge sensor is a duration in s, stored as uint32 in ms by the devices."""

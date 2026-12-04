@@ -286,9 +286,6 @@ class ConfigRepository:
         """
         spec = self.spec(slug)
         data = {key: value for key, value in data.items() if key not in SERVER_FIELDS}
-        # One timestamp for both: the default factories of the model would call now() twice.
-        now = datetime.now(UTC)
-        data |= {"date_created": now, "date_modified": now}
         return self._write(spec, self._validate(spec, data), replace=False)
 
     def update(self, slug: str, doc_id: UUID | str, data: dict[str, Any], partial: bool = False) -> dict[str, Any]:
