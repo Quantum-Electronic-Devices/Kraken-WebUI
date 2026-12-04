@@ -121,11 +121,12 @@ describe("topology model", () => {
     const assigned = graph();
     assigned.edges = assigned.edges.filter((edge) => edge.source !== "kraken:any");
     assert.equal(filterGraph(prepareGraph(assigned)).nodes.some((node) => node.id === "kraken:any"), false);
-    // Its only enabled host is disabled and hidden
+    // Its only host is disabled: it is dropped even if the disabled host is shown
     const disabled = graph();
     disabled.nodes.find((node) => node.id === "host:h-null").enabled = false;
     const prepared = prepareGraph(disabled);
-    assert.ok(filterGraph(prepared).nodes.some((node) => node.id === "kraken:any"));
+    assert.equal(filterGraph(prepared).nodes.some((node) => node.id === "kraken:any"), false);
+    assert.ok(filterGraph(prepared).nodes.some((node) => node.id === "host:h-null"));
     const enabledOnly = filterGraph(prepared, { disabled: false });
     assert.equal(enabledOnly.nodes.some((node) => node.id === "kraken:any"), false);
     assert.equal(enabledOnly.edges.some((edge) => edge.source === "kraken:any"), false);
@@ -147,26 +148,34 @@ describe("topology model", () => {
     assert.equal(krakens[1].mqttOnly, false);
     // Drawn and hidden Kraken nodes, without the virtual "Any node"
     assert.deepEqual(krakenCounts(prepared.nodes, prepared.nodes), { drawn: 3, hidden: 0 });
-    assert.deepEqual(krakenCounts(prepared.nodes, filterGraph(prepared, { empty: false }).nodes), { drawn: 1, hidden: 2 });
+    assert.deepEqual(krakenCounts(prepared.nodes, filterGraph(prepared, { inactive: false }).nodes), { drawn: 1, hidden: 2 });
     // Without other Kraken nodes, they come first
     const bare = { nodes: graph().nodes.filter((node) => node.kind !== "kraken"), edges: [] };
     assert.equal(prepareGraph(bare, [], [MQTT]).nodes[0].id, `kraken:${MQTT}`);
   });
 
-  it("hides the empty Kraken nodes unless asked to show them", () => {
+  it("hides the inactive Kraken nodes unless asked to show them", () => {
     const MQTT = "0f2c4b6a-1111-4222-8333-944455556666";
     const prepared = prepareGraph(graph(), [], [MQTT]);
     const krakens = (options) => filterGraph(prepared, options).nodes.filter((node) => node.kind === "kraken").map((node) => node.id);
     assert.deepEqual(krakens(), ["kraken:any", KRAKEN, `kraken:${MQTT}`]);
-    assert.deepEqual(krakens({ empty: false }), ["kraken:any", KRAKEN]);
-    // A node whose hosts are all hidden is empty as well
+    assert.deepEqual(krakens({ inactive: false }), ["kraken:any", KRAKEN]);
+    // A node whose hosts are all disabled is inactive as well, whether the disabled hosts are shown or not
     const disabled = graph();
     for (const node of disabled.nodes.filter((node) => node.kind === "host")) {
       node.enabled = false;
     }
     const hidden = prepareGraph(disabled, [], [MQTT]);
-    assert.deepEqual(filterGraph(hidden, { disabled: false }).nodes.filter((node) => node.kind === "kraken").map((node) => node.id), [KRAKEN, `kraken:${MQTT}`]);
-    assert.equal(filterGraph(hidden, { disabled: false, empty: false }).nodes.some((node) => node.kind === "kraken"), false);
+    const ids = (options) => filterGraph(hidden, options).nodes.filter((node) => node.kind === "kraken").map((node) => node.id);
+    assert.deepEqual(ids({ disabled: false }), [KRAKEN, `kraken:${MQTT}`]);
+    assert.deepEqual(ids({ disabled: true }), [KRAKEN, `kraken:${MQTT}`]);
+    assert.deepEqual(ids({ disabled: false, inactive: false }), []);
+    assert.deepEqual(ids({ disabled: true, inactive: false }), []);
+    // The disabled hosts stay, without their Kraken node
+    const shown = filterGraph(hidden, { inactive: false });
+    assert.ok(shown.nodes.some((node) => node.kind === "host"));
+    assert.equal(shown.edges.some((edge) => edge.kind === "serves"), false);
+    assert.ok(buildForest(shown).length);
   });
 
   it("builds the forest in tree order, placing shared children under their first parent", () => {
@@ -721,7 +730,7 @@ describe("topology page", () => {
     assert.ok(nodeEl(root, "channel:lab/temp"));
   });
 
-  it("hides the empty Kraken nodes by default and adds the nodes only seen on MQTT", async () => {
+  it("hides the inactive Kraken nodes by default and adds the nodes only seen on MQTT", async () => {
     const MQTT = "0f2c4b6a-1111-4222-8333-944455556666";
     const bench = { node_id: MQTT, online: true, name: "bench-pi", hostname: "bench", address: null, version: "1.0", started: 1 };
     let nodes = [bench, { ...bench, node_id: "0f2c4b6a-2222-4222-8333-944455556666", name: "spare-pi" }];
@@ -735,15 +744,15 @@ describe("topology page", () => {
     await controller.poll();
     assert.equal(krakenTile(), "1 (+1)");
     assert.equal(tile().title, "1 drawn, 1 hidden");
-    const [, , empty] = root.querySelectorAll(".topo-toggle input");
-    assert.equal(empty.checked, true);
-    assert.equal(empty.parentElement.textContent, "Hide empty nodes");
-    assert.match(empty.parentElement.title, /^Hide the Kraken nodes that serve no shown host/);
-    assert.equal(controller.state.hideEmpty, true);
+    const [, , inactive] = root.querySelectorAll(".topo-toggle input");
+    assert.equal(inactive.checked, true);
+    assert.equal(inactive.parentElement.textContent, "Hide inactive nodes");
+    assert.match(inactive.parentElement.title, /^Hide the Kraken nodes without an enabled host/);
+    assert.equal(controller.state.hideInactive, true);
     assert.equal(nodeEl(root, `kraken:${MQTT}`), null);
     assert.ok(nodeEl(root, KRAKEN));
-    empty.checked = false;
-    empty.dispatchEvent(new Event("change"));
+    inactive.checked = false;
+    inactive.dispatchEvent(new Event("change"));
     assert.equal(krakenTile(), "2");
     assert.equal(tile().title, "");
     const el = nodeEl(root, `kraken:${MQTT}`);
@@ -759,8 +768,8 @@ describe("topology page", () => {
     // The selected node is gone
     assert.equal(controller.state.selected, null);
     assert.equal(root.querySelector(".topo-panel").hidden, true);
-    empty.checked = true;
-    empty.dispatchEvent(new Event("change"));
+    inactive.checked = true;
+    inactive.dispatchEvent(new Event("change"));
     assert.ok(nodeEl(root, KRAKEN));
   });
 
