@@ -25,6 +25,7 @@ import {
   renderPanel,
   renderSparkline,
   searchIcon,
+  closeIcon,
   statTile,
 } from "../topology/render.js";
 
@@ -33,7 +34,6 @@ export const POLL_INTERVAL = 5000;
 export const RELOAD_DELAY = 500;
 
 const LEAD = "Kraken nodes → hosts → sensors → data channels, built from the config database. Click a node for details.";
-const PANEL_HINT = "Click a node to see its details.";
 
 /** True if the graph request is retried: the config database is unavailable or the server is unreachable. */
 export function isRetryable(error) {
@@ -108,7 +108,8 @@ export async function mount(
     toggle("disabled", "Disabled"),
   );
   const body = h("div", { class: "topo-body" });
-  const panel = h("aside", { class: "split__side card card--accent topo-panel", aria: { label: "Selected node", live: "polite" } }, h("p", { class: "muted" }, PANEL_HINT));
+  // Floats in the upper right corner of the graph while a node is selected.
+  const panel = h("aside", { class: "card card--accent topo-panel", hidden: true, aria: { label: "Selected node", live: "polite" } });
   clear(root).append(
     h(
       "section",
@@ -177,8 +178,7 @@ export async function mount(
   };
   let stats = renderStats();
   const stage = h("div", { class: "topo-stage" });
-  body.append(stats, h("div", { class: "topo-canvas" }, stage), renderLegend());
-  root.append(panel);
+  body.append(stats, h("div", { class: "topo-graph" }, h("div", { class: "topo-canvas" }, stage), panel), renderLegend());
 
   const applySelection = () => {
     for (const [id, el] of state.nodes) {
@@ -223,6 +223,21 @@ export async function mount(
     }
   };
 
+  const deselect = () => {
+    state.selected = null;
+    applySelection();
+    panel.hidden = true;
+    panel.replaceChildren();
+  };
+  const closeButton = () =>
+    h("button", { type: "button", class: "topo-panel__close", title: "Close", aria: { label: "Close details" }, on: { click: deselect } }, closeIcon());
+  const onKeydown = (event) => {
+    if (event.key === "Escape" && state.selected !== null) {
+      deselect();
+    }
+  };
+  root.ownerDocument.addEventListener("keydown", onKeydown);
+
   const select = (id) => {
     state.selected = id;
     applySelection();
@@ -231,7 +246,8 @@ export async function mount(
     const channels = node.kind === "sensor" ? children : node.kind === "channel" ? [node] : [];
     const editRef = node.ref ?? (node.kind === "channel" ? parents[0].ref : null);
     const content = renderPanel(node, { parents, channels, topics: topicsOf(id, state.prepared), editRef, live: state.live, urls, now: seconds() });
-    panel.replaceChildren(...content.flat().filter(Boolean));
+    panel.replaceChildren(closeButton(), ...content.flat().filter(Boolean));
+    panel.hidden = false;
     const loads = [];
     const modified = panel.querySelector("[data-field='modified']");
     if (modified) {
@@ -285,8 +301,7 @@ export async function mount(
     if (state.byId.has(state.selected)) {
       await select(state.selected);
     } else {
-      state.selected = null;
-      panel.replaceChildren(h("p", { class: "muted" }, PANEL_HINT));
+      deselect();
     }
   };
   const graphChanged = debounce(reloadGraph, RELOAD_DELAY, { setTimeoutFn, clearTimeoutFn });
@@ -295,6 +310,7 @@ export async function mount(
   const stop = () => {
     clearIntervalFn(state.timer);
     stream?.close();
+    root.ownerDocument.removeEventListener("keydown", onKeydown);
   };
 
   const poll = async () => {

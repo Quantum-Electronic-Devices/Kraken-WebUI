@@ -99,7 +99,22 @@
 .topo-legend__swatch--disabled { background: var(--disabled-bg); border-color: var(--border-grey); }
 
 /* ---- Detail panel ---- */
-.topo-panel { padding: 18px; display: flex; flex-direction: column; gap: 16px; align-self: flex-start; }
+/* Floats in the upper right corner of the graph while a node is selected. */
+.topo-graph { position: relative; }
+.topo-panel {
+    position: absolute; top: 12px; right: 12px; z-index: 20; width: min(380px, calc(100% - 24px)); max-height: calc(100% - 24px); overflow-y: auto;
+    padding: 18px; display: flex; flex-direction: column; gap: 16px;
+    background: var(--accent-panel-bg), var(--surface); /* opaque over the graph */
+}
+.topo-panel[hidden] { display: none; }
+.topo-panel__close {
+    position: absolute; top: 10px; right: 10px; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0;
+    background: transparent; border: 1px solid transparent; border-radius: 0; color: var(--muted); cursor: pointer;
+}
+.topo-panel__close:hover, .topo-panel__close:focus-visible { color: var(--text); border-color: var(--border-strong); }
+.topo-panel__close .icon { width: 16px; height: 16px; }
+.topo-panel__head { padding-right: 28px; }
+@media (max-width: 640px) { .topo-panel { position: fixed; top: auto; bottom: 16px; right: 16px; width: calc(100vw - 32px); max-height: 60vh; } }
 .topo-panel__kicker { font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.8px; color: var(--secondary-text); text-transform: uppercase; }
 .topo-panel__title { margin-top: 4px; font-size: 1.25rem; overflow-wrap: anywhere; }
 .topo-panel__description { margin: 4px 0 0; font-size: 0.8125rem; color: var(--muted); }

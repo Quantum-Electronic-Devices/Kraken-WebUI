@@ -505,7 +505,7 @@ describe("topology page", () => {
     assert.equal(root.querySelectorAll(".topo-column-label").length, 4);
     assert.equal(timers[0].ms, POLL_INTERVAL);
     assert.equal(POLL_INTERVAL, 5000);
-    assert.match(root.querySelector(".topo-panel").textContent, /Click a node/);
+    assert.equal(root.querySelector(".topo-panel").hidden, true);
 
     setLive([{ topic: "lab/dmm", value: 9.99987, unit: "V" }]);
     await timers[0].fn();
@@ -573,6 +573,32 @@ describe("topology page", () => {
     setLive([]);
     await controller.poll();
     assert.equal(panel.querySelector("[data-value='lab/temp']").textContent, "no data");
+  });
+
+  it("shows the panel only while a node is selected; the close button and Escape deselect", async () => {
+    const { root, controller } = await setup();
+    const panel = root.querySelector(".topo-panel");
+    const escape = () => root.ownerDocument.dispatchEvent(new root.ownerDocument.defaultView.KeyboardEvent("keydown", { key: "Escape" }));
+    assert.equal(panel.hidden, true);
+    escape(); // nothing selected: no change
+    assert.equal(panel.hidden, true);
+    await controller.select(TF);
+    assert.equal(panel.hidden, false);
+    assert.equal(panel.firstElementChild.getAttribute("aria-label"), "Close details");
+    panel.querySelector(".topo-panel__close").click();
+    assert.equal(panel.hidden, true);
+    assert.equal(controller.state.selected, null);
+    assert.equal(nodeEl(root, TF).getAttribute("aria-pressed"), "false");
+    await controller.select(DMM);
+    root.ownerDocument.dispatchEvent(new root.ownerDocument.defaultView.KeyboardEvent("keydown", { key: "Enter" }));
+    assert.equal(panel.hidden, false);
+    escape();
+    assert.equal(panel.hidden, true);
+    assert.equal(controller.state.selected, null);
+    controller.stop();
+    await controller.select(DMM);
+    escape(); // the listener is gone after stop()
+    assert.equal(panel.hidden, false);
   });
 
   it("keeps stale values and updates their age", async () => {
@@ -771,7 +797,8 @@ describe("topology page", () => {
     await tick();
     await tick();
     assert.equal(controller.state.selected, null);
-    assert.match(root.querySelector(".topo-panel").textContent, /Click a node/);
+    assert.equal(root.querySelector(".topo-panel").hidden, true);
+    assert.equal(root.querySelector(".topo-panel").childElementCount, 0);
     // A failing reload keeps the graph
     next = null;
     await controller.reloadGraph();

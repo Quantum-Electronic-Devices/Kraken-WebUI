@@ -185,6 +185,15 @@ export function searchIcon() {
   );
 }
 
+/** The cross of the close button of the detail panel. */
+export function closeIcon() {
+  return s(
+    "svg",
+    { class: "icon icon--close", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2", aria: { hidden: "true" } },
+    s("path", { d: "M6 6l12 12M18 6L6 18" }),
+  );
+}
+
 /** The legend below the graph. */
 export function renderLegend() {
   const swatch = (kind, text) => h("span", { class: "topo-legend__item" }, h("span", { class: `topo-legend__swatch topo-legend__swatch--${kind}` }), text);
@@ -330,7 +339,7 @@ export function renderPanel(node, { parents, channels, topics, editRef, live, ur
   return [
     h(
       "div",
-      {},
+      { class: "topo-panel__head" },
       h("div", { class: "topo-panel__kicker" }, kindLabel(node)),
       h("h2", { class: "topo-panel__title" }, node.label),
       description ? h("p", { class: "topo-panel__description" }, description) : null,
