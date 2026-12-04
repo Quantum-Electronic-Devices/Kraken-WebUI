@@ -37,7 +37,7 @@
 .admin-field .input { width: 100%; min-width: 0; }
 .admin-field .input--changed { border-color: var(--secondary); }
 .admin-test { white-space: nowrap; flex: none; }
-.admin-field .input:disabled, .admin-select:disabled { color: var(--faint); background: #141414; border-color: var(--border); cursor: not-allowed; }
+.admin-field .input:disabled, .admin-select:disabled { color: var(--faint); background: #141414; border-color: var(--border); cursor: default; }
 .admin-field .field__hint .mono { font-size: 0.72rem; }
 @media (max-width: 640px) {
     .admin-fields { grid-template-columns: minmax(0, 1fr); }
@@ -56,7 +56,7 @@
 .admin-secret__apply .icon { width: 16px; height: 16px; }
 .admin-secret__apply[hidden], .admin-secret__clear[hidden] { display: none; }
 .admin-secret__clear { min-height: 38px; padding: 0 12px; font-size: 0.82rem; color: var(--muted); }
-.admin-secret__clear:disabled { background: #141414; border-color: var(--border); color: var(--border-grey); cursor: not-allowed; }
+.admin-secret__clear:disabled { background: #141414; border-color: var(--border); color: var(--border-grey); cursor: default; }
 .admin-applied { font-weight: 400; font-size: 0.75rem; color: var(--ok); }
 .admin-applied[hidden], .field__error[hidden] { display: none; }
 

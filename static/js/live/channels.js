@@ -51,6 +51,12 @@ export function groupTopics(topics, index) {
  * comes first (ties: the first in sidebar order), then the units are filled in that order, so a second unit lands on
  * the right axis of the same chart. Within a unit the sidebar order is kept. Deterministic.
  */
+/**
+ * The maximum number of channels plotted at once. Each plotted channel costs a series, a buffer and redraws in the
+ * browser, so the live page and the "Plot live data" button of the topology stop there.
+ */
+export const MAX_PLOTTED = 20;
+
 export function defaultSelection(groups, isEnabled, hasData, unitOf, max = 3) {
   const byUnit = new Map();
   for (const topic of groups.flatMap((group) => group.topics)) {

@@ -452,6 +452,19 @@ describe("topology rendering", () => {
     assert.equal(generic.querySelectorAll(".topo-panel__actions a").length, 1);
     assert.equal(generic.querySelector(".topo-panel__description").textContent, "Voltage reference");
 
+    // At most 20 channels are plotted: a Kraken node or a host with more cannot be plotted as a whole
+    const twenty = Array.from({ length: 20 }, (_, i) => `rack/ch${i}`);
+    const fits = h("aside", {}, renderPanel(node("host:h-tf"), { parents: [], channels: [], topics: twenty, editRef: null, live, urls }));
+    assert.equal(fits.querySelector(".topo-panel__actions a.button--primary").textContent, "Plot live data");
+    assert.equal(fits.querySelector(".topo-panel__actions [aria-disabled]"), null);
+    const many = h("aside", {}, renderPanel(node("host:h-tf"), { parents: [], channels: [], topics: [...twenty, "rack/ch20"], editRef: null, live, urls }));
+    const disabled = many.querySelector(".topo-panel__actions .button--primary");
+    assert.equal(disabled.tagName, "BUTTON");
+    assert.equal(disabled.getAttribute("aria-disabled"), "true");
+    assert.equal(disabled.textContent, "Plot live data");
+    // The reason is shown on mouseover
+    assert.equal(disabled.title, "21 channels: too many to plot at once (at most 20). Select a host or sensor with fewer channels.");
+
     const any = h("aside", {}, renderPanel(node("kraken:any"), { parents: [], channels: [], topics: [], editRef: null, live, urls }));
     assert.equal(any.querySelector(".topo-panel__description").textContent, "Unassigned: every running Kraken node will serve this host");
     assert.equal(any.querySelector(".topo-panel__actions"), null);

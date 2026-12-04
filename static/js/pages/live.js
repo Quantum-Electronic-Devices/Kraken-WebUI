@@ -13,7 +13,7 @@ import { reportConnection } from "../lib/connection.js";
 import { h, icon, s } from "../lib/dom.js";
 import { formatRate, formatValue } from "../lib/format.js";
 import { DEFAULT_CAPACITY, RingBuffer } from "../live/buffer.js";
-import { defaultSelection, groupTopics, indexGraph, matchesFilter } from "../live/channels.js";
+import { MAX_PLOTTED, defaultSelection, groupTopics, indexGraph, matchesFilter } from "../live/channels.js";
 import { csvFilename, toCSV } from "../live/csv.js";
 import { THEME, axisOffset, axisSize, groupCharts, joinSeries, nextColour, offsetNote, tickLabels, timeTickLabels } from "../live/plots.js";
 import { computeStats, formatCount, formatStat, formatStd, statDecimals } from "../live/stats.js";
@@ -210,6 +210,7 @@ export class LivePage {
       return { el, text };
     };
     this.overflowAlert = alert("warning", "status");
+    this.limitAlert = alert("warning", "status");
     this.configAlert = alert("warning", "status");
     this.errorAlert = alert("error", "alert");
 
@@ -230,6 +231,7 @@ export class LivePage {
       { class: "live-main", aria: { label: "Plots" } },
       head,
       this.overflowAlert.el,
+      this.limitAlert.el,
       this.configAlert.el,
       this.errorAlert.el,
       this.plotsEl,
@@ -514,11 +516,22 @@ export class LivePage {
   }
 
   toggle(topic, on) {
+    if (on && this.selected.length >= MAX_PLOTTED) {
+      this.showAlert(this.limitAlert, `At most ${MAX_PLOTTED} channels can be plotted at once. Deselect a channel first.`);
+      this.updateRow(topic); // Untick it again
+      return;
+    }
     this.setSelection(on ? [...this.selected, topic] : this.selected.filter((t) => t !== topic));
   }
 
   setSelection(topics) {
-    const next = [...new Set(topics)];
+    // More channels would overwhelm the browser, e.g. all the channels of a Kraken node linked from an old bookmark
+    const unique = [...new Set(topics)];
+    const next = unique.slice(0, MAX_PLOTTED);
+    this.showAlert(
+      this.limitAlert,
+      unique.length > next.length ? `Plotting the first ${MAX_PLOTTED} of ${unique.length} channels. At most ${MAX_PLOTTED} channels can be plotted at once.` : "",
+    );
     for (const topic of this.selected) {
       if (!next.includes(topic)) {
         this.buffers.delete(topic);
