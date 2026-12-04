@@ -10,7 +10,7 @@
 .live-side__note { margin: 4px 0 0; font-size: 0.75rem; color: var(--muted); }
 .live-filter {
     display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px;
-    border: 1px solid var(--border-strong); border-radius: 6px; font-size: 0.8125rem; color: var(--muted);
+    border: 1px solid var(--border-strong); border-radius: 0; font-size: 0.8125rem; color: var(--muted);
 }
 .live-filter:focus-within { border-color: var(--accent); }
 .live-filter svg { flex: none; width: 14px; height: 14px; }

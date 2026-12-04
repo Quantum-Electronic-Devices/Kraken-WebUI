@@ -50,7 +50,7 @@
 .admin-field .admin-secret__input::placeholder { letter-spacing: normal; }
 .admin-secret__apply {
     position: absolute; right: 5px; top: 50%; transform: translateY(-50%); width: 28px; height: 28px; padding: 0;
-    border: 0; border-radius: 4px; background: rgba(74, 222, 128, 0.14); color: var(--ok);
+    border: 0; border-radius: 0; background: rgba(74, 222, 128, 0.14); color: var(--ok);
     display: flex; align-items: center; justify-content: center; cursor: pointer;
 }
 .admin-secret__apply .icon { width: 16px; height: 16px; }
@@ -92,7 +92,7 @@
 .admin-users { min-width: 760px; }
 .admin-users td { vertical-align: middle; }
 .admin-you { margin-left: 6px; font-size: 0.6875rem; color: var(--faint); border: 1px solid var(--border-strong); padding: 1px 6px; border-radius: 4px; }
-.admin-select { min-height: 32px; border: 1px solid var(--border-strong); border-radius: 6px; padding: 0 8px; font: inherit; font-size: 0.82rem; background: var(--surface); color: var(--text); }
+.admin-select { min-height: 32px; border: 1px solid var(--border-strong); border-radius: 0; padding: 0 8px; font: inherit; font-size: 0.82rem; background: var(--surface); color: var(--text); }
 .admin-select--changed { border-color: var(--secondary); }
 .admin-date { color: var(--muted); white-space: nowrap; }
 .admin-action { font-size: 0.82rem; }
