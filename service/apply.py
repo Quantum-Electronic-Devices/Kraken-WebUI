@@ -6,6 +6,8 @@ data hub. The settings API view is async, so :func:`apply_settings` runs on that
 setting (groups ``config_db`` and ``mqtt``) is applied like this:
 
 * The shared MongoDB client is closed; the next request connects with the new settings.
+* The watcher of the configuration database (change streams) is restarted with the new settings, if it was running,
+  and the clients of the change stream are told to reload.
 * The history size of the live data hub is changed in place (the oldest points are dropped when shrinking).
 * The MQTT listener is stopped and, if it was running, started again with the new settings on the same loop.
 
@@ -29,6 +31,7 @@ from asgiref.sync import sync_to_async
 from django.conf import settings
 
 from configdb.repository import reset_repository
+from configdb.watcher import restart_watcher
 from realtime.hub import apply_history_size
 from realtime.mqtt import restart_listener
 from service import effective
@@ -71,6 +74,7 @@ async def apply_settings(changed: Collection[str] | None = None) -> None:
     groups = set(effective.GROUPS) if changed is None else {effective.FIELDS_BY_NAME[name].group for name in changed}
     if groups & set(effective.CONNECTION_GROUPS):
         await sync_to_async(reset_repository)()
+        await restart_watcher()
         apply_history_size()
         await restart_listener()
     if effective.GROUP_WEB in groups:
