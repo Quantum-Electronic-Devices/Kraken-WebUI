@@ -163,7 +163,7 @@ export async function mount(
 
   const fetchDevices = () => getJSON(urls.devicesUrl, { fetchFn }).then((data) => data.devices);
   state.devices = await fetchDevices().catch(() => []);
-  const devicesKey = (devices) => JSON.stringify(devices.map((device) => [device.host_uuid, device.uid]).sort());
+  const devicesKey = (devices) => JSON.stringify(devices.map((device) => [device.host_uuid, device.device_uuid]).sort());
   const prepare = () => {
     state.prepared = prepareGraph(graph, state.devices);
     state.stats = graph.stats;

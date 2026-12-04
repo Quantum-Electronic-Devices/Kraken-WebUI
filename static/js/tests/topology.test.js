@@ -629,6 +629,13 @@ describe("topology page", () => {
     assert.equal(runtimeEdges(), 1);
     await controller.select(TF);
     assert.match(host(), /HostTinkerforge lab/);
+    // The UID now belongs to another sensor config: the device is matched by the id of its config, not by its UID
+    setDevices([{ ...DEVICES[0], device_uuid: "s-other" }]);
+    await controller.poll();
+    assert.equal(runtimeEdges(), 0);
+    setDevices(DEVICES);
+    await controller.poll();
+    assert.equal(runtimeEdges(), 1);
     // The bricklet was unplugged
     setDevices([]);
     await controller.poll();
