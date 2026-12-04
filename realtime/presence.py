@@ -1,19 +1,19 @@
 """
 Track which Kraken nodes are online and which host of a node discovered which device, as published by the daemon.
 
-Tinkerforge bricklets and APQ LabNodes are not linked to a host in the configuration database: the daemon finds them by
-UID on every host of their driver. Each node therefore publishes retained MQTT messages (``node_id`` is the UUID of the
-node or ``00000000-0000-0000-0000-000000000000`` if it runs without one):
+Tinkerforge bricklets and APQ LabNodes are not linked to a host in the configuration database: the daemon finds them on
+every host of their driver. Each node therefore publishes retained MQTT messages (``node_id`` is the UUID of the node or
+``00000000-0000-0000-0000-000000000000`` if it runs without one):
 
 ``nodes/<node_id>/online``
     ``true`` while the node is connected, ``false`` after it stopped (also its last will).
 ``nodes/<node_id>/info``
     ``{"name": str, "hostname": str, "address": str | null, "version": str, "started": <Unix timestamp>}``.
-``nodes/<node_id>/hosts/<host_uuid>/devices/<uid>``
+``nodes/<node_id>/hosts/<host_uuid>/devices/<device_uuid>``
     ``{"started": <timestamp>, "driver": str, "uid": int, "device_type": str, "host_label": str,
-    "seen_since": <timestamp>, "device_uuid": str | null}`` while the host sees the device. ``device_uuid`` is the uuid
-    of a LabNode, which is the id of its sensor config. An empty payload deletes the retained message when the device
-    is gone.
+    "seen_since": <timestamp>}`` while the host sees the device. ``device_uuid`` is the id of the sensor config of the
+    device, not its uid, because the uid can be changed. ``uid`` is informational only. An empty payload deletes the
+    retained message when the device is gone.
 
 A node that crashes cannot delete its device messages. A device is therefore only current while its node is online and
 its ``started`` equals the ``started`` of the node's info, i.e. it was published by the running process. Other topics
@@ -53,13 +53,13 @@ class Device:  # pylint: disable=too-many-instance-attributes
 
     node_id: str
     host_uuid: str
-    uid: int
+    device_uuid: str
+    uid: int | None
     started: float
     driver: str
     device_type: str
     host_label: str
     seen_since: float | None
-    device_uuid: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         """
@@ -71,12 +71,12 @@ class Device:  # pylint: disable=too-many-instance-attributes
         return {
             "node_id": self.node_id,
             "host_uuid": self.host_uuid,
+            "device_uuid": self.device_uuid,
             "uid": self.uid,
             "driver": self.driver,
             "device_type": self.device_type,
             "host_label": self.host_label,
             "seen_since": self.seen_since,
-            "device_uuid": self.device_uuid,
         }
 
 
@@ -134,7 +134,7 @@ class PresenceRegistry:
     def __init__(self) -> None:
         self._online: dict[str, bool] = {}
         self._info: dict[str, dict[str, Any]] = {}
-        self._devices: dict[tuple[str, str, int], Device] = {}
+        self._devices: dict[tuple[str, str, str], Device] = {}
 
     @staticmethod
     def is_presence_topic(topic: str) -> bool:
@@ -180,11 +180,7 @@ class PresenceRegistry:
             self._handle_info(_uuid(levels[0], "node id"), _object(payload))
         elif len(levels) == 5 and levels[1] == "hosts" and levels[3] == "devices":
             node_id, host_uuid = _uuid(levels[0], "node id"), _uuid(levels[2], "host uuid")
-            try:
-                uid = int(levels[4])
-            except ValueError:
-                raise InvalidPresenceError(f"The uid {levels[4]!r} is not an integer.") from None
-            self._handle_device(node_id, host_uuid, uid, _object(payload))
+            self._handle_device(node_id, host_uuid, _uuid(levels[4], "device uuid"), _object(payload))
 
     def _handle_online(self, node_id: str, data: Any) -> None:
         if data is None:
@@ -200,24 +196,24 @@ class PresenceRegistry:
             return
         self._info[node_id] = {"name": _text(data, "name") or None, "started": _timestamp(data, "started")}
 
-    def _handle_device(self, node_id: str, host_uuid: str, uid: int, data: dict[str, Any] | None) -> None:
-        key = (node_id, host_uuid, uid)
+    def _handle_device(self, node_id: str, host_uuid: str, device_uuid: str, data: dict[str, Any] | None) -> None:
+        key = (node_id, host_uuid, device_uuid)
         if data is None:
             self._devices.pop(key, None)
             return
-        if data.get("uid", uid) != uid or isinstance(data.get("uid"), bool):
-            raise InvalidPresenceError("'uid' does not match the topic.")
-        device_uuid = _text(data, "device_uuid")
+        uid = data.get("uid")
+        if uid is not None and (isinstance(uid, bool) or not isinstance(uid, int)):
+            raise InvalidPresenceError("'uid' must be an integer.")
         self._devices[key] = Device(
             node_id=node_id,
             host_uuid=host_uuid,
+            device_uuid=device_uuid,
             uid=uid,
             started=_timestamp(data, "started", required=True) or 0.0,
             driver=_text(data, "driver"),
             device_type=_text(data, "device_type"),
             host_label=_text(data, "host_label"),
             seen_since=_timestamp(data, "seen_since"),
-            device_uuid=_uuid(device_uuid, "device uuid") if device_uuid else None,
         )
 
     def nodes(self) -> list[NodeStatus]:
@@ -243,7 +239,7 @@ class PresenceRegistry:
         -------
         list of Device
             The devices currently present: published by the running process of a node that is online. Sorted by node,
-            host and uid.
+            host and device uuid.
         """
         running = {node.node_id: node.started for node in self.nodes() if node.online and node.started is not None}
         return [device for key, device in sorted(self._devices.items()) if running.get(key[0]) == device.started]

@@ -10,6 +10,12 @@ NODE = "4a7c2b8e-0000-4000-8000-000000000001"
 OTHER_NODE = "4a7c2b8e-0000-4000-8000-000000000002"
 HOST = "11111111-2222-4333-8444-555555555555"
 STARTED = 1700000000.0
+SENSOR = "a1a1a1a1-0000-4000-8000-000000000001"
+
+
+def dev(number):
+    """The uuid of a device (the id of its sensor config)."""
+    return f"a1a1a1a1-0000-4000-8000-{number:012d}"
 
 
 def info(started=STARTED, **extra):
@@ -22,13 +28,13 @@ def info(started=STARTED, **extra):
 def device(uid=125633, started=STARTED, **extra):
     """An encoded device payload."""
     data = {"started": started, "driver": "tinkerforge2", "uid": uid, "device_type": "Humidity Bricklet 2.0"}
-    data.update({"host_label": "Tinkerforge lab", "seen_since": 1700000000.5, "device_uuid": None}, **extra)
+    data.update({"host_label": "Tinkerforge lab", "seen_since": 1700000000.5}, **extra)
     return json.dumps(data).encode()
 
 
-def device_topic(node=NODE, host=HOST, uid=125633):
+def device_topic(node=NODE, host=HOST, device_uuid=SENSOR):
     """The topic of a device."""
-    return f"nodes/{node}/hosts/{host}/devices/{uid}"
+    return f"nodes/{node}/hosts/{host}/devices/{device_uuid}"
 
 
 class PresenceRegistryTests(SimpleTestCase):
@@ -61,12 +67,12 @@ class PresenceRegistryTests(SimpleTestCase):
                     {
                         "node_id": NODE,
                         "host_uuid": HOST,
+                        "device_uuid": SENSOR,
                         "uid": 125633,
                         "driver": "tinkerforge2",
                         "device_type": "Humidity Bricklet 2.0",
                         "host_label": "Tinkerforge lab",
                         "seen_since": 1700000000.5,
-                        "device_uuid": None,
                     }
                 ],
             },
@@ -78,7 +84,7 @@ class PresenceRegistryTests(SimpleTestCase):
         self.registry.handle(f"nodes/{NODE}/info", info(started=STARTED + 60))
         self.registry.handle(device_topic(), device())
         self.assertEqual(self.registry.devices(), [])
-        self.registry.handle(device_topic(uid=7), device(uid=7, started=STARTED + 60))
+        self.registry.handle(device_topic(device_uuid=dev(7)), device(uid=7, started=STARTED + 60))
         self.assertEqual([item.uid for item in self.registry.devices()], [7])
         self.online(payload=b"false")
         self.assertEqual(self.registry.devices(), [])
@@ -96,13 +102,15 @@ class PresenceRegistryTests(SimpleTestCase):
         self.online(OTHER_NODE, "")
         self.registry.handle(f"nodes/{OTHER_NODE}/info", None)
         self.registry.handle(device_topic(), bytearray(device()))
-        self.registry.handle(device_topic(uid=1), device(uid=1, driver=None, device_type=None, host_label=None))
-        self.registry.handle(device_topic(uid=2), device(uid=2, device_uuid=HOST.upper()))
-        self.assertEqual([item.uid for item in self.registry.devices()], [1, 2, 125633])
-        self.assertEqual(self.registry.devices()[0].driver, "")
-        self.assertEqual(self.registry.devices()[1].device_uuid, HOST)
-        self.registry.handle(device_topic(uid=1), b"")
-        self.registry.handle(device_topic(uid=99), None)  # Deleting an unknown device is a no-op
+        self.registry.handle(
+            device_topic(device_uuid=dev(2)), device(uid=1, driver=None, device_type=None, host_label=None)
+        )
+        self.registry.handle(device_topic(device_uuid=dev(3).upper()), device(uid=None))
+        self.assertEqual([item.uid for item in self.registry.devices()], [125633, 1, None])
+        self.assertEqual(self.registry.devices()[1].driver, "")
+        self.assertEqual(self.registry.devices()[2].device_uuid, dev(3))
+        self.registry.handle(device_topic(device_uuid=dev(2)), b"")
+        self.registry.handle(device_topic(device_uuid=dev(99)), None)  # Deleting an unknown device is a no-op
         self.assertEqual(len(self.registry.devices()), 2)
         for topic in (f"nodes/{NODE}/other", f"nodes/{NODE}/hosts/{HOST}/sensors/1", "nodes/x"):
             self.registry.handle(topic, b"anything")
@@ -125,14 +133,13 @@ class PresenceRegistryTests(SimpleTestCase):
             (f"nodes/{NODE}/info", info(started="yesterday")),
             (f"nodes/{NODE}/info", info(started=True)),
             (f"nodes/{NODE}/info", info(name=5)),
-            (f"nodes/{NODE}/hosts/x/devices/1", device(uid=1)),
-            (f"nodes/{NODE}/hosts/{HOST}/devices/abc", device()),
-            (device_topic(), device(uid=1)),
-            (device_topic(uid=1), device(uid=True)),
+            (f"nodes/{NODE}/hosts/x/devices/{SENSOR}", device()),
+            (f"nodes/{NODE}/hosts/{HOST}/devices/125633", device()),  # The uid is not the device uuid
+            (device_topic(), device(uid=True)),
+            (device_topic(), device(uid="125633")),
             (device_topic(), device(started=None)),
             (device_topic(), device(driver=5)),
             (device_topic(), device(seen_since=float("inf"))),
-            (device_topic(), device(device_uuid="x")),
         ]
         for topic, payload in cases:
             with self.subTest(topic=topic, payload=payload), self.assertRaises(InvalidPresenceError):

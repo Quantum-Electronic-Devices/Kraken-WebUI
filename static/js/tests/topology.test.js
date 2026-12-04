@@ -51,7 +51,7 @@ const DMM = "sensor:generic:s-dmm";
 const LN = "sensor:labnode:s-ln";
 const byIdOf = (prepared) => new Map(prepared.nodes.map((node) => [node.id, node]));
 // The hosts of the Kraken nodes see the humidity bricklet only (GET /api/live/devices/).
-const DEVICES = [{ node_id: "00000000-0000-0000-0000-000000000000", host_uuid: "H-TF", uid: 125633, driver: "tinkerforge2", device_type: "Humidity Bricklet", host_label: "lab", seen_since: 1 }];
+const DEVICES = [{ node_id: "00000000-0000-0000-0000-000000000000", host_uuid: "H-TF", device_uuid: "S-TF", uid: 125633, driver: "tinkerforge2", device_type: "Humidity Bricklet", host_label: "lab", seen_since: 1 }];
 
 describe("topology model", () => {
   it("replaces discovery groups by runtime edges to the hosts that see the sensor and annotates nodes", () => {
@@ -66,17 +66,17 @@ describe("topology model", () => {
     assert.equal(byId.get("sensor:tinkerforge:s-bad").notFound, true);
     assert.equal(byId.get(LN).notFound, true);
     assert.equal(byId.get(DMM).notFound, false);
-    // Without devices no sensor is linked; a device of another host or uid links nothing either
+    // Without devices no sensor is linked; a device of another host or sensor config links nothing either
     assert.equal(prepareGraph(graph()).edges.some((edge) => edge.kind === "runtime"), false);
-    const other = [{ ...DEVICES[0], host_uuid: "h-gpib" }, { ...DEVICES[0], uid: 1 }];
+    const other = [{ ...DEVICES[0], host_uuid: "h-gpib" }, { ...DEVICES[0], device_uuid: "s-other" }];
     assert.equal(prepareGraph(graph(), other).edges.some((edge) => edge.kind === "runtime"), false);
-    // LabNodes are matched by their uuid (the id of the sensor config), not by the uid
+    // Devices are matched by the id of their sensor config, never by their uid, which can be changed
     const labnode = graph();
     labnode.nodes.push({ id: "host:h-ln", kind: "host", label: "LabNode", enabled: true, flags: [], data: { driver: "labnode" }, ref: { collection: "hosts", id: "h-ln" } });
     labnode.edges.push({ id: "m", source: "host:h-ln", target: "discovery:labnode", kind: "may_discover" });
     const ln = { host_uuid: "h-ln", uid: 999, device_uuid: "S-LN" };
     assert.deepEqual(prepareGraph(labnode, [ln]).edges.filter((edge) => edge.kind === "runtime").map((edge) => edge.id), [`runtime:host:h-ln->${LN}`]);
-    assert.equal(prepareGraph(labnode, [{ ...ln, device_uuid: null, uid: 3 }]).edges.some((edge) => edge.kind === "runtime"), false);
+    assert.equal(prepareGraph(labnode, [{ ...ln, device_uuid: "s-other", uid: 3 }]).edges.some((edge) => edge.kind === "runtime"), false);
     assert.equal(byId.get(TF).column, 2);
     assert.equal(byId.get(LN).noHosts, true);
     assert.equal(byId.get(DMM).runtime, null);
