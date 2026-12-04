@@ -201,6 +201,17 @@ jobs:
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         persist-credentials: false
+        fetch-depth: 0
+
+    # The Docker build context has no .git: the version (the git tag, see [tool.setuptools_scm] in pyproject.toml) is
+    # determined here from the full history and passed as build argument.
+    - name: Determine the version
+      id: version
+      run: |
+        version="$(pipx run --spec 'setuptools-scm==10.3.4' setuptools-scm)"
+        test -n "${version}"
+        echo "Version: ${version}"
+        echo "version=${version}" >> "${GITHUB_OUTPUT}"
 
     - name: Setup Docker buildx
       uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -215,6 +226,8 @@ jobs:
         target: prod
         load: true
         tags: kraken-webui:prod
+        build-args: |
+          VERSION=${{ steps.version.outputs.version }}
         cache-from: type=gha
         cache-to: type=gha,mode=max,ignore-error=true
         secrets: |
@@ -302,6 +315,17 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      # The Docker build context has no .git: the version (the git tag, see [tool.setuptools_scm] in pyproject.toml) is
+      # determined here from the full history and passed as build argument.
+      - name: Determine the version
+        id: version
+        run: |
+          version="$(pipx run --spec 'setuptools-scm==10.3.4' setuptools-scm)"
+          test -n "${version}"
+          echo "Version: ${version}"
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
 
       - name: Log into registry ${{ env.REGISTRY }}
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -336,6 +360,8 @@ jobs:
           sbom: true
           outputs: type=image,name=${{ needs.prepare.outputs.image }},push-by-digest=true,name-canonical=true,push=true
           labels: ${{ needs.prepare.outputs.meta-labels }}
+          build-args: |
+            VERSION=${{ steps.version.outputs.version }}
           # Reuse the layers built and cached by the smoke-test job
           cache-from: type=gha
           secrets: |
