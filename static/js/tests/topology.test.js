@@ -93,6 +93,21 @@ describe("topology model", () => {
     assert.equal(enabledOnly.nodes.some((node) => node.id === "orphans"), false);
   });
 
+  it("drops Any node without hosts", () => {
+    // Every host has a Kraken node
+    const assigned = graph();
+    assigned.edges = assigned.edges.filter((edge) => edge.source !== "kraken:any");
+    assert.equal(filterGraph(prepareGraph(assigned)).nodes.some((node) => node.id === "kraken:any"), false);
+    // Its only enabled host is disabled and hidden
+    const disabled = graph();
+    disabled.nodes.find((node) => node.id === "host:h-null").enabled = false;
+    const prepared = prepareGraph(disabled);
+    assert.ok(filterGraph(prepared).nodes.some((node) => node.id === "kraken:any"));
+    const enabledOnly = filterGraph(prepared, { disabled: false });
+    assert.equal(enabledOnly.nodes.some((node) => node.id === "kraken:any"), false);
+    assert.equal(enabledOnly.edges.some((edge) => edge.source === "kraken:any"), false);
+  });
+
   it("builds the forest in tree order, placing shared children under their first parent", () => {
     const forest = buildForest(prepareGraph(graph()));
     assert.deepEqual(forest.map((root) => root.id), ["kraken:any", KRAKEN, "orphans", LN]);

@@ -3,9 +3,10 @@
 import { h, icon, s, stateBadge, warningIcon } from "../lib/dom.js";
 import { formatValue } from "../lib/format.js";
 import { COLUMNS, edgePath, sparklinePoints } from "./layout.js";
-import { RUNTIME_DRIVERS, formatUid } from "./model.js";
+import { ANY_NODE_ID, RUNTIME_DRIVERS, formatUid } from "./model.js";
 
-export const ANY_NODE_ID = "kraken:any";
+export { ANY_NODE_ID };
+
 export const UNASSIGNED_TEXT = "Unassigned: every running Kraken node will serve this host";
 
 /** The warnings of a node (amber triangle), each a sentence for the tooltip. */
