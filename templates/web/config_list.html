@@ -2,7 +2,6 @@
 {% block title %}{{ spec.label }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'css/pages/config.css' %}">{% endblock %}
 {% block content %}
-{# TODO: data-stream-url: use {% url 'configdb:stream' %} once the stream view of the backend is merged. #}
 <div class="page-head">
     <div>
         <h1>Configuration</h1>
@@ -21,7 +20,7 @@
      data-config-url="{% url 'web:config' %}"
      data-topology-url="{% url 'web:topology' %}"
      data-graph-url="{% url 'topology:graph' %}"
-     data-stream-url="/api/config/stream/"
+     data-stream-url="{% url 'configdb:stream' %}"
      data-can-edit="{{ user.is_staff|yesno:'true,false' }}"></div>
 {% endblock %}
 {% block scripts %}{{ block.super }}<script type="module" src="{% static 'js/pages/config_list.js' %}"></script>{% endblock %}
