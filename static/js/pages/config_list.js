@@ -3,6 +3,8 @@
  *
  * The columns are generated from the collection's form descriptors (see config/columns.js). The page also fills the
  * document counts of the collection tabs and warns about documents that do not match the schema.
+ *
+ * The documents of all collections stay in memory and are updated live from the change stream (config/stream.js).
  */
 
 import { ApiError, getJSON, loginRedirect } from "../lib/api.js";
@@ -12,6 +14,7 @@ import { locText } from "../config/errors.js";
 import { listColumns } from "../config/columns.js";
 import { collectionUrl } from "../config/urls.js";
 import { hostSensors, withSensorsColumn } from "../config/sensors.js";
+import { applyChange, debounce, openConfigStream, relativeTime } from "../config/stream.js";
 
 /** "config.0.interval: Input should be ..." of the first validation error of an invalid document. */
 export function firstProblem(doc) {
@@ -127,22 +130,22 @@ export function setTabCounts(doc, counts) {
   }
 }
 
-/** Fetch the number of documents of the tabs' collections that are not in `known` (slug -> documents) yet. */
-async function fetchCounts(doc, root, fetchFn, known) {
-  const counts = Object.fromEntries(Object.entries(known).map(([slug, documents]) => [slug, documents.length]));
-  const missing = [...doc.querySelectorAll(".tabs__tab[data-collection]")].filter((tab) => !(tab.dataset.collection in known));
+/**
+ * Fetch the documents of the tabs' collections that are not in `store` (slug -> documents) yet. Collections that fail
+ * to load are left out (their count is optional; the error of the current collection is shown by the page).
+ */
+async function fetchMissing(doc, root, fetchFn, store) {
+  const missing = [...doc.querySelectorAll(".tabs__tab[data-collection]")].filter((tab) => !(tab.dataset.collection in store));
   await Promise.all(
     missing.map(async (tab) => {
       const slug = tab.dataset.collection;
       try {
-        const data = await getJSON(collectionUrl(root.dataset.collectionUrl, root.dataset.slug, slug), { fetchFn });
-        counts[slug] = data.documents.length;
+        store[slug] = (await getJSON(collectionUrl(root.dataset.collectionUrl, root.dataset.slug, slug), { fetchFn })).documents;
       } catch {
-        // The count is optional; the error of the current collection is shown by the page.
+        // No count for this tab
       }
     }),
   );
-  return counts;
 }
 
 /** The topology graph for the "Sensors" column of the hosts, or null if it is not needed or fails to load. */
@@ -157,30 +160,90 @@ async function fetchGraph(root, fetchFn) {
   }
 }
 
-/** Load and render the page. */
-export async function mount(root, { fetchFn = globalThis.fetch, location = globalThis.location, document: doc = globalThis.document } = {}) {
+/** How long a changed row is highlighted (ms). */
+export const FLASH_TIME = 1500;
+/** How often "updated … ago" is refreshed (ms). */
+export const LIVE_REFRESH = 30000;
+/** The delay before the topology graph (sensors column) is reloaded after changes (ms). */
+export const GRAPH_DELAY = 500;
+
+/** The text of the live indicator under the title. `last` is {user, at} of the last change or null. */
+export function liveText(status, last, nowMs) {
+  if (!status.live) {
+    return "Live updates unavailable";
+  }
+  if (!last) {
+    return "Live";
+  }
+  const who = last.user ? `by ${last.user}` : "outside the web UI";
+  return `Live · updated ${who} ${relativeTime(nowMs - last.at)}`;
+}
+
+/**
+ * Load and render the page. Then follow the change stream (data-stream-url): changes of any loaded collection update
+ * the table, the references and the tab counts, changed rows flash, and a reset reloads everything.
+ * Resolves to the collection, or null if loading failed.
+ */
+export async function mount(
+  root,
+  {
+    fetchFn = globalThis.fetch,
+    location = globalThis.location,
+    document: doc = globalThis.document,
+    EventSourceClass = globalThis.EventSource,
+    setTimeoutFn = globalThis.setTimeout,
+    clearTimeoutFn = globalThis.clearTimeout,
+    setIntervalFn = globalThis.setInterval,
+    now = () => Date.now(),
+  } = {},
+) {
   const { slug } = root.dataset;
-  clear(root).append(h("p", { class: "muted config-loading" }, "Loading …"));
-  try {
+  // store: slug -> documents of every loaded collection; flashing: ids of highlighted rows
+  const page = { collection: null, store: {}, graph: null, flashing: new Set(), status: { live: true }, last: null };
+  const liveEl = h("p", { class: "config-live status-dot", role: "status", hidden: true });
+  doc.querySelector(".page-head h1")?.after(liveEl);
+
+  const load = async () => {
     const graph = fetchGraph(root, fetchFn);
     const [schema, list] = await Promise.all([getJSON(root.dataset.schemaUrl, { fetchFn }), getJSON(root.dataset.collectionUrl, { fetchFn })]);
     const collection = findCollection(schema, slug);
-    const references = {};
+    const store = { [slug]: list.documents };
     for (const target of referencedSlugs(collection.form)) {
       try {
-        references[target] = (await getJSON(collectionUrl(root.dataset.collectionUrl, slug, target), { fetchFn })).documents;
+        store[target] = (await getJSON(collectionUrl(root.dataset.collectionUrl, slug, target), { fetchFn })).documents;
       } catch {
         // Without the referenced documents, the ids are shown instead of the labels.
       }
     }
-    const invalid = list.documents.filter((item) => item._invalid);
-    clear(root).append(
-      ...(invalid.length ? [invalidBanner(invalid, collection)] : []),
-      renderTable(collection, list.documents, { configUrl: root.dataset.configUrl, topologyUrl: root.dataset.topologyUrl, references, sensors: hostSensors(await graph) }),
-      h("p", { class: "config-note" }, collection.description, " Columns and forms are generated from the daemon's schema."),
+    await fetchMissing(doc, root, fetchFn, store);
+    Object.assign(page, { collection, store, graph: await graph });
+  };
+
+  const applyFlash = () => {
+    for (const row of root.querySelectorAll("tr[data-id]")) {
+      row.classList.toggle("config-row--flash", page.flashing.has(row.dataset.id));
+    }
+  };
+  const render = () => {
+    const documents = page.store[slug];
+    const invalid = documents.filter((item) => item._invalid);
+    root.replaceChildren(
+      ...(invalid.length ? [invalidBanner(invalid, page.collection)] : []),
+      renderTable(page.collection, documents, { configUrl: root.dataset.configUrl, topologyUrl: root.dataset.topologyUrl, references: page.store, sensors: hostSensors(page.graph) }),
+      h("p", { class: "config-note" }, page.collection.description, " Columns and forms are generated from the daemon's schema."),
     );
-    setTabCounts(doc, await fetchCounts(doc, root, fetchFn, { ...references, [slug]: list.documents }));
-    return collection;
+    applyFlash();
+    setTabCounts(doc, Object.fromEntries(Object.entries(page.store).map(([key, documents]) => [key, documents.length])));
+  };
+  const updateLive = () => {
+    liveEl.hidden = false;
+    liveEl.textContent = liveText(page.status, page.last, now());
+    liveEl.classList.toggle("status-dot--ok", Boolean(page.status.live));
+    liveEl.title = page.status.live ? "" : (page.status.reason ?? "");
+  };
+
+  try {
+    await load();
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
       loginRedirect(location);
@@ -189,6 +252,54 @@ export async function mount(root, { fetchFn = globalThis.fetch, location = globa
     clear(root).append(errorAlert(error instanceof ApiError ? error.message : `Could not load the configuration: ${error.message}`));
     return null;
   }
+  render();
+
+  const reloadGraph = debounce(
+    async () => {
+      page.graph = await fetchGraph(root, fetchFn);
+      render();
+    },
+    GRAPH_DELAY,
+    { setTimeoutFn, clearTimeoutFn },
+  );
+  const flash = (id) => {
+    page.flashing.add(id);
+    setTimeoutFn(() => {
+      page.flashing.delete(id);
+      applyFlash();
+    }, FLASH_TIME);
+  };
+  const onChange = (change) => {
+    if (!(change.slug in page.store)) {
+      return;
+    }
+    page.store[change.slug] = applyChange(page.store[change.slug], change);
+    page.last = { user: change.user ?? null, at: now() };
+    if (change.slug === slug && change.op !== "delete") {
+      flash(change.id);
+    }
+    render();
+    updateLive();
+    if (slug === "hosts") {
+      reloadGraph(); // the sensors column
+    }
+  };
+  const onStatus = (status) => {
+    page.status = status;
+    updateLive();
+  };
+  const reload = async () => {
+    try {
+      await load();
+    } catch {
+      return; // keep showing the last state; the stream reports the problem
+    }
+    render();
+  };
+  if (openConfigStream(root.dataset.streamUrl, { EventSourceClass, onStatus, onChange, onReset: reload })) {
+    setIntervalFn(updateLive, LIVE_REFRESH);
+  }
+  return page.collection;
 }
 
 export function autoMount(doc = globalThis.document) {

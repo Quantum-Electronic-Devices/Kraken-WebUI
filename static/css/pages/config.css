@@ -88,6 +88,12 @@
 .config-json [hidden] { display: none; }
 
 /* ---- Live updates (config/stream.js) ---- */
+/* List: "Live · updated by alice just now" under the title, and rows changed by someone else flash blue */
+.config-live { margin: 4px 0 0; font-size: 0.8rem; color: var(--muted); }
+.config-live[hidden] { display: none; }
+.config-row td { transition: background-color 1.2s ease; }
+.config-row--flash td { background: var(--info-tint); transition: none; }
+/* Editor */
 .config-head__title { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .config-live-note { margin: 0; font-size: 0.75rem; color: var(--muted); }
 .config-live-note[hidden] { display: none; }
