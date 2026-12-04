@@ -276,14 +276,17 @@ export async function mount(
     section.replaceChildren(...content.filter(Boolean));
   };
 
+  const setLogsButton = (button, open) => {
+    button.textContent = open ? "Hide logs" : "Show logs";
+    button.setAttribute("aria-expanded", String(open));
+  };
+
   /** Show or hide the logs section of the panel; the logs are loaded when it is shown. */
   const showLogs = (node, open) => {
-    const button = panel.querySelector("[data-logs]");
     const section = panel.querySelector(".topo-logs");
     state.logs = open ? node.id : null;
     state.logsKey = null;
-    button.textContent = open ? "Hide logs" : "Show logs";
-    button.setAttribute("aria-expanded", String(open));
+    setLogsButton(panel.querySelector("[data-logs]"), open);
     section.hidden = !open;
     if (!open) {
       section.replaceChildren();
@@ -297,6 +300,7 @@ export async function mount(
     if (state.logs !== id) {
       state.logs = null; // the logs stay open while the same node is shown again
     }
+    const again = state.selected === id;
     state.selected = id;
     applySelection();
     const node = state.byId.get(id);
@@ -304,16 +308,23 @@ export async function mount(
     const channels = node.kind === "sensor" ? children : node.kind === "channel" ? [node] : [];
     const editRef = node.ref ?? (node.kind === "channel" ? parents[0].ref : null);
     const content = renderPanel(node, { parents, channels, topics: topicsOf(id, state.prepared), editRef, live: state.live, urls, now: seconds() });
+    // The panel is drawn again when the same node is shown again, e.g. after the nodes changed: keep the logs shown
+    // and the scroll position, so that nothing flickers and open tracebacks stay open
+    const shownLogs = state.logs === id ? panel.querySelector(".topo-logs") : null;
+    const scrollTop = again ? panel.scrollTop : 0;
     panel.replaceChildren(closeButton(), ...content.flat().filter(Boolean));
     panel.hidden = false;
     const loads = [];
     const logsButton = panel.querySelector("[data-logs]");
     if (logsButton) {
       logsButton.addEventListener("click", () => showLogs(node, state.logs !== id));
-      if (state.logs === id) {
-        loads.push(showLogs(node, true));
+      if (shownLogs) {
+        panel.querySelector(".topo-logs").replaceWith(shownLogs);
+        setLogsButton(logsButton, true);
+        loads.push(loadLogs(node, shownLogs)); // Drawn again only if they changed
       }
     }
+    panel.scrollTop = scrollTop;
     const modified = panel.querySelector("[data-field='modified']");
     if (modified) {
       loads.push(

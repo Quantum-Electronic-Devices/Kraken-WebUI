@@ -831,6 +831,21 @@ describe("topology page", () => {
     logs = { errors: [entry("Boom", "Traceback ..."), entry("Again")], warnings: [] };
     await controller.poll();
     assert.deepEqual([...section().querySelectorAll(".topo-log__message")].map((el) => el.textContent), ["Again", "Boom"]);
+    // The panel is drawn again, e.g. the node changed its name: the logs shown are kept, nothing is loading
+    const again = section().querySelector(".topo-log");
+    const trace = section().querySelector("details");
+    trace.open = true;
+    nodes = [{ ...lab1, name: "Lab 1a" }];
+    const redrawn = controller.poll();
+    assert.equal(section().querySelector(".topo-log"), again);
+    assert.doesNotMatch(section().textContent, /Loading the logs/);
+    await redrawn;
+    await settle();
+    assert.equal(section().querySelector(".topo-log"), again);
+    assert.equal(section().querySelector("details"), trace);
+    assert.equal(trace.open, true);
+    assert.equal(button().textContent, "Hide logs");
+    assert.equal(button().getAttribute("aria-expanded"), "true");
     // The node stops: the panel is rendered again with the logs open
     nodes = [{ ...lab1, online: false }];
     await controller.poll();
