@@ -2,13 +2,15 @@
  * The topology page: Kraken nodes -> hosts -> sensors -> channels, with live values and a detail panel.
  *
  * The mount element (#topology) carries the URLs in data-* attributes: graphUrl, channelsUrl, historyUrl, liveUrl,
- * configUrl (the configuration pages) and documentUrl (the configdb JSON API, used for the "Modified" date).
+ * configUrl (the configuration pages), documentUrl (the configdb JSON API, used for the "Modified" date) and streamUrl
+ * (the change stream of the configuration database: the graph is reloaded after changes).
  */
 
 import { getJSON, loginRedirect } from "../lib/api.js";
 import { connectionState, reportConnection } from "../lib/connection.js";
 import { clear, h, icon } from "../lib/dom.js";
 import { formatDateTime } from "../lib/format.js";
+import { debounce, openConfigStream } from "../config/stream.js";
 import { layoutForest } from "../topology/layout.js";
 import { buildForest, filterGraph, isEmptyGraph, liveMap, matchesQuery, neighbours, prepareGraph, receivingCount, topicsOf } from "../topology/model.js";
 import {
@@ -27,6 +29,8 @@ import {
 } from "../topology/render.js";
 
 export const POLL_INTERVAL = 5000;
+/** The delay before the graph is reloaded after changes of the configuration database (ms). */
+export const RELOAD_DELAY = 500;
 
 const LEAD = "Kraken nodes → hosts → sensors → data channels, built from the config database. Click a node for details.";
 const PANEL_HINT = "Click a node to see its details.";
@@ -69,7 +73,8 @@ function emptyState(urls) {
  * `now` (ms) is the clock of the value tooltips ("Last value 3 h ago").
  * If the config database or the server is unavailable, the error is shown and the graph is loaded again every
  * POLL_INTERVAL ms, as long as `root` is in the document.
- * Resolves to a controller {state, select(id), poll(), stop()} once the graph is shown, or to null if there is no graph
+ * Changes of the configuration database (data-stream-url) reload the graph, debounced by RELOAD_DELAY ms.
+ * Resolves to a controller {state, select(id), poll(), stop(), reloadGraph()} once the graph is shown, or to null if there is no graph
  * to show.
  */
 export async function mount(
@@ -79,6 +84,8 @@ export async function mount(
     setIntervalFn = globalThis.setInterval,
     clearIntervalFn = globalThis.clearInterval,
     setTimeoutFn = globalThis.setTimeout,
+    clearTimeoutFn = globalThis.clearTimeout,
+    EventSourceClass = globalThis.EventSource,
     redirect = loginRedirect,
     report = reportConnection,
     query = globalThis.location.search,
@@ -155,16 +162,20 @@ export async function mount(
   state.prepared = prepareGraph(graph);
   state.stats = graph.stats;
   state.byId = new Map(state.prepared.nodes.map((node) => [node.id, node]));
-  const receiving = h("div", { class: "stat__value" }, `0 / ${graph.stats.channels}`);
-  const stats = h(
-    "div",
-    { class: "stat-grid topo-stats" },
-    statTile("Kraken nodes", String(graph.stats.kraken_nodes)),
-    statTile("Hosts", String(graph.stats.hosts)),
-    statTile("Sensors", String(graph.stats.sensors)),
-    statTile("Channels", String(graph.stats.channels)),
-    h("div", { class: "stat stat--accent" }, h("div", { class: "stat__label" }, "Receiving data"), receiving),
-  );
+  let receiving;
+  const renderStats = () => {
+    receiving = h("div", { class: "stat__value" }, `0 / ${graph.stats.channels}`);
+    return h(
+      "div",
+      { class: "stat-grid topo-stats" },
+      statTile("Kraken nodes", String(graph.stats.kraken_nodes)),
+      statTile("Hosts", String(graph.stats.hosts)),
+      statTile("Sensors", String(graph.stats.sensors)),
+      statTile("Channels", String(graph.stats.channels)),
+      h("div", { class: "stat stat--accent" }, h("div", { class: "stat__label" }, "Receiving data"), receiving),
+    );
+  };
+  let stats = renderStats();
   const stage = h("div", { class: "topo-stage" });
   body.append(stats, h("div", { class: "topo-canvas" }, stage), renderLegend());
   root.append(panel);
@@ -256,7 +267,35 @@ export async function mount(
     applySearch();
   };
 
-  const stop = () => clearIntervalFn(state.timer);
+  /** Load the graph again after a change of the configuration; keeps the selection if the node still exists. */
+  const reloadGraph = async () => {
+    try {
+      graph = await getJSON(urls.graphUrl, { fetchFn });
+    } catch {
+      return; // the next change or poll tries again; the header reports a lost connection
+    }
+    state.prepared = prepareGraph(graph);
+    state.stats = graph.stats;
+    state.byId = new Map(state.prepared.nodes.map((node) => [node.id, node]));
+    const next = renderStats();
+    stats.replaceWith(next);
+    stats = next;
+    renderStage();
+    updateLive();
+    if (state.byId.has(state.selected)) {
+      await select(state.selected);
+    } else {
+      state.selected = null;
+      panel.replaceChildren(h("p", { class: "muted" }, PANEL_HINT));
+    }
+  };
+  const graphChanged = debounce(reloadGraph, RELOAD_DELAY, { setTimeoutFn, clearTimeoutFn });
+  const stream = openConfigStream(urls.streamUrl, { EventSourceClass, onChange: graphChanged, onReset: graphChanged });
+
+  const stop = () => {
+    clearIntervalFn(state.timer);
+    stream?.close();
+  };
 
   const poll = async () => {
     try {
@@ -295,7 +334,7 @@ export async function mount(
   }
   await poll();
   state.timer = setIntervalFn(poll, POLL_INTERVAL);
-  return { state, select, poll, stop };
+  return { state, select, poll, stop, reloadGraph };
 }
 
 export function autoMount(doc = globalThis.document) {

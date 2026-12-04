@@ -20,6 +20,7 @@
      data-config-url="{% url 'web:config' %}"
      data-topology-url="{% url 'web:topology' %}"
      data-graph-url="{% url 'topology:graph' %}"
+     data-stream-url="{% url 'configdb:stream' %}"
      data-can-edit="{{ user.is_staff|yesno:'true,false' }}"></div>
 {% endblock %}
 {% block scripts %}{{ block.super }}<script type="module" src="{% static 'js/pages/config_list.js' %}"></script>{% endblock %}

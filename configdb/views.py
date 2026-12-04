@@ -3,33 +3,70 @@ The JSON API of the configuration database.
 
 ``GET schema/``
     All collections with their label, description, form descriptors (see :mod:`configdb.schema_ui`) and JSON schema.
+``GET stream/``
+    The changes of all collections as Server-Sent Events, see :func:`stream`.
 ``GET <slug>/``, ``POST <slug>/``
     List all documents of a collection or create a new one (``201``).
 ``GET|PUT|PATCH|DELETE <slug>/<uuid>/``
     Read, replace, partially update or delete (``204``) a document.
 
+Every document carries its revision in the key ``"_revision"`` (see :func:`configdb.repository.compute_revision`).
+``_revision``, like ``id``, ``date_created`` and ``date_modified``, is ignored in request bodies. The responses with a
+single document (``GET``, ``PUT``, ``PATCH`` and ``POST``) set the header ``ETag: "<revision>"``.
+
+``PUT``, ``PATCH`` and ``DELETE`` require the header ``If-Match: "<revision>"`` (the quotes are optional) with the
+revision the change is based on. The document is only changed if it still has this revision; the check and the write
+are atomic. Without the header the response is ``428``. If the document was changed in the meantime, the response is
+``412`` with the current document and the user who changed it (``null`` if unknown, e.g. a change with mongosh)::
+
+    {"error": "The document was changed by someone else.",
+     "details": {"document": {..., "_revision": "..."}, "changed_by": "alice"}}
+
 Errors: ``404`` unknown collection or document, ``422`` validation failed (``details`` holds the pydantic errors),
-``409`` duplicate unique key, ``503`` database unavailable, ``405`` method not allowed.
+``409`` duplicate unique key, ``428`` missing ``If-Match``, ``412`` revision mismatch, ``503`` database unavailable,
+``405`` method not allowed.
 """
 
-from collections.abc import Callable
+import asyncio
+from collections.abc import AsyncIterator, Callable
 from typing import Any
 from uuid import UUID
 
-from django.http import HttpRequest, HttpResponse, JsonResponse
+from django.http import HttpRequest, HttpResponse, JsonResponse, StreamingHttpResponse
+from django.http.response import HttpResponseBase
+from django.views.decorators.http import require_GET
 
-from core.api import api_login_required, error_response, parse_json_body, staff_required_for_writes
+from core.api import (
+    api_login_required,
+    async_api_login_required,
+    error_response,
+    parse_json_body,
+    staff_required_for_writes,
+)
 from service import mongo_uri
 
+from .changes import STATUS, StreamEvent, get_change_hub, status_event
 from .repository import (
     DatabaseUnavailable,
     DuplicateKey,
     RepositoryError,
+    RevisionMismatch,
     ValidationFailed,
     get_repository,
 )
 from .schema import COLLECTIONS
 from .schema_ui import describe_model
+from .watcher import ensure_watcher_started
+
+# The maximum time in seconds without any event before a keepalive comment is sent.
+KEEPALIVE_INTERVAL = 15.0
+# The time in milliseconds the browser waits before reconnecting a lost stream.
+RETRY_MILLISECONDS = 5000
+# The maximum time in seconds a new stream waits for the first status of a watcher that has just been started.
+STATUS_TIMEOUT = 2.0
+# The status sent if the watcher has not reported a status yet.
+CONNECTING_REASON = "Connecting to the configuration database."
+PRECONDITION_REQUIRED_MESSAGE = "If-Match header with the document revision is required."
 
 
 def _method_not_allowed(allowed: tuple[str, ...]) -> JsonResponse:
@@ -44,12 +81,26 @@ def _repository_error_response(exc: RepositoryError) -> JsonResponse:
         return error_response(str(exc), status=422, details=exc.errors)
     if isinstance(exc, DuplicateKey):
         return error_response(str(exc), status=409, details={"fields": list(exc.fields)})
+    if isinstance(exc, RevisionMismatch):
+        return error_response(str(exc), status=412, details={"document": exc.document, "changed_by": exc.changed_by})
     if isinstance(exc, DatabaseUnavailable):
         # pymongo may echo parts of the URI: never return a password to the browser.
         details = mongo_uri.redact(str(exc))
         return error_response("The configuration database is unavailable.", status=503, details=details)
     # UnknownCollection and DocumentNotFound
     return error_response(str(exc), status=404)
+
+
+def _document_response(data: dict[str, Any], status: int = 200) -> JsonResponse:
+    """Return a document with its revision as entity tag."""
+    response = JsonResponse(data, status=status)
+    response["ETag"] = f'"{data["_revision"]}"'
+    return response
+
+
+def _username(request: HttpRequest) -> str:
+    """Return the name of the logged-in user, which is remembered as the author of a change."""
+    return request.user.get_username()
 
 
 def _handle(request: HttpRequest, allowed: tuple[str, ...], action: Callable[[], HttpResponse]) -> HttpResponse:
@@ -96,7 +147,9 @@ def collection(request: HttpRequest, slug: str) -> HttpResponse:
     def action() -> HttpResponse:
         repository = get_repository()
         if request.method == "POST":
-            return JsonResponse(repository.create(slug, parse_json_body(request)), status=201)
+            return _document_response(
+                repository.create(slug, parse_json_body(request), user=_username(request)), status=201
+            )
         return JsonResponse({"documents": repository.list(slug)})
 
     return _handle(request, ("GET", "POST"), action)
@@ -104,16 +157,107 @@ def collection(request: HttpRequest, slug: str) -> HttpResponse:
 
 @api_login_required
 def document(request: HttpRequest, slug: str, doc_id: UUID) -> HttpResponse:
-    """Read (GET), replace (PUT), partially update (PATCH) or delete (DELETE) a document."""
+    """
+    Read (GET), replace (PUT), partially update (PATCH) or delete (DELETE) a document.
+
+    Changes require the ``If-Match`` header with the revision the change is based on, see the module docstring.
+    """
 
     def action() -> HttpResponse:
         repository = get_repository()
+        if request.method == "GET":
+            return _document_response(repository.get(slug, doc_id))
+        revision = request.headers.get("If-Match", "").strip()
+        if not revision:
+            return error_response(PRECONDITION_REQUIRED_MESSAGE, status=428)
+        user = _username(request)
         if request.method == "DELETE":
-            repository.delete(slug, doc_id)
+            repository.delete(slug, doc_id, revision=revision, user=user)
             return HttpResponse(status=204)
-        if request.method in ("PUT", "PATCH"):
-            data = parse_json_body(request)
-            return JsonResponse(repository.update(slug, doc_id, data, partial=request.method == "PATCH"))
-        return JsonResponse(repository.get(slug, doc_id))
+        data = parse_json_body(request)
+        partial = request.method == "PATCH"
+        return _document_response(repository.update(slug, doc_id, data, partial, revision=revision, user=user))
 
     return _handle(request, ("GET", "PUT", "PATCH", "DELETE"), action)
+
+
+async def event_stream() -> AsyncIterator[str]:
+    """
+    Generate the Server-Sent Events of the change stream, see :func:`stream`.
+
+    The subscription is created when the generator is first iterated and closed when the generator is closed or
+    cancelled, i.e. when the client disconnects.
+
+    Yields
+    ------
+    str
+        The ``retry`` field, the events and keepalive comments.
+    """
+    loop = asyncio.get_running_loop()
+    hub = get_change_hub()
+    with hub.subscribe() as subscription:
+        yield f"retry: {RETRY_MILLISECONDS}\n\n"
+        if hub.status is None:  # The watcher has just been started
+            await subscription.wait(STATUS_TIMEOUT)
+        last_status: StreamEvent = hub.status or status_event(False, CONNECTING_REASON)
+        yield last_status.format()
+        last_write = loop.time()
+        while not subscription.closed:
+            if await subscription.wait(max(0.0, KEEPALIVE_INTERVAL - (loop.time() - last_write))):
+                chunks = []
+                for event in subscription.drain():
+                    if event.name == STATUS:
+                        if event == last_status:
+                            continue
+                        last_status = event
+                    chunks.append(event.format())
+                if chunks:
+                    yield "".join(chunks)
+                    last_write = loop.time()
+            else:
+                yield ": keepalive\n\n"
+                last_write = loop.time()
+
+
+@require_GET
+@async_api_login_required
+async def stream(request: HttpRequest) -> HttpResponseBase:  # pylint: disable=unused-argument
+    """
+    Stream the changes of the configuration database as Server-Sent Events. All logged-in users may read it.
+
+    The stream starts with ``retry: 5000`` and a ``status`` event. The events (see :mod:`configdb.changes`)::
+
+        event: status
+        data: {"live": true}
+
+        event: status
+        data: {"live": false, "reason": "The configuration database is not a replica set, ..."}
+
+        event: change
+        data: {"op": "update", "slug": "hosts", "id": "<uuid>", "document": {..., "_revision": "<revision>"},
+               "revision": "<revision>", "user": "alice", "time": "2026-12-04T10:32:07.123Z"}
+
+        event: reset
+        data: {}
+
+    ``op`` is ``insert``, ``update`` (also for a replacement) or ``delete``; ``document`` and ``revision`` are ``null``
+    for a deletion. ``user`` is the user of the web interface who made the change, ``null`` if unknown. A ``status``
+    event is sent again whenever the status changes. ``reset`` means that events may have been missed: the client
+    reloads all documents. If there is no event, a ``: keepalive`` comment is sent every ``KEEPALIVE_INTERVAL``
+    seconds.
+
+    Parameters
+    ----------
+    request: HttpRequest
+        The request.
+
+    Returns
+    -------
+    HttpResponseBase
+        The ``text/event-stream`` response.
+    """
+    ensure_watcher_started()
+    response = StreamingHttpResponse(event_stream(), content_type="text/event-stream")
+    response["Cache-Control"] = "no-cache"
+    response["X-Accel-Buffering"] = "no"  # Disable the buffering of reverse proxies like nginx
+    return response

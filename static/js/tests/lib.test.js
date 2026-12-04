@@ -49,6 +49,16 @@ describe("api", () => {
     assert.equal(fetchFn.calls[1].init.body, undefined);
   });
 
+  it("adds extra headers such as If-Match", async () => {
+    const fetchFn = fakeFetch({ "/x": { ok: true } });
+    await getJSON("/x", { fetchFn, headers: { "If-None-Match": '"r1"' } });
+    assert.equal(fetchFn.calls[0].init.headers["If-None-Match"], '"r1"');
+    assert.equal(fetchFn.calls[0].init.headers.Accept, "application/json");
+    await sendJSON("/x", "PUT", {}, { fetchFn, doc: { cookie: "csrftoken=t" }, headers: { "If-Match": '"r2"', "X-CSRFToken": "forged" } });
+    assert.equal(fetchFn.calls[1].init.headers["If-Match"], '"r2"');
+    assert.equal(fetchFn.calls[1].init.headers["X-CSRFToken"], "t");
+  });
+
   it("uses the global fetch and document by default", async () => {
     const original = globalThis.fetch;
     globalThis.fetch = fakeFetch({ "/x": { a: 2 } });

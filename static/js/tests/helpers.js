@@ -25,3 +25,33 @@ export function fakeFetch(routes) {
 }
 
 export const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+/** An EventSource stub: tests emit events with `emit(type, data)`. All instances are recorded. */
+export class FakeEventSource {
+  static instances = [];
+
+  constructor(url) {
+    this.url = url;
+    this.readyState = 0;
+    this.listeners = {};
+    this.closed = false;
+    FakeEventSource.instances.push(this);
+  }
+
+  addEventListener(type, fn) {
+    (this.listeners[type] ??= []).push(fn);
+  }
+
+  /** Dispatch an event; `data` is sent as JSON, a string as is. */
+  emit(type, data) {
+    const event = data === undefined ? {} : { data: typeof data === "string" ? data : JSON.stringify(data) };
+    for (const fn of this.listeners[type] ?? []) {
+      fn(event);
+    }
+  }
+
+  close() {
+    this.closed = true;
+    this.readyState = 2;
+  }
+}

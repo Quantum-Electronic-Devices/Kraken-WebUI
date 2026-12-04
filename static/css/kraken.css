@@ -39,6 +39,9 @@
     --secondary: #ffbc40;
     --secondary-text: #ffd789;
     --secondary-tint: rgba(255, 188, 64, 0.14);
+    /* Live updates of the configuration: values changed by someone else, flashed table rows */
+    --info: #7fb6ff;
+    --info-tint: rgba(80, 160, 255, 0.14);
     --ok: #4ade80;
     --danger: #f87171;
     --danger-tint: rgba(239, 68, 68, 0.12);

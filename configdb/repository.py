@@ -6,11 +6,19 @@ are JSON-safe dicts: the MongoDB ``_id`` is returned as ``"id"``, UUIDs as strin
 Documents in the database that do not validate are still returned, but carry the validation errors in the key
 ``"_invalid"``.
 
+Every document returned carries its revision in the key ``"_revision"``, a hash of the document as stored (see
+:func:`compute_revision`). Updates and deletions can be made conditional on the revision (optimistic locking): they
+fail with :class:`RevisionMismatch` if the document was changed in the meantime. The users who write documents are
+remembered and the writes are published to the change hub, see :mod:`configdb.changes`.
+
 UUIDs are stored as BSON binary subtype 4, like the daemon does with ``uuidRepresentation="standard"``. They are
 converted explicitly, so that the repository works independent of the UUID representation configured for the client.
 """
 
+import hashlib
+import json
 import threading
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -24,9 +32,13 @@ from pydantic_core import to_jsonable_python
 
 from service import effective
 
+from .changes import lookup_writer, publish_local_change, remember_writer
 from .schema import COLLECTIONS, CollectionSpec, DeviceDocument
 
-SERVER_FIELDS = ("id", "date_created", "date_modified")
+# Fields set by the server. They are ignored in the data passed to create and update.
+SERVER_FIELDS = ("id", "date_created", "date_modified", "_revision")
+# The number of hex digits of a revision.
+REVISION_LENGTH = 16
 
 
 class RepositoryError(Exception):
@@ -58,6 +70,24 @@ class DuplicateKey(RepositoryError):
     def __init__(self, fields: tuple[str, ...]) -> None:
         super().__init__(f"A document with the same {', '.join(fields)} already exists.")
         self.fields = fields
+
+
+class RevisionMismatch(RepositoryError):
+    """
+    The document was changed since the revision the caller expected.
+
+    Parameters
+    ----------
+    document: dict
+        The current JSON-safe document, including its ``"_revision"``.
+    changed_by: str or None, default=None
+        The user of the web interface who wrote the current revision, None if unknown.
+    """
+
+    def __init__(self, document: dict[str, Any], changed_by: str | None = None) -> None:
+        super().__init__("The document was changed by someone else.")
+        self.document = document
+        self.changed_by = changed_by
 
 
 class ValidationFailed(RepositoryError):
@@ -122,6 +152,80 @@ def from_bson(value: Any) -> Any:
     return value
 
 
+def compute_revision(raw: Mapping[str, Any]) -> str:
+    """
+    Compute the revision of a document as stored in the database.
+
+    The revision is the start of the SHA-256 hash of a canonical JSON representation of the document: the document is
+    normalised with :func:`from_bson` (so that UUIDs read as :class:`uuid.UUID` or as BSON binaries of subtype 4, and
+    naive or timezone-aware UTC datetimes give the same result, whatever the options of the client), converted to
+    JSON-safe values and serialised with sorted keys. The revision is thus the same for a document read with
+    ``find()``, received from a change stream or just written, in every process, and it changes with any change of the
+    stored document, including changes made outside the web interface that do not touch ``date_modified``.
+
+    Parameters
+    ----------
+    raw: Mapping
+        The document as stored, including ``_id``.
+
+    Returns
+    -------
+    str
+        The revision, :data:`REVISION_LENGTH` hex digits.
+    """
+    data = to_jsonable_python(from_bson(dict(raw)), fallback=str, bytes_mode="base64")
+    canonical = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode()).hexdigest()[:REVISION_LENGTH]
+
+
+def parse_revision(value: str) -> str:
+    """
+    Extract the revision from the value of an ``If-Match`` header.
+
+    Parameters
+    ----------
+    value: str
+        The header value, either the quoted entity tag (``"<revision>"``) or the bare revision.
+
+    Returns
+    -------
+    str
+        The revision without quotes and surrounding whitespace.
+    """
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] == '"':
+        value = value[1:-1]
+    return value
+
+
+def version_filter(raw: Mapping[str, Any]) -> dict[str, Any]:
+    """
+    Return a query that only matches the given version of a stored document.
+
+    Used for the compare-and-swap of conditional writes: ``replace_one`` and ``delete_one`` with this filter only
+    change the document if it is still exactly the one the revision was checked against, in a single atomic operation
+    of the server. If another writer changed the document in between, nothing matches and nothing is written.
+
+    The filter compares the whole document (``$$ROOT``) with the version read before. This is exact, unlike a filter
+    on every top-level field, which would miss added fields and match arrays by their elements. The stored version is
+    wrapped in ``$literal``, so that strings starting with ``$`` in it are not taken as field paths. It does not
+    depend on a version field, which neither the daemon nor mongosh would update. The ``_id`` lets the server use the
+    index. Numbers of different BSON types but the same value (e.g. ``1`` and ``1.0``) compare equal; such a change,
+    made in the few milliseconds between the read and the write, would go unnoticed.
+
+    Parameters
+    ----------
+    raw: Mapping
+        The document as read from the database with the same client.
+
+    Returns
+    -------
+    dict
+        The query.
+    """
+    return {"_id": raw["_id"], "$expr": {"$eq": ["$$ROOT", {"$literal": dict(raw)}]}}
+
+
 def _parse_uuid(doc_id: UUID | str) -> UUID:
     """Return the document id as a UUID. Ids that are not UUIDs cannot exist."""
     if isinstance(doc_id, UUID):
@@ -172,11 +276,35 @@ class ConfigRepository:
         data = from_bson(raw)
         data["id"] = data.pop("_id", None)
         try:
-            return spec.model.model_validate(data).model_dump(mode="json")
+            result = spec.model.model_validate(data).model_dump(mode="json")
         except ValidationError as exc:
             result = to_jsonable_python(data, fallback=str, bytes_mode="base64")
             result["_invalid"] = json_safe_errors(exc)
-            return result
+        result["_revision"] = compute_revision(raw)
+        return result
+
+    @classmethod
+    def read_document(cls, slug: str, raw: Mapping[str, Any]) -> dict[str, Any]:
+        """
+        Convert a document as stored in the database to the JSON-safe document returned by the API.
+
+        Parameters
+        ----------
+        slug: str
+            The slug of the collection.
+        raw: Mapping
+            The stored document, e.g. the ``fullDocument`` of a change stream event.
+
+        Returns
+        -------
+        dict
+            The JSON-safe document including ``"_revision"``. Invalid documents carry the key ``"_invalid"``.
+
+        Raises
+        ------
+        UnknownCollection
+        """
+        return cls._read(cls.spec(slug), dict(raw))
 
     @staticmethod
     def _validate(spec: CollectionSpec, data: dict[str, Any]) -> DeviceDocument:
@@ -194,24 +322,68 @@ class ConfigRepository:
         if self._collection(spec).find_one(query, projection=["_id"]) is not None:
             raise DuplicateKey(spec.unique_fields)
 
-    def _write(self, spec: CollectionSpec, model: DeviceDocument, replace: bool) -> dict[str, Any]:
-        """Insert or replace a validated document."""
+    def _conflict(self, spec: CollectionSpec, doc_id: UUID) -> RepositoryError:
+        """
+        Return the error for a conditional write that matched nothing: either the document was deleted or changed.
+        """
+        try:
+            raw = self._find_raw(spec, doc_id)
+        except DocumentNotFound as exc:
+            return exc
+        return self._mismatch(spec, raw)
+
+    def _mismatch(self, spec: CollectionSpec, raw: dict[str, Any]) -> RevisionMismatch:
+        """Return the error for a stored document that has another revision than expected."""
+        document = self._read(spec, raw)
+        return RevisionMismatch(document, lookup_writer(spec.slug, str(document["id"]), document["_revision"]))
+
+    def _check_revision(self, spec: CollectionSpec, raw: dict[str, Any], revision: str | None) -> None:
+        """Raise :class:`RevisionMismatch` if a revision is expected and the stored document has another one."""
+        if revision is not None and parse_revision(revision) != compute_revision(raw):
+            raise self._mismatch(spec, raw)
+
+    def _write(
+        self,
+        spec: CollectionSpec,
+        model: DeviceDocument,
+        user: str | None,
+        replace_filter: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """
+        Insert or replace a validated document.
+
+        Parameters
+        ----------
+        spec: CollectionSpec
+            The collection.
+        model: DeviceDocument
+            The validated document.
+        user: str or None
+            The user who writes the document.
+        replace_filter: dict or None, default=None
+            None to insert the document. Otherwise the query of the stored document that is replaced, either its
+            ``_id`` or a :func:`version_filter`. If nothing matches, :class:`DocumentNotFound` or
+            :class:`RevisionMismatch` is raised, depending on whether the document still exists.
+        """
         document = model.model_dump(mode="python")
         document["_id"] = document.pop("id")
         document = to_bson(document)
+        result = self._read(spec, document)
+        # Remember the writer before writing: the change stream event can arrive before this method returns.
+        remember_writer(spec.slug, result["id"], result["_revision"], user)
         try:
             self._check_unique(spec, document)
-            if replace:
-                result = self._collection(spec).replace_one({"_id": document["_id"]}, document)
-                if result.matched_count == 0:
-                    raise DocumentNotFound(f"No document with id {model.id}.")
+            if replace_filter is not None:
+                if self._collection(spec).replace_one(replace_filter, document).matched_count == 0:
+                    raise self._conflict(spec, model.id)
             else:
                 self._collection(spec).insert_one(document)
         except pymongo.errors.DuplicateKeyError:
             raise DuplicateKey(spec.unique_fields) from None
         except pymongo.errors.PyMongoError as exc:
             raise DatabaseUnavailable(str(exc)) from exc
-        return self._read(spec, document)
+        publish_local_change("insert" if replace_filter is None else "update", spec.slug, result["id"], result)
+        return result
 
     def _find_raw(self, spec: CollectionSpec, doc_id: UUID) -> dict[str, Any]:
         try:
@@ -261,7 +433,7 @@ class ConfigRepository:
         spec = self.spec(slug)
         return self._read(spec, self._find_raw(spec, _parse_uuid(doc_id)))
 
-    def create(self, slug: str, data: dict[str, Any]) -> dict[str, Any]:
+    def create(self, slug: str, data: dict[str, Any], *, user: str | None = None) -> dict[str, Any]:
         """
         Validate and insert a new document. The id and the timestamps are created by the server.
 
@@ -270,12 +442,14 @@ class ConfigRepository:
         slug: str
             The slug of the collection.
         data: dict
-            The fields of the document. ``id``, ``date_created`` and ``date_modified`` are ignored.
+            The fields of the document. ``id``, ``date_created``, ``date_modified`` and ``_revision`` are ignored.
+        user: str or None, default=None
+            The user of the web interface who creates the document, see :func:`configdb.changes.remember_writer`.
 
         Returns
         -------
         dict
-            The JSON-safe document as stored.
+            The JSON-safe document as stored, including ``"_revision"``.
 
         Raises
         ------
@@ -286,9 +460,18 @@ class ConfigRepository:
         """
         spec = self.spec(slug)
         data = {key: value for key, value in data.items() if key not in SERVER_FIELDS}
-        return self._write(spec, self._validate(spec, data), replace=False)
+        return self._write(spec, self._validate(spec, data), user)
 
-    def update(self, slug: str, doc_id: UUID | str, data: dict[str, Any], partial: bool = False) -> dict[str, Any]:
+    def update(  # pylint: disable=too-many-arguments
+        self,
+        slug: str,
+        doc_id: UUID | str,
+        data: dict[str, Any],
+        partial: bool = False,
+        *,
+        revision: str | None = None,
+        user: str | None = None,
+    ) -> dict[str, Any]:
         """
         Validate and replace a document. The creation date is kept, the modification date is set to now.
 
@@ -299,27 +482,38 @@ class ConfigRepository:
         doc_id: UUID or str
             The id of the document.
         data: dict
-            The fields of the document. ``id``, ``date_created`` and ``date_modified`` are ignored.
+            The fields of the document. ``id``, ``date_created``, ``date_modified`` and ``_revision`` are ignored.
         partial: bool
             If True, only the (top level) fields given in ``data`` are changed, otherwise ``data`` replaces the
             document.
+        revision: str or None, default=None
+            The revision the caller based the change on (quotes are stripped). If given, the document is only
+            replaced if it still has this revision; the check and the replacement are atomic, see
+            :func:`version_filter`. If None, the document is replaced unconditionally.
+        user: str or None, default=None
+            The user of the web interface who changes the document, see :func:`configdb.changes.remember_writer`.
 
         Returns
         -------
         dict
-            The JSON-safe document as stored.
+            The JSON-safe document as stored, including ``"_revision"``.
 
         Raises
         ------
         UnknownCollection
         DocumentNotFound
+        RevisionMismatch
+            If a revision was given and the document has another one. The revision is checked before the data is
+            validated.
         ValidationFailed
         DuplicateKey
         DatabaseUnavailable
         """
         spec = self.spec(slug)
         uuid = _parse_uuid(doc_id)
-        existing = from_bson(self._find_raw(spec, uuid))
+        raw = self._find_raw(spec, uuid)
+        self._check_revision(spec, raw, revision)
+        existing = from_bson(raw)
         existing.pop("_id")
         data = {key: value for key, value in data.items() if key not in SERVER_FIELDS}
         if partial:
@@ -328,26 +522,73 @@ class ConfigRepository:
         if "date_created" in existing:
             data["date_created"] = existing["date_created"]
         data["date_modified"] = datetime.now(UTC)
-        return self._write(spec, self._validate(spec, data), replace=True)
+        # Without a revision, the document is replaced whatever happened since it was read above, like before.
+        replace_filter = version_filter(raw) if revision is not None else {"_id": raw["_id"]}
+        return self._write(spec, self._validate(spec, data), user, replace_filter)
 
-    def delete(self, slug: str, doc_id: UUID | str) -> None:
+    def delete(self, slug: str, doc_id: UUID | str, *, revision: str | None = None, user: str | None = None) -> None:
         """
         Delete a document.
+
+        Parameters
+        ----------
+        slug: str
+            The slug of the collection.
+        doc_id: UUID or str
+            The id of the document.
+        revision: str or None, default=None
+            The revision the caller expects (quotes are stripped). If given, the document is only deleted if it still
+            has this revision; the check and the deletion are atomic, see :func:`version_filter`. If None, the
+            document is deleted unconditionally.
+        user: str or None, default=None
+            The user of the web interface who deletes the document, see :func:`configdb.changes.remember_writer`.
 
         Raises
         ------
         UnknownCollection
         DocumentNotFound
+        RevisionMismatch
+            If a revision was given and the document has another one.
         DatabaseUnavailable
         """
         spec = self.spec(slug)
         uuid = _parse_uuid(doc_id)
+        query: dict[str, Any] = {"_id": Binary.from_uuid(uuid)}
+        if revision is not None:
+            raw = self._find_raw(spec, uuid)
+            self._check_revision(spec, raw, revision)
+            query = version_filter(raw)
+        remember_writer(slug, str(uuid), None, user)
         try:
-            result = self._collection(spec).delete_one({"_id": Binary.from_uuid(uuid)})
+            result = self._collection(spec).delete_one(query)
         except pymongo.errors.PyMongoError as exc:
             raise DatabaseUnavailable(str(exc)) from exc
         if result.deleted_count == 0:
-            raise DocumentNotFound(f"No document with id {uuid}.")
+            raise self._conflict(spec, uuid)
+        publish_local_change("delete", slug, str(uuid), None)
+
+
+def client_options(config: Mapping[str, Any]) -> dict[str, Any]:
+    """
+    Return the options of the MongoDB client, configured like the client of the daemon.
+
+    Parameters
+    ----------
+    config: Mapping
+        The settings of the configuration database, see :func:`service.effective.config_database_settings`.
+
+    Returns
+    -------
+    dict
+        The keyword arguments of :class:`pymongo.MongoClient` or :class:`pymongo.AsyncMongoClient`.
+    """
+    options: dict[str, Any] = {
+        "uuidRepresentation": "standard",
+        "tz_aware": True,
+        "serverSelectionTimeoutMS": int(config["timeout"] * 1000),
+    }
+    options.update(effective.config_database_credentials(dict(config)))
+    return options
 
 
 _repository: ConfigRepository | None = None  # pylint: disable=invalid-name
@@ -371,13 +612,9 @@ def get_repository() -> ConfigRepository:
     with _repository_lock:
         if _repository is None:
             config = effective.config_database_settings()
-            options: dict[str, Any] = {
-                "uuidRepresentation": "standard",
-                "tz_aware": True,
-                "serverSelectionTimeoutMS": int(config["timeout"] * 1000),
-            }
-            options.update(effective.config_database_credentials(config))
-            _repository = ConfigRepository(pymongo.MongoClient(config["host"], **options), config["database"])
+            _repository = ConfigRepository(
+                pymongo.MongoClient(config["host"], **client_options(config)), config["database"]
+            )
         return _repository
 
 

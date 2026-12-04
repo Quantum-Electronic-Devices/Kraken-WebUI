@@ -10,6 +10,7 @@
      data-list-url="{% url 'web:config-list' spec.slug %}"
      data-config-url="{% url 'web:config' %}"
      data-graph-url="{% url 'topology:graph' %}"
+     data-stream-url="{% url 'configdb:stream' %}"
      data-can-edit="{{ user.is_staff|yesno:'true,false' }}"></div>
 {% endblock %}
 {% block scripts %}{{ block.super }}<script type="module" src="{% static 'js/pages/config_edit.js' %}"></script>{% endblock %}

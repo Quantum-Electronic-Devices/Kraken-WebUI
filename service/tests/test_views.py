@@ -283,16 +283,21 @@ class ApplyTests(ApiTestCase):
     """A saved change is applied without a restart."""
 
     def test_apply_on_save(self):
-        """The repository is reset, the hub resized and the MQTT listener restarted with the new settings."""
+        """
+        The repository is reset, the change watcher restarted, the hub resized and the MQTT listener restarted with
+        the new settings.
+        """
         self.client.force_login(self.admin)
         with (
             mock.patch("service.apply.reset_repository") as reset_repository,
+            mock.patch("service.apply.restart_watcher") as restart_watcher,
             mock.patch("service.apply.apply_history_size") as apply_history_size,
             mock.patch("service.apply.restart_listener") as restart_listener,
         ):
             response = self.send("patch", SETTINGS_URL, {"mqtt_hosts": "new-broker"})
         self.assertEqual(response.status_code, 200)
         reset_repository.assert_called_once_with()
+        restart_watcher.assert_awaited_once_with()
         apply_history_size.assert_called_once_with()
         restart_listener.assert_awaited_once_with()
 
@@ -307,12 +312,14 @@ class ApplyTests(ApiTestCase):
         with (
             override_settings(KRAKEN_WEB=DEFAULT_WEB, LOGGING=logging_settings),
             mock.patch("service.apply.reset_repository") as reset_repository,
+            mock.patch("service.apply.restart_watcher") as restart_watcher,
             mock.patch("service.apply.restart_listener") as restart_listener,
         ):
             response = self.send("patch", SETTINGS_URL, {"log_level": "debug", "session_days": 30})
             self.assertEqual(response.status_code, 200)
             self.assertEqual((root.level, configured.level), (logging.DEBUG, logging.DEBUG))
             reset_repository.assert_not_called()
+            restart_watcher.assert_not_called()
             restart_listener.assert_not_called()
 
             # Cleared, the default applies again
@@ -348,7 +355,7 @@ class ApplyTests(ApiTestCase):
         self.assertNotIn("cret", logs.output[0])
 
     async def test_apply_without_listener(self):
-        """Applying is safe if no listener runs: none is started."""
+        """Applying is safe if no listener or watcher runs: none is started."""
         from service.apply import apply_settings  # pylint: disable=import-outside-toplevel
 
         with mock.patch("service.apply.reset_repository") as reset_repository:
@@ -357,6 +364,9 @@ class ApplyTests(ApiTestCase):
         from realtime.mqtt import get_listener_status  # pylint: disable=import-outside-toplevel
 
         self.assertEqual(get_listener_status()["state"], "stopped")
+        from configdb import watcher  # pylint: disable=import-outside-toplevel
+
+        self.assertIsNone(watcher._watcher)  # pylint: disable=protected-access
 
 
 @override_settings(KRAKEN_CONFIG_DATABASE=DEFAULT_CONFIG_DATABASE, KRAKEN_MQTT=DEFAULT_MQTT)

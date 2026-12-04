@@ -27,6 +27,8 @@ const UUID_PATTERN = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a
 const OTHER = "__other__";
 const MONO_WIDGETS = new Set(["uuid", "datetime", "int-or-string", "integer", "number"]);
 const FOCUSABLE = "input, select, textarea";
+// Keys of a document that are managed by the server and never sent back: the validation errors and the revision.
+const SERVER_KEYS = new Set(["_invalid", "_revision"]);
 let lastId = 0;
 
 function nextId() {
@@ -532,9 +534,47 @@ export function buildForm(collection, doc, options = {}) {
   const onChange = () => ctx.onChange();
   const el = h("form", { class: "config-form", novalidate: true, on: { submit: (event) => event.preventDefault(), input: onChange, change: onChange } }, lock);
   const described = new Set(collection.form.fields.map((field) => field.name));
-  const extras = Object.fromEntries(Object.entries(value).filter(([key]) => !described.has(key) && key !== "_invalid"));
+  const extras = Object.fromEntries(Object.entries(value).filter(([key]) => !described.has(key) && !SERVER_KEYS.has(key)));
   return {
     el,
+    /** The control of a top level field, or undefined. */
+    control: (name) => children.get(name),
+    /**
+     * Replace the value of a top level field by rebuilding its control in place (other controls, and the focus in
+     * them, are not touched). If the focus was in the replaced control, it moves to the same input of the new control,
+     * with the same selection. Keys not described by the schema are replaced in the kept extras. Returns the new
+     * control, or null for an extra key.
+     */
+    replace(name, fieldValue) {
+      const old = children.get(name);
+      if (!old) {
+        if (fieldValue === undefined) {
+          delete extras[name];
+        } else {
+          extras[name] = fieldValue;
+        }
+        ctx.onChange();
+        return null;
+      }
+      const field = fields.find((item) => item.name === name);
+      const control = buildControl(field, fieldValue === undefined ? initialValue(field) : fieldValue, ctx, { topLevel: true });
+      // The focused input is found again by its name (or label) and position among the inputs of that name.
+      const active = old.el.ownerDocument.activeElement;
+      const focused = old.el.contains(active) ? inputKey(active) : null;
+      const index = focused === null ? -1 : namedInputs(old.el, focused).indexOf(active);
+      const selection = index >= 0 && typeof active.selectionStart === "number" ? [active.selectionStart, active.selectionEnd] : null;
+      old.el.replaceWith(control.el);
+      children.set(name, control);
+      const target = index >= 0 ? namedInputs(control.el, focused)[index] : null;
+      if (target) {
+        target.focus();
+        if (selection) {
+          target.setSelectionRange(...selection);
+        }
+      }
+      ctx.onChange();
+      return control;
+    },
     read() {
       const errors = [];
       const out = { ...extras };
@@ -552,6 +592,16 @@ export function buildForm(collection, doc, options = {}) {
     },
     focus: () => el.querySelector(FOCUSABLE)?.focus(),
   };
+}
+
+/** The name of an input, or its label if it has none (the "set" toggles, the UUID input of a node). */
+function inputKey(input) {
+  return input.getAttribute("name") ?? input.getAttribute("aria-label");
+}
+
+/** The inputs below `el` with the key `key` (inputs of the same name have the same widget). */
+function namedInputs(el, key) {
+  return [...el.querySelectorAll(FOCUSABLE)].filter((input) => inputKey(input) === key);
 }
 
 /** Remove all error marks of a form. */

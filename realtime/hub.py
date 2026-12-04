@@ -14,15 +14,14 @@ The hub is not thread-safe. It must only be used from the event loop that runs t
 
 from __future__ import annotations
 
-import asyncio
 import math
 import threading
 from collections import deque
 from collections.abc import AsyncIterator, Iterable
 from dataclasses import dataclass, field
-from types import TracebackType
 from typing import Any
 
+from core.subscription import BufferedSubscription
 from service import effective
 
 # The default number of points buffered per subscriber before the oldest points are dropped.
@@ -240,7 +239,7 @@ class Channel:  # pylint: disable=too-many-instance-attributes
         }
 
 
-class Subscription:
+class Subscription(BufferedSubscription[DataPoint]):
     """
     The receiving end of a hub subscription. Create it with :meth:`LiveDataHub.subscribe`.
 
@@ -262,12 +261,9 @@ class Subscription:
         self.topic_filters: tuple[str, ...] = tuple(topic_filters)
         for topic_filter in self.topic_filters:
             validate_topic_filter(topic_filter)
-        self._hub = hub
-        self._buffer: deque[DataPoint] = deque(maxlen=maxsize)
-        self._event = asyncio.Event()
+        super().__init__(hub, maxlen=maxsize)
         self._match_cache: dict[str, bool] = {}
         self._dropped = 0
-        self.closed = False
 
     def matches(self, topic: str) -> bool:
         """
@@ -300,27 +296,7 @@ class Subscription:
         """
         if len(self._buffer) == self._buffer.maxlen:
             self._dropped += 1
-        self._buffer.append(point)
-        self._event.set()
-
-    def __len__(self) -> int:
-        """Return the number of buffered points."""
-        return len(self._buffer)
-
-    def drain(self) -> list[DataPoint]:
-        """
-        Remove and return all buffered points.
-
-        Returns
-        -------
-        list of DataPoint
-            The buffered points, oldest first.
-        """
-        points = list(self._buffer)
-        self._buffer.clear()
-        if not self.closed:
-            self._event.clear()
-        return points
+        self._append(point)
 
     def take_dropped(self) -> int:
         """
@@ -333,46 +309,6 @@ class Subscription:
         """
         dropped, self._dropped = self._dropped, 0
         return dropped
-
-    async def wait(self, timeout: float | None = None) -> bool:
-        """
-        Wait until a point is available or the subscription is closed.
-
-        Parameters
-        ----------
-        timeout: float or None
-            The maximum time to wait in seconds. Wait forever if None.
-
-        Returns
-        -------
-        bool
-            False if the timeout expired, otherwise True.
-        """
-        if self._buffer or self.closed:
-            return True
-        self._event.clear()
-        try:
-            await asyncio.wait_for(self._event.wait(), timeout)
-        except TimeoutError:
-            return False
-        return True
-
-    def close(self) -> None:
-        """Unregister from the hub and wake up all waiting consumers. Closing twice is a no-op."""
-        if not self.closed:
-            self.closed = True
-            self._hub.unsubscribe(self)
-            self._event.set()
-
-    def __enter__(self) -> Subscription:
-        """Use the subscription as a context manager that closes it on exit."""
-        return self
-
-    def __exit__(
-        self, exc_type: type[BaseException] | None, exc: BaseException | None, traceback: TracebackType | None
-    ) -> None:
-        """Close the subscription."""
-        self.close()
 
     def __aiter__(self) -> AsyncIterator[DataPoint]:
         """Iterate over the data points until the subscription is closed."""

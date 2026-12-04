@@ -1,0 +1,495 @@
+import assert from "node:assert/strict";
+import { afterEach, describe, it } from "node:test";
+
+import { OUTSIDE, bannerSummary, capitalize, displayValue, mount } from "../pages/config_edit.js";
+import { clockTime } from "../config/stream.js";
+import { HOST_ID, data, schema } from "./config_fixtures.js";
+import { FakeEventSource, fakeFetch, jsonResponse, tick } from "./helpers.js";
+
+const URL = `/api/config/hosts/${HOST_ID}/`;
+const TIME = "2026-12-04T14:32:07Z";
+const AT = clockTime(TIME);
+const NOW = new Date(2026, 11, 4, 15, 0, 1).getTime();
+
+const host = (extra = {}) => ({ ...data().documents.hosts.documents[0], _revision: "r1", ...extra });
+
+function page({ stream = true } = {}) {
+  document.body.replaceChildren();
+  const crumb = document.createElement("span");
+  crumb.className = "breadcrumbs__item--current";
+  const root = document.createElement("div");
+  Object.assign(root.dataset, {
+    slug: "hosts",
+    docId: HOST_ID,
+    schemaUrl: "/api/config/schema/",
+    collectionUrl: "/api/config/hosts/",
+    listUrl: "/config/hosts/",
+    configUrl: "/config/",
+    graphUrl: "/api/topology/graph/",
+    canEdit: "true",
+  });
+  if (stream) {
+    root.dataset.streamUrl = "/api/config/stream/";
+  }
+  document.body.append(crumb, root);
+  return root;
+}
+
+/** Mount the editor of the DMM host. `doc` answers GET of the document, `put` (function) answers PUT and DELETE. */
+async function editor({ doc = () => jsonResponse(host()), put = null, stream = true, newDoc = false, now = () => NOW } = {}) {
+  const fixture = data();
+  const root = page({ stream });
+  if (newDoc) {
+    root.dataset.docId = "";
+  }
+  const fetchFn = fakeFetch({
+    "/api/config/schema/": schema(),
+    "/api/topology/graph/": fixture.graph,
+    [URL]: (url, init) => (init.method ? put(url, init) : doc(url, init)),
+    "/api/config/hosts/": fixture.documents.hosts,
+  });
+  const location = { pathname: "/", search: "", assigned: [], assign: (url) => location.assigned.push(url) };
+  const state = await mount(root, { fetchFn, document, EventSourceClass: FakeEventSource, ...(now ? { now } : {}), location, confirm: () => true });
+  return { root, state, fetchFn, source: FakeEventSource.instances.at(-1), location };
+}
+
+const input = (root, name) => root.querySelector(`[name=${name}]`);
+function type(el, value) {
+  el.value = value;
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+}
+const click = (el) => el.dispatchEvent(new Event("click", { bubbles: true }));
+const change = (document, extra = {}) => ({ op: "update", slug: "hosts", id: HOST_ID, document, revision: document._revision, user: "alice", time: TIME, ...extra });
+const tags = (root) => [...root.querySelectorAll(".config-updated-tag")].map((tag) => tag.closest(".field").querySelector("[name]").name);
+
+afterEach(() => {
+  FakeEventSource.instances = [];
+  document.body.replaceChildren();
+});
+
+describe("config editor: live updates", () => {
+  it("subscribes for existing documents only", async () => {
+    let { source } = await editor();
+    assert.equal(source.url, "/api/config/stream/");
+    FakeEventSource.instances = [];
+    await editor({ stream: false });
+    await editor({ newDoc: true });
+    assert.equal(FakeEventSource.instances.length, 0);
+    ({ source } = await editor());
+    assert.ok(source);
+  });
+
+  it("notes when live updates are unavailable", async () => {
+    const { source, state } = await editor();
+    source.emit("status", { live: false, reason: "MongoDB is not a replica set" });
+    assert.equal(state.liveNote.hidden, false);
+    assert.equal(state.liveNote.textContent, "Live updates unavailable: MongoDB is not a replica set");
+    source.emit("status", { live: false });
+    assert.equal(state.liveNote.textContent, "Live updates unavailable");
+    source.emit("status", { live: true });
+    assert.equal(state.liveNote.hidden, true);
+  });
+
+  it("silently updates an unchanged form", async () => {
+    const { root, source, state } = await editor();
+    source.emit("change", change(host({ _revision: "r2", label: "DMM lab 101 – recalibrated", port: 5030 })));
+    assert.equal(input(root, "label").value, "DMM lab 101 – recalibrated");
+    assert.equal(input(root, "port").value, "5030");
+    assert.deepEqual(tags(root).sort(), ["label", "port"]);
+    assert.equal(root.querySelector(".config-updated-tag").textContent, "updated by alice");
+    assert.equal(state.banner.hidden, true);
+    assert.equal(state.status.textContent, `Updated by alice at ${AT}`);
+    assert.equal(state.status.className, "config-status config-status--muted");
+    assert.equal(state.heading.textContent, "DMM lab 101 – recalibrated");
+    assert.equal(document.querySelector(".breadcrumbs__item--current").textContent, "DMM lab 101 – recalibrated");
+    assert.equal(state.doc._revision, "r2");
+    assert.equal(state.saveButton.disabled, false);
+  });
+
+  it("ignores other documents, its own revision and unknown users", async () => {
+    const { root, source, state } = await editor();
+    source.emit("change", change(host({ _revision: "r2", label: "X" }), { id: "other" }));
+    source.emit("change", change(host({ _revision: "r2", label: "X" }), { slug: "generic-sensors" }));
+    source.emit("change", change(host({ label: "X" })));
+    source.emit("change", { ...change(host({ label: "X" })), revision: undefined });
+    source.emit("change", { op: "update", slug: "hosts", id: HOST_ID, document: null, revision: "r3" });
+    assert.equal(input(root, "label").value, "DMM lab 101");
+    source.emit("change", change(host({ _revision: "r2", label: "X" }), { user: null, time: null }));
+    assert.equal(state.status.textContent, `Updated by ${OUTSIDE} at 15:00:01`);
+    assert.equal(root.querySelector(".config-updated-tag").textContent, "updated");
+  });
+
+  it("merges a change into an edited form and shows the conflicts", async () => {
+    let body = null;
+    const { root, source, state, fetchFn } = await editor({ put: (url, init) => jsonResponse((body = { ...host(), ...JSON.parse(init.body), _revision: "r3" })) });
+    type(input(root, "label"), "DMM lab 101 (bench 2)");
+    type(input(root, "port"), "5026");
+    type(input(root, "description"), "Mine");
+    type(input(root, "hostname"), "10.0.0.9");
+    const theirs = host({ _revision: "r2", label: "DMM lab 101 – recalibrated", port: 5030, reconnect_interval: 10, hostname: "10.0.0.9" });
+    source.emit("change", change(theirs));
+
+    // The field nobody else touched is updated, both changed the same: no conflict
+    assert.equal(input(root, "reconnect_interval").value, "10");
+    assert.deepEqual(tags(root), ["reconnect_interval"]);
+    assert.equal(input(root, "description").value, "Mine");
+    const conflicts = [...root.querySelectorAll(".config-conflict")];
+    assert.deepEqual(conflicts.map((el) => el.querySelector("[name]").name), ["label", "port"]);
+    assert.deepEqual(conflicts.map((el) => el.querySelector(".config-theirs").textContent), ["alice setDMM lab 101 – recalibratedUse theirsKeep mine", "alice set5030Use theirsKeep mine"]);
+    assert.equal(input(root, "label").value, "DMM lab 101 (bench 2)");
+
+    // Banner and save state
+    assert.equal(state.banner.hidden, false);
+    assert.equal(
+      state.banner.querySelector(".config-banner__body").textContent,
+      `Alice changed this sensor host at ${AT} while you were editing. 2 fields you changed were also changed by alice. Pick a value for each before saving. 1 field you did not touch was updated to the new value.`,
+    );
+    assert.equal(state.saveButton.disabled, true);
+    assert.equal(state.status.textContent, "Resolve 2 conflicts to save");
+    assert.equal(state.status.className, "config-status config-status--warning");
+    assert.equal(await state.save(), null);
+    const review = state.banner.querySelector(".config-review");
+    assert.equal(review.hidden, false);
+    assert.equal(state.banner.querySelector(".config-dismiss").hidden, true);
+    click(review);
+    assert.equal(document.activeElement, input(root, "port"));
+
+    // Resolve: theirs for the label, mine for the port
+    click(conflicts[0].querySelector(".config-use-theirs"));
+    assert.equal(input(root, "label").value, "DMM lab 101 – recalibrated");
+    assert.equal(state.status.textContent, "Resolve 1 conflict to save");
+    click(conflicts[1].querySelector(".config-keep-mine"));
+    assert.equal(root.querySelectorAll(".config-conflict, .config-theirs").length, 0);
+    assert.equal(input(root, "port").value, "5026");
+    assert.equal(state.status.textContent, "");
+    assert.equal(state.saveButton.disabled, false);
+    assert.equal(state.banner.querySelector(".config-dismiss").hidden, false);
+    assert.equal(review.hidden, true);
+
+    // The save is a normal save on top of theirs
+    await state.save();
+    const put = fetchFn.calls.find((call) => call.init.method === "PUT");
+    assert.equal(put.init.headers["If-Match"], '"r2"');
+    assert.deepEqual([body.label, body.port, body.reconnect_interval, body.description], ["DMM lab 101 – recalibrated", 5026, 10, "Mine"]);
+    assert.equal(state.banner.hidden, true);
+    assert.equal(state.doc._revision, "r3");
+  });
+
+  it("dismisses the banner when nothing is pending", async () => {
+    const { root, source, state } = await editor();
+    type(input(root, "description"), "Mine");
+    source.emit("change", change(host({ _revision: "r2", description: "Mine", port: 1 })));
+    assert.match(state.banner.textContent, /1 field you did not touch was updated to the new value\. Your changes are kept/);
+    click(state.banner.querySelector(".config-dismiss"));
+    assert.equal(state.banner.hidden, true);
+  });
+
+  it("updates and resolves conflicts with later changes", async () => {
+    const { root, source, state } = await editor();
+    type(input(root, "port"), "5026");
+    source.emit("change", change(host({ _revision: "r2", port: 5030 })));
+    source.emit("change", change(host({ _revision: "r3", port: 5030, label: "L" }))); // the port did not change again
+    assert.equal(root.querySelector(".config-theirs code").textContent, "5030");
+    source.emit("change", change(host({ _revision: "r4", port: 5031, label: "L" })));
+    assert.equal(root.querySelectorAll(".config-theirs").length, 1);
+    assert.equal(root.querySelector(".config-theirs code").textContent, "5031");
+    source.emit("change", change(host({ _revision: "r5", port: 5026, label: "L" })));
+    assert.equal(root.querySelectorAll(".config-theirs").length, 0);
+    assert.equal(state.saveButton.disabled, false);
+    // A conflict the user resolves by typing: only a value equal to theirs resolves it
+    type(input(root, "port"), "5000");
+    source.emit("change", change(host({ _revision: "r6", port: 5001, label: "L" })));
+    type(input(root, "port"), "5026");
+    source.emit("change", change(host({ _revision: "r7", port: 5001, label: "M" })));
+    assert.equal(root.querySelectorAll(".config-theirs").length, 1);
+    type(input(root, "port"), "5001");
+    source.emit("change", change(host({ _revision: "r8", port: 5001, label: "N" })));
+    assert.equal(root.querySelectorAll(".config-theirs").length, 0);
+  });
+
+  it("takes keys the form does not show and shows values of other types", async () => {
+    const { root, source, state } = await editor({ doc: () => jsonResponse(host({ extra: 1 })) });
+    state.setRaw(true);
+    state.rawInput.value = JSON.stringify({ ...JSON.parse(state.rawInput.value), extra: 2, port: 1 });
+    state.setRaw(false);
+    source.emit("change", change(host({ _revision: "r2", extra: 3, port: 2 })));
+    assert.equal(JSON.parse(state.preview.textContent).extra, 3);
+    assert.equal(root.querySelector(".config-theirs code").textContent, "2");
+    assert.equal(displayValue(null), "none");
+    assert.equal(displayValue(undefined), "none");
+    assert.equal(displayValue({ a: 1 }), '{"a":1}');
+    assert.equal(displayValue("x"), "x");
+    assert.equal(capitalize("someone"), "Someone");
+    assert.equal(bannerSummary("x"), "Your changes are kept and will be saved on top of the new version.");
+    assert.equal(bannerSummary("x", { conflicts: 1, taken: 2 }), "1 field you changed was also changed by x. Pick a value for each before saving. 2 fields you did not touch were updated to the new value.");
+  });
+
+  it("discards the edits and loads theirs", async () => {
+    const { root, source, state } = await editor();
+    type(input(root, "port"), "5026");
+    source.emit("change", change(host({ _revision: "r2", port: 5030, label: "Theirs" })));
+    click(state.banner.querySelector(".config-discard"));
+    assert.equal(input(root, "port").value, "5030");
+    assert.equal(input(root, "label").value, "Theirs");
+    assert.equal(root.querySelectorAll(".config-theirs").length, 0);
+    assert.equal(state.banner.hidden, true);
+    assert.equal(state.saveButton.disabled, false);
+    // Back to a clean state: the next change is silent
+    source.emit("change", change(host({ _revision: "r3", port: 5031, label: "Theirs" })));
+    assert.equal(state.banner.hidden, true);
+  });
+
+  it("keeps the focus and caret of the field being typed in", async () => {
+    const { root, source } = await editor();
+    const hostname = input(root, "hostname");
+    hostname.focus();
+    hostname.setSelectionRange(3, 3);
+    source.emit("change", change(host({ _revision: "r2", hostname: "192.168.1.51", label: "Other" })));
+    const replaced = input(root, "hostname");
+    assert.equal(replaced.value, "192.168.1.51");
+    assert.equal(document.activeElement, replaced);
+    assert.deepEqual([replaced.selectionStart, replaced.selectionEnd], [3, 3]);
+    // Typing in a field: it is not replaced at all
+    const label = input(root, "label");
+    label.focus();
+    type(label, "Mine");
+    source.emit("change", change(host({ _revision: "r3", hostname: "192.168.1.51", label: "Other", port: 1 })));
+    assert.equal(document.activeElement, label);
+  });
+
+  it("disables saving when the document was deleted", async () => {
+    const { root, source, state } = await editor();
+    source.emit("change", { op: "delete", slug: "hosts", id: HOST_ID, document: null, revision: null, user: null, time: TIME });
+    assert.equal(state.deletedAlert.hidden, false);
+    assert.match(state.deletedAlert.textContent, new RegExp(`^Someone outside the web UI deleted this sensor host at ${AT}\\.`));
+    assert.equal(state.saveButton.disabled, true);
+    assert.equal(root.querySelector(".config-delete").hidden, true);
+    source.emit("change", change(host({ _revision: "r2", label: "X" })));
+    assert.equal(input(root, "label").value, "DMM lab 101");
+    assert.equal(await state.save(), null);
+  });
+
+  it("uses the browser clock by default", async () => {
+    const { source, state } = await editor({ now: null });
+    source.emit("change", change(host({ _revision: "r2", label: "X" }), { time: null }));
+    assert.match(state.status.textContent, /^Updated by alice at \d\d:\d\d:\d\d$/);
+  });
+
+  it("names the user who deleted it", async () => {
+    const { source, state } = await editor({ stream: true });
+    source.emit("change", { op: "delete", slug: "hosts", id: HOST_ID, document: null, revision: null, user: "bob", time: TIME });
+    assert.match(state.deletedAlert.textContent, /^Bob deleted/);
+  });
+});
+
+describe("config editor: conditional writes", () => {
+  it("handles a 412 on save like a change", async () => {
+    let changedBy = "alice";
+    let port = 5030;
+    const { root, state, fetchFn } = await editor({
+      put: () => jsonResponse({ error: "The document was changed by someone else.", details: { document: host({ _revision: "r2", port }), changed_by: changedBy } }, 412),
+    });
+    type(input(root, "port"), "5026");
+    assert.equal(await state.save(), null);
+    assert.equal(fetchFn.calls.find((call) => call.init.method === "PUT").init.headers["If-Match"], '"r1"');
+    assert.equal(state.alert.hidden, true);
+    assert.match(state.banner.textContent, new RegExp(`^Alice changed this sensor host at 15:00:01 while you were editing\\. 1 field you changed was also changed by alice\\.`));
+    assert.equal(state.saveButton.disabled, true);
+    assert.equal(state.doc._revision, "r2");
+    click(root.querySelector(".config-keep-mine"));
+    changedBy = null;
+    port = 5031;
+    type(input(root, "port"), "5027");
+    await state.save();
+    assert.match(state.banner.textContent, /^Someone changed this sensor host/);
+    assert.equal(root.querySelector(".config-theirs__who").textContent, "someone set");
+  });
+
+  it("shows a 412 without document as an error", async () => {
+    const { state } = await editor({ put: () => jsonResponse({ error: "Precondition failed." }, 412) });
+    await state.save();
+    assert.equal(state.alert.textContent, "Precondition failed.");
+  });
+
+  it("sends no If-Match for documents without revision", async () => {
+    const { state, fetchFn } = await editor({ doc: () => jsonResponse(host({ _revision: undefined })), put: (url, init) => jsonResponse({ ...host(), ...JSON.parse(init.body) }) });
+    await state.save();
+    assert.equal("If-Match" in fetchFn.calls.find((call) => call.init.method === "PUT").init.headers, false);
+  });
+
+  it("deletes with If-Match and shows a 412 like a change", async () => {
+    let status = 412;
+    const { state, fetchFn, location } = await editor({
+      put: () => (status === 412 ? jsonResponse({ error: "Changed.", details: { document: host({ _revision: "r2", label: "New" }), changed_by: "alice" } }, 412) : jsonResponse(undefined, 204)),
+    });
+    assert.equal(await state.remove(), false);
+    assert.equal(fetchFn.calls.find((call) => call.init.method === "DELETE").init.headers["If-Match"], '"r1"');
+    assert.equal(state.heading.textContent, "New");
+    assert.equal(state.status.textContent, `Updated by alice at 15:00:01`);
+    status = 204;
+    assert.equal(await state.remove(), true);
+    assert.equal(fetchFn.calls.filter((call) => call.init.method === "DELETE").at(-1).init.headers["If-Match"], '"r2"');
+    assert.deepEqual(location.assigned, ["/config/hosts/"]);
+  });
+
+  it("holds back events while saving", async () => {
+    let release;
+    const { root, source, state } = await editor({
+      put: (url, init) => new Promise((resolve) => (release = () => resolve(jsonResponse({ ...host(), ...JSON.parse(init.body), _revision: "r2" })))),
+    });
+    type(input(root, "label"), "Mine");
+    const saving = state.save();
+    await tick();
+    assert.equal(state.saveButton.disabled, true);
+    source.emit("change", change(host({ _revision: "r2", label: "Mine" }), { user: "me" })); // the own save
+    source.emit("change", change(host({ _revision: "r3", label: "Mine", port: 1 })));
+    assert.equal(input(root, "port").value, "5025");
+    release();
+    await saving;
+    assert.equal(input(root, "port").value, "1");
+    assert.equal(state.status.textContent, `Updated by alice at ${AT}`);
+    assert.equal(state.doc._revision, "r3");
+  });
+
+  it("reloads after a 412 if events arrived while saving", async () => {
+    let release;
+    let current = host({ _revision: "r3", port: 7 });
+    const { root, source, state } = await editor({
+      doc: () => jsonResponse(current),
+      put: () => new Promise((resolve) => (release = () => resolve(jsonResponse({ error: "Changed.", details: { document: host({ _revision: "r2", port: 6 }), changed_by: "alice" } }, 412)))),
+    });
+    // The editor loaded r3 (current); reset to r1 for the race
+    state.doc._revision = "r1";
+    type(input(root, "label"), "Mine");
+    const saving = state.save();
+    await tick();
+    source.emit("change", change(host({ _revision: "r2", port: 6 })));
+    release();
+    await saving;
+    await tick();
+    assert.equal(state.doc._revision, "r3");
+    assert.equal(input(root, "port").value, "7");
+    // A failed save without 412 replays the queue
+    current = host({ _revision: "r3", port: 7 });
+  });
+
+  it("replays queued events after other save errors", async () => {
+    let release;
+    const { root, source, state } = await editor({ put: () => new Promise((resolve) => (release = () => resolve(jsonResponse({ error: "Down" }, 503)))) });
+    type(input(root, "label"), "Mine");
+    const saving = state.save();
+    await tick();
+    source.emit("change", change(host({ _revision: "r2", port: 6 })));
+    release();
+    await saving;
+    assert.equal(input(root, "port").value, "6");
+    assert.equal(state.alert.textContent, "Down");
+  });
+});
+
+describe("config editor: reset and raw JSON", () => {
+  it("reloads the document on reset", async () => {
+    let response = () => jsonResponse(host());
+    const { root, source, state, fetchFn } = await editor({ doc: () => response() });
+    source.emit("reset", {});
+    await tick();
+    assert.equal(state.status.textContent, ""); // same revision
+    response = () => jsonResponse(host({ _revision: "r2", label: "Reloaded" }));
+    source.emit("error");
+    source.emit("open"); // a reconnect is a reset
+    await tick();
+    assert.equal(input(root, "label").value, "Reloaded");
+    assert.equal(state.status.textContent, "Updated by someone at 15:00:01");
+    response = () => jsonResponse({ error: "Down" }, 503);
+    source.emit("reset", {});
+    await tick();
+    assert.equal(state.deletedAlert.hidden, true);
+    response = () => jsonResponse({ error: "Not found." }, 404);
+    source.emit("reset", {});
+    await tick();
+    assert.match(state.deletedAlert.textContent, /^Someone deleted this sensor host at 15:00:01/);
+    source.emit("reset", {});
+    await tick();
+    assert.equal(fetchFn.calls.filter((call) => call.url === URL).length, 6);
+  });
+
+  it("does not merge a reload once the document was deleted", async () => {
+    let release;
+    const { source, state } = await editor({ doc: () => (release ? new Promise((resolve) => (release = resolve)) : jsonResponse(host())) });
+    release = true;
+    source.emit("reset", {});
+    await tick();
+    source.emit("change", { op: "delete", slug: "hosts", id: HOST_ID, user: "bob", time: TIME });
+    release(jsonResponse(host({ _revision: "r2" })));
+    await tick();
+    assert.equal(state.doc._revision, "r1");
+  });
+
+  it("queues a reset while saving", async () => {
+    let release;
+    let response = host();
+    const { source, state, fetchFn } = await editor({
+      doc: () => jsonResponse(response),
+      put: (url, init) => new Promise((resolve) => (release = () => resolve(jsonResponse({ ...host(), ...JSON.parse(init.body), _revision: "r2" })))),
+    });
+    const saving = state.save();
+    await tick();
+    source.emit("reset", {});
+    await tick();
+    assert.equal(fetchFn.calls.filter((call) => call.url === URL && !call.init.method).length, 1);
+    response = host({ _revision: "r2" });
+    release();
+    await saving;
+    await tick();
+    assert.equal(fetchFn.calls.filter((call) => call.url === URL && !call.init.method).length, 2);
+    assert.equal(state.status.textContent, "Saved");
+  });
+
+  it("leaves raw mode to merge a change", async () => {
+    const { root, source, state } = await editor();
+    state.setRaw(true);
+    state.rawInput.value = JSON.stringify({ ...JSON.parse(state.rawInput.value), port: 1 });
+    source.emit("change", change(host({ _revision: "r2", port: 2 })));
+    assert.equal(state.raw, false);
+    assert.equal(root.querySelector(".config-theirs code").textContent, "2");
+  });
+
+  it("keeps invalid raw JSON, blocks saving and merges once it parses", async () => {
+    const { root, source, state } = await editor();
+    state.setRaw(true);
+    const raw = JSON.parse(state.rawInput.value);
+    state.rawInput.value = "{";
+    source.emit("change", change(host({ _revision: "r2", port: 2, label: "Theirs" })));
+    assert.equal(state.raw, true);
+    assert.equal(state.banner.hidden, false);
+    assert.match(state.banner.textContent, /Your raw JSON could not be parsed/);
+    assert.equal(state.saveButton.disabled, true);
+    assert.equal(state.status.textContent, "Fix the raw JSON to compare the changes");
+    assert.equal(await state.save(), null);
+    click(state.rawToggle); // still invalid
+    assert.equal(state.raw, true);
+    state.rawInput.value = JSON.stringify({ ...raw, port: 1 });
+    click(state.rawToggle);
+    assert.equal(state.raw, false);
+    assert.equal(input(root, "label").value, "Theirs");
+    assert.equal(root.querySelector(".config-theirs code").textContent, "2");
+    assert.equal(state.status.textContent, "Resolve 1 conflict to save");
+    // Back to raw and to the form again: the conflict box is shown again
+    click(state.rawToggle);
+    click(state.rawToggle);
+    assert.equal(root.querySelectorAll(".config-theirs").length, 1);
+  });
+
+  it("discards invalid raw JSON and loads theirs", async () => {
+    const { root, source, state } = await editor();
+    state.setRaw(true);
+    state.rawInput.value = "{";
+    source.emit("change", change(host({ _revision: "r2", label: "Theirs" })));
+    click(state.banner.querySelector(".config-discard"));
+    assert.equal(state.raw, false);
+    assert.equal(input(root, "label").value, "Theirs");
+    assert.equal(state.doc._revision, "r2");
+    assert.equal(state.saveButton.disabled, false);
+    assert.equal(state.status.textContent, "");
+  });
+});

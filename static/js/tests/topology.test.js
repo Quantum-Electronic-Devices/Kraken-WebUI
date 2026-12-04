@@ -35,10 +35,10 @@ import {
   searchIcon,
   statTile,
 } from "../topology/render.js";
-import { POLL_INTERVAL, autoMount, graphErrorMessage, isRetryable, mount } from "../pages/topology.js";
+import { POLL_INTERVAL, RELOAD_DELAY, autoMount, graphErrorMessage, isRetryable, mount } from "../pages/topology.js";
 import { ApiError } from "../lib/api.js";
 import { h } from "../lib/dom.js";
-import { fakeFetch, jsonResponse, tick } from "./helpers.js";
+import { FakeEventSource, fakeFetch, jsonResponse, tick } from "./helpers.js";
 
 // Generated with topology.graph.build_graph from sample documents: two Kraken nodes, four hosts (one disabled, one
 // without hostname), generic, Tinkerforge and LabNode sensors, an orphan, an invalid document and a topic conflict.
@@ -708,6 +708,62 @@ describe("topology page", () => {
     } finally {
       run.root.remove();
     }
+  });
+
+  it("reloads the graph after changes of the configuration, debounced", async () => {
+    const delays = [];
+    let next = graph();
+    const root = h("div", { id: "topology", dataset: { ...URLS, streamUrl: "/stream/" } });
+    const fetchFn = fakeFetch({ "/g": () => (next ? jsonResponse(next) : jsonResponse({ error: "Down" }, 503)), "/c": LIVE, "/doc/tinkerforge-sensors/s-tf/": { id: "s-tf" } });
+    const cleared = [];
+    const controller = await mount(root, {
+      fetchFn,
+      EventSourceClass: FakeEventSource,
+      setIntervalFn: () => 7,
+      clearIntervalFn: () => {},
+      setTimeoutFn: (fn, ms) => delays.push({ fn, ms }),
+      clearTimeoutFn: (id) => cleared.push(id),
+      query: "?collection=tinkerforge-sensors&id=s-tf",
+    });
+    const source = FakeEventSource.instances.at(-1);
+    assert.equal(source.url, "/stream/");
+    const graphCalls = () => fetchFn.calls.filter((call) => call.url === "/g").length;
+    // A renamed sensor and one more host
+    next.nodes.find((node) => node.id === TF).label = "Renamed bricklet";
+    next.stats.hosts = 5;
+    source.emit("change", { op: "update", slug: "tinkerforge-sensors", id: "s-tf", document: {} });
+    source.emit("change", { op: "update", slug: "tinkerforge-sensors", id: "s-tf", document: {} });
+    assert.equal(cleared.length, 1);
+    assert.equal(delays.at(-1).ms, RELOAD_DELAY);
+    assert.equal(graphCalls(), 1);
+    delays.at(-1).fn();
+    await tick();
+    await tick();
+    assert.equal(graphCalls(), 2);
+    assert.match(nodeEl(root, TF).textContent, /Renamed bricklet/);
+    assert.equal(root.querySelectorAll(".topo-stats").length, 1);
+    assert.match(root.querySelector(".topo-stats").textContent, /Hosts5/);
+    assert.equal(root.querySelector(".stat--accent .stat__value").textContent, "2 / 5");
+    assert.equal(controller.state.selected, TF);
+    assert.match(root.querySelector(".topo-panel").textContent, /Renamed bricklet/);
+    // The selected node is gone
+    next = graph();
+    next.nodes = next.nodes.filter((node) => node.id !== TF);
+    next.edges = next.edges.filter((edge) => edge.source !== TF && edge.target !== TF);
+    source.emit("reset", {});
+    delays.at(-1).fn();
+    await tick();
+    await tick();
+    assert.equal(controller.state.selected, null);
+    assert.match(root.querySelector(".topo-panel").textContent, /Click a node/);
+    // A failing reload keeps the graph
+    next = null;
+    await controller.reloadGraph();
+    assert.equal(nodeEl(root, TF), null);
+    assert.ok(nodeEl(root, DMM));
+    controller.stop();
+    assert.equal(source.closed, true);
+    FakeEventSource.instances = [];
   });
 
   it("mounts automatically only when the mount element is present", async () => {
