@@ -514,7 +514,7 @@ describe("live page data flow", () => {
 
   it("starts with an empty list if the channels cannot be loaded", async () => {
     const { root, page } = await setup({ routes: { "/api/live/channels/": () => jsonResponse("", 500) } });
-    assert.equal(root.querySelectorAll(".alert--error")[0].textContent, "Could not load the channels: Request failed (500)");
+    assert.equal(root.querySelectorAll(".live-main .alert--error")[0].textContent, "Could not load the channels: Request failed (500)");
     assert.deepEqual(page.selected, []);
     assert.equal(root.querySelectorAll(".live-channel").length, 5);
   });

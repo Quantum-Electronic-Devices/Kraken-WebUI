@@ -246,9 +246,9 @@ export class LivePage {
     this.unavailableText = h("span");
     this.unavailableEl = h(
       "div",
-      { class: "card live-unavailable", role: "status", hidden: true },
+      { class: "card live-unavailable", hidden: true },
       h("h1", {}, "Live data"),
-      h("p", { class: "alert alert--warning" }, icon("warning"), this.unavailableText),
+      h("p", { class: "alert alert--error", role: "alert" }, icon("cross"), this.unavailableText),
     );
     this.content = [aside, main];
     this.root.classList.add("live");
