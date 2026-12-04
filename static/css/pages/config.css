@@ -96,7 +96,7 @@
 
 /* ---- Live updates (config/stream.js) ---- */
 /* List: "Live · updated by alice just now" under the title, and rows changed by someone else flash blue */
-.config-live { margin: 4px 0 0; font-size: 0.8rem; color: var(--muted); cursor: help; }
+.config-live { margin: 4px 0 0; font-size: 0.8rem; color: var(--muted); }
 .config-live[hidden] { display: none; }
 .config-row td { transition: background-color 1.2s ease; }
 .config-row--flash td { background: var(--info-tint); transition: none; }
