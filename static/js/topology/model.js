@@ -120,9 +120,14 @@ function withMqttNodes(nodes, mqttNodeIds) {
   return [...nodes.slice(0, index), ...extra, ...nodes.slice(index)];
 }
 
-/** The number of Kraken nodes only known from MQTT. */
-export function mqttOnlyCount(nodes) {
-  return nodes.filter((node) => node.mqttOnly).length;
+/**
+ * The number of Kraken nodes drawn and hidden (by "Hide empty nodes"): {drawn, hidden}. The virtual "Any node" is not
+ * counted, like `stats.kraken_nodes` of the API. `all` and `visible` are the nodes before and after filterGraph().
+ */
+export function krakenCounts(all, visible) {
+  const count = (nodes) => nodes.filter((node) => node.kind === "kraken" && node.id !== ANY_NODE_ID).length;
+  const drawn = count(visible);
+  return { drawn, hidden: count(all) - drawn };
 }
 
 /** True if the graph holds nothing worth drawing (no hosts and no sensors). */

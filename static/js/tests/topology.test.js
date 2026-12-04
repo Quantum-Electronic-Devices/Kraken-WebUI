@@ -10,7 +10,7 @@ import {
   liveMap,
   matchesQuery,
   MQTT_ONLY_TEXT,
-  mqttOnlyCount,
+  krakenCounts,
   neighbours,
   prepareGraph,
   receivingCount,
@@ -145,8 +145,9 @@ describe("topology model", () => {
     assert.deepEqual(mqtt.data, { node_id: MQTT, virtual: false, description: MQTT_ONLY_TEXT });
     assert.equal(mqtt.ref, null);
     assert.equal(krakens[1].mqttOnly, false);
-    assert.equal(mqttOnlyCount(prepared.nodes), 2);
-    assert.equal(mqttOnlyCount(prepareGraph(graph()).nodes), 0);
+    // Drawn and hidden Kraken nodes, without the virtual "Any node"
+    assert.deepEqual(krakenCounts(prepared.nodes, prepared.nodes), { drawn: 3, hidden: 0 });
+    assert.deepEqual(krakenCounts(prepared.nodes, filterGraph(prepared, { empty: false }).nodes), { drawn: 1, hidden: 2 });
     // Without other Kraken nodes, they come first
     const bare = { nodes: graph().nodes.filter((node) => node.kind !== "kraken"), edges: [] };
     assert.equal(prepareGraph(bare, [], [MQTT]).nodes[0].id, `kraken:${MQTT}`);
@@ -722,10 +723,18 @@ describe("topology page", () => {
 
   it("hides the empty Kraken nodes by default and adds the nodes only seen on MQTT", async () => {
     const MQTT = "0f2c4b6a-1111-4222-8333-944455556666";
-    let nodes = [{ node_id: MQTT, online: true, name: "bench-pi", hostname: "bench", address: null, version: "1.0", started: 1 }];
+    const bench = { node_id: MQTT, online: true, name: "bench-pi", hostname: "bench", address: null, version: "1.0", started: 1 };
+    let nodes = [bench, { ...bench, node_id: "0f2c4b6a-2222-4222-8333-944455556666", name: "spare-pi" }];
     const { root, controller } = await setup({ "/dev": () => jsonResponse({ nodes, devices: DEVICES }) });
-    const krakenTile = () => root.querySelector(".stat .stat__value").textContent;
-    assert.equal(krakenTile(), "2");
+    const tile = () => root.querySelector(".stat .stat__value");
+    const krakenTile = () => tile().textContent;
+    // Drawn (+hidden), the tooltip explains the hidden ones
+    assert.equal(krakenTile(), "1 (+2)");
+    assert.equal(tile().title, '1 drawn, 2 hidden: these nodes serve no shown host. Uncheck "Hide empty nodes" to show them.');
+    nodes = [bench];
+    await controller.poll();
+    assert.equal(krakenTile(), "1 (+1)");
+    assert.equal(tile().title, '1 drawn, 1 hidden: this node serves no shown host. Uncheck "Hide empty nodes" to show it.');
     const [, , empty] = root.querySelectorAll(".topo-toggle input");
     assert.equal(empty.checked, true);
     assert.equal(empty.parentElement.textContent, "Hide empty nodes");
@@ -735,6 +744,8 @@ describe("topology page", () => {
     assert.ok(nodeEl(root, KRAKEN));
     empty.checked = false;
     empty.dispatchEvent(new Event("change"));
+    assert.equal(krakenTile(), "2");
+    assert.equal(tile().title, "");
     const el = nodeEl(root, `kraken:${MQTT}`);
     assert.equal(el.querySelector(".topo-node__label").textContent, "bench-pi");
     assert.equal(el.querySelector(".topo-node__sub").textContent, "0 hosts · MQTT only");

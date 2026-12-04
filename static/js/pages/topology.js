@@ -15,7 +15,7 @@ import { formatDateTime } from "../lib/format.js";
 import { ZERO_UUID, knownNodeIds, setKnownNodes } from "../config/nodes.js";
 import { debounce, openConfigStream } from "../config/stream.js";
 import { layoutForest } from "../topology/layout.js";
-import { buildForest, filterGraph, isEmptyGraph, liveMap, matchesQuery, mqttOnlyCount, neighbours, prepareGraph, receivingCount, topicsOf } from "../topology/model.js";
+import { buildForest, filterGraph, isEmptyGraph, liveMap, matchesQuery, krakenCounts, neighbours, prepareGraph, receivingCount, topicsOf } from "../topology/model.js";
 import {
   channelValueText,
   channelValueTitle,
@@ -179,12 +179,17 @@ export async function mount(
   prepare();
   let receiving;
   let krakenCount;
-  // The Kraken nodes of the configuration database and those only seen on MQTT
-  const updateKrakenCount = () => (krakenCount.textContent = String(graph.stats.kraken_nodes + mqttOnlyCount(state.prepared.nodes)));
+  /** "N" Kraken nodes drawn, "N (+M)" with M hidden ones, which the tooltip explains. */
+  const setKrakenCount = ({ drawn, hidden }) => {
+    krakenCount.textContent = hidden ? `${drawn} (+${hidden})` : String(drawn);
+    krakenCount.title = hidden
+      ? `${drawn} drawn, ${hidden} hidden: ${hidden === 1 ? "this node serves" : "these nodes serve"} no shown host. Uncheck "Hide empty nodes" to show ${hidden === 1 ? "it" : "them"}.`
+      : "";
+  };
   const renderStats = () => {
     receiving = h("div", { class: "stat__value" }, `0 / ${graph.stats.channels}`);
+    // Set by renderStage(): the Kraken nodes drawn and hidden, of the configuration database and only seen on MQTT
     krakenCount = h("div", { class: "stat__value" });
-    updateKrakenCount();
     return h(
       "div",
       { class: "stat-grid topo-stats" },
@@ -354,6 +359,7 @@ export async function mount(
 
   const renderStage = () => {
     const visible = filterGraph(state.prepared, { channels: state.channels, disabled: state.disabled, empty: !state.hideEmpty });
+    setKrakenCount(krakenCounts(state.prepared.nodes, visible.nodes));
     const layout = layoutForest(buildForest(visible));
     stage.style.width = `${layout.width}px`;
     stage.style.height = `${layout.height}px`;
@@ -413,7 +419,6 @@ export async function mount(
       // is only seen on MQTT came or went
       ({ devices: state.devices, nodes: state.krakens } = devices);
       prepare();
-      updateKrakenCount();
       renderStage();
       if (state.byId.has(state.selected)) {
         await select(state.selected);
