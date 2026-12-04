@@ -269,37 +269,41 @@ export function panelFields(node, parents) {
   const data = node.data;
   const enabled = field("Enabled", stateBadge(data.self_enabled ?? node.enabled));
   const modified = field("Modified", "…", { id: "modified" });
+  // The id of the configuration document of a host or sensor
+  const uuid = () => field("UUID", node.ref.id, { mono: true });
   switch (node.kind) {
     case "kraken":
       if (!node.status) {
-        return [field("Node ID", data.node_id ?? "Any (unassigned)", { mono: true }), field("Hosts", String(node.hostCount))];
+        return [field("UUID", data.node_id ?? "Any (unassigned)", { mono: true }), field("Hosts", String(node.hostCount))];
       }
       return [
         field("State", onlineText(node.status)),
         field("Hostname", text(node.status.hostname), { mono: true }),
         field("Address", text(node.status.address), { mono: true }),
         field("Version", text(node.status.version), { mono: true }),
-        field("Node ID", data.node_id, { mono: true }),
+        field("UUID", data.node_id, { mono: true }),
         field("Hosts", String(node.hostCount)),
       ];
     case "host":
       return [
-        field("Address", data.hostname === null || data.hostname === undefined ? "–" : `${data.hostname}:${data.port}`, { mono: true }),
+        uuid(),
+        enabled,
         field("Driver", text(data.driver), { mono: true }),
+        modified,
+        field("Address", data.hostname === null || data.hostname === undefined ? "–" : `${data.hostname}:${data.port}`, { mono: true }),
         ...(data.pad === null || data.pad === undefined ? [] : [field("PAD / SAD", `${data.pad} / ${text(data.sad)}`, { mono: true })]),
         // The name of the node if it published one, otherwise its id
         knownNode(data.node_id ?? "")?.name ? field("Kraken node", knownNode(data.node_id).name) : field("Kraken node", data.node_id ?? "Any (unassigned)", { mono: true }),
-        enabled,
-        modified,
       ];
     case "orphans":
       return [];
     case "sensor":
       return [
-        data.subkind === "generic" ? field("Driver", text(data.driver), { mono: true }) : field("UID", formatUid(data.uid, data.subkind), { mono: true }),
+        uuid(),
         enabled,
         field("Host", parents.length ? parents.map((parent) => parent.label).join(", ") : node.notFound ? "Not found" : "–"),
         modified,
+        data.subkind === "generic" ? field("Driver", text(data.driver), { mono: true }) : field("UID", formatUid(data.uid, data.subkind), { mono: true }),
       ];
     default:
       return [
