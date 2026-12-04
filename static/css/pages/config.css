@@ -6,9 +6,10 @@
 .config-link:hover { color: var(--text); }
 .table__title.config-link { color: var(--text); }
 .table__title.config-link:hover { color: var(--text); }
-/* The whole row opens the document (pages/config_list.js); the same hover as the rows of the QED webpage. */
-.config-row { cursor: pointer; transition: background-color 0.18s ease; }
-.config-row:hover, .config-row:focus-within { background: linear-gradient(180deg, rgba(255, 45, 33, 0.12), rgba(255, 255, 255, 0.04)); }
+/* The whole row opens the document (pages/config_list.js). Hover as the links of the QED webpage
+   (.product-detail__link): a red tint and a red border. */
+.config-row { cursor: pointer; outline: 1px solid transparent; outline-offset: -1px; transition: background-color 0.18s ease, outline-color 0.18s ease; }
+.config-row:hover, .config-row:focus-within { background: rgba(255, 45, 33, 0.16); outline-color: var(--accent); }
 .config-row .table__title.config-link:focus-visible { outline: none; }
 .is-disabled .table__title.config-link { color: var(--muted); }
 .config-table td.mono { font-size: 0.75rem; }
