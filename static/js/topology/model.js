@@ -17,7 +17,8 @@ export const RUNTIME_DRIVERS = { tinkerforge: "Tinkerforge", labnode: "Labnode" 
  * Replace the discovery groups by runtime edges and annotate the nodes.
  *
  * Returns {nodes, edges}. Each node gains `order` (its index, i.e. the API order), `column`, `runtime` (the driver
- * if it is matched at runtime, else null), `noHosts` (no host can discover it) and `hostCount` (Kraken nodes only).
+ * if it is matched at runtime, else null), `noHosts` (no host can discover it), `hostCount` (Kraken nodes only) and
+ * `publisherNames` (channels: the label of each publishing sensor, with the sid if it has one).
  */
 export function prepareGraph(graph) {
   const groups = new Map();
@@ -47,6 +48,11 @@ export function prepareGraph(graph) {
       edges.push(edge);
     }
   }
+  const labels = new Map(graph.nodes.map((node) => [node.id, node.label]));
+  const publisherName = (publisher) => {
+    const label = labels.get(publisher.node) ?? publisher.sensor;
+    return publisher.sid === null || publisher.sid === undefined ? label : `${label} (sid ${publisher.sid})`;
+  };
   const nodes = graph.nodes
     .filter((node) => node.kind !== "discovery")
     .map((node, order) => {
@@ -58,6 +64,7 @@ export function prepareGraph(graph) {
         runtime: group ? group.data.driver : null,
         noHosts: group ? group.flags.includes("no_hosts") : false,
         hostCount: node.kind === "kraken" ? (served.get(node.id) ?? 0) : null,
+        publisherNames: node.kind === "channel" ? node.data.publishers.map(publisherName) : null,
       };
     });
   return { nodes, edges };
