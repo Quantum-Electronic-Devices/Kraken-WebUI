@@ -5,14 +5,14 @@
 .topo-toolbar[hidden] { display: none; }
 .topo-search {
     position: relative; display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 10px;
-    background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; font-size: 0.8125rem; color: var(--muted);
+    background: var(--surface); border: 1px solid var(--border-strong); border-radius: 0; font-size: 0.8125rem; color: var(--muted);
 }
 .topo-search:focus-within { border-color: var(--border-grey); }
 .topo-search .icon { width: 14px; height: 14px; flex: none; }
 .topo-search__input { border: 0; outline: 0; font: inherit; color: var(--text); width: 190px; background: transparent; }
 .topo-toggle {
     display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 10px; font-size: 0.8125rem; color: var(--text-soft);
-    background: var(--surface); border: 1px solid var(--border-strong); border-radius: 6px; cursor: pointer;
+    background: var(--surface); border: 1px solid var(--border-strong); border-radius: 0; cursor: pointer;
 }
 .topo-toggle input[type="checkbox"] { width: 15px; height: 15px; margin: 0; }
 
@@ -20,7 +20,7 @@
 .topo-stats { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
 
 /* ---- Graph canvas ---- */
-.topo-canvas { background: var(--surface-sunken); border: 1px solid var(--border); border-radius: 10px; overflow-x: auto; }
+.topo-canvas { background: var(--surface-sunken); border: 1px solid var(--border); border-radius: 0; overflow-x: auto; }
 .topo-stage {
     position: relative; margin: 0 auto;
     background-image: radial-gradient(#1c1c1c 1px, transparent 1px); background-size: 20px 20px;
@@ -37,7 +37,7 @@
 /* ---- Nodes ---- */
 .topo-node {
     position: absolute; display: flex; flex-direction: column; justify-content: center; gap: 4px;
-    padding: 0 11px; border: 1.5px solid; border-radius: 8px; overflow: hidden;
+    padding: 0 11px; border: 1.5px solid; border-radius: 0; overflow: hidden;
     font: inherit; text-align: left; color: var(--text); cursor: pointer; transition: opacity 0.15s, box-shadow 0.15s;
 }
 .topo-node:hover { filter: brightness(1.15); }
@@ -63,7 +63,7 @@
 
 .topo-node--channel {
     flex-direction: row; align-items: center; justify-content: space-between; gap: 6px; padding: 0 12px;
-    background: #111111; border-color: #d4d4d4; border-radius: 20px;
+    background: #111111; border-color: #d4d4d4; border-radius: 0;
 }
 .topo-node__topic { display: flex; align-items: center; gap: 6px; min-width: 0; font-family: var(--mono); font-size: 0.75rem; }
 .topo-node__value {
@@ -91,11 +91,11 @@
 /* ---- Legend ---- */
 .topo-legend { display: flex; flex-wrap: wrap; gap: 18px; font-size: 0.75rem; color: var(--muted); }
 .topo-legend__item { display: inline-flex; align-items: center; gap: 6px; }
-.topo-legend__swatch { width: 14px; height: 10px; border: 1.5px solid; border-radius: 3px; }
+.topo-legend__swatch { width: 14px; height: 10px; border: 1.5px solid; border-radius: 0; }
 .topo-legend__swatch--kraken { background: rgba(255, 255, 255, 0.07); border-color: var(--text-soft); }
 .topo-legend__swatch--host { background: var(--accent-tint); border-color: var(--accent); }
 .topo-legend__swatch--sensor { background: var(--secondary-tint); border-color: var(--secondary); }
-.topo-legend__swatch--channel { background: #111111; border-color: #d4d4d4; border-radius: 6px; }
+.topo-legend__swatch--channel { background: #111111; border-color: #d4d4d4; border-radius: 0; }
 .topo-legend__swatch--disabled { background: var(--disabled-bg); border-color: var(--border-grey); }
 
 /* ---- Detail panel ---- */
@@ -109,7 +109,7 @@
 .topo-panel__channels { display: flex; flex-direction: column; gap: 8px; }
 .topo-panel__heading { font-size: 0.75rem; font-weight: 600; color: var(--text-soft); }
 .topo-panel__channel {
-    border: 1px solid #2a2a2a; background: var(--surface-sunken); border-radius: 8px; padding: 10px 12px;
+    border: 1px solid #2a2a2a; background: var(--surface-sunken); border-radius: 0; padding: 10px 12px;
     display: flex; flex-direction: column; gap: 6px;
 }
 .topo-panel__channel-head { display: flex; justify-content: space-between; gap: 8px; font-size: 0.75rem; }
