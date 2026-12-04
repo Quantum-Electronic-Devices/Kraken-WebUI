@@ -158,7 +158,7 @@ h2 { margin: 0; font-size: 1rem; }
     position: relative; z-index: 1; border-color: var(--accent); background: rgba(255, 255, 255, 0.03);
     box-shadow: 0 0 0 1px rgba(255, 45, 33, 0.22);
 }
-.button:disabled, .button:disabled:hover, .button[aria-disabled="true"], .button[aria-disabled="true"]:hover, .button[aria-disabled="true"]:focus-visible { background: #141414; border-color: var(--border); color: var(--faint); cursor: not-allowed; }
+.button:disabled, .button:disabled:hover, .button[aria-disabled="true"], .button[aria-disabled="true"]:hover, .button[aria-disabled="true"]:focus-visible { background: #141414; border-color: var(--border); color: var(--faint); cursor: default; }
 .button[aria-pressed="true"], .button[aria-pressed="true"]:hover { background: rgba(255, 45, 33, 0.32); border-color: var(--accent); color: #ffffff; font-weight: 700; }
 .button-group { display: inline-flex; flex-wrap: wrap; gap: 0; }
 .button-group > .button + .button { margin-left: -1px; }
