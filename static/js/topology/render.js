@@ -279,12 +279,13 @@ export function panelFields(node, parents) {
       if (!node.status) {
         return [data.node_id ? uuidField(data.node_id) : field("UUID", "Any (unassigned)", { mono: true }), field("Hosts", String(node.hostCount))];
       }
+      // The UUID first, like hosts and sensors
       return [
+        uuidField(data.node_id),
         field("State", onlineText(node.status)),
         field("Hostname", text(node.status.hostname), { mono: true }),
         field("Address", text(node.status.address), { mono: true }),
         field("Version", text(node.status.version), { mono: true }),
-        uuidField(data.node_id),
         field("Hosts", String(node.hostCount)),
       ];
     case "host":

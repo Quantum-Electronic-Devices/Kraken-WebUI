@@ -694,7 +694,7 @@ describe("topology page", () => {
     assert.equal(matchesQuery(controller.state.byId.get(KRAKEN), "lab1-pi"), true);
     assert.equal(matchesQuery(controller.state.byId.get(KRAKEN), "192.168.1.23"), true);
     await controller.select(KRAKEN);
-    assert.match(panel(), /StateOnline.*Hostnamelab1-pi.*Address192\.168\.1\.23.*Version5\.1\.0/);
+    assert.match(panel(), new RegExp(`UUID${NODE}StateOnlineHostnamelab1-piAddress192\\.168\\.1\\.23Version5\\.1\\.0Hosts2`));
     await controller.select("host:h-gpib");
     assert.match(panel(), /Kraken nodeLab 1/);
     // The node stops: the graph is rendered again
