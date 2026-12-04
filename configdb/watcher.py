@@ -36,7 +36,7 @@ import pymongo.errors
 from bson import Timestamp
 
 from core.subscription import cancel_task
-from service import effective
+from service import effective, mongo_uri
 
 from .changes import ChangeHub, change_event, get_change_hub, lookup_writer, reset_event, status_event
 from .repository import ConfigRepository, client_options, from_bson
@@ -365,10 +365,14 @@ class ChangeStreamWatcher:
             The short reason shown to the users. The status is only published, and the error only logged, if the
             reason changed, so it should not contain details that change with every attempt.
         exc: BaseException or None, default=None
-            The error, which is logged with all details.
+            The error, which is logged with all details except passwords in connection strings.
         """
         if self.hub.status != status_event(False, reason):
-            logger.error("Watching the configuration database: %s Retrying.%s", reason, f" ({exc})" if exc else "")
+            logger.error(
+                "Watching the configuration database: %s Retrying.%s",
+                reason,
+                f" ({mongo_uri.redact(str(exc))})" if exc else "",
+            )
         self.hub.set_local_publishing(None)
         self.hub.publish(status_event(False, reason))
 
@@ -389,7 +393,9 @@ class ChangeStreamWatcher:
                     continue
                 if self.resume_token is not None and not self._opened and exc.code in RESUME_FAILED_CODES:
                     # The token cannot be used, e.g. because the oplog no longer contains it. Start a new stream.
-                    logger.warning("Cannot resume the change stream (%s). Starting a new one.", exc)
+                    logger.warning(
+                        "Cannot resume the change stream (%s). Starting a new one.", mongo_uri.redact(str(exc))
+                    )
                     self.resume_token = None
                     backoff, missed = 0.0, True
                     continue

@@ -276,7 +276,7 @@ class ReconnectTests(WatcherTestCase):
     async def test_stream_errors(self):
         """Other errors of the server and unexpected errors are reported and retried; so is a closed stream."""
         unauthorized = pymongo.errors.OperationFailure("not authorized", code=13)
-        invalid_uri = pymongo.errors.InvalidURI("Invalid URI scheme")
+        invalid_uri = pymongo.errors.InvalidURI("Invalid URI mongodb://u:s%40cret@db")
         source = FakeSource(unauthorized, ValueError("boom"), invalid_uri, FakeStream(end=True), FakeStream())
         with self.assertLogs(watcher_module.logger, "ERROR") as logs:
             await self.run_watcher(source, lambda _: len(source.tokens) == 5)
@@ -295,6 +295,8 @@ class ReconnectTests(WatcherTestCase):
         )
         self.assertEqual(self.sleeps, [1.0, 2.0, 4.0, 1.0])
         self.assertIn("(not authorized", logs.output[0])
+        self.assertIn("mongodb://u:********@db", "\n".join(logs.output))
+        self.assertNotIn("s%40cret", "\n".join(logs.output))
 
 
 class StandaloneTests(WatcherTestCase):
