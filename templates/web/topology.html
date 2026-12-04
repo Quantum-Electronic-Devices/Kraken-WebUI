@@ -3,13 +3,15 @@
 {% block head %}{{ block.super }}<link rel="stylesheet" href="{% static 'css/pages/topology.css' %}">{% endblock %}
 {% block page_class %} page--wide{% endblock %}
 {% block content %}
+{# TODO: data-stream-url: use {% url 'configdb:stream' %} once the stream view of the backend is merged. #}
 <div id="topology" class="split"
      data-graph-url="{% url 'topology:graph' %}"
      data-channels-url="{% url 'realtime:channels' %}"
      data-history-url="{% url 'realtime:history' %}"
      data-live-url="{% url 'web:live' %}"
      data-config-url="{% url 'web:config' %}"
-     data-document-url="/api/config/">
+     data-document-url="/api/config/"
+     data-stream-url="/api/config/stream/">
     <section class="split__main">
         <div class="page-head">
             <div>
