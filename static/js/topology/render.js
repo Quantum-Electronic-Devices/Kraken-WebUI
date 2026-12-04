@@ -62,7 +62,8 @@ export function nodeSubtitle(node) {
       if (node.id === ANY_NODE_ID) {
         return "unassigned hosts";
       }
-      const hosts = `${node.hostCount} host${node.hostCount === 1 ? "" : "s"}`;
+      const count = `${node.hostCount} host${node.hostCount === 1 ? "" : "s"}`;
+      const hosts = node.mqttOnly ? `${count} · MQTT only` : count;
       return node.status?.online === false ? `${hosts} · offline` : hosts;
     }
     case "host": {

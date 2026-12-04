@@ -12,10 +12,10 @@ import { getJSON, loginRedirect } from "../lib/api.js";
 import { connectionState, reportConnection } from "../lib/connection.js";
 import { clear, h, icon } from "../lib/dom.js";
 import { formatDateTime } from "../lib/format.js";
-import { ZERO_UUID, setKnownNodes } from "../config/nodes.js";
+import { ZERO_UUID, knownNodeIds, setKnownNodes } from "../config/nodes.js";
 import { debounce, openConfigStream } from "../config/stream.js";
 import { layoutForest } from "../topology/layout.js";
-import { buildForest, filterGraph, isEmptyGraph, liveMap, matchesQuery, neighbours, prepareGraph, receivingCount, topicsOf } from "../topology/model.js";
+import { buildForest, filterGraph, isEmptyGraph, liveMap, matchesQuery, krakenCounts, neighbours, prepareGraph, receivingCount, topicsOf } from "../topology/model.js";
 import {
   channelValueText,
   channelValueTitle,
@@ -97,12 +97,12 @@ export async function mount(
   } = {},
 ) {
   const urls = { ...root.dataset };
-  const state = { prepared: null, stats: null, live: new Map(), byId: new Map(), selected: null, logs: null, logsKey: null, devices: [], krakens: [], query: "", channels: true, disabled: true, nodes: new Map(), edges: [], timer: null };
+  const state = { prepared: null, stats: null, live: new Map(), byId: new Map(), selected: null, logs: null, logsKey: null, devices: [], krakens: [], query: "", channels: true, disabled: true, hideEmpty: true, nodes: new Map(), edges: [], timer: null };
 
   const search = h("input", { class: "topo-search__input", type: "search", placeholder: "Search label, topic, UID…" });
-  const toggle = (name, label) => {
+  const toggle = (name, label, title = null) => {
     const input = h("input", { type: "checkbox", checked: true, dataset: { filter: name } });
-    return h("label", { class: "topo-toggle" }, input, label);
+    return h("label", { class: "topo-toggle", title }, input, label);
   };
   const toolbar = h(
     "div",
@@ -110,6 +110,7 @@ export async function mount(
     h("label", { class: "topo-search" }, searchIcon(), h("span", { class: "visually-hidden" }, "Search"), search),
     toggle("channels", "Channels"),
     toggle("disabled", "Disabled"),
+    toggle("hideEmpty", "Hide empty nodes", "Hide the Kraken nodes that serve no shown host, e.g. the nodes only seen on MQTT"),
   );
   const body = h("div", { class: "topo-body" });
   // Floats in the upper right corner of the graph while a node is selected.
@@ -171,18 +172,26 @@ export async function mount(
     JSON.stringify([devices.map((device) => [device.host_uuid, device.device_uuid]).sort(), nodes.map((node) => [node.node_id, node.online, node.name, node.hostname, node.address, node.version])]);
   const prepare = () => {
     setKnownNodes(state.krakens);
-    state.prepared = prepareGraph(graph, state.devices);
+    state.prepared = prepareGraph(graph, state.devices, knownNodeIds());
     state.stats = graph.stats;
     state.byId = new Map(state.prepared.nodes.map((node) => [node.id, node]));
   };
   prepare();
   let receiving;
+  let krakenCount;
+  /** "N" Kraken nodes drawn, "N (+M)" with M hidden ones, which the tooltip names. */
+  const setKrakenCount = ({ drawn, hidden }) => {
+    krakenCount.textContent = hidden ? `${drawn} (+${hidden})` : String(drawn);
+    krakenCount.title = hidden ? `${drawn} drawn, ${hidden} hidden` : "";
+  };
   const renderStats = () => {
     receiving = h("div", { class: "stat__value" }, `0 / ${graph.stats.channels}`);
+    // Set by renderStage(): the Kraken nodes drawn and hidden, of the configuration database and only seen on MQTT
+    krakenCount = h("div", { class: "stat__value" });
     return h(
       "div",
       { class: "stat-grid topo-stats" },
-      statTile("Kraken nodes", String(graph.stats.kraken_nodes)),
+      h("div", { class: "stat" }, h("div", { class: "stat__label" }, "Kraken nodes"), krakenCount),
       statTile("Hosts", String(graph.stats.hosts)),
       statTile("Sensors", String(graph.stats.sensors)),
       statTile("Channels", String(graph.stats.channels)),
@@ -347,7 +356,8 @@ export async function mount(
   };
 
   const renderStage = () => {
-    const visible = filterGraph(state.prepared, { channels: state.channels, disabled: state.disabled });
+    const visible = filterGraph(state.prepared, { channels: state.channels, disabled: state.disabled, empty: !state.hideEmpty });
+    setKrakenCount(krakenCounts(state.prepared.nodes, visible.nodes));
     const layout = layoutForest(buildForest(visible));
     stage.style.width = `${layout.width}px`;
     stage.style.height = `${layout.height}px`;
@@ -403,12 +413,15 @@ export async function mount(
     }
     report("ok");
     if (devicesKey(devices) !== devicesKey({ devices: state.devices, nodes: state.krakens })) {
-      // A host found or lost a device (the runtime links change) or a node changed its name or state
+      // A host found or lost a device (the runtime links change), a node changed its name or state, or a node that
+      // is only seen on MQTT came or went
       ({ devices: state.devices, nodes: state.krakens } = devices);
       prepare();
       renderStage();
-      if (state.selected !== null) {
+      if (state.byId.has(state.selected)) {
         await select(state.selected);
+      } else if (state.selected !== null) {
+        deselect();
       }
     } else if (state.logs !== null) {
       // New errors or warnings of the node, whose logs are shown
@@ -434,7 +447,7 @@ export async function mount(
   const linked = state.prepared.nodes.find((node) => node.ref && node.ref.collection === params.get("collection") && node.ref.id === params.get("id"));
   if (linked) {
     select(linked.id);
-    state.nodes.get(linked.id).focus(); // nothing is filtered yet, so the node is rendered
+    state.nodes.get(linked.id).focus(); // only Kraken nodes, which have no ref, are filtered yet, so the node is rendered
   }
   await poll();
   state.timer = setIntervalFn(poll, POLL_INTERVAL);
