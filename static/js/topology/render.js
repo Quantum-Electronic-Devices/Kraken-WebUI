@@ -268,17 +268,19 @@ export function panelFields(node, parents) {
   const data = node.data;
   const enabled = field("Enabled", stateBadge(data.self_enabled ?? node.enabled));
   const modified = field("Modified", "…", { id: "modified" });
+  // The id of the configuration document of a host or sensor
+  const uuid = () => field("UUID", node.ref.id, { mono: true });
   switch (node.kind) {
     case "kraken":
       if (!node.status) {
-        return [field("Node ID", data.node_id ?? "Any (unassigned)", { mono: true }), field("Hosts", String(node.hostCount))];
+        return [field("UUID", data.node_id ?? "Any (unassigned)", { mono: true }), field("Hosts", String(node.hostCount))];
       }
       return [
         field("State", onlineText(node.status)),
         field("Hostname", text(node.status.hostname), { mono: true }),
         field("Address", text(node.status.address), { mono: true }),
         field("Version", text(node.status.version), { mono: true }),
-        field("Node ID", data.node_id, { mono: true }),
+        field("UUID", data.node_id, { mono: true }),
         field("Hosts", String(node.hostCount)),
       ];
     case "host":
@@ -290,6 +292,7 @@ export function panelFields(node, parents) {
         knownNode(data.node_id ?? "")?.name ? field("Kraken node", knownNode(data.node_id).name) : field("Kraken node", data.node_id ?? "Any (unassigned)", { mono: true }),
         enabled,
         modified,
+        uuid(),
       ];
     case "orphans":
       return [];
@@ -299,6 +302,7 @@ export function panelFields(node, parents) {
         enabled,
         field("Host", parents.length ? parents.map((parent) => parent.label).join(", ") : node.notFound ? "Not found" : "–"),
         modified,
+        uuid(),
       ];
     default:
       return [
