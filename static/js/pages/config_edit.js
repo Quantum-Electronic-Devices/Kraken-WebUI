@@ -17,6 +17,8 @@ import { copyButton, copyText } from "../lib/clipboard.js";
 import { clear, h, icon } from "../lib/dom.js";
 import { formatDateTime } from "../lib/format.js";
 import { onPageRestore } from "../lib/page.js";
+import { connectionState, reportConnection } from "../lib/connection.js";
+import { errorAlert, loadWithRetry, unavailableMessage } from "../lib/retry.js";
 import { findCollection, hasHint, readOnlyFields, referencedSlugs } from "../config/descriptors.js";
 import { applyClientErrors, applyErrors } from "../config/errors.js";
 import { buildForm, clearMarks, markControl } from "../config/form.js";
@@ -177,15 +179,38 @@ export async function mount(
   let documentData = null;
   let references;
   let nodeIds;
-  try {
-    const schema = await getJSON(root.dataset.schemaUrl, { fetchFn });
-    collection = findCollection(schema, slug);
-    documentData = docUrl ? await getJSON(docUrl, { fetchFn }) : null;
-    [references, nodeIds] = await Promise.all([loadReferences(collection, root, fetchFn), loadNodeIds(collection, root, fetchFn)]);
-  } catch (error) {
-    if (!failed(error)) {
-      clear(root).append(h("div", { class: "alert alert--error", role: "alert" }, icon("warning"), h("span", {}, error.message)));
-    }
+  // While the configuration database or the server is unavailable, the load is retried (lib/retry.js)
+  let attempt = 0;
+  const loaded = await loadWithRetry(
+    async () => {
+      const schema = await getJSON(root.dataset.schemaUrl, { fetchFn });
+      try {
+        collection = findCollection(schema, slug);
+      } catch (error) {
+        throw new ApiError(error.message, 404); // not retried
+      }
+      documentData = docUrl ? await getJSON(docUrl, { fetchFn }) : null;
+      [references, nodeIds] = await Promise.all([loadReferences(collection, root, fetchFn), loadNodeIds(collection, root, fetchFn)]);
+      return true;
+    },
+    {
+      onError: (error) => {
+        const connection = connectionState(error);
+        if (connection === "expired" && attempt === 0) {
+          failed(error);
+          return;
+        }
+        attempt += 1;
+        reportConnection(connection, doc);
+        if (connection !== "expired") {
+          clear(root).append(errorAlert(unavailableMessage(error, "configuration") ?? `Could not load the configuration: ${error.message}`));
+        }
+      },
+      alive: () => root.isConnected,
+      setTimeoutFn,
+    },
+  );
+  if (!loaded) {
     return null;
   }
 

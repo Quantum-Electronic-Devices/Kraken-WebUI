@@ -10,6 +10,8 @@
 import { ApiError, getJSON, loginRedirect } from "../lib/api.js";
 import { clear, h, icon, warningIcon } from "../lib/dom.js";
 import { onPageRestore } from "../lib/page.js";
+import { connectionState, reportConnection } from "../lib/connection.js";
+import { errorAlert, loadWithRetry, unavailableMessage } from "../lib/retry.js";
 import { findCollection, referencedSlugs } from "../config/descriptors.js";
 import { locText } from "../config/errors.js";
 import { listColumns } from "../config/columns.js";
@@ -22,10 +24,6 @@ import { applyChange, debounce, openConfigStream, relativeTime } from "../config
 export function firstProblem(doc) {
   const [error] = doc._invalid;
   return error ? `${locText(error.loc ?? [])}: ${error.msg}` : "does not match the schema";
-}
-
-function errorAlert(message) {
-  return h("div", { class: "alert alert--error", role: "alert" }, icon("warning"), h("span", {}, message));
 }
 
 function invalidBanner(invalid, collection) {
@@ -215,7 +213,12 @@ export async function mount(
     // The names of the Kraken nodes in the node column of the hosts
     const nodes = slug === "hosts" ? loadKnownNodes(root.dataset.devicesUrl, { fetchFn }) : null;
     const [schema, list] = await Promise.all([getJSON(root.dataset.schemaUrl, { fetchFn }), getJSON(root.dataset.collectionUrl, { fetchFn })]);
-    const collection = findCollection(schema, slug);
+    let collection;
+    try {
+      collection = findCollection(schema, slug);
+    } catch (error) {
+      throw new ApiError(error.message, 404); // not retried
+    }
     const store = { [slug]: list.documents };
     for (const target of referencedSlugs(collection.form)) {
       try {
@@ -252,14 +255,25 @@ export async function mount(
     liveEl.title = page.status.live ? LIVE_HINT : (page.status.reason ?? "");
   };
 
-  try {
-    await load();
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 401) {
-      loginRedirect(location);
-      return null;
-    }
-    clear(root).append(errorAlert(error instanceof ApiError ? error.message : `Could not load the configuration: ${error.message}`));
+  // While the configuration database or the server is unavailable, the load is retried (lib/retry.js)
+  let attempt = 0;
+  const loaded = await loadWithRetry(async () => (await load(), true), {
+    onError: (error) => {
+      const connection = connectionState(error);
+      if (connection === "expired" && attempt === 0) {
+        loginRedirect(location);
+        return;
+      }
+      attempt += 1;
+      reportConnection(connection, doc);
+      if (connection !== "expired") {
+        clear(root).append(errorAlert(unavailableMessage(error, "configuration") ?? `Could not load the configuration: ${error.message}`));
+      }
+    },
+    alive: () => root.isConnected,
+    setTimeoutFn,
+  });
+  if (!loaded) {
     return null;
   }
   render();
