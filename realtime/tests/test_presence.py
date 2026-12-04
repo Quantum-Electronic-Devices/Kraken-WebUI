@@ -1,53 +1,62 @@
-"""Tests of the presence registry (which host of which Kraken node discovered which device)."""
+"""Tests of the presence registry (which Kraken nodes are online and which host of a node discovered which device)."""
 
 import json
 
 from django.test import SimpleTestCase
 
-from realtime.presence import InvalidPresenceError, PresenceRegistry
+from realtime.presence import InvalidPresenceError, NodeStatus, PresenceRegistry
 
 NODE = "4a7c2b8e-0000-4000-8000-000000000001"
 OTHER_NODE = "4a7c2b8e-0000-4000-8000-000000000002"
 HOST = "11111111-2222-4333-8444-555555555555"
+STARTED = 1700000000.0
 
 
-def status(state="online", session="s1", **extra):
-    """An encoded status payload."""
-    return json.dumps({"state": state, "session": session, **extra}).encode()
+def info(started=STARTED, **extra):
+    """An encoded info payload."""
+    return json.dumps(
+        {"name": "Lab 1", "hostname": "lab1", "address": None, "version": "5.1.0", "started": started, **extra}
+    ).encode()
 
 
-def device(uid=125633, session="s1", **extra):
+def device(uid=125633, started=STARTED, **extra):
     """An encoded device payload."""
-    data = {"session": session, "driver": "tinkerforge2", "uid": uid, "device_type": "Humidity Bricklet 2.0"}
-    data.update({"host_label": "Tinkerforge lab", "seen_since": 1700000000.5}, **extra)
+    data = {"started": started, "driver": "tinkerforge2", "uid": uid, "device_type": "Humidity Bricklet 2.0"}
+    data.update({"host_label": "Tinkerforge lab", "seen_since": 1700000000.5, "device_uuid": None}, **extra)
     return json.dumps(data).encode()
 
 
 def device_topic(node=NODE, host=HOST, uid=125633):
     """The topic of a device."""
-    return f"kraken/nodes/{node}/hosts/{host}/devices/{uid}"
+    return f"nodes/{node}/hosts/{host}/devices/{uid}"
 
 
 class PresenceRegistryTests(SimpleTestCase):
-    """Applying the retained presence messages."""
+    """Applying the retained node messages."""
 
     def setUp(self):
         self.registry = PresenceRegistry()
 
-    def test_is_presence_topic(self):
-        """Only topics below kraken/nodes/ are presence topics."""
-        self.assertTrue(PresenceRegistry.is_presence_topic(f"kraken/nodes/{NODE}/status"))
-        self.assertFalse(PresenceRegistry.is_presence_topic("sensors/kraken/nodes"))
+    def online(self, node=NODE, payload=b"true"):
+        """Apply the online state of a node."""
+        self.registry.handle(f"nodes/{node}/online", payload)
 
-    def test_device_of_online_node(self):
-        """A device is present while its node is online in the same session."""
+    def test_is_presence_topic(self):
+        """Only topics below nodes/ are presence topics."""
+        self.assertTrue(PresenceRegistry.is_presence_topic(f"nodes/{NODE}/online"))
+        self.assertFalse(PresenceRegistry.is_presence_topic("sensors/nodes/1"))
+
+    def test_device_of_running_node(self):
+        """A device is present while its node is online and it was published by the running process."""
         self.registry.handle(device_topic(), device())
         self.assertEqual(self.registry.devices(), [])  # The node status is not known yet
-        self.registry.handle(f"kraken/nodes/{NODE.upper()}/status", status(started=1700000000))
+        self.online(NODE.upper())
+        self.assertEqual(self.registry.devices(), [])  # The info is missing
+        self.registry.handle(f"nodes/{NODE}/info", info())
         self.assertEqual(
             self.registry.as_dict(),
             {
-                "nodes": [{"node_id": NODE, "state": "online", "started": 1700000000.0}],
+                "nodes": [{"node_id": NODE, "online": True, "name": "Lab 1", "started": STARTED}],
                 "devices": [
                     {
                         "node_id": NODE,
@@ -64,53 +73,63 @@ class PresenceRegistryTests(SimpleTestCase):
         )
 
     def test_stale_and_offline(self):
-        """Devices of a previous session or of an offline node are ignored."""
-        self.registry.handle(f"kraken/nodes/{NODE}/status", status(session="s2"))
-        self.registry.handle(device_topic(), device(session="s1"))
+        """Devices of a previous run or of an offline node are ignored."""
+        self.online()
+        self.registry.handle(f"nodes/{NODE}/info", info(started=STARTED + 60))
+        self.registry.handle(device_topic(), device())
         self.assertEqual(self.registry.devices(), [])
-        self.registry.handle(device_topic(uid=7), device(uid=7, session="s2"))
+        self.registry.handle(device_topic(uid=7), device(uid=7, started=STARTED + 60))
         self.assertEqual([item.uid for item in self.registry.devices()], [7])
-        self.registry.handle(f"kraken/nodes/{NODE}/status", status(state="offline", session="s2"))
+        self.online(payload=b"false")
         self.assertEqual(self.registry.devices(), [])
-        self.assertEqual(self.registry.nodes()[0].state, "offline")
-        self.assertIsNone(self.registry.nodes()[0].started)
+        self.assertIs(self.registry.nodes()[0].online, False)
+        # Only the info, without a name or start time
+        self.registry.handle(f"nodes/{OTHER_NODE}/info", b'{"name": null}')
+        self.assertEqual(self.registry.nodes()[1], NodeStatus(OTHER_NODE, None, None, None))
+        self.registry.handle(device_topic(node=OTHER_NODE), device())
+        self.assertEqual(self.registry.devices(), [])
 
-    def test_delete_and_clear(self):
-        """An empty payload deletes the retained message; clear() forgets everything."""
-        self.registry.handle(f"kraken/nodes/{NODE}/status", status())
-        self.registry.handle(f"kraken/nodes/{OTHER_NODE}/status", "")
+    def test_delete_clear_and_unknown(self):
+        """An empty payload deletes the retained message; clear() forgets everything; unknown topics are ignored."""
+        self.online()
+        self.registry.handle(f"nodes/{NODE}/info", info())
+        self.online(OTHER_NODE, "")
+        self.registry.handle(f"nodes/{OTHER_NODE}/info", None)
         self.registry.handle(device_topic(), bytearray(device()))
         self.registry.handle(device_topic(uid=1), device(uid=1, driver=None, device_type=None, host_label=None))
-        self.assertEqual(len(self.registry.devices()), 2)
-        self.assertEqual(self.registry.devices()[0].driver, "")
         self.registry.handle(device_topic(uid=2), device(uid=2, device_uuid=HOST.upper()))
+        self.assertEqual([item.uid for item in self.registry.devices()], [1, 2, 125633])
+        self.assertEqual(self.registry.devices()[0].driver, "")
         self.assertEqual(self.registry.devices()[1].device_uuid, HOST)
-        self.registry.handle(device_topic(uid=2), b"")
         self.registry.handle(device_topic(uid=1), b"")
         self.registry.handle(device_topic(uid=99), None)  # Deleting an unknown device is a no-op
-        self.assertEqual(len(self.registry.devices()), 1)
-        self.registry.handle(f"kraken/nodes/{NODE}/status", b"")
+        self.assertEqual(len(self.registry.devices()), 2)
+        for topic in (f"nodes/{NODE}/other", f"nodes/{NODE}/hosts/{HOST}/sensors/1", "nodes/x"):
+            self.registry.handle(topic, b"anything")
+        self.assertEqual(len(self.registry.nodes()), 1)
+        self.online(payload=b"")
+        self.registry.handle(f"nodes/{NODE}/info", b"")
         self.assertEqual(self.registry.nodes(), [])
+        self.registry.handle(device_topic(), device())
         self.registry.clear()
         self.assertEqual(self.registry.as_dict(), {"nodes": [], "devices": []})
+        self.assertEqual(self.registry._devices, {})  # pylint: disable=protected-access
 
     def test_invalid(self):
         """Invalid topics and payloads raise InvalidPresenceError and change nothing."""
         cases = [
-            ("kraken/nodes/x/status", status()),
-            (f"kraken/nodes/{NODE}/hosts/x/devices/1", device(uid=1)),
-            (f"kraken/nodes/{NODE}/hosts/{HOST}/devices/abc", device()),
-            (f"kraken/nodes/{NODE}/other", status()),
-            (f"kraken/nodes/{NODE}/hosts/{HOST}/sensors/1", device()),
-            (f"kraken/nodes/{NODE}/status", b"{"),
-            (f"kraken/nodes/{NODE}/status", b"[]"),
-            (f"kraken/nodes/{NODE}/status", status(state="sleeping")),
-            (f"kraken/nodes/{NODE}/status", status(session="")),
-            (f"kraken/nodes/{NODE}/status", status(started="yesterday")),
-            (f"kraken/nodes/{NODE}/status", status(started=True)),
+            ("nodes/x/online", b"true"),
+            (f"nodes/{NODE}/online", b"{"),
+            (f"nodes/{NODE}/online", b'"yes"'),
+            (f"nodes/{NODE}/info", b"[]"),
+            (f"nodes/{NODE}/info", info(started="yesterday")),
+            (f"nodes/{NODE}/info", info(started=True)),
+            (f"nodes/{NODE}/info", info(name=5)),
+            (f"nodes/{NODE}/hosts/x/devices/1", device(uid=1)),
+            (f"nodes/{NODE}/hosts/{HOST}/devices/abc", device()),
             (device_topic(), device(uid=1)),
             (device_topic(uid=1), device(uid=True)),
-            (device_topic(), device(session=None)),
+            (device_topic(), device(started=None)),
             (device_topic(), device(driver=5)),
             (device_topic(), device(seen_since=float("inf"))),
             (device_topic(), device(device_uuid="x")),

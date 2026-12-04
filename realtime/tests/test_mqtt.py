@@ -243,7 +243,7 @@ class ListenerTests(SimpleTestCase):
         first = factory.clients[0]
         self.assertEqual(first.kwargs["username"], "user")
         self.assertIsNone(first.kwargs["password"])  # Empty credentials are not sent
-        self.assertEqual(first.subscriptions, [("sensors/#", 0), ("other/+", 0), ("kraken/nodes/#", 0)])
+        self.assertEqual(first.subscriptions, [("sensors/#", 0), ("other/+", 0), ("nodes/#", 0)])
 
         status = listener.status()
         self.assertEqual(status["state"], "connected")
@@ -273,22 +273,22 @@ class ListenerTests(SimpleTestCase):
     async def test_presence(self):
         """Presence messages go to the registry, not the hub; the registry is rebuilt after every reconnect."""
         node, host = "00000000-0000-0000-0000-000000000000", "11111111-2222-4333-8444-555555555555"
-        status = json.dumps({"state": "online", "session": "s"}).encode()
-        found = json.dumps({"session": "s", "uid": 1}).encode()
+        status = b"true"
+        found = json.dumps({"started": 1.0, "uid": 1}).encode()
         factory = FakeClientFactory(
             {
                 "messages": [
-                    message(f"kraken/nodes/{node}/status", status),
-                    message(f"kraken/nodes/{node}/hosts/{host}/devices/1", found),
-                    message(f"kraken/nodes/{node}/hosts/{host}/devices/x", found),
+                    message(f"nodes/{node}/online", status),
+                    message(f"nodes/{node}/hosts/{host}/devices/1", found),
+                    message(f"nodes/{node}/hosts/{host}/devices/x", found),
                 ],
                 "error": aiomqtt.MqttError("Disconnected during message iteration"),
             },
-            {"messages": [message(f"kraken/nodes/{node}/status", status)], "hang": True},
+            {"messages": [message(f"nodes/{node}/online", status)], "hang": True},
         )
         listener = self.make_listener(factory)
         with self.assertLogs("realtime.mqtt", level="DEBUG"):
-            listener.handle_message(f"kraken/nodes/{node}/hosts/{host}/devices/1", found)
+            listener.handle_message(f"nodes/{node}/hosts/{host}/devices/1", found)
             task = listener.start()
             await wait_until(lambda: len(factory.clients) == 2 and listener.presence.nodes())
             self.assertIs(listener.start(), task)
@@ -300,11 +300,11 @@ class ListenerTests(SimpleTestCase):
     def test_subscriptions(self):
         """The presence topics are only added if the configured filters do not cover them."""
         listener = self.make_listener(FakeClientFactory())
-        self.assertEqual(listener.subscriptions, ["sensors/#", "other/+", "kraken/nodes/#"])
+        self.assertEqual(listener.subscriptions, ["sensors/#", "other/+", "nodes/#"])
         listener.topics = ["#"]
         self.assertEqual(listener.subscriptions, ["#"])
-        listener.topics = ["kraken/nodes/#"]
-        self.assertEqual(listener.subscriptions, ["kraken/nodes/#"])
+        listener.topics = ["nodes/#"]
+        self.assertEqual(listener.subscriptions, ["nodes/#"])
 
     async def test_stop_finished_task(self):
         """Stopping a listener whose task has already finished."""

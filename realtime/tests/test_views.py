@@ -121,11 +121,12 @@ class JsonViewTests(ViewTestCase):
         self.assertEqual(response.json(), {"nodes": [], "devices": []})
         registry = PresenceRegistry()
         node = "00000000-0000-0000-0000-000000000000"
-        registry.handle(f"kraken/nodes/{node}/status", b'{"state": "online", "session": "s"}')
+        registry.handle(f"nodes/{node}/online", b"true")
         with mock.patch.object(views, "get_presence", return_value=registry):
             response = await self.async_client.get(reverse("realtime:devices"))
         self.assertEqual(
-            response.json(), {"nodes": [{"node_id": node, "state": "online", "started": None}], "devices": []}
+            response.json(),
+            {"nodes": [{"node_id": node, "online": True, "name": None, "started": None}], "devices": []},
         )
         self.ensure_listener_started.assert_called()
 
