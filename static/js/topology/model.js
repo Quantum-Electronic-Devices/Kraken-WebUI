@@ -8,6 +8,9 @@
  * The graph only holds the Kraken nodes a host is assigned to. The nodes that publish their status on MQTT
  * (`nodes/<node_id>/online` and `nodes/<node_id>/info`, GET /api/live/devices/) without a host in the configuration
  * database are added as well: they are inactive, i.e. they serve no host.
+ *
+ * The nodes also publish whether they are connected to each host they serve (`nodes/<node_id>/hosts/<host_uuid>/online`,
+ * GET /api/live/devices/, `hosts`). A host is shown as offline if no node is connected to it.
  */
 
 import { knownNode } from "../config/nodes.js";
@@ -29,18 +32,37 @@ export const MQTT_ONLY_TEXT = "Seen on MQTT only: no host in the configuration d
 const deviceKey = (hostId, sensorId) => `${hostId.toLowerCase()}\n${String(sensorId).toLowerCase()}`;
 
 /**
+ * Whether the Kraken nodes are connected to each host, by host node id (lower-cased): true if a node serving it is
+ * connected, false if all nodes that published a state are not, missing if none did. `hosts` is the `hosts` list of
+ * GET /api/live/devices/: [{host_uuid, online, ...}]; an unassigned host is served by every node.
+ */
+export function hostConnections(hosts) {
+  const connections = new Map();
+  for (const host of hosts) {
+    const id = `host:${host.host_uuid}`.toLowerCase();
+    if (typeof host.online === "boolean") {
+      connections.set(id, connections.get(id) === true || host.online);
+    }
+  }
+  return connections;
+}
+
+/**
  * Replace the discovery groups by runtime edges to the hosts that see the sensors and annotate the nodes.
  *
  * `devices` is the `devices` list of GET /api/live/devices/: [{host_uuid, device_uuid, ...}]. Returns {nodes, edges}. Each node
  * gains `order` (its index, i.e. the API order), `column`, `runtime` (the driver if it is matched at runtime, else
  * null), `noHosts` (no host can discover it), `notFound` (matched at runtime, but no host sees it), `hostCount` (Kraken
- * nodes only), `mqttOnly` (Kraken nodes only known from MQTT) and `publisherNames` (channels: the label of each
- * publishing sensor, with the sid if it has one).
+ * nodes only), `mqttOnly` (Kraken nodes only known from MQTT), `online` (hosts only: true or false if a Kraken node
+ * published whether it is connected, see hostConnections(), else null) and `publisherNames` (channels: the label of
+ * each publishing sensor, with the sid if it has one).
  *
  * `mqttNodeIds` are the ids of the Kraken nodes seen on MQTT (see `knownNodeIds()` of config/nodes.js). Those missing
- * from the graph are added after the other Kraken nodes, sorted by id, as `kraken:<node id>` without hosts.
+ * from the graph are added after the other Kraken nodes, sorted by id, as `kraken:<node id>` without hosts. `hosts` is the
+ * `hosts` list of GET /api/live/devices/.
  */
-export function prepareGraph(graph, devices = [], mqttNodeIds = []) {
+export function prepareGraph(graph, devices = [], mqttNodeIds = [], hosts = []) {
+  const connections = hostConnections(hosts);
   // A device is published by the id of its sensor config, not by its UID, which can be changed in the device.
   const seen = new Set(devices.map((device) => deviceKey(`host:${device.host_uuid}`, device.device_uuid)));
   const keys = new Map(graph.nodes.map((node) => [node.id, node.ref?.id]));
@@ -80,11 +102,11 @@ export function prepareGraph(graph, devices = [], mqttNodeIds = []) {
     .filter((node) => node.kind !== "discovery")
     .map((node, order) => {
       const group = runtimeGroup.get(node.id);
-      // A Kraken node is shown by the name it published, see config/nodes.js
+      // A Kraken node is shown by the label it published, see config/nodes.js
       const status = node.kind === "kraken" && node.data?.node_id && !node.data.virtual ? knownNode(node.data.node_id) : null;
       return {
         ...node,
-        label: status?.name || node.label,
+        label: status?.label || node.label,
         status,
         order,
         column: COLUMN_OF_KIND[node.kind],
@@ -93,6 +115,7 @@ export function prepareGraph(graph, devices = [], mqttNodeIds = []) {
         notFound: group ? !edges.some((edge) => edge.target === node.id && edge.kind === "runtime") : false,
         hostCount: node.kind === "kraken" ? (served.get(node.id) ?? 0) : null,
         mqttOnly: Boolean(node.mqttOnly),
+        online: node.kind === "host" ? (connections.get(node.id.toLowerCase()) ?? null) : null,
         publisherNames: node.kind === "channel" ? node.data.publishers.map(publisherName) : null,
       };
     });

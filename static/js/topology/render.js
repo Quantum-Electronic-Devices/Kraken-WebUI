@@ -51,6 +51,9 @@ export function nodeTitle(node) {
   if (node.flags.includes("orphan")) {
     parts.push("Missing host: the configured host does not exist");
   }
+  if (node.online === false) {
+    parts.push("Offline: no Kraken node is connected to this host");
+  }
   return parts.length ? parts.join(" · ") : node.label;
 }
 
@@ -68,7 +71,8 @@ export function nodeSubtitle(node) {
     }
     case "host": {
       const address = data.hostname === null || data.hostname === undefined ? (data.driver ?? "") : `${data.hostname}:${data.port}`;
-      return data.pad === null || data.pad === undefined ? address : `${address} · pad ${data.pad}`;
+      const text = data.pad === null || data.pad === undefined ? address : `${address} · pad ${data.pad}`;
+      return node.online === false ? `${text} · offline` : text;
     }
     case "orphans":
       return "host not found";
@@ -135,7 +139,7 @@ export function renderNode(node, pos, { live, onSelect, now = null }) {
     "topo-node",
     `topo-node--${node.kind}`,
     node.id === ANY_NODE_ID && "topo-node--virtual",
-    node.status?.online === false && "topo-node--offline",
+    (node.status?.online === false || node.online === false) && "topo-node--offline",
     !node.enabled && node.kind !== "orphans" && "topo-node--disabled",
     corner && "topo-node--cornered",
   ];
@@ -297,8 +301,10 @@ export function panelFields(node, parents) {
         modified,
         field("Address", data.hostname === null || data.hostname === undefined ? "–" : `${data.hostname}:${data.port}`, { mono: true }),
         ...(data.pad === null || data.pad === undefined ? [] : [field("PAD / SAD", `${data.pad} / ${text(data.sad)}`, { mono: true })]),
-        // The name of the node if it published one, otherwise its id
-        knownNode(data.node_id ?? "")?.name ? field("Kraken node", knownNode(data.node_id).name) : field("Kraken node", data.node_id ?? "Any (unassigned)", { mono: true }),
+        // The label of the node if it published one, otherwise its id
+        knownNode(data.node_id ?? "")?.label ? field("Kraken node", knownNode(data.node_id).label) : field("Kraken node", data.node_id ?? "Any (unassigned)", { mono: true }),
+        // Whether a Kraken node is connected to the host, if one published it
+        ...(node.online === null || node.online === undefined ? [] : [field("State", onlineText(node))]),
       ];
     case "orphans":
       return [];

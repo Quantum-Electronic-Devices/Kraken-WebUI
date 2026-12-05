@@ -145,7 +145,7 @@ describe("config list page", () => {
   it("names the Kraken nodes of the hosts, and only loads them for hosts", async () => {
     let root = page("hosts");
     root.dataset.devicesUrl = "/api/live/devices/";
-    const nodes = [{ node_id: NODE_ID, online: true, name: "Lab 1", hostname: "lab1-pi", address: "192.168.1.23", version: "5.1.0" }];
+    const nodes = [{ node_id: NODE_ID, online: true, label: "Lab 1", hostname: "lab1-pi", address: "192.168.1.23", version: "5.1.0" }];
     let fetchFn = fakeFetch(routes({ "/api/live/devices/": { nodes, devices: [] } }));
     await mount(root, { fetchFn, document });
     const cell = root.querySelector(".config-node-id");

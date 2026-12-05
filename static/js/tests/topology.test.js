@@ -6,6 +6,7 @@ import {
   buildForest,
   filterGraph,
   formatUid,
+  hostConnections,
   isEmptyGraph,
   liveMap,
   matchesQuery,
@@ -58,7 +59,7 @@ const DMM = "sensor:generic:s-dmm";
 const LN = "sensor:labnode:s-ln";
 const byIdOf = (prepared) => new Map(prepared.nodes.map((node) => [node.id, node]));
 // The hosts of the Kraken nodes see the humidity bricklet only (GET /api/live/devices/).
-const DEVICES = [{ node_id: "00000000-0000-0000-0000-000000000000", host_uuid: "H-TF", device_uuid: "S-TF", uid: 125633, driver: "tinkerforge2", device_type: "Humidity Bricklet", host_label: "lab", seen_since: 1 }];
+const DEVICES = [{ node_id: "00000000-0000-0000-0000-000000000000", host_uuid: "H-TF", device_uuid: "S-TF", label: "Humidity", driver: "tinkerforge2", enabled: true, started: 1 }];
 
 describe("topology model", () => {
   it("replaces discovery groups by runtime edges to the hosts that see the sensor and annotates nodes", () => {
@@ -299,6 +300,25 @@ describe("topology layout", () => {
   });
 });
 
+describe("host connections", () => {
+  const host = (host_uuid, online, node_id = NODE) => ({ node_id, host_uuid, label: "x", driver: "tinkerforge", address: "", enabled: true, online, started: 1 });
+  const OTHER = "0f2c4b6a-2222-4222-8333-944455556666";
+
+  it("combines the states the Kraken nodes published for a host", () => {
+    const connections = hostConnections([host("H-TF", false), host("h-tf", true, OTHER), host("h-gpib", false), host("h-gpib", false, OTHER), host("h-null", null), host("h-off", true), host("h-off", false, OTHER)]);
+    assert.deepEqual([...connections], [["host:h-tf", true], ["host:h-gpib", false], ["host:h-off", true]]);
+  });
+
+  it("marks the hosts no node is connected to", () => {
+    const byId = byIdOf(prepareGraph(graph(), [], [], [host("h-gpib", false), host("h-tf", true)]));
+    assert.equal(byId.get("host:h-gpib").online, false);
+    assert.equal(byId.get("host:h-tf").online, true);
+    assert.equal(byId.get("host:h-null").online, null);
+    assert.equal(byId.get(KRAKEN).online, null);
+    assert.equal(byIdOf(prepareGraph(graph())).get("host:h-tf").online, null);
+  });
+});
+
 describe("topology rendering", () => {
   const prepared = prepareGraph(graph(), DEVICES);
   const byId = byIdOf(prepared);
@@ -319,6 +339,8 @@ describe("topology rendering", () => {
     assert.equal(nodeTitle(node(LN)), "Disabled · Labnode, matched by UID at runtime · not found by any host");
     assert.equal(nodeTitle(node("sensor:tinkerforge:s-bad")), "Tinkerforge · matched by UID at runtime · not found by any host");
     assert.equal(nodeTitle(node("host:h-off")), "Disabled");
+    assert.equal(nodeTitle({ ...node("host:h-off"), online: false }), "Disabled · Offline: no Kraken node is connected to this host");
+    assert.equal(nodeTitle({ ...node("host:h-tf"), online: false }), "Offline: no Kraken node is connected to this host");
     assert.equal(nodeTitle(node("sensor:generic:s-old")), "Disabled: it depends on a disabled entry");
     assert.equal(nodeTitle(node("orphans")), "Missing host: these sensors reference a host that does not exist");
     assert.equal(nodeTitle(node("sensor:generic:s-orphan")), "Disabled: it depends on a disabled entry · Missing host: the configured host does not exist");
@@ -332,6 +354,8 @@ describe("topology rendering", () => {
     assert.equal(nodeSubtitle({ ...node(KRAKEN), hostCount: 1 }), "1 host");
     assert.equal(nodeSubtitle(node("host:h-gpib")), "192.168.1.40:1234 · pad 22");
     assert.equal(nodeSubtitle(node("host:h-tf")), "192.168.1.60:4223");
+    assert.equal(nodeSubtitle({ ...node("host:h-tf"), online: false }), "192.168.1.60:4223 · offline");
+    assert.equal(nodeSubtitle({ ...node("host:h-gpib"), online: true }), "192.168.1.40:1234 · pad 22");
     assert.equal(nodeSubtitle(node("host:h-null")), "generic_ethernet");
     assert.equal(nodeSubtitle({ ...node("host:h-null"), data: { hostname: null } }), "");
     assert.equal(nodeSubtitle({ ...node("host:h-null"), data: {} }), "");
@@ -486,6 +510,11 @@ describe("topology rendering", () => {
     // UUID and Enabled first, then the driver of a host or the host of a sensor and Modified
     const labels = (id) => panelFields(node(id), []).map((el) => el.querySelector("dt").textContent);
     assert.deepEqual(labels("host:h-gpib"), ["UUID", "Enabled", "Driver", "Modified", "Address", "PAD / SAD", "Kraken node"]);
+    // The state of a host only if a Kraken node published it (prepareGraph() sets null, other callers may omit it)
+    const state = (online) => panelFields({ ...node("host:h-gpib"), online }, []).map((el) => el.textContent).at(-1);
+    assert.equal(state(false), "StateOffline");
+    assert.equal(state(true), "StateOnline");
+    assert.equal(state(undefined), "Kraken nodea4777632-3de5-4682-a0a7-3f86d879c74d");
     assert.deepEqual(labels(TF), ["UUID", "Enabled", "Host", "Modified", "UID"]);
     assert.deepEqual(labels(DMM), ["UUID", "Enabled", "Host", "Modified", "Driver"]);
     assert.equal(fields({ ...node("host:h-gpib") }.id).Driver, "prologix_gpib");
@@ -756,8 +785,8 @@ describe("topology page", () => {
 
   it("hides the inactive Kraken nodes by default and adds the nodes only seen on MQTT", async () => {
     const MQTT = "0f2c4b6a-1111-4222-8333-944455556666";
-    const bench = { node_id: MQTT, online: true, name: "bench-pi", hostname: "bench", address: null, version: "1.0", started: 1 };
-    let nodes = [bench, { ...bench, node_id: "0f2c4b6a-2222-4222-8333-944455556666", name: "spare-pi" }];
+    const bench = { node_id: MQTT, online: true, label: "bench-pi", hostname: "bench", address: null, version: "1.0", started: 1 };
+    let nodes = [bench, { ...bench, node_id: "0f2c4b6a-2222-4222-8333-944455556666", label: "spare-pi" }];
     const { root, controller } = await setup({ "/dev": () => jsonResponse({ nodes, devices: DEVICES }) });
     const tile = () => root.querySelector(".stat .stat__value");
     const krakenTile = () => tile().textContent;
@@ -878,10 +907,12 @@ describe("topology page", () => {
     assert.ok(fetchFn.calls.some((call) => call.url === "/dev"));
   });
 
-  it("shows the Kraken nodes by the name, hostname and address they published", async () => {
-    const lab1 = { node_id: NODE, online: true, name: "Lab 1", hostname: "lab1-pi", address: "192.168.1.23", version: "5.1.0", started: 1 };
+  it("shows the Kraken nodes by the label, hostname and address they published", async () => {
+    const lab1 = { node_id: NODE, online: true, label: "Lab 1", hostname: "lab1-pi", address: "192.168.1.23", version: "5.1.0", started: 1 };
     let nodes = [lab1];
-    const { root, controller } = await setup({ "/dev": () => jsonResponse({ nodes, devices: DEVICES }) });
+    const gpib = { node_id: NODE, host_uuid: "h-gpib", label: "Prologix GPIB", driver: "prologix_gpib", address: "192.168.1.40:1234", enabled: true, online: true, started: 1 };
+    let hosts = [gpib];
+    const { root, controller } = await setup({ "/dev": () => jsonResponse({ nodes, hosts, devices: DEVICES }) });
     const kraken = () => nodeEl(root, KRAKEN);
     const panel = () => root.querySelector(".topo-panel").textContent;
     assert.equal(kraken().querySelector(".topo-node__label").textContent, "Lab 1");
@@ -892,7 +923,16 @@ describe("topology page", () => {
     await controller.select(KRAKEN);
     assert.match(panel(), new RegExp(`UUID${NODE}StateOnlineHostnamelab1-piAddress192\\.168\\.1\\.23Version5\\.1\\.0Hosts2`));
     await controller.select("host:h-gpib");
-    assert.match(panel(), /Kraken nodeLab 1/);
+    assert.match(panel(), /Kraken nodeLab 1StateOnline/);
+    const host = () => nodeEl(root, "host:h-gpib");
+    assert.equal(host().classList.contains("topo-node--offline"), false);
+    // The node loses the connection to the host: the graph is rendered again
+    hosts = [{ ...gpib, online: false }];
+    await controller.poll();
+    assert.ok(host().classList.contains("topo-node--offline"));
+    assert.equal(host().querySelector(".topo-node__sub").textContent, "192.168.1.40:1234 · pad 22 · offline");
+    assert.match(panel(), /StateOffline/);
+    hosts = [];
     // The node stops: the graph is rendered again
     nodes = [{ ...lab1, online: false, address: null }];
     await controller.poll();
@@ -909,7 +949,7 @@ describe("topology page", () => {
   });
 
   it("shows the logs of a Kraken node and updates them on every poll", async () => {
-    const lab1 = { node_id: NODE, online: true, name: "Lab 1", hostname: "lab1-pi", address: null, version: "5.1.0", started: 1 };
+    const lab1 = { node_id: NODE, online: true, label: "Lab 1", hostname: "lab1-pi", address: null, version: "5.1.0", started: 1 };
     let nodes = [lab1];
     const entry = (message, exception = null) => ({ timestamp: 1700000000, level: "ERROR", logger: "managers", message, exception });
     let logs = { error: [entry("Boom", "Traceback ...")], warning: [] };
@@ -952,7 +992,7 @@ describe("topology page", () => {
     const again = section().querySelector(".topo-log");
     const trace = section().querySelector("details");
     trace.open = true;
-    nodes = [{ ...lab1, name: "Lab 1a" }];
+    nodes = [{ ...lab1, label: "Lab 1a" }];
     const redrawn = controller.poll();
     assert.equal(section().querySelector(".topo-log"), again);
     assert.doesNotMatch(section().textContent, /Loading the logs/);

@@ -84,7 +84,7 @@ export async function mount(
   } = {},
 ) {
   const urls = { ...root.dataset };
-  const state = { prepared: null, stats: null, live: new Map(), byId: new Map(), selected: null, logs: null, logsKey: null, devices: [], krakens: [], query: "", channels: true, disabled: true, hideInactive: true, nodes: new Map(), edges: [], timer: null };
+  const state = { prepared: null, stats: null, live: new Map(), byId: new Map(), selected: null, logs: null, logsKey: null, devices: [], krakens: [], hosts: [], query: "", channels: true, disabled: true, hideInactive: true, nodes: new Map(), edges: [], timer: null };
 
   const search = h("input", { class: "topo-search__input", type: "search", placeholder: "Search label, topic, UID…" });
   const toggle = (name, label, title = null) => {
@@ -152,14 +152,19 @@ export async function mount(
     return null;
   }
 
-  // The devices the hosts see and the status of the Kraken nodes (their names, hostnames, addresses and online state)
-  const fetchDevices = () => getJSON(urls.devicesUrl, { fetchFn }).then((data) => ({ devices: data.devices, nodes: data.nodes }));
-  ({ devices: state.devices, nodes: state.krakens } = await fetchDevices().catch(() => ({ devices: [], nodes: [] })));
-  const devicesKey = ({ devices, nodes }) =>
-    JSON.stringify([devices.map((device) => [device.host_uuid, device.device_uuid]).sort(), nodes.map((node) => [node.node_id, node.online, node.name, node.hostname, node.address, node.version])]);
+  // The devices the hosts see, the status of the Kraken nodes (their labels, hostnames, addresses and online state) and
+  // whether they are connected to their hosts
+  const fetchDevices = () => getJSON(urls.devicesUrl, { fetchFn }).then((data) => ({ devices: data.devices, nodes: data.nodes, hosts: data.hosts ?? [] }));
+  ({ devices: state.devices, nodes: state.krakens, hosts: state.hosts } = await fetchDevices().catch(() => ({ devices: [], nodes: [], hosts: [] })));
+  const devicesKey = ({ devices, nodes, hosts }) =>
+    JSON.stringify([
+      devices.map((device) => [device.host_uuid, device.device_uuid]).sort(),
+      nodes.map((node) => [node.node_id, node.online, node.label, node.hostname, node.address, node.version]),
+      hosts.map((host) => [host.node_id, host.host_uuid, host.online]),
+    ]);
   const prepare = () => {
     setKnownNodes(state.krakens);
-    state.prepared = prepareGraph(graph, state.devices, knownNodeIds());
+    state.prepared = prepareGraph(graph, state.devices, knownNodeIds(), state.hosts);
     state.stats = graph.stats;
     state.byId = new Map(state.prepared.nodes.map((node) => [node.id, node]));
   };
@@ -388,7 +393,7 @@ export async function mount(
     let devices;
     try {
       // A failing devices request keeps the current runtime links; the channels request reports the connection.
-      [state.live, devices] = await Promise.all([getJSON(urls.channelsUrl, { fetchFn }).then(liveMap), fetchDevices().catch(() => ({ devices: state.devices, nodes: state.krakens }))]);
+      [state.live, devices] = await Promise.all([getJSON(urls.channelsUrl, { fetchFn }).then(liveMap), fetchDevices().catch(() => ({ devices: state.devices, nodes: state.krakens, hosts: state.hosts }))]);
     } catch (error) {
       // The header shows the "connection lost" / "session expired" notice; no redirect while the user reads the page.
       const connection = connectionState(error);
@@ -399,10 +404,10 @@ export async function mount(
       return;
     }
     report("ok");
-    if (devicesKey(devices) !== devicesKey({ devices: state.devices, nodes: state.krakens })) {
-      // A host found or lost a device (the runtime links change), a node changed its name or state, or a node that
-      // is only seen on MQTT came or went
-      ({ devices: state.devices, nodes: state.krakens } = devices);
+    if (devicesKey(devices) !== devicesKey({ devices: state.devices, nodes: state.krakens, hosts: state.hosts })) {
+      // A host found or lost a device (the runtime links change), a node changed its label or state, a node connected
+      // to or disconnected from a host, or a node that is only seen on MQTT came or went
+      ({ devices: state.devices, nodes: state.krakens, hosts: state.hosts } = devices);
       prepare();
       renderStage();
       if (state.byId.has(state.selected)) {
