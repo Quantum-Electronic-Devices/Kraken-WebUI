@@ -10,7 +10,14 @@ function page() {
   document.body.replaceChildren();
   const root = document.createElement("div");
   root.id = "admin-settings";
-  Object.assign(root.dataset, { settingsUrl: SETTINGS_URL, testUrl: TEST_URL, settingsPageUrl: "/admin/settings/", usersPageUrl: "/admin/users/", userCount: "4", currentUserId: "1" });
+  Object.assign(root.dataset, {
+    settingsUrl: SETTINGS_URL,
+    testUrl: TEST_URL,
+    settingsPageUrl: "/admin/settings/",
+    usersPageUrl: "/admin/users/",
+    userCount: "4",
+    currentUserId: "1",
+  });
   document.body.append(root);
   return root;
 }
@@ -22,7 +29,12 @@ function fakeLocation() {
 }
 
 function fakeWindow() {
-  return { handlers: [], addEventListener(name, fn) { this.handlers.push([name, fn]); } };
+  return {
+    handlers: [],
+    addEventListener(name, fn) {
+      this.handlers.push([name, fn]);
+    },
+  };
 }
 
 const deps = (fetchFn, extra = {}) => ({ fetchFn, location: fakeLocation(), document: { cookie: "kraken_csrftoken=t" }, window: fakeWindow(), ...extra });
@@ -97,7 +109,10 @@ describe("admin settings page", () => {
     assert.equal(state.alert.hidden, false);
     assert.equal(state.alert.textContent, "Some settings are invalid. nope: Unknown setting.");
     // A 422 without details only shows the message
-    const second = await mount(page(), deps(fakeFetch({ [SETTINGS_URL]: (url, init) => (init.method === "PATCH" ? jsonResponse({ error: "Invalid." }, 422) : jsonResponse(data().settings)) })));
+    const second = await mount(
+      page(),
+      deps(fakeFetch({ [SETTINGS_URL]: (url, init) => (init.method === "PATCH" ? jsonResponse({ error: "Invalid." }, 422) : jsonResponse(data().settings)) })),
+    );
     type(control(document.body, "config_db_host"), "x");
     await second.save();
     assert.equal(second.alert.textContent, "Invalid.");
@@ -128,7 +143,9 @@ describe("admin settings page", () => {
   it("shows 409 and other errors in the alert", async () => {
     const root = page();
     const conflict = data().settings_409;
-    const fetchFn = fakeFetch({ [SETTINGS_URL]: (url, init) => (init.method === "PATCH" ? jsonResponse(conflict.body, conflict.status) : jsonResponse(data().settings)) });
+    const fetchFn = fakeFetch({
+      [SETTINGS_URL]: (url, init) => (init.method === "PATCH" ? jsonResponse(conflict.body, conflict.status) : jsonResponse(data().settings)),
+    });
     const state = await mount(root, deps(fetchFn));
     type(control(root, "config_db_name"), "other");
     await state.save();
@@ -139,20 +156,31 @@ describe("admin settings page", () => {
   it("redirects to the login page when the session expired", async () => {
     const root = page();
     const location = fakeLocation();
-    const fetchFn = fakeFetch({ [SETTINGS_URL]: (url, init) => (init.method === "PATCH" ? jsonResponse({ error: "Authentication required." }, 401) : jsonResponse(data().settings)) });
+    const fetchFn = fakeFetch({
+      [SETTINGS_URL]: (url, init) => (init.method === "PATCH" ? jsonResponse({ error: "Authentication required." }, 401) : jsonResponse(data().settings)),
+    });
     const state = await mount(root, deps(fetchFn, { location }));
     type(control(root, "config_db_name"), "other");
     await state.save();
     assert.equal(location.assigned.length, 1);
     assert.equal(state.alert.hidden, true);
-    const failed = await mount(page(), deps(async () => jsonResponse({ error: "Authentication required." }, 401), { location }));
+    const failed = await mount(
+      page(),
+      deps(async () => jsonResponse({ error: "Authentication required." }, 401), { location }),
+    );
     assert.equal(failed, null);
     assert.equal(location.assigned.length, 2);
   });
 
   it("shows loading errors", async () => {
     const root = page();
-    assert.equal(await mount(root, deps(async () => jsonResponse({ error: "Only administrators may use the admin settings." }, 403))), null);
+    assert.equal(
+      await mount(
+        root,
+        deps(async () => jsonResponse({ error: "Only administrators may use the admin settings." }, 403)),
+      ),
+      null,
+    );
     assert.equal(root.querySelector(".alert--error").textContent, "Only administrators may use the admin settings.");
   });
 

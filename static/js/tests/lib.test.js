@@ -29,7 +29,10 @@ describe("api", () => {
   });
 
   it("raises a generic error for non-JSON or detail-less errors", async () => {
-    await assert.rejects(getJSON("/x", { fetchFn: async () => jsonResponse("<html>", 500) }), (err) => err.message === "Request failed (500)" && err.details === null);
+    await assert.rejects(
+      getJSON("/x", { fetchFn: async () => jsonResponse("<html>", 500) }),
+      (err) => err.message === "Request failed (500)" && err.details === null,
+    );
     await assert.rejects(getJSON("/x", { fetchFn: async () => jsonResponse({ error: "Nope" }, 403) }), (err) => err.details === null);
     await assert.rejects(getJSON("/x", { fetchFn: async () => jsonResponse(undefined, 502) }), (err) => err.status === 502 && !err.fromApi);
     await assert.rejects(getJSON("/x", { fetchFn: async () => jsonResponse({ error: "Down" }, 503) }), (err) => err.fromApi);
@@ -113,7 +116,17 @@ describe("dom", () => {
     let clicked = 0;
     const el = h(
       "a",
-      { class: ["tag", null, "x"], href: "/y", dataset: { id: "3" }, style: { width: "10px" }, on: { click: () => clicked++ }, aria: { label: "L" }, hidden: true, skip: false, none: null },
+      {
+        class: ["tag", null, "x"],
+        href: "/y",
+        dataset: { id: "3" },
+        style: { width: "10px" },
+        on: { click: () => clicked++ },
+        aria: { label: "L" },
+        hidden: true,
+        skip: false,
+        none: null,
+      },
       "text",
       [h("b", { class: "b", text: "bold" }), null, [42]],
       false,
@@ -198,14 +211,26 @@ describe("header status", () => {
 
   it("shows connected, other states and errors", async () => {
     const dot = el();
-    assert.deepEqual(await updateStatus(dot, { fetchFn: fakeFetch({ "/s": { connected: true, state: "connected" } }) }), { state: "connected", connection: "ok" });
+    assert.deepEqual(await updateStatus(dot, { fetchFn: fakeFetch({ "/s": { connected: true, state: "connected" } }) }), {
+      state: "connected",
+      connection: "ok",
+    });
     assert.equal(dot.textContent, "MQTT connected");
     assert.ok(dot.classList.contains("status-dot--ok"));
-    assert.deepEqual(await updateStatus(dot, { fetchFn: fakeFetch({ "/s": { connected: false, state: "connecting" } }) }), { state: "connecting", connection: "ok" });
+    assert.deepEqual(await updateStatus(dot, { fetchFn: fakeFetch({ "/s": { connected: false, state: "connecting" } }) }), {
+      state: "connecting",
+      connection: "ok",
+    });
     assert.ok(dot.classList.contains("status-dot--error"));
     assert.deepEqual(await updateStatus(dot, { fetchFn: async () => jsonResponse({}, 500) }), { state: "unreachable", connection: "ok" });
-    assert.deepEqual(await updateStatus(dot, { fetchFn: async () => Promise.reject(new TypeError("Failed to fetch")) }), { state: "unreachable", connection: "lost" });
-    assert.deepEqual(await updateStatus(dot, { fetchFn: async () => jsonResponse({ error: "Authentication required." }, 401) }), { state: "unknown", connection: "expired" });
+    assert.deepEqual(await updateStatus(dot, { fetchFn: async () => Promise.reject(new TypeError("Failed to fetch")) }), {
+      state: "unreachable",
+      connection: "lost",
+    });
+    assert.deepEqual(await updateStatus(dot, { fetchFn: async () => jsonResponse({ error: "Authentication required." }, 401) }), {
+      state: "unknown",
+      connection: "expired",
+    });
     assert.equal(dot.textContent, "MQTT unknown");
   });
 

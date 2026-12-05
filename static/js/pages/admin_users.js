@@ -14,7 +14,13 @@ import { createPanel, detailRow, passwordForm, roleCards, singleAdminNotice, use
 /** Load and render the page. Returns the page state (for tests) or null if loading failed. */
 export async function mount(
   root,
-  { fetchFn = globalThis.fetch, location = globalThis.location, confirm = globalThis.confirm, document: doc = globalThis.document, window: win = globalThis.window } = {},
+  {
+    fetchFn = globalThis.fetch,
+    location = globalThis.location,
+    confirm = globalThis.confirm,
+    document: doc = globalThis.document,
+    window: win = globalThis.window,
+  } = {},
 ) {
   const { usersUrl } = root.dataset;
   const currentUserId = Number(root.dataset.currentUserId);
@@ -239,7 +245,23 @@ export async function mount(
     ),
   );
   const hasChanges = () => state.staged.size > 0;
-  Object.assign(state, { save, create, stage, setActive, setPassword, remove, openPassword, panel, tbody, status, unsaved, saveButton, tabs, hasChanges, unloadHandler: guardUnload(win, hasChanges) });
+  Object.assign(state, {
+    save,
+    create,
+    stage,
+    setActive,
+    setPassword,
+    remove,
+    openPassword,
+    panel,
+    tbody,
+    status,
+    unsaved,
+    saveButton,
+    tabs,
+    hasChanges,
+    unloadHandler: guardUnload(win, hasChanges),
+  });
   return state;
 }
 

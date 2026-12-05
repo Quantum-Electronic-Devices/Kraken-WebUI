@@ -235,11 +235,7 @@ export function renderSparkline(values) {
   if (!points) {
     return h("span", { class: "topo-panel__nodata" }, values.length ? "Too few points for a trend" : "No data");
   }
-  return s(
-    "svg",
-    { class: "topo-sparkline", viewBox: "0 0 300 34", preserveAspectRatio: "none", aria: { hidden: "true" } },
-    s("polyline", { points }),
-  );
+  return s("svg", { class: "topo-sparkline", viewBox: "0 0 300 34", preserveAspectRatio: "none", aria: { hidden: "true" } }, s("polyline", { points }));
 }
 
 const SENSOR_KINDS = { generic: "Generic", tinkerforge: "Tinkerforge", labnode: "Labnode" };
@@ -298,7 +294,9 @@ export function panelFields(node, parents) {
         field("Address", data.hostname === null || data.hostname === undefined ? "–" : `${data.hostname}:${data.port}`, { mono: true }),
         ...(data.pad === null || data.pad === undefined ? [] : [field("PAD / SAD", `${data.pad} / ${text(data.sad)}`, { mono: true })]),
         // The name of the node if it published one, otherwise its id
-        knownNode(data.node_id ?? "")?.name ? field("Kraken node", knownNode(data.node_id).name) : field("Kraken node", data.node_id ?? "Any (unassigned)", { mono: true }),
+        knownNode(data.node_id ?? "")?.name
+          ? field("Kraken node", knownNode(data.node_id).name)
+          : field("Kraken node", data.node_id ?? "Any (unassigned)", { mono: true }),
       ];
     case "orphans":
       return [];
@@ -324,7 +322,14 @@ export function panelFields(node, parents) {
 export function panelAlerts(node) {
   const alerts = nodeWarnings(node).map((warning) => h("div", { class: "alert alert--warning", role: "note" }, icon("warning"), h("span", {}, warning)));
   if (node.kind === "orphans" || node.flags.includes("orphan")) {
-    alerts.push(h("div", { class: "alert alert--error", role: "note" }, icon("cross"), h("span", {}, "The configured host does not exist. Assign an existing host in the configuration.")));
+    alerts.push(
+      h(
+        "div",
+        { class: "alert alert--error", role: "note" },
+        icon("cross"),
+        h("span", {}, "The configured host does not exist. Assign an existing host in the configuration."),
+      ),
+    );
   }
   return alerts;
 }
@@ -363,8 +368,16 @@ export function renderPanel(node, { parents, channels, topics, editRef, live, ur
             h(
               "div",
               { class: "topo-panel__channel-head" },
-              h("span", { class: "topo-panel__topic mono", title: channel.data.topic }, channel.data.sid === null || channel.data.sid === undefined ? channel.data.topic : `sid ${channel.data.sid} · ${channel.data.topic}`),
-              h("span", { class: "topo-panel__value mono", dataset: { value: channel.data.topic }, title: channelValueTitle(channel, live, now) }, channelValueText(channel, live)),
+              h(
+                "span",
+                { class: "topo-panel__topic mono", title: channel.data.topic },
+                channel.data.sid === null || channel.data.sid === undefined ? channel.data.topic : `sid ${channel.data.sid} · ${channel.data.topic}`,
+              ),
+              h(
+                "span",
+                { class: "topo-panel__value mono", dataset: { value: channel.data.topic }, title: channelValueTitle(channel, live, now) },
+                channelValueText(channel, live),
+              ),
             ),
             h("div", { class: "topo-panel__spark", dataset: { sparkline: channel.data.topic } }),
           ),
@@ -434,7 +447,11 @@ function logGroup(kind, title, entries) {
     { class: "topo-logs__group" },
     h("div", { class: "topo-panel__heading" }, `${title} · ${entries.length}`),
     // The newest first
-    h("ol", { class: "topo-logs__list" }, [...entries].reverse().map((entry) => logEntry(entry, kind))),
+    h(
+      "ol",
+      { class: "topo-logs__list" },
+      [...entries].reverse().map((entry) => logEntry(entry, kind)),
+    ),
   );
 }
 

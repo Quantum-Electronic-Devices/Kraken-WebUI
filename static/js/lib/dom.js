@@ -67,8 +67,14 @@ export function clear(el) {
 const ICON_PATHS = {
   check: [{ d: "M5 12.5l4.5 4.5L19 7", "stroke-width": "3" }],
   cross: [{ d: "M7 7L17 17M17 7L7 17", "stroke-width": "2.8" }],
-  warning: [{ d: "M12 3l10 18H2z", "stroke-width": "2.2" }, { d: "M12 10v4M12 17.5v.5", "stroke-width": "2.2" }],
-  copy: [{ d: "M9 9h11v11H9z", "stroke-width": "2" }, { d: "M5 15H4V4h11v1", "stroke-width": "2" }],
+  warning: [
+    { d: "M12 3l10 18H2z", "stroke-width": "2.2" },
+    { d: "M12 10v4M12 17.5v.5", "stroke-width": "2.2" },
+  ],
+  copy: [
+    { d: "M9 9h11v11H9z", "stroke-width": "2" },
+    { d: "M5 15H4V4h11v1", "stroke-width": "2" },
+  ],
 };
 
 /**

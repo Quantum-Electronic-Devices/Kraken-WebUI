@@ -104,7 +104,10 @@ describe("config list: live updates", () => {
     assert.equal(live.className, "config-live status-dot");
     source.emit("status", { live: false });
     assert.equal(live.title, "");
-    assert.deepEqual(timer.intervals.map((item) => item.delay), [LIVE_REFRESH]);
+    assert.deepEqual(
+      timer.intervals.map((item) => item.delay),
+      [LIVE_REFRESH],
+    );
   });
 
   it("applies updates, inserts and deletes and flashes the rows", async () => {
@@ -166,7 +169,9 @@ describe("config list: live updates", () => {
 
   it("reloads everything on reset", async () => {
     let hosts = data().documents.hosts;
-    const { root, source, fetchFn } = await list("hosts", { routes: { "/api/config/hosts/": () => (hosts ? jsonResponse(hosts) : jsonResponse({ error: "Down" }, 503)) } });
+    const { root, source, fetchFn } = await list("hosts", {
+      routes: { "/api/config/hosts/": () => (hosts ? jsonResponse(hosts) : jsonResponse({ error: "Down" }, 503)) },
+    });
     hosts = { documents: [host(2)] };
     source.emit("reset", {});
     await tick();
@@ -200,14 +205,21 @@ describe("config list: live updates", () => {
     document.querySelector(".page-head").remove();
     const root = page("hosts");
     document.querySelector(".page-head").remove();
-    await mount(root, { fetchFn: fakeFetch({ "/api/config/schema/": schema(), "/api/config/hosts/": data().documents.hosts }), document, EventSourceClass: undefined });
+    await mount(root, {
+      fetchFn: fakeFetch({ "/api/config/schema/": schema(), "/api/config/hosts/": data().documents.hosts }),
+      document,
+      EventSourceClass: undefined,
+    });
     assert.equal(document.querySelector(".config-live"), null);
   });
 
   it("uses the browser clock and timers by default", async () => {
     const root = page("tinkerforge-sensors");
     const fixture = data();
-    const fetchFn = fakeFetch({ "/api/config/schema/": schema(), ...Object.fromEntries(SLUGS.map((item) => [`/api/config/${item}/`, fixture.documents[item]])) });
+    const fetchFn = fakeFetch({
+      "/api/config/schema/": schema(),
+      ...Object.fromEntries(SLUGS.map((item) => [`/api/config/${item}/`, fixture.documents[item]])),
+    });
     const intervals = [];
     const original = globalThis.setInterval;
     globalThis.setInterval = (fn, delay) => intervals.push(delay);

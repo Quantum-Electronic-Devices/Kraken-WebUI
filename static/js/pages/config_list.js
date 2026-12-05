@@ -100,11 +100,7 @@ export function renderTable(collection, documents, { configUrl, topologyUrl, ref
       doc._invalid ? [" ", warningIcon(`Does not match the schema: ${firstProblem(doc)}`)] : null,
       doc.description ? h("div", { class: "table__sub" }, doc.description) : null,
     );
-    const actions = h(
-      "td",
-      { class: "table__actions" },
-      h("a", { class: "config-link", href: graphUrl }, "Show in graph"),
-    );
+    const actions = h("td", { class: "table__actions" }, h("a", { class: "config-link", href: graphUrl }, "Show in graph"));
     return h(
       "tr",
       { class: ["config-row", doc.enabled === false && "is-disabled", doc._invalid && "config-row--invalid"], dataset: { id: doc.id, href: editUrl } },
@@ -113,9 +109,7 @@ export function renderTable(collection, documents, { configUrl, topologyUrl, ref
       actions,
     );
   });
-  const body = rows.length
-    ? rows
-    : [h("tr", {}, h("td", { class: "config-empty", colspan: columns.length + 2 }, `No ${collection.label.toLowerCase()} yet.`))];
+  const body = rows.length ? rows : [h("tr", {}, h("td", { class: "config-empty", colspan: columns.length + 2 }, `No ${collection.label.toLowerCase()} yet.`))];
   return h("div", { class: "card card--flush" }, h("table", { class: "table config-table" }, h("thead", {}, head), linkRows(h("tbody", {}, body), win)));
 }
 
@@ -242,7 +236,12 @@ export async function mount(
     const invalid = documents.filter((item) => item._invalid);
     root.replaceChildren(
       ...(invalid.length ? [invalidBanner(invalid, page.collection)] : []),
-      renderTable(page.collection, documents, { configUrl: root.dataset.configUrl, topologyUrl: root.dataset.topologyUrl, references: page.store, sensors: hostSensors(page.graph) }),
+      renderTable(page.collection, documents, {
+        configUrl: root.dataset.configUrl,
+        topologyUrl: root.dataset.topologyUrl,
+        references: page.store,
+        sensors: hostSensors(page.graph),
+      }),
       h("p", { class: "config-note" }, page.collection.description, " Columns and forms are generated from the daemon's schema."),
     );
     applyFlash();

@@ -40,7 +40,12 @@ export function documentPanel(collection, doc) {
     const text = field.widget === "datetime" ? formatDateTime(value) : (value ?? "–");
     if (field.name === "id") {
       // The UUID of the document, with a button to copy it once it was saved
-      return h("div", {}, h("dt", {}, "UUID (read-only)", doc ? copyButton(String(text), { label: "Copy UUID" }) : null), h("dd", { class: "mono" }, doc ? String(text) : "Set when saved"));
+      return h(
+        "div",
+        {},
+        h("dt", {}, "UUID (read-only)", doc ? copyButton(String(text), { label: "Copy UUID" }) : null),
+        h("dd", { class: "mono" }, doc ? String(text) : "Set when saved"),
+      );
     }
     const title = fieldTitle(field).replace(/^Date (\w)/, (match, first) => first.toUpperCase());
     return h("div", {}, h("dt", {}, title), h("dd", {}, doc ? String(text) : "Set when saved"));
@@ -229,7 +234,13 @@ export async function mount(
   const summary = h("section", { class: "config-summary", aria: { live: "polite" }, hidden: true });
   const formSlot = h("div", { class: "config-form-slot" });
   const preview = h("pre", { class: "config-json__preview" });
-  const rawInput = h("textarea", { class: "input input--mono config-json__raw", rows: 18, spellcheck: "false", aria: { label: "Raw JSON of the document" }, hidden: true });
+  const rawInput = h("textarea", {
+    class: "input input--mono config-json__raw",
+    rows: 18,
+    spellcheck: "false",
+    aria: { label: "Raw JSON of the document" },
+    hidden: true,
+  });
   const rawError = h("span", { class: "field__error", hidden: true });
   const panelSlot = h("div", {});
 
@@ -342,7 +353,13 @@ export async function mount(
   const showBanner = (name, at, counts) => {
     banner.hidden = false;
     banner.replaceChildren(
-      h("div", { class: "config-banner__body" }, h("strong", {}, `${capitalize(name)} changed this ${thing} at ${at} while you were editing.`), " ", bannerSummary(name, counts)),
+      h(
+        "div",
+        { class: "config-banner__body" },
+        h("strong", {}, `${capitalize(name)} changed this ${thing} at ${at} while you were editing.`),
+        " ",
+        bannerSummary(name, counts),
+      ),
       h("div", { class: "config-banner__actions" }, reviewButton, discardButton, dismissButton),
     );
   };
@@ -395,7 +412,11 @@ export async function mount(
     deletedAlert.hidden = false;
     deletedAlert.replaceChildren(
       icon("warning"),
-      h("span", {}, `${capitalize(name)} deleted this ${thing} at ${clockTime(time, new Date(now()))}. It can no longer be saved; copy your changes from the JSON panel if you need them.`),
+      h(
+        "span",
+        {},
+        `${capitalize(name)} deleted this ${thing} at ${clockTime(time, new Date(now()))}. It can no longer be saved; copy your changes from the JSON panel if you need them.`,
+      ),
     );
     if (deleteButton) {
       deleteButton.hidden = true;
@@ -463,7 +484,11 @@ export async function mount(
   };
   const reviewButton = h(
     "button",
-    { type: "button", class: "button button--small config-review", on: { click: () => [...live.conflicts.keys()].map((key) => state.form.control(key))[0].focus() } },
+    {
+      type: "button",
+      class: "button button--small config-review",
+      on: { click: () => [...live.conflicts.keys()].map((key) => state.form.control(key))[0].focus() },
+    },
     "Review conflicts",
   );
   const discardButton = h("button", { type: "button", class: "button button--small config-discard", on: { click: discard } }, "Discard mine, load theirs");
@@ -504,7 +529,11 @@ export async function mount(
       applyUpdate(theirs, name, user, time);
     }
   };
-  const rawToggle = h("button", { type: "button", class: "button button--small config-json__toggle", aria: { pressed: "false" }, on: { click: toggleRaw } }, "Edit raw");
+  const rawToggle = h(
+    "button",
+    { type: "button", class: "button button--small config-json__toggle", aria: { pressed: "false" }, on: { click: toggleRaw } },
+    "Edit raw",
+  );
 
   /** Copy the JSON as shown: the raw text while editing it, else the preview. Returns true on success. */
   let copyReset = null;
@@ -656,19 +685,51 @@ export async function mount(
     deletedAlert,
     banner,
     alert,
-    h("div", { class: "split" }, h("div", { class: "split__main" }, formSlot), h("aside", { class: "split__side", aria: { label: "Document details" } }, panelSlot, summary, jsonPanel)),
+    h(
+      "div",
+      { class: "split" },
+      h("div", { class: "split__main" }, formSlot),
+      h("aside", { class: "split__side", aria: { label: "Document details" } }, panelSlot, summary, jsonPanel),
+    ),
   );
   showTitle();
   if (state.doc?._invalid) {
     const entries = applyErrors(state.form, state.doc._invalid);
-    summaryBox(summary, plural(entries.length, "validation error"), entries, "The stored document does not match the current schema. The daemon skips it until it is fixed.");
+    summaryBox(
+      summary,
+      plural(entries.length, "validation error"),
+      entries,
+      "The stored document does not match the current schema. The daemon skips it until it is fixed.",
+    );
   }
   if (state.doc) {
     live.stream = openConfigStream(root.dataset.streamUrl, { EventSourceClass, onStatus, onChange, onReset: reload });
     // After the back button the browser may show the document as it was left: load it again and merge the changes
     onPageRestore(reload, win);
   }
-  Object.assign(state, { save, remove, setRaw, copy, summary, alert, preview, rawInput, rawError, rawToggle, copyButton, heading, status, saveButton, live, banner, deletedAlert, liveNote, discard, reload, onChange });
+  Object.assign(state, {
+    save,
+    remove,
+    setRaw,
+    copy,
+    summary,
+    alert,
+    preview,
+    rawInput,
+    rawError,
+    rawToggle,
+    copyButton,
+    heading,
+    status,
+    saveButton,
+    live,
+    banner,
+    deletedAlert,
+    liveNote,
+    discard,
+    reload,
+    onChange,
+  });
   return state;
 }
 

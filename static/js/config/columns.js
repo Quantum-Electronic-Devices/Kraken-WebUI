@@ -109,7 +109,13 @@ export function listColumns(collection) {
     } else if (SCALAR_WIDGETS.has(field.widget) && !TITLE_FIELDS.has(field.name) && !consumed.has(field.name)) {
       const cell = genericCell(field, collection);
       const mono = MONO_FIELDS.has(field.name) || MONO_WIDGETS.has(field.widget);
-      columns.push({ key: field.name, title: fieldTitle(field), className: mono && !CELLS[field.name] && field.hint !== "kraken-node-id" ? "mono" : null, order: index, cell: (doc, ctx) => cell(doc, doc[field.name], ctx) });
+      columns.push({
+        key: field.name,
+        title: fieldTitle(field),
+        className: mono && !CELLS[field.name] && field.hint !== "kraken-node-id" ? "mono" : null,
+        order: index,
+        cell: (doc, ctx) => cell(doc, doc[field.name], ctx),
+      });
     }
   });
   columns.sort((a, b) => (COLUMN_PRIORITY[a.key] ?? 0) - (COLUMN_PRIORITY[b.key] ?? 0) || a.order - b.order);
@@ -117,7 +123,12 @@ export function listColumns(collection) {
     columns.push({ key: "enabled", title: "Enabled", cell: (doc) => stateBadge(doc.enabled !== false) });
   }
   if (collection.form.fields.some((field) => field.name === "date_modified")) {
-    columns.push({ key: "date_modified", title: "Modified", className: "config-date", cell: (doc) => h("span", { title: formatDateTime(doc.date_modified) }, formatDateTime(doc.date_modified).slice(0, 10)) });
+    columns.push({
+      key: "date_modified",
+      title: "Modified",
+      className: "config-date",
+      cell: (doc) => h("span", { title: formatDateTime(doc.date_modified) }, formatDateTime(doc.date_modified).slice(0, 10)),
+    });
   }
   return columns;
 }

@@ -16,7 +16,18 @@ import { formatDateTime } from "../lib/format.js";
 import { ZERO_UUID, knownNodeIds, setKnownNodes } from "../config/nodes.js";
 import { debounce, openConfigStream } from "../config/stream.js";
 import { layoutForest } from "../topology/layout.js";
-import { buildForest, filterGraph, isEmptyGraph, liveMap, matchesQuery, krakenCounts, neighbours, prepareGraph, receivingCount, topicsOf } from "../topology/model.js";
+import {
+  buildForest,
+  filterGraph,
+  isEmptyGraph,
+  liveMap,
+  matchesQuery,
+  krakenCounts,
+  neighbours,
+  prepareGraph,
+  receivingCount,
+  topicsOf,
+} from "../topology/model.js";
 import {
   channelValueText,
   channelValueTitle,
@@ -84,7 +95,24 @@ export async function mount(
   } = {},
 ) {
   const urls = { ...root.dataset };
-  const state = { prepared: null, stats: null, live: new Map(), byId: new Map(), selected: null, logs: null, logsKey: null, devices: [], krakens: [], query: "", channels: true, disabled: true, hideInactive: true, nodes: new Map(), edges: [], timer: null };
+  const state = {
+    prepared: null,
+    stats: null,
+    live: new Map(),
+    byId: new Map(),
+    selected: null,
+    logs: null,
+    logsKey: null,
+    devices: [],
+    krakens: [],
+    query: "",
+    channels: true,
+    disabled: true,
+    hideInactive: true,
+    nodes: new Map(),
+    edges: [],
+    timer: null,
+  };
 
   const search = h("input", { class: "topo-search__input", type: "search", placeholder: "Search label, topic, UID…" });
   const toggle = (name, label, title = null) => {
@@ -156,7 +184,10 @@ export async function mount(
   const fetchDevices = () => getJSON(urls.devicesUrl, { fetchFn }).then((data) => ({ devices: data.devices, nodes: data.nodes }));
   ({ devices: state.devices, nodes: state.krakens } = await fetchDevices().catch(() => ({ devices: [], nodes: [] })));
   const devicesKey = ({ devices, nodes }) =>
-    JSON.stringify([devices.map((device) => [device.host_uuid, device.device_uuid]).sort(), nodes.map((node) => [node.node_id, node.online, node.name, node.hostname, node.address, node.version])]);
+    JSON.stringify([
+      devices.map((device) => [device.host_uuid, device.device_uuid]).sort(),
+      nodes.map((node) => [node.node_id, node.online, node.name, node.hostname, node.address, node.version]),
+    ]);
   const prepare = () => {
     setKnownNodes(state.krakens);
     state.prepared = prepareGraph(graph, state.devices, knownNodeIds());
@@ -350,7 +381,9 @@ export async function mount(
     stage.style.height = `${layout.height}px`;
     const svg = renderEdges(visible.edges, layout.positions, layout, { byId: state.byId, live: state.live });
     state.edges = visible.edges.map((edge, index) => ({ edge, el: svg.children[index] }));
-    state.nodes = new Map(visible.nodes.map((node) => [node.id, renderNode(node, layout.positions[node.id], { live: state.live, onSelect: select, now: seconds() })]));
+    state.nodes = new Map(
+      visible.nodes.map((node) => [node.id, renderNode(node, layout.positions[node.id], { live: state.live, onSelect: select, now: seconds() })]),
+    );
     stage.replaceChildren(svg, ...renderColumnLabels(layout.columns), ...state.nodes.values());
     applySelection();
     applySearch();
@@ -388,7 +421,10 @@ export async function mount(
     let devices;
     try {
       // A failing devices request keeps the current runtime links; the channels request reports the connection.
-      [state.live, devices] = await Promise.all([getJSON(urls.channelsUrl, { fetchFn }).then(liveMap), fetchDevices().catch(() => ({ devices: state.devices, nodes: state.krakens }))]);
+      [state.live, devices] = await Promise.all([
+        getJSON(urls.channelsUrl, { fetchFn }).then(liveMap),
+        fetchDevices().catch(() => ({ devices: state.devices, nodes: state.krakens })),
+      ]);
     } catch (error) {
       // The header shows the "connection lost" / "session expired" notice; no redirect while the user reads the page.
       const connection = connectionState(error);

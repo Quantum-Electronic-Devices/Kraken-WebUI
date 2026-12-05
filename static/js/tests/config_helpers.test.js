@@ -35,7 +35,10 @@ describe("config descriptors", () => {
 
   it("separates editable and read-only fields", () => {
     const form = collectionOf("hosts").form;
-    assert.deepEqual(readOnlyFields(form).map((item) => item.name), ["id", "date_created", "date_modified"]);
+    assert.deepEqual(
+      readOnlyFields(form).map((item) => item.name),
+      ["id", "date_created", "date_modified"],
+    );
     assert.ok(!editableFields(form).some((item) => item.read_only));
     assert.equal(isComposite(field("x", "list")), true);
     assert.equal(isComposite(field("x", "keyed-map")), true);
@@ -148,7 +151,10 @@ describe("config hints", () => {
     assert.equal(constraintText({ exclusiveMinimum: 0 }), "> 0");
     assert.equal(constraintText({ maximum: 9 }), "≤ 9");
     assert.equal(constraintText({ exclusiveMaximum: 9 }), "< 9");
-    assert.equal(constraintText({ multipleOf: 2, minLength: 1, maxLength: 3, minItems: 1, maxItems: 2, pattern: "^a" }), "multiple of 2 · length 1 … 3 · items 1 … 2 · pattern ^a");
+    assert.equal(
+      constraintText({ multipleOf: 2, minLength: 1, maxLength: 3, minItems: 1, maxItems: 2, pattern: "^a" }),
+      "multiple of 2 · length 1 … 3 · items 1 … 2 · pattern ^a",
+    );
     assert.equal(constraintText({ minLength: 1, maxItems: 4 }), "length ≥ 1 · items ≤ 4");
     assert.equal(constraintText(), "");
   });
@@ -210,9 +216,19 @@ describe("config list columns", () => {
 
   it("chooses the host columns", () => {
     const columns = listColumns(collectionOf("hosts"));
-    assert.deepEqual(columns.map((column) => column.title), ["Driver", "Address", "Kraken node", "Reconnect interval", "Enabled", "Modified"]);
+    assert.deepEqual(
+      columns.map((column) => column.title),
+      ["Driver", "Address", "Kraken node", "Reconnect interval", "Enabled", "Modified"],
+    );
     const [dmm, , , unassigned] = documentsOf("hosts");
-    assert.deepEqual(cells("hosts", dmm), { Driver: "generic_ethernet2", Address: "192.168.1.50:5025", "Kraken node": "a4777632", "Reconnect interval": "5", Enabled: "Yes", Modified: "2026-11-28" });
+    assert.deepEqual(cells("hosts", dmm), {
+      Driver: "generic_ethernet2",
+      Address: "192.168.1.50:5025",
+      "Kraken node": "a4777632",
+      "Reconnect interval": "5",
+      Enabled: "Yes",
+      Modified: "2026-11-28",
+    });
     assert.equal(cells("hosts", unassigned)["Kraken node"], "Any node");
     assert.equal(cells("hosts", unassigned).Enabled, "No");
     const driver = columns[0].cell(unassigned, ctx);
@@ -274,10 +290,19 @@ describe("config list columns", () => {
       field("nested", "fieldset"),
     ]);
     const columns = listColumns(collection);
-    assert.deepEqual(columns.map((column) => column.key), ["flag", "when", "kind", "count", "date_modified"]);
+    assert.deepEqual(
+      columns.map((column) => column.key),
+      ["flag", "when", "kind", "count", "date_modified"],
+    );
     const row = { flag: true, when: "2026-01-02T03:04:00", kind: { b: 1 }, count: 3, date_modified: null };
-    assert.deepEqual(columns.map((column) => text(column.cell(row, ctx))), ["Yes", "2026-01-02 03:04", '{"b":1}', "3", "–"]);
-    assert.deepEqual(columns.map((column) => text(column.cell({}, ctx))), ["–", "–", "–", "–", "–"]);
+    assert.deepEqual(
+      columns.map((column) => text(column.cell(row, ctx))),
+      ["Yes", "2026-01-02 03:04", '{"b":1}', "3", "–"],
+    );
+    assert.deepEqual(
+      columns.map((column) => text(column.cell({}, ctx))),
+      ["–", "–", "–", "–", "–"],
+    );
     assert.equal(columns[3].className, "mono");
   });
 });

@@ -59,7 +59,10 @@ describe("config list page", () => {
     const root = page("hosts");
     const fetchFn = fakeFetch(routes());
     await mount(root, { fetchFn, document });
-    assert.deepEqual([...root.querySelectorAll("th")].map((th) => th.textContent), ["Label", "Driver", "Address", "Kraken node", "Reconnect interval", "Sensors", "Enabled", "Modified", "Actions"]);
+    assert.deepEqual(
+      [...root.querySelectorAll("th")].map((th) => th.textContent),
+      ["Label", "Driver", "Address", "Kraken node", "Reconnect interval", "Sensors", "Enabled", "Modified", "Actions"],
+    );
     const labels = rows(root).map((row) => row.querySelector(".table__title").textContent);
     assert.deepEqual(labels, ["DMM lab 101", "LabNode bus", "Prologix GPIB", "Tinkerforge lab 101"]);
     const [dmm, bus, gpib] = rows(root);
@@ -75,12 +78,18 @@ describe("config list page", () => {
     assert.equal(bus.cells[6].textContent, "No");
     // Sensors: a generic host counts its sensors, Tinkerforge and LabNode hosts match them by UID
     const tinkerforge = rows(root)[3];
-    assert.deepEqual(rows(root).map((row) => row.cells[5].textContent), ["1", "by UID", "0", "by UID"]);
+    assert.deepEqual(
+      rows(root).map((row) => row.cells[5].textContent),
+      ["1", "by UID", "0", "by UID"],
+    );
     assert.equal(bus.cells[5].querySelector(".muted").title, "Sensors are matched by UID at runtime");
     assert.equal(tinkerforge.cells[5].className, "config-sensors");
     assert.equal(dmm.querySelector(".tag").className, "tag");
     const actions = [...dmm.querySelectorAll(".table__actions a")];
-    assert.deepEqual(actions.map((a) => a.textContent), ["Show in graph"]);
+    assert.deepEqual(
+      actions.map((a) => a.textContent),
+      ["Show in graph"],
+    );
     assert.equal(dmm.dataset.href, `/config/hosts/${documentsOf("hosts")[0].id}/`);
     assert.equal(dmm.querySelector(".table__title").getAttribute("href"), dmm.dataset.href);
     assert.equal(actions[0].getAttribute("href"), `/?collection=hosts&id=${documentsOf("hosts")[0].id}`);
@@ -95,7 +104,10 @@ describe("config list page", () => {
     const root = page("labnode-sensors");
     await mount(root, { fetchFn: fakeFetch(routes()), document });
     const banner = root.querySelector(".alert--warning");
-    assert.match(banner.textContent, /^1 document of LabNode sensors in the database does not match the current schema \(LabNode lab 102: config\.0\.interval: Input should be greater than or equal to 0\)\. It is listed, but the daemon skips it until fixed\.$/);
+    assert.match(
+      banner.textContent,
+      /^1 document of LabNode sensors in the database does not match the current schema \(LabNode lab 102: config\.0\.interval: Input should be greater than or equal to 0\)\. It is listed, but the daemon skips it until fixed\.$/,
+    );
     const invalid = rows(root).find((row) => row.classList.contains("config-row--invalid"));
     assert.match(invalid.querySelector(".warning-icon").title, /^Does not match the schema: config\.0\.interval/);
   });
@@ -106,7 +118,10 @@ describe("config list page", () => {
     fixture.documents[0]._invalid = [];
     fixture.documents[0].label = null;
     await mount(root, { fetchFn: fakeFetch(routes({ "/api/config/labnode-sensors/": fixture })), document });
-    assert.match(root.querySelector(".alert--warning").textContent, /^2 documents .* do not match the current schema \(5a8c3e1f-7b2d-4c9a-9e0f-3b6d8a2c1e55: does not match the schema; LabNode lab 102: .*They are listed, but the daemon skips them until fixed\.$/);
+    assert.match(
+      root.querySelector(".alert--warning").textContent,
+      /^2 documents .* do not match the current schema \(5a8c3e1f-7b2d-4c9a-9e0f-3b6d8a2c1e55: does not match the schema; LabNode lab 102: .*They are listed, but the daemon skips them until fixed\.$/,
+    );
   });
 
   it("shows references by label and Tinkerforge UIDs in base58", async () => {
@@ -126,7 +141,10 @@ describe("config list page", () => {
   it("links the rows for non-staff users too (the page shows the document read-only)", async () => {
     const root = page("hosts", "false");
     await mount(root, { fetchFn: fakeFetch(routes()), document });
-    assert.deepEqual([...rows(root)[0].querySelectorAll(".table__actions a")].map((a) => a.textContent), ["Show in graph"]);
+    assert.deepEqual(
+      [...rows(root)[0].querySelectorAll(".table__actions a")].map((a) => a.textContent),
+      ["Show in graph"],
+    );
     assert.match(rows(root)[0].dataset.href, /^\/config\/hosts\/.+\/$/);
   });
 
@@ -156,24 +174,36 @@ describe("config list page", () => {
     root.dataset.devicesUrl = "/api/live/devices/";
     fetchFn = fakeFetch(routes());
     await mount(root, { fetchFn, document });
-    assert.equal(fetchFn.calls.some((call) => call.url.startsWith("/api/live/")), false);
+    assert.equal(
+      fetchFn.calls.some((call) => call.url.startsWith("/api/live/")),
+      false,
+    );
   });
 
   it("shows a dash for the sensors if the topology graph fails, and only fetches it for hosts", async () => {
     let root = page("hosts");
     await mount(root, { fetchFn: fakeFetch(routes({ "/api/topology/graph/": () => jsonResponse({ error: "Down" }, 503) })), document });
-    assert.deepEqual(rows(root).map((row) => row.cells[5].textContent), ["–", "–", "–", "–"]);
+    assert.deepEqual(
+      rows(root).map((row) => row.cells[5].textContent),
+      ["–", "–", "–", "–"],
+    );
     assert.equal(rows(root).length, 4);
     root = page("hosts");
     delete root.dataset.graphUrl;
     let fetchFn = fakeFetch(routes());
     await mount(root, { fetchFn, document });
     assert.equal(rows(root)[0].cells[5].textContent, "–");
-    assert.equal(fetchFn.calls.some((call) => call.url.startsWith("/api/topology/")), false);
+    assert.equal(
+      fetchFn.calls.some((call) => call.url.startsWith("/api/topology/")),
+      false,
+    );
     root = page("generic-sensors");
     fetchFn = fakeFetch(routes());
     await mount(root, { fetchFn, document });
-    assert.equal(fetchFn.calls.some((call) => call.url.startsWith("/api/topology/")), false);
+    assert.equal(
+      fetchFn.calls.some((call) => call.url.startsWith("/api/topology/")),
+      false,
+    );
     assert.ok(![...root.querySelectorAll("th")].some((th) => th.textContent === "Sensors"));
   });
 
@@ -197,13 +227,26 @@ describe("config list page", () => {
       ],
     };
     const sensors = hostSensors(graph);
-    assert.deepEqual([...sensors], [["a", { count: 2, runtime: false }], ["b", { count: 0, runtime: true }], ["c", { count: 0, runtime: true }]]);
+    assert.deepEqual(
+      [...sensors],
+      [
+        ["a", { count: 2, runtime: false }],
+        ["b", { count: 0, runtime: true }],
+        ["c", { count: 0, runtime: true }],
+      ],
+    );
     assert.equal(sensorsCell({ id: "a" }, sensors), "2");
     assert.equal(sensorsCell({ id: "b" }, sensors).textContent, "by UID");
     assert.equal(sensorsCell({ id: "zzz" }, sensors), "–");
     assert.equal(sensorsCell({ id: "a" }, null), "–");
-    assert.deepEqual(withSensorsColumn([{ key: "x" }]).map((column) => column.key), ["x", "sensors"]);
-    assert.deepEqual(withSensorsColumn([{ key: "x" }, { key: "enabled" }]).map((column) => column.key), ["x", "sensors", "enabled"]);
+    assert.deepEqual(
+      withSensorsColumn([{ key: "x" }]).map((column) => column.key),
+      ["x", "sensors"],
+    );
+    assert.deepEqual(
+      withSensorsColumn([{ key: "x" }, { key: "enabled" }]).map((column) => column.key),
+      ["x", "sensors", "enabled"],
+    );
   });
 
   it("retries while the database or the server is unavailable", async () => {
@@ -212,9 +255,16 @@ describe("config list page", () => {
     const timers = [];
     const setTimeoutFn = (callback, delay) => timers.push({ callback, delay });
     const flush = () => new Promise((resolve) => setImmediate(resolve));
-    const mounted = mount(root, { fetchFn: fakeFetch(routes({ "/api/config/hosts/": () => (failure ? failure() : jsonResponse(data().documents.hosts)) })), document, setTimeoutFn });
+    const mounted = mount(root, {
+      fetchFn: fakeFetch(routes({ "/api/config/hosts/": () => (failure ? failure() : jsonResponse(data().documents.hosts)) })),
+      document,
+      setTimeoutFn,
+    });
     await flush();
-    assert.equal(root.querySelector(".alert--error").textContent, "The configuration database is unavailable. The configuration is shown again as soon as the database is reachable.");
+    assert.equal(
+      root.querySelector(".alert--error").textContent,
+      "The configuration database is unavailable. The configuration is shown again as soon as the database is reachable.",
+    );
     assert.ok(root.querySelector(".alert--error .icon--cross"));
     assert.equal(timers.at(-1).delay, 5000);
     failure = () => {
@@ -222,7 +272,10 @@ describe("config list page", () => {
     };
     timers.at(-1).callback();
     await flush();
-    assert.equal(root.querySelector(".alert--error").textContent, "The connection to the server is lost. The configuration is shown again as soon as the server is reachable.");
+    assert.equal(
+      root.querySelector(".alert--error").textContent,
+      "The connection to the server is lost. The configuration is shown again as soon as the server is reachable.",
+    );
     failure = null;
     timers.at(-1).callback();
     assert.equal((await mounted).slug, "hosts");
@@ -244,7 +297,12 @@ describe("config list page", () => {
     let status = 503;
     let target = null;
     const location = { pathname: "/config/hosts/", search: "", assign: (url) => (target = url) };
-    mounted = mount(root, { fetchFn: fakeFetch(routes({ "/api/config/hosts/": () => jsonResponse({ error: "Down" }, status) })), document, setTimeoutFn, location });
+    mounted = mount(root, {
+      fetchFn: fakeFetch(routes({ "/api/config/hosts/": () => jsonResponse({ error: "Down" }, status) })),
+      document,
+      setTimeoutFn,
+      location,
+    });
     await flush();
     status = 401;
     timers.pop()();
@@ -274,7 +332,12 @@ describe("config list page", () => {
   });
 
   it("renders a table without references and replaces tab counts", () => {
-    const table = renderTable(collectionOf("tinkerforge-sensors"), documentsOf("tinkerforge-sensors"), { canEdit: true, configUrl: "/config/", topologyUrl: "/", references: {} });
+    const table = renderTable(collectionOf("tinkerforge-sensors"), documentsOf("tinkerforge-sensors"), {
+      canEdit: true,
+      configUrl: "/config/",
+      topologyUrl: "/",
+      references: {},
+    });
     assert.equal(table.querySelectorAll("tbody tr").length, 1);
     page("hosts");
     setTabCounts(document, { hosts: 1 });
@@ -303,7 +366,8 @@ describe("clickable rows", () => {
   function table(selection = "") {
     const calls = [];
     const tbody = document.createElement("tbody");
-    tbody.innerHTML = '<tr data-href="/config/hosts/1/"><td><a href="/config/hosts/1/">Label</a></td><td><span>cell</span></td><td><a href="/?id=1">Show in graph</a></td></tr><tr><td>empty</td></tr>';
+    tbody.innerHTML =
+      '<tr data-href="/config/hosts/1/"><td><a href="/config/hosts/1/">Label</a></td><td><span>cell</span></td><td><a href="/?id=1">Show in graph</a></td></tr><tr><td>empty</td></tr>';
     document.body.append(tbody);
     linkRows(tbody, {
       location: { assign: (url) => calls.push(["navigate", url]) },

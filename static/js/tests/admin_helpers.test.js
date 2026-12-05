@@ -98,7 +98,13 @@ describe("admin common", () => {
     const handlers = [];
     const handler = guardUnload({ addEventListener: (name, fn) => handlers.push([name, fn]) }, () => changes);
     assert.equal(handlers[0][0], "beforeunload");
-    const event = { prevented: false, returnValue: undefined, preventDefault() { this.prevented = true; } };
+    const event = {
+      prevented: false,
+      returnValue: undefined,
+      preventDefault() {
+        this.prevented = true;
+      },
+    };
     handler(event);
     assert.equal(event.prevented, false);
     changes = true;
@@ -122,7 +128,11 @@ describe("admin settings fields", () => {
   });
 
   it("groups the fields by their group, keeping unknown groups", () => {
-    const fields = [...settings().fields, { ...field("mqtt_username"), name: "x", group: "extra", group_label: "Extra things" }, { ...field("mqtt_username"), name: "y", group: "bare", group_label: undefined }];
+    const fields = [
+      ...settings().fields,
+      { ...field("mqtt_username"), name: "x", group: "extra", group_label: "Extra things" },
+      { ...field("mqtt_username"), name: "y", group: "bare", group_label: undefined },
+    ];
     const sections = sectionsOf(fields);
     assert.deepEqual(
       sections.map((section) => [section.group, section.title, section.testable, section.fields.length]),
@@ -208,7 +218,10 @@ describe("admin settings fields", () => {
     const level = fieldControl(field("log_level"));
     assert.equal(level.control.tagName, "SELECT");
     assert.equal(level.control.value, "WARNING");
-    assert.deepEqual([...level.control.options].map((option) => option.value), ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]);
+    assert.deepEqual(
+      [...level.control.options].map((option) => option.value),
+      ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"],
+    );
     level.control.value = "DEBUG";
     level.control.dispatchEvent(new Event("change"));
     assert.ok(level.control.classList.contains("input--changed"));
@@ -473,7 +486,13 @@ describe("admin settings sections", () => {
   it("renders the startup settings", () => {
     assert.equal(startupLabel("allowed_hosts"), "Allowed hosts");
     assert.equal(startupLabel("time_zone"), "Time zone");
-    const environment = { ...settings().environment_only, csrf_trusted_origins: ["https://kraken.lab", "https://b"], extra: null, empty: "", time_zone: undefined };
+    const environment = {
+      ...settings().environment_only,
+      csrf_trusted_origins: ["https://kraken.lab", "https://b"],
+      extra: null,
+      empty: "",
+      time_zone: undefined,
+    };
     const panel = startupPanel(environment);
     const value = (name) => panel.querySelector(`[data-key="${name}"] dd`);
     assert.equal(value("allowed_hosts").textContent, "localhost, 127.0.0.1");
@@ -508,7 +527,10 @@ describe("admin users helpers", () => {
     assert.equal(roleLabel("other"), "other");
     assert.match(roleTag("admin").className, /role-tag--admin/);
     const cards = roleCards();
-    assert.deepEqual([...cards.querySelectorAll(".tag")].map((tag) => tag.textContent), ["viewer", "editor", "admin"]);
+    assert.deepEqual(
+      [...cards.querySelectorAll(".tag")].map((tag) => tag.textContent),
+      ["viewer", "editor", "admin"],
+    );
     assert.match(cards.textContent, /Also manages service settings and users\./);
   });
 
@@ -530,7 +552,14 @@ describe("admin users helpers", () => {
 
   it("renders the row of the current user", () => {
     const calls = [];
-    const row = userRow(userBy("pbaus"), { staged: undefined, isSelf: true, onRole: () => {}, onPassword: () => calls.push("password"), onActive: () => {}, onDelete: () => {} });
+    const row = userRow(userBy("pbaus"), {
+      staged: undefined,
+      isSelf: true,
+      onRole: () => {},
+      onPassword: () => calls.push("password"),
+      onActive: () => {},
+      onDelete: () => {},
+    });
     assert.equal(row.querySelector(".admin-you").textContent, "you");
     assert.equal(row.querySelector("select").disabled, true);
     assert.equal(row.querySelector("select").title, "You cannot change your own role");
@@ -543,7 +572,12 @@ describe("admin users helpers", () => {
 
   it("renders staged roles and the actions of other users", () => {
     const calls = [];
-    const callbacks = { onRole: (role) => calls.push(["role", role]), onPassword: () => {}, onActive: (active) => calls.push(["active", active]), onDelete: () => calls.push(["delete"]) };
+    const callbacks = {
+      onRole: (role) => calls.push(["role", role]),
+      onPassword: () => {},
+      onActive: (active) => calls.push(["active", active]),
+      onDelete: () => calls.push(["delete"]),
+    };
     const row = userRow(userBy("student1"), { staged: "editor", isSelf: false, ...callbacks });
     const select = row.querySelector("select");
     assert.equal(select.value, "editor");
@@ -592,7 +626,13 @@ describe("admin users helpers", () => {
   });
 
   it("creates users and shows the errors", async () => {
-    let answer = { username: ["A username is required."], password: ["Too short.", "Too common."], first_name: ["Long."], last_name: ["Longer."], other: ["Unknown."] };
+    let answer = {
+      username: ["A username is required."],
+      password: ["Too short.", "Too common."],
+      first_name: ["Long."],
+      last_name: ["Longer."],
+      other: ["Unknown."],
+    };
     const sent = [];
     const panel = createPanel({ onCreate: async (value) => (sent.push(value), answer) });
     const error = (name) => panel.el.querySelector(`[data-error-of="${name}"]`);

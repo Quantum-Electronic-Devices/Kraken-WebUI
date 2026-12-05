@@ -22,7 +22,10 @@ export function lastChanged(body) {
 }
 
 /** Load and render the page. Returns the page state (for tests) or null if loading failed. */
-export async function mount(root, { fetchFn = globalThis.fetch, location = globalThis.location, document: doc = globalThis.document, window: win = globalThis.window } = {}) {
+export async function mount(
+  root,
+  { fetchFn = globalThis.fetch, location = globalThis.location, document: doc = globalThis.document, window: win = globalThis.window } = {},
+) {
   const { settingsUrl, testUrl } = root.dataset;
   clear(root).append(h("p", { class: "muted" }, "Loading …"));
   let body;
@@ -35,7 +38,12 @@ export async function mount(root, { fetchFn = globalThis.fetch, location = globa
     return null;
   }
 
-  const tabs = adminTabs({ active: "settings", settingsUrl: root.dataset.settingsPageUrl, usersUrl: root.dataset.usersPageUrl, userCount: root.dataset.userCount });
+  const tabs = adminTabs({
+    active: "settings",
+    settingsUrl: root.dataset.settingsPageUrl,
+    usersUrl: root.dataset.usersPageUrl,
+    userCount: root.dataset.userCount,
+  });
   const meta = h("span", { class: "admin-meta" });
   const status = h("span", { class: "admin-status", role: "status" });
   const saveButton = h("button", { type: "button", class: "button button--primary admin-save" }, "Save changes");

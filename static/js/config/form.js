@@ -520,7 +520,15 @@ function generalRank(field) {
  * described by the schema are kept as they are.
  */
 export function buildForm(collection, doc, options = {}) {
-  const ctx = { readOnly: false, references: {}, nodeIds: [], onChange: () => {}, ...options, slug: collection.slug, unique: new Set(collection.unique_fields) };
+  const ctx = {
+    readOnly: false,
+    references: {},
+    nodeIds: [],
+    onChange: () => {},
+    ...options,
+    slug: collection.slug,
+    unique: new Set(collection.unique_fields),
+  };
   const fields = editableFields(collection.form);
   const value = doc ?? Object.fromEntries(fields.map((field) => [field.name, initialValue(field)]));
   const general = h("div", { class: "form-grid config-general" });

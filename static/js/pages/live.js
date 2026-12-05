@@ -74,8 +74,7 @@ export function formatTime(timestamp) {
   const date = new Date(timestamp * 1000);
   const pad = (number) => String(number).padStart(2, "0");
   return (
-    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
-    `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` + `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
   );
 }
 
@@ -186,11 +185,7 @@ export class LivePage {
       pauseIcon(false),
       this.pauseLabel,
     );
-    this.exportButton = h(
-      "button",
-      { type: "button", class: "button button--small", disabled: true, on: { click: () => this.exportCSV() } },
-      "Export CSV",
-    );
+    this.exportButton = h("button", { type: "button", class: "button button--small", disabled: true, on: { click: () => this.exportCSV() } }, "Export CSV");
     const head = h(
       "div",
       { class: "page-head live-head" },
@@ -228,7 +223,15 @@ export class LivePage {
       "table",
       { class: "table live-stats" },
       this.captionEl,
-      h("thead", {}, h("tr", {}, columns.map((column) => h("th", { scope: "col" }, column)))),
+      h(
+        "thead",
+        {},
+        h(
+          "tr",
+          {},
+          columns.map((column) => h("th", { scope: "col" }, column)),
+        ),
+      ),
       this.statsBody,
     );
     const main = h(
@@ -258,9 +261,7 @@ export class LivePage {
   /** Disable the page while the MQTT listener is not connected (`state`, e.g. "disconnected"); null enables it. */
   setBrokerState(state) {
     this.brokerState = state;
-    this.unavailableText.textContent = state
-      ? `The MQTT broker is ${state}. The live data is shown again as soon as the broker is connected.`
-      : "";
+    this.unavailableText.textContent = state ? `The MQTT broker is ${state}. The live data is shown again as soon as the broker is connected.` : "";
     this.unavailableEl.hidden = !state;
     for (const el of this.content) {
       el.hidden = Boolean(state);
@@ -328,12 +329,14 @@ export class LivePage {
     this.updateMeta(channels ?? []);
     const preset = readSelectedTopics(this.deps.doc);
     this.rebuildSidebar();
-    const selection = preset.length ? preset : defaultSelection(
-      this.groups,
-      (t) => this.isEnabled(t),
-      (t) => this.hasData(t),
-      (t) => this.unitOf(t),
-    );
+    const selection = preset.length
+      ? preset
+      : defaultSelection(
+          this.groups,
+          (t) => this.isEnabled(t),
+          (t) => this.hasData(t),
+          (t) => this.unitOf(t),
+        );
     this.setSelection(selection);
     const { setIntervalFn, win } = this.deps;
     this.timers.push(setIntervalFn(() => this.pollChannels(), CHANNEL_POLL_INTERVAL));
@@ -532,7 +535,14 @@ export class LivePage {
       ? h("span", { class: "live-swatch", aria: { hidden: "true" } })
       : h("span", { class: "state-icon state-icon--disabled live-channel__state", title: "Sensor disabled" }, icon("cross", { label: "Sensor disabled" }));
     const value = h("span", { class: "live-channel__value" });
-    const label = h("label", { class: ["live-channel", !enabled && "is-disabled"] }, checkbox, marker, h("span", { class: "live-channel__topic" }, topic), value);
+    const label = h(
+      "label",
+      { class: ["live-channel", !enabled && "is-disabled"] },
+      checkbox,
+      marker,
+      h("span", { class: "live-channel__topic" }, topic),
+      value,
+    );
     this.rows.set(topic, { label, checkbox, swatch: enabled ? marker : null, value, group });
     this.updateRow(topic);
     return label;
@@ -589,7 +599,9 @@ export class LivePage {
     const next = unique.slice(0, MAX_PLOTTED);
     this.showAlert(
       this.limitAlert,
-      unique.length > next.length ? `Plotting the first ${MAX_PLOTTED} of ${unique.length} channels. At most ${MAX_PLOTTED} channels can be plotted at once.` : "",
+      unique.length > next.length
+        ? `Plotting the first ${MAX_PLOTTED} of ${unique.length} channels. At most ${MAX_PLOTTED} channels can be plotted at once.`
+        : "",
     );
     for (const topic of this.selected) {
       if (!next.includes(topic)) {

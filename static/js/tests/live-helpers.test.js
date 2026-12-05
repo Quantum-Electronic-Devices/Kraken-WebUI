@@ -187,11 +187,17 @@ describe("plot helpers", () => {
       { units: ["°C", "%"], topics: ["a", "b", "c"] },
       { units: ["V", null], topics: ["d", "e"] },
     ]);
-    assert.deepEqual(groupCharts(["a", "d"], (t) => units[t], 1), [
-      { units: ["°C"], topics: ["a"] },
-      { units: ["V"], topics: ["d"] },
-    ]);
-    assert.deepEqual(groupCharts([], (t) => t), []);
+    assert.deepEqual(
+      groupCharts(["a", "d"], (t) => units[t], 1),
+      [
+        { units: ["°C"], topics: ["a"] },
+        { units: ["V"], topics: ["d"] },
+      ],
+    );
+    assert.deepEqual(
+      groupCharts([], (t) => t),
+      [],
+    );
   });
 
   it("aligns series with undefined for missing and null for NaN", () => {
@@ -296,11 +302,41 @@ describe("channel grouping", () => {
       { label: "B", topics: ["d", "e"] },
     ];
     const noUnit = () => null;
-    const selection = defaultSelection(groups, (t) => t !== "b", (t) => t !== "c", noUnit);
+    const selection = defaultSelection(
+      groups,
+      (t) => t !== "b",
+      (t) => t !== "c",
+      noUnit,
+    );
     assert.deepEqual(selection, ["a", "d", "e"]);
-    assert.deepEqual(defaultSelection(groups, () => true, () => true, noUnit, 1), ["a"]);
-    assert.deepEqual(defaultSelection(groups, () => true, () => true, () => undefined), ["a", "b", "c"]);
-    assert.deepEqual(defaultSelection([], () => true, () => true, noUnit), []);
+    assert.deepEqual(
+      defaultSelection(
+        groups,
+        () => true,
+        () => true,
+        noUnit,
+        1,
+      ),
+      ["a"],
+    );
+    assert.deepEqual(
+      defaultSelection(
+        groups,
+        () => true,
+        () => true,
+        () => undefined,
+      ),
+      ["a", "b", "c"],
+    );
+    assert.deepEqual(
+      defaultSelection(
+        [],
+        () => true,
+        () => true,
+        noUnit,
+      ),
+      [],
+    );
   });
 
   it("pairs compatible units in the default selection", () => {
@@ -316,7 +352,15 @@ describe("channel grouping", () => {
     // Ties keep the sidebar order of the units
     assert.deepEqual(defaultSelection(groups("v", "t1", "h", "p"), all, all, unitOf), ["v", "t1", "h"]);
     // Disabled channels and channels without data are skipped
-    assert.deepEqual(defaultSelection(groups("t1", "t2", "t3", "v"), (t) => t !== "t2", (t) => t !== "t3", unitOf), ["t1", "v"]);
+    assert.deepEqual(
+      defaultSelection(
+        groups("t1", "t2", "t3", "v"),
+        (t) => t !== "t2",
+        (t) => t !== "t3",
+        unitOf,
+      ),
+      ["t1", "v"],
+    );
     // Deterministic
     assert.deepEqual(defaultSelection(groups("h", "t1", "h2", "t2"), all, all, unitOf), defaultSelection(groups("h", "t1", "h2", "t2"), all, all, unitOf));
     assert.deepEqual(defaultSelection(groups("h", "t1", "h2", "t2"), all, all, unitOf), ["h", "h2", "t1"]);
