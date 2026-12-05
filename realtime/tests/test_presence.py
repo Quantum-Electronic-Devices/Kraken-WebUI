@@ -30,15 +30,15 @@ def info(started=STARTED, **extra):
 
 def host_info(node_started=STARTED, **extra):
     """An encoded host info payload."""
-    data = {"node_started": node_started, "driver": "tinkerforge", "address": "192.168.1.60:4223", "enabled": True}
-    data.update({"label": "Tinkerforge lab", "started": STARTED + 1}, **extra)
+    data = {"label": "Tinkerforge lab", "driver": "tinkerforge2", "address": "192.168.1.60:4223", "enabled": True}
+    data.update({"started": STARTED + 1, "node_started": node_started}, **extra)
     return json.dumps(data).encode()
 
 
 def device(node_started=STARTED, **extra):
     """An encoded device info payload."""
-    data = {"node_started": node_started, "driver": "tinkerforge2", "label": "Humidity", "enabled": True}
-    data.update({"started": 1700000000.5}, **extra)
+    data = {"label": "Humidity", "driver": "Humidity Bricklet 2.0", "enabled": True, "started": 1700000000.5}
+    data.update({"node_started": node_started}, **extra)
     return json.dumps(data).encode()
 
 
@@ -124,7 +124,7 @@ class PresenceRegistryTests(SimpleTestCase):
                         "node_id": NODE,
                         "host_uuid": HOST,
                         "label": "Tinkerforge lab",
-                        "driver": "tinkerforge",
+                        "driver": "tinkerforge2",
                         "address": "192.168.1.60:4223",
                         "enabled": True,
                         "online": True,
@@ -137,7 +137,7 @@ class PresenceRegistryTests(SimpleTestCase):
                         "host_uuid": HOST,
                         "device_uuid": SENSOR,
                         "label": "Humidity",
-                        "driver": "tinkerforge2",
+                        "driver": "Humidity Bricklet 2.0",
                         "enabled": True,
                         "started": 1700000000.5,
                     }
@@ -156,11 +156,11 @@ class PresenceRegistryTests(SimpleTestCase):
         self.registry.handle(device_topic(), device())
         self.assertEqual(
             self.registry.hosts(),
-            [Host(NODE, HOST, STARTED, "", "tinkerforge", "192.168.1.60:4223", None, None, online=False)],
+            [Host(NODE, HOST, STARTED, "", "tinkerforge2", "192.168.1.60:4223", None, None, online=False)],
         )
         self.assertEqual(
             self.registry.devices(),
-            [Device(NODE, HOST, SENSOR, STARTED, "Humidity", "tinkerforge2", True, 1700000000.5)],
+            [Device(NODE, HOST, SENSOR, STARTED, "Humidity", "Humidity Bricklet 2.0", True, 1700000000.5)],
         )
         # A host without an online state yet
         self.registry.handle(host_topic(host=OTHER_HOST), host_info())

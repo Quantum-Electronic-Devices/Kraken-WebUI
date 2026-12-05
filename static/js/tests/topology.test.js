@@ -60,7 +60,7 @@ const DMM = "sensor:generic:s-dmm";
 const LN = "sensor:labnode:s-ln";
 const byIdOf = (prepared) => new Map(prepared.nodes.map((node) => [node.id, node]));
 // The hosts of the Kraken nodes see the humidity bricklet only (GET /api/live/devices/).
-const DEVICES = [{ node_id: "00000000-0000-0000-0000-000000000000", host_uuid: "H-TF", device_uuid: "S-TF", label: "Humidity", driver: "tinkerforge2", enabled: true, started: 1 }];
+const DEVICES = [{ node_id: "00000000-0000-0000-0000-000000000000", host_uuid: "H-TF", device_uuid: "S-TF", label: "Humidity", driver: "Humidity Bricklet 2.0", enabled: true, started: 1 }];
 
 describe("topology model", () => {
   it("replaces discovery groups by runtime edges to the hosts that see the sensor and annotates nodes", () => {
@@ -302,7 +302,7 @@ describe("topology layout", () => {
 });
 
 describe("host connections", () => {
-  const host = (host_uuid, online, node_id = NODE) => ({ node_id, host_uuid, label: "x", driver: "tinkerforge", address: "", enabled: true, online, started: 1 });
+  const host = (host_uuid, online, node_id = NODE) => ({ node_id, host_uuid, label: "x", driver: "tinkerforge2", address: "", enabled: true, online, started: 1 });
   const OTHER = "0f2c4b6a-2222-4222-8333-944455556666";
 
   it("combines the states the Kraken nodes published for a host", () => {

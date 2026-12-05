@@ -13,16 +13,18 @@ uid, because the uid can be changed). Generic sensors are published as well. All
     ``{"label": str, "hostname": str, "address": str | null, "version": str, "started": <timestamp>}``, ``started``
     is the start of the node.
 ``nodes/<node_id>/hosts/<host_uuid>/info``
-    ``{"node_started": <timestamp>, "driver": str, "address": str, "enabled": bool, "label": str,
-    "started": <timestamp>}`` while the node serves the host. ``node_started`` is the start of the node that published
-    it, ``started`` the time the host entered its current connected or unconnected state.
+    ``{"label": str, "driver": str, "address": str, "enabled": bool, "started": <timestamp>,
+    "node_started": <timestamp>}`` while the node serves the host. ``driver`` is the driver of the transport,
+    ``started`` the time the node started to serve the host (it does not change, when the host connects or
+    disconnects), ``node_started`` the start of the node that published it.
 ``nodes/<node_id>/hosts/<host_uuid>/online``
     ``true`` while the transport of the host is connected, else ``false``.
 ``nodes/<node_id>/hosts/<host_uuid>/devices/<device_uuid>/info``
-    ``{"node_started": <timestamp>, "driver": str, "label": str, "enabled": bool, "started": <timestamp>}``,
-    ``started`` is the time the device was found.
+    ``{"label": str, "driver": str, "enabled": bool, "started": <timestamp>, "node_started": <timestamp>}``.
+    ``driver`` is the type of the device, e.g. "Humidity Bricklet 2.0" for a Tinkerforge device, the model reported by
+    a SCPI instrument or the name of its driver. ``started`` is the time the device was found.
 ``nodes/<node_id>/hosts/<host_uuid>/devices/<device_uuid>/online``
-    ``true`` while the host sees the device. A lost device becomes ``false``, its info is kept.
+    ``true`` while the host sees the device. A device lost by an error becomes ``false``, its info is kept.
 ``nodes/<node_id>/logs/<level>``
     The last log entries of the node per log level (``critical``, ``error``, ``warning``, ``info`` and ``debug``), a
     JSON list, the oldest entry first:
@@ -31,7 +33,8 @@ uid, because the uid can be changed). Generic sensors are published as well. All
     is offline, because they tell what went wrong. An empty payload deletes the list.
 
 An empty payload deletes a retained message: the host and device topics are deleted when the node no longer serves the
-host, or the sensor config of the device is removed or the device was found on another host of the node.
+host. The device topics are also deleted when the device was disconnected gracefully, its sensor config was removed or
+it was found on another host of the node.
 
 A node that crashes cannot delete its host and device messages. A host or device is therefore only current while its
 node is online and its ``node_started`` equals the ``started`` of the node's info, i.e. it was published by the running
