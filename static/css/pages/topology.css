@@ -54,8 +54,10 @@
 .topo-node--kraken { background: var(--kraken-tint); border-color: var(--kraken); }
 .topo-node--kraken .topo-node__sub { color: var(--muted); }
 .topo-node--virtual { background: var(--surface); border-color: var(--faint); }
-/* A Kraken node that published that it is offline */
-.topo-node--offline { border-style: dashed; }
+/* The published state of a Kraken node or host: a dot in front of the label, green if online, red if offline */
+.topo-node__dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.topo-node__dot--online { background: var(--ok); }
+.topo-node__dot--offline { background: var(--danger); }
 .topo-node--offline .topo-node__sub { color: var(--muted); }
 .topo-node--host { background: var(--accent-tint); border-color: var(--accent); }
 .topo-node--orphans { background: var(--danger-tint); border-color: var(--danger); }

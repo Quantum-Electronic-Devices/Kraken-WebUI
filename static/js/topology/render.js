@@ -120,6 +120,21 @@ export function renderChannelValue(node, live, now = null) {
   return h("span", { class: "topo-node__value", title: channelValueTitle(node, live, now) }, formatValue(entry.value, entry.unit ?? node.data.unit ?? ""));
 }
 
+/** The published online state of a Kraken node or host: true, false, or null if it is unknown. */
+export function onlineState(node) {
+  const online = node.kind === "kraken" ? node.status?.online : node.online;
+  return typeof online === "boolean" ? online : null;
+}
+
+/** The small dot in front of a label: green if online, red if offline, none if the state is unknown. */
+function stateDot(node) {
+  const online = onlineState(node);
+  if (online === null) {
+    return null;
+  }
+  return h("span", { class: ["topo-node__dot", online ? "topo-node__dot--online" : "topo-node__dot--offline"], aria: { hidden: "true" } });
+}
+
 function cornerIcon(node) {
   if (!node.enabled && node.kind !== "orphans" && node.kind !== "channel") {
     return h("span", { class: "topo-node__corner topo-node__corner--disabled" }, icon("cross"));
@@ -139,7 +154,7 @@ export function renderNode(node, pos, { live, onSelect, now = null }) {
     "topo-node",
     `topo-node--${node.kind}`,
     node.id === ANY_NODE_ID && "topo-node--virtual",
-    (node.status?.online === false || node.online === false) && "topo-node--offline",
+    onlineState(node) === false && "topo-node--offline",
     !node.enabled && node.kind !== "orphans" && "topo-node--disabled",
     corner && "topo-node--cornered",
   ];
@@ -153,7 +168,7 @@ export function renderNode(node, pos, { live, onSelect, now = null }) {
           h(
             "span",
             { class: "topo-node__body" },
-            h("span", { class: "topo-node__label" }, h("span", { class: "topo-node__text" }, node.label)),
+            h("span", { class: "topo-node__label" }, stateDot(node), h("span", { class: "topo-node__text" }, node.label)),
             h("span", { class: ["topo-node__sub", node.kind !== "kraken" && "mono"] }, nodeSubtitle(node)),
           ),
         ];

@@ -41,6 +41,7 @@ import {
   renderSparkline,
   searchIcon,
   statTile,
+  onlineState,
 } from "../topology/render.js";
 import { POLL_INTERVAL, RELOAD_DELAY, autoMount, graphErrorMessage, isRetryable, mount } from "../pages/topology.js";
 import { ApiError } from "../lib/api.js";
@@ -357,6 +358,11 @@ describe("topology rendering", () => {
     assert.equal(nodeSubtitle({ ...node("host:h-tf"), online: false }), "192.168.1.60:4223 · offline");
     assert.equal(nodeSubtitle({ ...node("host:h-gpib"), online: true }), "192.168.1.40:1234 · pad 22");
     assert.equal(nodeSubtitle(node("host:h-null")), "generic_ethernet");
+    assert.equal(onlineState(node("kraken:any")), null);
+    assert.equal(onlineState({ ...node(KRAKEN), status: { online: true } }), true);
+    assert.equal(onlineState({ ...node(KRAKEN), status: { online: false } }), false);
+    assert.equal(onlineState(node("host:h-tf")), null);
+    assert.equal(onlineState({ ...node("host:h-tf"), online: false }), false);
     assert.equal(nodeSubtitle({ ...node("host:h-null"), data: { hostname: null } }), "");
     assert.equal(nodeSubtitle({ ...node("host:h-null"), data: {} }), "");
     assert.equal(nodeSubtitle(node("orphans")), "host not found");
@@ -925,12 +931,16 @@ describe("topology page", () => {
     await controller.select("host:h-gpib");
     assert.match(panel(), /Kraken nodeLab 1StateOnline/);
     const host = () => nodeEl(root, "host:h-gpib");
+    const dot = (el) => el.querySelector(".topo-node__label > .topo-node__dot")?.className ?? null;
     assert.equal(host().classList.contains("topo-node--offline"), false);
+    assert.equal(dot(host()), "topo-node__dot topo-node__dot--online");
+    assert.equal(dot(kraken()), "topo-node__dot topo-node__dot--online");
     // The node loses the connection to the host: the graph is rendered again
     hosts = [{ ...gpib, online: false }];
     await controller.poll();
     assert.ok(host().classList.contains("topo-node--offline"));
     assert.equal(host().querySelector(".topo-node__sub").textContent, "192.168.1.40:1234 · pad 22 · offline");
+    assert.equal(dot(host()), "topo-node__dot topo-node__dot--offline");
     assert.match(panel(), /StateOffline/);
     hosts = [];
     // The node stops: the graph is rendered again
@@ -938,6 +948,9 @@ describe("topology page", () => {
     await controller.poll();
     assert.equal(kraken().querySelector(".topo-node__sub").textContent, "2 hosts · offline");
     assert.ok(kraken().classList.contains("topo-node--offline"));
+    assert.equal(dot(kraken()), "topo-node__dot topo-node__dot--offline");
+    // A host without a published state has no dot
+    assert.equal(dot(host()), null);
     await controller.select(KRAKEN);
     assert.match(panel(), /StateOffline.*Address–/);
     // A node that never published its info keeps its id
