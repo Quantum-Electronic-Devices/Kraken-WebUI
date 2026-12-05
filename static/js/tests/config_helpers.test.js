@@ -23,7 +23,7 @@ import { HOST_ID, NODE_ID, collectionOf, data, documentsOf, fakeCollection, fiel
 import { fakeFetch, jsonResponse } from "./helpers.js";
 
 // What node a4777632 published about itself (GET /api/live/devices/, nodes)
-const LAB1 = { node_id: NODE_ID, online: true, name: "Lab 1", hostname: "lab1-pi", address: "192.168.1.23", version: "5.1.0", started: 1700000000 };
+const LAB1 = { node_id: NODE_ID, online: true, label: "Lab 1", hostname: "lab1-pi", address: "192.168.1.23", version: "5.1.0", started: 1700000000 };
 
 const text = (node) => (typeof node === "string" ? node : node.textContent);
 
@@ -96,7 +96,7 @@ describe("config nodes", () => {
       online: true,
     });
     // A node that only published its online state
-    setKnownNodes([{ node_id: NODE_ID, online: false, name: null, hostname: null, address: null, version: null }]);
+    setKnownNodes([{ node_id: NODE_ID, online: false, label: null, hostname: null, address: null, version: null }]);
     assert.deepEqual(nodeDisplay(NODE_ID), { text: "a4777632", title: `Offline\n${NODE_ID}`, online: false });
     setKnownNodes([{ node_id: NODE_ID }]);
     assert.equal(nodeDisplay(NODE_ID).online, null);

@@ -106,8 +106,8 @@ describe("config editor: loading", () => {
     root.dataset.devicesUrl = "/api/live/devices/";
     const other = "0b4f3f2e-1111-4222-8333-444455556666";
     const nodes = [
-      { node_id: NODE_ID.toUpperCase(), online: true, name: "Lab 1", hostname: "lab1-pi", address: "192.168.1.23", version: "5.1.0" },
-      { node_id: other, online: false, name: "Lab 2", hostname: "lab2-pi", address: null, version: "5.1.0" },
+      { node_id: NODE_ID.toUpperCase(), online: true, label: "Lab 1", hostname: "lab1-pi", address: "192.168.1.23", version: "5.1.0" },
+      { node_id: other, online: false, label: "Lab 2", hostname: "lab2-pi", address: null, version: "5.1.0" },
     ];
     await mount(root, { fetchFn: fakeFetch(routes({ "/api/live/devices/": { nodes, devices: [] } })), document });
     const nodeSelect = root.querySelector("[name=node_id]");

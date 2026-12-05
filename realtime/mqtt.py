@@ -11,7 +11,7 @@ Instruments report overloads as NaN or +-Infinity, which the daemon encodes as t
 The listener is started lazily by :func:`ensure_listener_started` from the event loop of the ASGI server, when the
 first client requests live data. There is one listener per process.
 
-The listener also always subscribes to the presence messages of the Kraken nodes (which host discovered which device),
+The listener also always subscribes to the presence messages of the Kraken nodes (their hosts and the devices found),
 see :mod:`realtime.presence`. They are kept in :attr:`MqttListener.presence` and never published to the hub. After
 subscribing, it asks the nodes to publish them again, so the MQTT user of the web interface must be allowed to publish
 to ``nodes/announce``.

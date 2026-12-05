@@ -22,15 +22,15 @@ function empty(value) {
 }
 
 /**
- * The Kraken node of a host: an amber warning and "Any node" if unassigned, otherwise the name of the node (the short
- * node id if the node never published its name). The hostname, the address and the state are the tooltip.
+ * The Kraken node of a host: an amber warning and "Any node" if unassigned, otherwise the label of the node (the short
+ * node id if the node never published its label). The hostname, the address and the state are the tooltip.
  */
 export function nodeCell(nodeId) {
   if (isUnassigned(nodeId)) {
     return h("span", { class: "config-node" }, warningIcon(UNASSIGNED_WARNING), "Any node");
   }
   const display = nodeDisplay(nodeId);
-  const named = knownNode(nodeId)?.name;
+  const named = knownNode(nodeId)?.label;
   return h("span", { class: [!named && "mono", "config-node-id", display.online === false && "config-node-id--offline"], title: display.title }, display.text);
 }
 

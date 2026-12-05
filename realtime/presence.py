@@ -1,19 +1,30 @@
 """
-Track which Kraken nodes are online and which host of a node discovered which device, as published by the daemon.
+Track which Kraken nodes are online, which hosts they serve and which device each host found, as published by the
+daemon.
 
 Tinkerforge bricklets and APQ LabNodes are not linked to a host in the configuration database: the daemon finds them on
 every host of their driver. Each node with a node id therefore publishes retained MQTT messages (``node_id`` is the UUID
-of the node). Generic sensors are published as well, while their host is connected; they have no uid:
+of the node, ``host_uuid`` the id of the host config, ``device_uuid`` the id of the sensor config of a device, not its
+uid, because the uid can be changed). Generic sensors are published as well. All timestamps are Unix timestamps.
 
 ``nodes/<node_id>/online``
     ``true`` while the node is connected, ``false`` after it stopped (also its last will).
 ``nodes/<node_id>/info``
-    ``{"name": str, "hostname": str, "address": str | null, "version": str, "started": <Unix timestamp>}``.
-``nodes/<node_id>/hosts/<host_uuid>/devices/<device_uuid>``
-    ``{"started": <timestamp>, "driver": str, "uid": int, "device_type": str, "host_label": str,
-    "seen_since": <timestamp>}`` while the host sees the device. ``device_uuid`` is the id of the sensor config of the
-    device, not its uid, because the uid can be changed. ``uid`` is informational only. An empty payload deletes the
-    retained message when the device is gone.
+    ``{"label": str, "hostname": str, "address": str | null, "version": str, "started": <timestamp>}``, ``started``
+    is the start of the node.
+``nodes/<node_id>/hosts/<host_uuid>/info``
+    ``{"label": str, "driver": str, "address": str, "enabled": bool, "started": <timestamp>,
+    "node_started": <timestamp>}`` while the node serves the host. ``driver`` is the driver of the transport,
+    ``started`` the time the node started to serve the host (it does not change, when the host connects or
+    disconnects), ``node_started`` the start of the node that published it.
+``nodes/<node_id>/hosts/<host_uuid>/online``
+    ``true`` while the transport of the host is connected, else ``false``.
+``nodes/<node_id>/hosts/<host_uuid>/devices/<device_uuid>/info``
+    ``{"label": str, "driver": str, "enabled": bool, "started": <timestamp>, "node_started": <timestamp>}``.
+    ``driver`` is the type of the device, e.g. "Humidity Bricklet 2.0" for a Tinkerforge device, the full ``*IDN?``
+    reply of a SCPI instrument or the name of its driver. ``started`` is the time the device was found.
+``nodes/<node_id>/hosts/<host_uuid>/devices/<device_uuid>/online``
+    ``true`` while the host sees the device. A device lost by an error becomes ``false``, its info is kept.
 ``nodes/<node_id>/logs/<level>``
     The last log entries of the node per log level (``critical``, ``error``, ``warning``, ``info`` and ``debug``), a
     JSON list, the oldest entry first:
@@ -21,20 +32,25 @@ of the node). Generic sensors are published as well, while their host is connect
     publishes the levels it logs, so ``info`` and ``debug`` depend on its log level. The lists are kept, while the node
     is offline, because they tell what went wrong. An empty payload deletes the list.
 
-A node that crashes cannot delete its device messages. A device is therefore only current while its node is online and
-its ``started`` equals the ``started`` of the node's info, i.e. it was published by the running process. Other topics
-below ``nodes/`` are ignored.
+An empty payload deletes a retained message: the host and device topics are deleted when the node no longer serves the
+host. The device topics are also deleted when the device was disconnected gracefully, its sensor config was removed or
+it was found on another host of the node.
+
+A node that crashes cannot delete its host and device messages. A host or device is therefore only current while its
+node is online and its ``node_started`` equals the ``started`` of the node's info, i.e. it was published by the running
+process. Other topics below ``nodes/`` (e.g. ``statistics/...`` or the device topics of older daemons without ``/info``)
+are ignored.
 
 Some brokers, e.g. RabbitMQ, do not deliver retained messages to subscriptions with wildcards. After subscribing, the
 listener therefore publishes a message to ``nodes/announce`` (:data:`ANNOUNCE_TOPIC`): every running node then publishes
-its online state, its info, its devices and its logs again.
+its online state, its info, its hosts, its devices and its logs again.
 """
 
 from __future__ import annotations
 
 import json
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 from uuid import UUID
 
@@ -43,7 +59,7 @@ PRESENCE_TOPIC_PREFIX = "nodes/"
 PRESENCE_TOPIC_FILTER = "nodes/#"
 # The log levels of the node logs, the most severe first: nodes/<node_id>/logs/<level>
 LOG_KINDS = ("critical", "error", "warning", "info", "debug")
-# Publishing to this topic asks the nodes to publish their status and their devices again
+# Publishing to this topic asks the nodes to publish their status, their hosts and their devices again
 ANNOUNCE_TOPIC = "nodes/announce"
 
 
@@ -57,7 +73,7 @@ class NodeStatus:  # pylint: disable=too-many-instance-attributes
 
     node_id: str
     online: bool | None
-    name: str | None
+    label: str | None
     started: float | None
     hostname: str | None = None
     address: str | None = None
@@ -73,7 +89,7 @@ class NodeStatus:  # pylint: disable=too-many-instance-attributes
         return {
             "node_id": self.node_id,
             "online": self.online,
-            "name": self.name,
+            "label": self.label,
             "hostname": self.hostname,
             "address": self.address,
             "version": self.version,
@@ -82,35 +98,68 @@ class NodeStatus:  # pylint: disable=too-many-instance-attributes
 
 
 @dataclass(frozen=True, slots=True)
-class Device:  # pylint: disable=too-many-instance-attributes
-    """A device a host of a Kraken node reported as present."""
+class Host:  # pylint: disable=too-many-instance-attributes
+    """A host a Kraken node serves."""
 
     node_id: str
     host_uuid: str
-    device_uuid: str
-    uid: int | None
-    started: float
+    node_started: float
+    label: str
     driver: str
-    device_type: str
-    host_label: str
-    seen_since: float | None
+    address: str
+    enabled: bool | None
+    started: float | None
+    online: bool | None = None
 
     def as_dict(self) -> dict[str, Any]:
         """
         Returns
         -------
         dict
-            The JSON-encodable representation (without ``started``).
+            The JSON-encodable representation (without ``node_started``). ``online`` is True while the transport of
+            the host is connected, None if it was not received (yet).
+        """
+        return {
+            "node_id": self.node_id,
+            "host_uuid": self.host_uuid,
+            "label": self.label,
+            "driver": self.driver,
+            "address": self.address,
+            "enabled": self.enabled,
+            "online": self.online,
+            "started": self.started,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class Device:  # pylint: disable=too-many-instance-attributes
+    """A device a host of a Kraken node found. Its online state is kept by the registry, see devices()."""
+
+    node_id: str
+    host_uuid: str
+    device_uuid: str
+    node_started: float
+    label: str
+    driver: str
+    enabled: bool | None
+    started: float | None
+
+    def as_dict(self) -> dict[str, Any]:
+        """
+        Returns
+        -------
+        dict
+            The JSON-encodable representation (without ``node_started``). ``started`` is the time the device was
+            found.
         """
         return {
             "node_id": self.node_id,
             "host_uuid": self.host_uuid,
             "device_uuid": self.device_uuid,
-            "uid": self.uid,
+            "label": self.label,
             "driver": self.driver,
-            "device_type": self.device_type,
-            "host_label": self.host_label,
-            "seen_since": self.seen_since,
+            "enabled": self.enabled,
+            "started": self.started,
         }
 
 
@@ -140,6 +189,21 @@ def _timestamp(payload: dict[str, Any], key: str, *, required: bool = False) -> 
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         raise InvalidPresenceError(f"'{key}' must be a Unix timestamp.")
     return float(value)
+
+
+def _flag(payload: dict[str, Any], key: str) -> bool | None:
+    """An optional boolean field of a payload. Missing or null is returned as None."""
+    value = payload.get(key)
+    if value is not None and not isinstance(value, bool):
+        raise InvalidPresenceError(f"'{key}' must be true or false.")
+    return value
+
+
+def _online(data: Any) -> bool | None:
+    """Validate a decoded online state: true, false or None for a deleted message."""
+    if data is not None and not isinstance(data, bool):
+        raise InvalidPresenceError("The online state must be true or false.")
+    return data
 
 
 def _log_entry(entry: Any) -> dict[str, Any]:
@@ -178,13 +242,22 @@ def _object(payload: Any) -> dict[str, Any] | None:
     return data
 
 
+# The key of a host: (node id, host uuid); of a device: (node id, host uuid, device uuid)
+HostKey = tuple[str, str]
+DeviceKey = tuple[str, str, str]
+
+
 class PresenceRegistry:
-    """The status of the Kraken nodes and the devices their hosts discovered, built from the retained messages."""
+    """The status of the Kraken nodes, their hosts and the devices the hosts found, built from the retained messages."""
 
     def __init__(self) -> None:
         self._online: dict[str, bool] = {}
         self._info: dict[str, dict[str, Any]] = {}
-        self._devices: dict[tuple[str, str, str], Device] = {}
+        # The info and the online state arrive as separate messages in any order, so both are kept on their own.
+        self._hosts: dict[HostKey, Host] = {}
+        self._host_online: dict[HostKey, bool] = {}
+        self._devices: dict[DeviceKey, Device] = {}
+        self._device_online: dict[DeviceKey, bool] = {}
         self._logs: dict[tuple[str, str], list[dict[str, Any]]] = {}
 
     @staticmethod
@@ -206,7 +279,10 @@ class PresenceRegistry:
         """Forget everything, e.g. before the retained messages are received again after a reconnect."""
         self._online.clear()
         self._info.clear()
+        self._hosts.clear()
+        self._host_online.clear()
         self._devices.clear()
+        self._device_online.clear()
         self._logs.clear()
 
     def handle(self, topic: str, payload: Any) -> None:
@@ -227,29 +303,39 @@ class PresenceRegistry:
         """
         levels = topic[len(PRESENCE_TOPIC_PREFIX) :].split("/")
         if len(levels) == 2 and levels[1] == "online":
-            self._handle_online(_uuid(levels[0], "node id"), _decode(payload))
+            self._set(self._online, _uuid(levels[0], "node id"), _online(_decode(payload)))
         elif len(levels) == 2 and levels[1] == "info":
             self._handle_info(_uuid(levels[0], "node id"), _object(payload))
         elif len(levels) == 3 and levels[1] == "logs" and levels[2] in LOG_KINDS:
             self._handle_logs(_uuid(levels[0], "node id"), levels[2], _decode(payload))
-        elif len(levels) == 5 and levels[1] == "hosts" and levels[3] == "devices":
+        elif len(levels) == 4 and levels[1] == "hosts" and levels[3] in ("info", "online"):
+            key = (_uuid(levels[0], "node id"), _uuid(levels[2], "host uuid"))
+            if levels[3] == "online":
+                self._set(self._host_online, key, _online(_decode(payload)))
+            else:
+                self._set(self._hosts, key, self._host(key, _object(payload)))
+        elif len(levels) == 6 and levels[1] == "hosts" and levels[3] == "devices" and levels[5] in ("info", "online"):
             node_id, host_uuid = _uuid(levels[0], "node id"), _uuid(levels[2], "host uuid")
-            self._handle_device(node_id, host_uuid, _uuid(levels[4], "device uuid"), _object(payload))
+            device_key = (node_id, host_uuid, _uuid(levels[4], "device uuid"))
+            if levels[5] == "online":
+                self._set(self._device_online, device_key, _online(_decode(payload)))
+            else:
+                self._set(self._devices, device_key, self._device(device_key, _object(payload)))
 
-    def _handle_online(self, node_id: str, data: Any) -> None:
-        if data is None:
-            self._online.pop(node_id, None)
-        elif isinstance(data, bool):
-            self._online[node_id] = data
+    @staticmethod
+    def _set(store: dict[Any, Any], key: Any, value: Any) -> None:
+        """Store a value, or delete it if it is None (a deleted retained message)."""
+        if value is None:
+            store.pop(key, None)
         else:
-            raise InvalidPresenceError("The online state must be true or false.")
+            store[key] = value
 
     def _handle_info(self, node_id: str, data: dict[str, Any] | None) -> None:
         if data is None:
             self._info.pop(node_id, None)
             return
         self._info[node_id] = {
-            "name": _text(data, "name") or None,
+            "label": _text(data, "label") or None,
             "hostname": _text(data, "hostname") or None,
             "address": _text(data, "address") or None,
             "version": _text(data, "version") or None,
@@ -264,24 +350,34 @@ class PresenceRegistry:
             raise InvalidPresenceError("The logs must be a JSON list.")
         self._logs[(node_id, kind)] = [_log_entry(entry) for entry in data]
 
-    def _handle_device(self, node_id: str, host_uuid: str, device_uuid: str, data: dict[str, Any] | None) -> None:
-        key = (node_id, host_uuid, device_uuid)
+    @staticmethod
+    def _host(key: HostKey, data: dict[str, Any] | None) -> Host | None:
         if data is None:
-            self._devices.pop(key, None)
-            return
-        uid = data.get("uid")
-        if uid is not None and (isinstance(uid, bool) or not isinstance(uid, int)):
-            raise InvalidPresenceError("'uid' must be an integer.")
-        self._devices[key] = Device(
-            node_id=node_id,
-            host_uuid=host_uuid,
-            device_uuid=device_uuid,
-            uid=uid,
-            started=_timestamp(data, "started", required=True) or 0.0,
+            return None
+        return Host(
+            node_id=key[0],
+            host_uuid=key[1],
+            node_started=_timestamp(data, "node_started", required=True) or 0.0,
+            label=_text(data, "label"),
             driver=_text(data, "driver"),
-            device_type=_text(data, "device_type"),
-            host_label=_text(data, "host_label"),
-            seen_since=_timestamp(data, "seen_since"),
+            address=_text(data, "address"),
+            enabled=_flag(data, "enabled"),
+            started=_timestamp(data, "started"),
+        )
+
+    @staticmethod
+    def _device(key: DeviceKey, data: dict[str, Any] | None) -> Device | None:
+        if data is None:
+            return None
+        return Device(
+            node_id=key[0],
+            host_uuid=key[1],
+            device_uuid=key[2],
+            node_started=_timestamp(data, "node_started", required=True) or 0.0,
+            label=_text(data, "label"),
+            driver=_text(data, "driver"),
+            enabled=_flag(data, "enabled"),
+            started=_timestamp(data, "started"),
         )
 
     def nodes(self) -> list[NodeStatus]:
@@ -292,8 +388,27 @@ class PresenceRegistry:
             Every node that published its online state or info, sorted by node id.
         """
         return [
-            NodeStatus(node_id, self._online.get(node_id), **self._info.get(node_id, {"name": None, "started": None}))
+            NodeStatus(node_id, self._online.get(node_id), **self._info.get(node_id, {"label": None, "started": None}))
             for node_id in sorted(self._online.keys() | self._info.keys())
+        ]
+
+    def _running(self) -> dict[str, float]:
+        """The start time of every node that is online, by node id."""
+        return {node.node_id: node.started for node in self.nodes() if node.online and node.started is not None}
+
+    def hosts(self) -> list[Host]:
+        """
+        Returns
+        -------
+        list of Host
+            The hosts the running process of an online node serves, with their online state (None if it was not
+            received yet). Sorted by node and host uuid.
+        """
+        running = self._running()
+        return [
+            replace(host, online=self._host_online.get(key))
+            for key, host in sorted(self._hosts.items())
+            if running.get(key[0]) == host.node_started
         ]
 
     def devices(self) -> list[Device]:
@@ -301,11 +416,16 @@ class PresenceRegistry:
         Returns
         -------
         list of Device
-            The devices currently present: published by the running process of a node that is online. Sorted by node,
-            host and device uuid.
+            The devices currently present: published as online by the running process of a node that is online.
+            Lost devices, whose info is kept while they are offline, are left out. Sorted by node, host and device
+            uuid.
         """
-        running = {node.node_id: node.started for node in self.nodes() if node.online and node.started is not None}
-        return [device for key, device in sorted(self._devices.items()) if running.get(key[0]) == device.started]
+        running = self._running()
+        return [
+            device
+            for key, device in sorted(self._devices.items())
+            if running.get(key[0]) == device.node_started and self._device_online.get(key) is True
+        ]
 
     def logs(self, node_id: str) -> dict[str, list[dict[str, Any]] | None]:
         """
@@ -329,9 +449,11 @@ class PresenceRegistry:
         Returns
         -------
         dict
-            ``{"nodes": [NodeStatus.as_dict()], "devices": [Device.as_dict()]}``, JSON-encodable.
+            ``{"nodes": [NodeStatus.as_dict()], "hosts": [Host.as_dict()], "devices": [Device.as_dict()]}``,
+            JSON-encodable, see :meth:`nodes`, :meth:`hosts` and :meth:`devices`.
         """
         return {
             "nodes": [node.as_dict() for node in self.nodes()],
+            "hosts": [host.as_dict() for host in self.hosts()],
             "devices": [device.as_dict() for device in self.devices()],
         }
