@@ -225,3 +225,75 @@ class PresenceRegistryTests(SimpleTestCase):
         self.assertEqual(self.registry.logs(NODE), {"errors": None, "warnings": None})
         # The logs are not part of the node list
         self.assertEqual(self.registry.as_dict()["nodes"], [])
+
+
+class PresenceChangeTests(SimpleTestCase):
+    """The registry reports the streams that changed, see realtime.events."""
+
+    def setUp(self):
+        self.changes = []
+        self.registry = PresenceRegistry(on_change=self.changes.append)
+
+    def take(self):
+        """Return and forget the reported changes."""
+        changes, self.changes[:] = list(self.changes), []
+        return changes
+
+    def test_devices_and_nodes(self):
+        """The online state, the info and the devices change the devices stream; repeated messages do not."""
+        for _ in range(2):
+            self.registry.handle(f"nodes/{NODE}/online", b"true")
+            self.registry.handle(f"nodes/{NODE}/online", b"false")
+        self.assertEqual(self.take(), ["devices"] * 4)
+        self.registry.handle(f"nodes/{NODE}/online", b"false")
+        self.registry.handle(f"nodes/{NODE}/info", info())
+        self.registry.handle(f"nodes/{NODE}/info", info())
+        self.registry.handle(device_topic(), device())
+        self.registry.handle(device_topic(), device())
+        self.assertEqual(self.take(), ["devices", "devices"])
+        self.registry.handle(device_topic(), device(uid=1))
+        self.registry.handle(device_topic(), b"")
+        self.registry.handle(device_topic(), b"")
+        self.registry.handle(f"nodes/{NODE}/info", b"")
+        self.registry.handle(f"nodes/{NODE}/info", b"")
+        self.registry.handle(f"nodes/{NODE}/online", b"")
+        self.registry.handle(f"nodes/{NODE}/online", b"")
+        self.assertEqual(self.take(), ["devices"] * 4)
+        with self.assertRaises(InvalidPresenceError):
+            self.registry.handle(f"nodes/{NODE}/online", b"1")
+        self.registry.handle(f"nodes/{NODE}/unknown", b"1")
+        self.assertEqual(self.take(), [])
+
+    def test_logs(self):
+        """The logs change the stream of their node."""
+        self.registry.handle(f"nodes/{NODE.upper()}/logs/errors", logs(log_entry()))
+        self.registry.handle(f"nodes/{NODE}/logs/errors", logs(log_entry()))
+        self.registry.handle(f"nodes/{OTHER_NODE}/logs/warnings", logs())
+        self.assertEqual(self.take(), [f"logs:{NODE}", f"logs:{OTHER_NODE}"])
+        self.registry.handle(f"nodes/{NODE}/logs/errors", b"")
+        self.registry.handle(f"nodes/{NODE}/logs/errors", b"")
+        self.assertEqual(self.take(), [f"logs:{NODE}"])
+        with self.assertRaises(InvalidPresenceError):
+            self.registry.handle(f"nodes/{NODE}/logs/errors", b"{}")
+        self.assertEqual(self.take(), [])
+
+    def test_clear(self):
+        """Clearing reports the devices and the logs of every node that had logs, if anything was known."""
+        self.registry.clear()
+        self.assertEqual(self.take(), [])
+        self.registry.handle(f"nodes/{OTHER_NODE}/logs/errors", logs())
+        self.registry.handle(f"nodes/{NODE}/logs/errors", logs())
+        self.registry.handle(f"nodes/{NODE}/logs/warnings", logs())
+        self.take()
+        self.registry.clear()
+        self.assertEqual(self.take(), [f"logs:{NODE}", f"logs:{OTHER_NODE}"])
+        self.registry.handle(f"nodes/{NODE}/online", b"true")
+        self.take()
+        self.registry.clear()
+        self.assertEqual(self.take(), ["devices"])
+
+    def test_without_callback(self):
+        """Without a callback, changes are just applied."""
+        registry = PresenceRegistry()
+        registry.handle(f"nodes/{NODE}/online", b"true")
+        self.assertEqual(registry.nodes()[0].online, True)

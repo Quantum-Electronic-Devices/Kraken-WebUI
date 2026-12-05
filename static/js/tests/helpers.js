@@ -55,3 +55,97 @@ export class FakeEventSource {
     this.readyState = 2;
   }
 }
+
+/** A WebSocket stub: tests open, close and push messages with `open()`, `serverClose(code)` and `push(message)`. */
+export class FakeWebSocket {
+  static instances = [];
+
+  constructor(url) {
+    this.url = url;
+    this.readyState = 0;
+    this.listeners = {};
+    this.sent = [];
+    this.closed = false;
+    FakeWebSocket.instances.push(this);
+  }
+
+  addEventListener(type, fn) {
+    (this.listeners[type] ??= []).push(fn);
+  }
+
+  emit(type, event = {}) {
+    for (const fn of this.listeners[type] ?? []) {
+      fn(event);
+    }
+  }
+
+  /** The JSON messages sent by the page. */
+  get messages() {
+    return this.sent.map((text) => JSON.parse(text));
+  }
+
+  send(text) {
+    this.sent.push(text);
+  }
+
+  open() {
+    this.readyState = 1;
+    this.emit("open");
+  }
+
+  /** Send a message to the page; an object is sent as JSON, a string as is. */
+  push(message) {
+    this.emit("message", { data: typeof message === "string" ? message : JSON.stringify(message) });
+  }
+
+  /** The server or the network closes the connection. */
+  serverClose(code = 1006) {
+    this.readyState = 3;
+    this.emit("close", { code });
+  }
+
+  close() {
+    this.closed = true;
+    this.readyState = 3;
+  }
+}
+
+/** A stand-in for the LiveSocket of a page: `update(stream, data)` calls the subscribers. Records the subscriptions. */
+export class FakeLiveSocket {
+  constructor() {
+    this.handlers = new Map();
+    this.stateListeners = [];
+    this.reconnects = 0;
+  }
+
+  subscribe(stream, onUpdate) {
+    if (!this.handlers.has(stream)) {
+      this.handlers.set(stream, new Set());
+    }
+    this.handlers.get(stream).add(onUpdate);
+    return () => this.handlers.get(stream).delete(onUpdate);
+  }
+
+  /** The streams with at least one subscriber. */
+  get streams() {
+    return [...this.handlers].filter(([, handlers]) => handlers.size).map(([stream]) => stream);
+  }
+
+  update(stream, data) {
+    return Promise.all([...(this.handlers.get(stream) ?? [])].map((handler) => handler(data)));
+  }
+
+  onState(listener) {
+    this.stateListeners.push(listener);
+  }
+
+  setState(state) {
+    for (const listener of this.stateListeners) {
+      listener(state);
+    }
+  }
+
+  reconnect() {
+    this.reconnects += 1;
+  }
+}

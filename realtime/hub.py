@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from core.subscription import BufferedSubscription
+from realtime import events
 from service import effective
 
 # The default number of points buffered per subscriber before the oldest points are dropped.
@@ -362,7 +363,8 @@ class LiveDataHub:
 
     def publish(self, point: DataPoint) -> None:
         """
-        Store a data point and hand it to all matching subscribers. This never blocks.
+        Store a data point and hand it to all matching subscribers. This never blocks. The WebSocket connections are
+        told that the channels changed, see :mod:`realtime.events`.
 
         Parameters
         ----------
@@ -376,6 +378,7 @@ class LiveDataHub:
         for subscription in self._subscriptions:
             if subscription.matches(point.topic):
                 subscription.put(point)
+        events.notify(events.CHANNELS)
 
     def subscribe(self, topic_filters: Iterable[str] = (), maxsize: int | None = None) -> Subscription:
         """

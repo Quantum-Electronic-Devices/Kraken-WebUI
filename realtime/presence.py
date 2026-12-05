@@ -32,9 +32,12 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
+
+from realtime import events
 
 # All presence topics start with this prefix. The listener always subscribes to PRESENCE_TOPIC_FILTER.
 PRESENCE_TOPIC_PREFIX = "nodes/"
@@ -176,14 +179,39 @@ def _object(payload: Any) -> dict[str, Any] | None:
     return data
 
 
-class PresenceRegistry:
-    """The status of the Kraken nodes and the devices their hosts discovered, built from the retained messages."""
+def _store(mapping: dict[Any, Any], key: Any, value: Any) -> bool:
+    """Set ``mapping[key]`` to ``value``, or remove the key if ``value`` is None. Returns True if that changed it."""
+    if value is None:
+        return mapping.pop(key, None) is not None
+    if mapping.get(key) == value:
+        return False
+    mapping[key] = value
+    return True
 
-    def __init__(self) -> None:
+
+class PresenceRegistry:
+    """
+    The status of the Kraken nodes and the devices their hosts discovered, built from the retained messages.
+
+    Parameters
+    ----------
+    on_change: callable or None, default=None
+        Called with the name of the stream that changed (see :mod:`realtime.events`): ``devices`` if the online state
+        or the info of a node or a device changed, ``logs:<node_id>`` if the logs of a node changed. Messages that
+        repeat the known state, e.g. when the nodes announce themselves again, are no change.
+    """
+
+    def __init__(self, on_change: Callable[[str], None] | None = None) -> None:
         self._online: dict[str, bool] = {}
         self._info: dict[str, dict[str, Any]] = {}
         self._devices: dict[tuple[str, str, str], Device] = {}
         self._logs: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        self._on_change = on_change
+
+    def _changed(self, stream: str) -> None:
+        """Report a change to the on_change callback."""
+        if self._on_change is not None:
+            self._on_change(stream)
 
     @staticmethod
     def is_presence_topic(topic: str) -> bool:
@@ -202,10 +230,16 @@ class PresenceRegistry:
 
     def clear(self) -> None:
         """Forget everything, e.g. before the retained messages are received again after a reconnect."""
+        devices_changed = bool(self._online or self._info or self._devices)
+        logs_changed = sorted({node_id for node_id, _kind in self._logs})
         self._online.clear()
         self._info.clear()
         self._devices.clear()
         self._logs.clear()
+        if devices_changed:
+            self._changed(events.DEVICES)
+        for node_id in logs_changed:
+            self._changed(events.logs_stream(node_id))
 
     def handle(self, topic: str, payload: Any) -> None:
         """
@@ -225,61 +259,68 @@ class PresenceRegistry:
         """
         levels = topic[len(PRESENCE_TOPIC_PREFIX) :].split("/")
         if len(levels) == 2 and levels[1] == "online":
-            self._handle_online(_uuid(levels[0], "node id"), _decode(payload))
+            if self._handle_online(_uuid(levels[0], "node id"), _decode(payload)):
+                self._changed(events.DEVICES)
         elif len(levels) == 2 and levels[1] == "info":
-            self._handle_info(_uuid(levels[0], "node id"), _object(payload))
+            if self._handle_info(_uuid(levels[0], "node id"), _object(payload)):
+                self._changed(events.DEVICES)
         elif len(levels) == 3 and levels[1] == "logs" and levels[2] in LOG_KINDS:
-            self._handle_logs(_uuid(levels[0], "node id"), levels[2], _decode(payload))
+            node_id = _uuid(levels[0], "node id")
+            if self._handle_logs(node_id, levels[2], _decode(payload)):
+                self._changed(events.logs_stream(node_id))
         elif len(levels) == 5 and levels[1] == "hosts" and levels[3] == "devices":
             node_id, host_uuid = _uuid(levels[0], "node id"), _uuid(levels[2], "host uuid")
-            self._handle_device(node_id, host_uuid, _uuid(levels[4], "device uuid"), _object(payload))
+            if self._handle_device(node_id, host_uuid, _uuid(levels[4], "device uuid"), _object(payload)):
+                self._changed(events.DEVICES)
 
-    def _handle_online(self, node_id: str, data: Any) -> None:
-        if data is None:
-            self._online.pop(node_id, None)
-        elif isinstance(data, bool):
-            self._online[node_id] = data
-        else:
+    # The handlers return True if the message changed the registry.
+
+    def _handle_online(self, node_id: str, data: Any) -> bool:
+        if data is not None and not isinstance(data, bool):
             raise InvalidPresenceError("The online state must be true or false.")
+        return _store(self._online, node_id, data)
 
-    def _handle_info(self, node_id: str, data: dict[str, Any] | None) -> None:
+    def _handle_info(self, node_id: str, data: dict[str, Any] | None) -> bool:
         if data is None:
-            self._info.pop(node_id, None)
-            return
-        self._info[node_id] = {
-            "name": _text(data, "name") or None,
-            "hostname": _text(data, "hostname") or None,
-            "address": _text(data, "address") or None,
-            "version": _text(data, "version") or None,
-            "started": _timestamp(data, "started"),
-        }
+            return _store(self._info, node_id, None)
+        return _store(
+            self._info,
+            node_id,
+            {
+                "name": _text(data, "name") or None,
+                "hostname": _text(data, "hostname") or None,
+                "address": _text(data, "address") or None,
+                "version": _text(data, "version") or None,
+                "started": _timestamp(data, "started"),
+            },
+        )
 
-    def _handle_logs(self, node_id: str, kind: str, data: Any) -> None:
-        if data is None:
-            self._logs.pop((node_id, kind), None)
-            return
-        if not isinstance(data, list):
+    def _handle_logs(self, node_id: str, kind: str, data: Any) -> bool:
+        if data is not None and not isinstance(data, list):
             raise InvalidPresenceError("The logs must be a JSON list.")
-        self._logs[(node_id, kind)] = [_log_entry(entry) for entry in data]
+        return _store(self._logs, (node_id, kind), None if data is None else [_log_entry(entry) for entry in data])
 
-    def _handle_device(self, node_id: str, host_uuid: str, device_uuid: str, data: dict[str, Any] | None) -> None:
+    def _handle_device(self, node_id: str, host_uuid: str, device_uuid: str, data: dict[str, Any] | None) -> bool:
         key = (node_id, host_uuid, device_uuid)
         if data is None:
-            self._devices.pop(key, None)
-            return
+            return _store(self._devices, key, None)
         uid = data.get("uid")
         if uid is not None and (isinstance(uid, bool) or not isinstance(uid, int)):
             raise InvalidPresenceError("'uid' must be an integer.")
-        self._devices[key] = Device(
-            node_id=node_id,
-            host_uuid=host_uuid,
-            device_uuid=device_uuid,
-            uid=uid,
-            started=_timestamp(data, "started", required=True) or 0.0,
-            driver=_text(data, "driver"),
-            device_type=_text(data, "device_type"),
-            host_label=_text(data, "host_label"),
-            seen_since=_timestamp(data, "seen_since"),
+        return _store(
+            self._devices,
+            key,
+            Device(
+                node_id=node_id,
+                host_uuid=host_uuid,
+                device_uuid=device_uuid,
+                uid=uid,
+                started=_timestamp(data, "started", required=True) or 0.0,
+                driver=_text(data, "driver"),
+                device_type=_text(data, "device_type"),
+                host_label=_text(data, "host_label"),
+                seen_since=_timestamp(data, "seen_since"),
+            ),
         )
 
     def nodes(self) -> list[NodeStatus]:

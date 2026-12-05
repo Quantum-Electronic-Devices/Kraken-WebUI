@@ -40,10 +40,10 @@ import {
   searchIcon,
   statTile,
 } from "../topology/render.js";
-import { POLL_INTERVAL, RELOAD_DELAY, autoMount, graphErrorMessage, isRetryable, mount } from "../pages/topology.js";
+import { RELOAD_DELAY, RETRY_INTERVAL, autoMount, graphErrorMessage, isRetryable, mount } from "../pages/topology.js";
 import { ApiError } from "../lib/api.js";
 import { h } from "../lib/dom.js";
-import { FakeEventSource, fakeFetch, jsonResponse, tick } from "./helpers.js";
+import { FakeEventSource, FakeLiveSocket, fakeFetch, jsonResponse, tick } from "./helpers.js";
 
 // Generated with topology.graph.build_graph from sample documents: two Kraken nodes, four hosts (one disabled, one
 // without hostname), generic, Tinkerforge and LabNode sensors, an orphan, an invalid document and a topic conflict.
@@ -648,11 +648,9 @@ describe("topology page", () => {
     const retries = [];
     let live = LIVE;
     let devices = DEVICES;
-    const timers = [];
-    const cleared = [];
     const redirects = [];
     const reports = [];
-    const fetchFn = fakeFetch({
+    const allRoutes = {
       "/g": graph(),
       "/c": () => jsonResponse(live),
       "/dev": () => jsonResponse({ nodes: [], devices }),
@@ -660,24 +658,37 @@ describe("topology page", () => {
         url.includes("humidity") ? jsonResponse([{ topic: "lab/humidity", timestamps: [1, 2, 3], values: [40, 41, 42] }]) : jsonResponse([{ topic: "other", values: [1, 2] }]),
       "/doc/tinkerforge-sensors/s-tf/": { id: "s-tf", date_modified: "2026-11-28T14:02:00Z" },
       ...routes,
-    });
+    };
+    const fetchFn = fakeFetch(allRoutes);
+    const socket = new FakeLiveSocket();
+    // The server pushes the current documents of the API (read from the same routes, not recorded as page requests)
+    const server = fakeFetch(allRoutes);
+    const push = async () => {
+      const streams = { channels: "/c", devices: "/dev" };
+      for (const stream of socket.streams) {
+        const url = streams[stream] ?? `/nodes/${stream.slice("logs:".length)}/logs/`;
+        const response = await server(url).catch(() => null);
+        if (response?.ok) {
+          await socket.update(stream, JSON.parse(await response.text()));
+        }
+      }
+    };
     const mounted = mount(root, {
       fetchFn,
-      setIntervalFn: (fn, ms) => (timers.push({ fn, ms }), 42),
-      clearIntervalFn: (id) => cleared.push(id),
+      socket,
       setTimeoutFn: (fn, ms) => retries.push({ fn, ms }),
       redirect: () => redirects.push(true),
       report: (state) => reports.push(state),
       query,
       ...extra,
     });
-    return { root, mounted, fetchFn, timers, cleared, retries, redirects, reports, setLive: (value) => (live = value), setDevices: (value) => (devices = value) };
+    return { root, mounted, fetchFn, socket, push, retries, redirects, reports, setLive: (value) => (live = value), setDevices: (value) => (devices = value) };
   }
 
   const nodeEl = (root, id) => [...root.querySelectorAll(".topo-node")].find((el) => el.dataset.id === id) ?? null;
 
-  it("renders stats, nodes, edges and live values and polls every 5 s", async () => {
-    const { root, timers, setLive } = await setup();
+  it("renders stats, nodes, edges and live values and follows the pushed values", async () => {
+    const { root, socket, push, setLive } = await setup();
     assert.equal(root.querySelector("h1").textContent, "Sensor topology");
     assert.equal(root.querySelector("#topology > p"), null);
     const tiles = [...root.querySelectorAll(".stat")].map((tile) => tile.textContent);
@@ -691,12 +702,11 @@ describe("topology page", () => {
     const stage = root.querySelector(".topo-stage");
     assert.match(stage.style.width, /^\d+px$/);
     assert.equal(root.querySelectorAll(".topo-column-label").length, 4);
-    assert.equal(timers[0].ms, POLL_INTERVAL);
-    assert.equal(POLL_INTERVAL, 5000);
+    assert.deepEqual(socket.streams, ["channels", "devices"]);
     assert.equal(root.querySelector(".topo-panel").hidden, true);
 
     setLive([{ topic: "lab/dmm", value: 9.99987, unit: "V" }]);
-    await timers[0].fn();
+    await push();
     assert.equal(nodeEl(root, "channel:lab/temp").querySelector(".topo-node__value").textContent, "no data");
     assert.equal(nodeEl(root, "channel:lab/dmm").querySelector(".topo-node__value").textContent, "9.99987 V");
     assert.equal(root.querySelectorAll(".topo-edge--live").length, 2); // both publishers of the conflicting topic
@@ -747,14 +757,14 @@ describe("topology page", () => {
     const MQTT = "0f2c4b6a-1111-4222-8333-944455556666";
     const bench = { node_id: MQTT, online: true, name: "bench-pi", hostname: "bench", address: null, version: "1.0", started: 1 };
     let nodes = [bench, { ...bench, node_id: "0f2c4b6a-2222-4222-8333-944455556666", name: "spare-pi" }];
-    const { root, controller } = await setup({ "/dev": () => jsonResponse({ nodes, devices: DEVICES }) });
+    const { root, controller, push } = await setup({ "/dev": () => jsonResponse({ nodes, devices: DEVICES }) });
     const tile = () => root.querySelector(".stat .stat__value");
     const krakenTile = () => tile().textContent;
     // Drawn (+hidden), the tooltip explains the hidden ones
     assert.equal(krakenTile(), "1 (+2)");
     assert.equal(tile().title, "1 drawn, 2 hidden");
     nodes = [bench];
-    await controller.poll();
+    await push();
     assert.equal(krakenTile(), "1 (+1)");
     assert.equal(tile().title, "1 drawn, 1 hidden");
     const [, , inactive] = root.querySelectorAll(".topo-toggle input");
@@ -775,7 +785,7 @@ describe("topology page", () => {
     assert.equal(root.querySelector(".topo-panel__description").textContent, MQTT_ONLY_TEXT);
     // The node is configured now: it is no longer counted twice
     nodes = [{ ...nodes[0], node_id: NODE }];
-    await controller.poll();
+    await push();
     assert.equal(krakenTile(), "1");
     assert.equal(nodeEl(root, `kraken:${MQTT}`), null);
     // The selected node is gone
@@ -787,7 +797,7 @@ describe("topology page", () => {
   });
 
   it("shows the details of a selected sensor with sparklines and the modified date", async () => {
-    const { root, controller, setLive } = await setup();
+    const { root, controller, push, setLive } = await setup();
     nodeEl(root, TF).click();
     assert.equal(controller.state.selected, TF);
     assert.equal(nodeEl(root, TF).getAttribute("aria-pressed"), "true");
@@ -802,7 +812,7 @@ describe("topology page", () => {
     assert.equal(panel.querySelector(".topo-panel__actions a:last-child").getAttribute("href"), "/config/tinkerforge-sensors/s-tf/");
     assert.equal(panel.querySelector("[data-value='lab/temp']").textContent, "22.41 °C");
     setLive([]);
-    await controller.poll();
+    await push();
     assert.equal(panel.querySelector("[data-value='lab/temp']").textContent, "no data");
   });
 
@@ -832,8 +842,10 @@ describe("topology page", () => {
     assert.equal(panel.hidden, false);
   });
 
-  it("links runtime sensors to the hosts that currently see them and updates the links on every poll", async () => {
-    const { root, controller, setDevices, fetchFn } = await setup();
+  it("links runtime sensors to the hosts that currently see them and updates the links on every change", async () => {
+    const { root, controller, socket, push, setDevices, fetchFn } = await setup();
+    const deviceRequests = () => fetchFn.calls.filter((call) => call.url === "/dev").length;
+    const loaded = deviceRequests();
     const runtimeEdges = () => root.querySelectorAll(".topo-edges .topo-edge--runtime").length;
     const host = () => root.querySelector(".topo-panel").textContent;
     assert.equal(runtimeEdges(), 1);
@@ -841,36 +853,37 @@ describe("topology page", () => {
     assert.match(host(), /HostTinkerforge lab/);
     // The UID now belongs to another sensor config: the device is matched by the id of its config, not by its UID
     setDevices([{ ...DEVICES[0], device_uuid: "s-other" }]);
-    await controller.poll();
+    await push();
     assert.equal(runtimeEdges(), 0);
     setDevices(DEVICES);
-    await controller.poll();
+    await push();
     assert.equal(runtimeEdges(), 1);
     // The bricklet was unplugged
     setDevices([]);
-    await controller.poll();
+    await push();
     assert.equal(runtimeEdges(), 0);
     assert.equal(controller.state.selected, TF);
     assert.match(host(), /HostNot found/);
     assert.match(nodeEl(root, TF).title, /not found by any host/);
     // Unchanged devices do not render the graph again
     const stage = root.querySelector(".topo-node");
-    await controller.poll();
+    await push();
     assert.equal(root.querySelector(".topo-node"), stage);
     // Plugged in again while nothing is selected
-    controller.stop();
     setDevices(DEVICES);
-    root.ownerDocument.dispatchEvent(new root.ownerDocument.defaultView.KeyboardEvent("keydown", { key: "Escape" }));
     controller.state.selected = null;
-    await controller.poll();
+    await push();
     assert.equal(runtimeEdges(), 1);
-    assert.ok(fetchFn.calls.some((call) => call.url === "/dev"));
+    assert.equal(deviceRequests(), loaded, "loaded once, then pushed");
+    // No updates after stop()
+    controller.stop();
+    assert.deepEqual(socket.streams, []);
   });
 
   it("shows the Kraken nodes by the name, hostname and address they published", async () => {
     const lab1 = { node_id: NODE, online: true, name: "Lab 1", hostname: "lab1-pi", address: "192.168.1.23", version: "5.1.0", started: 1 };
     let nodes = [lab1];
-    const { root, controller } = await setup({ "/dev": () => jsonResponse({ nodes, devices: DEVICES }) });
+    const { root, controller, push } = await setup({ "/dev": () => jsonResponse({ nodes, devices: DEVICES }) });
     const kraken = () => nodeEl(root, KRAKEN);
     const panel = () => root.querySelector(".topo-panel").textContent;
     assert.equal(kraken().querySelector(".topo-node__label").textContent, "Lab 1");
@@ -884,26 +897,26 @@ describe("topology page", () => {
     assert.match(panel(), /Kraken nodeLab 1/);
     // The node stops: the graph is rendered again
     nodes = [{ ...lab1, online: false, address: null }];
-    await controller.poll();
+    await push();
     assert.equal(kraken().querySelector(".topo-node__sub").textContent, "2 hosts · offline");
     assert.ok(kraken().classList.contains("topo-node--offline"));
     await controller.select(KRAKEN);
     assert.match(panel(), /StateOffline.*Address–/);
     // A node that never published its info keeps its id
     nodes = [];
-    await controller.poll();
+    await push();
     assert.equal(kraken().querySelector(".topo-node__label").textContent, `Kraken ${NODE}`);
     assert.match(panel(), /UUID/);
     controller.stop();
   });
 
-  it("shows the logs of a Kraken node and updates them on every poll", async () => {
+  it("shows the logs of a Kraken node and follows the pushed changes", async () => {
     const lab1 = { node_id: NODE, online: true, name: "Lab 1", hostname: "lab1-pi", address: null, version: "5.1.0", started: 1 };
     let nodes = [lab1];
     const entry = (message, exception = null) => ({ timestamp: 1700000000, level: "ERROR", logger: "managers", message, exception });
     let logs = { errors: [entry("Boom", "Traceback ...")], warnings: [] };
     const LOGS = `/nodes/${NODE}/logs/`;
-    const { root, controller, fetchFn } = await setup({ "/dev": () => jsonResponse({ nodes, devices: DEVICES }), [LOGS]: () => (logs instanceof Error ? jsonResponse({ error: logs.message }, 503) : jsonResponse(logs)) });
+    const { root, controller, socket, push, fetchFn } = await setup({ "/dev": () => jsonResponse({ nodes, devices: DEVICES }), [LOGS]: () => (logs instanceof Error ? jsonResponse({ error: logs.message }, 503) : jsonResponse(logs)) });
     const panel = root.querySelector(".topo-panel");
     const button = () => panel.querySelector("[data-logs]");
     const section = () => panel.querySelector(".topo-logs");
@@ -923,26 +936,28 @@ describe("topology page", () => {
     assert.equal(section().hidden, false);
     assert.equal(section().querySelector(".topo-log__message").textContent, "Boom");
     assert.equal(logCalls(), 1);
-    // An unchanged poll keeps the open traceback
+    assert.ok(socket.streams.includes(`logs:${NODE}`));
+    // The same logs pushed again keep the open traceback
     section().querySelector("details").open = true;
     const shown = section().querySelector(".topo-log");
-    await controller.poll();
+    await push();
+    assert.equal(section().querySelector(".topo-log"), shown);
+    // A failing request, e.g. when the panel is drawn again, keeps the logs shown
+    logs = new Error("down");
+    await controller.select(KRAKEN);
     assert.equal(logCalls(), 2);
     assert.equal(section().querySelector(".topo-log"), shown);
-    // A failing poll keeps the logs shown
-    logs = new Error("down");
-    await controller.poll();
-    assert.equal(section().querySelector(".topo-log"), shown);
-    // New errors are shown
+    // New errors are pushed
     logs = { errors: [entry("Boom", "Traceback ..."), entry("Again")], warnings: [] };
-    await controller.poll();
+    await push();
+    assert.equal(logCalls(), 2, "pushed, not requested");
     assert.deepEqual([...section().querySelectorAll(".topo-log__message")].map((el) => el.textContent), ["Again", "Boom"]);
     // The panel is drawn again, e.g. the node changed its name: the logs shown are kept, nothing is loading
     const again = section().querySelector(".topo-log");
     const trace = section().querySelector("details");
     trace.open = true;
     nodes = [{ ...lab1, name: "Lab 1a" }];
-    const redrawn = controller.poll();
+    const redrawn = push();
     assert.equal(section().querySelector(".topo-log"), again);
     assert.doesNotMatch(section().textContent, /Loading the logs/);
     await redrawn;
@@ -954,7 +969,7 @@ describe("topology page", () => {
     assert.equal(button().getAttribute("aria-expanded"), "true");
     // The node stops: the panel is rendered again with the logs open
     nodes = [{ ...lab1, online: false }];
-    await controller.poll();
+    await push();
     assert.equal(button().textContent, "Hide logs");
     assert.match(section().textContent, /The node is offline/);
     // Hide the logs
@@ -964,13 +979,12 @@ describe("topology page", () => {
     assert.equal(button().textContent, "Show logs");
     assert.equal(button().getAttribute("aria-expanded"), "false");
     assert.equal(controller.state.logs, null);
-    const calls = logCalls();
-    await controller.poll();
-    assert.equal(logCalls(), calls);
+    assert.ok(!socket.streams.includes(`logs:${NODE}`));
     // The logs are closed when another node is selected
     button().click();
     await settle();
     await controller.select("host:h-tf");
+    assert.ok(!socket.streams.includes(`logs:${NODE}`));
     await controller.select(KRAKEN);
     assert.equal(section().hidden, true);
     // No logs, and the error if they cannot be loaded
@@ -983,7 +997,14 @@ describe("topology page", () => {
     button().click();
     await settle();
     assert.equal(section().querySelector(".alert--error").textContent, "Could not load the logs: Service unavailable");
+    // Pushed logs without the logs section (cannot happen with a real socket, which is unsubscribed)
+    const logsUpdate = [...socket.handlers.get(`logs:${NODE}`)][0];
+    controller.state.logsKey = null;
+    section().remove();
+    logsUpdate({ errors: [], warnings: [] });
+    assert.equal(controller.state.logsKey, null);
     controller.stop();
+    assert.deepEqual(socket.streams, []);
   });
 
   it("ignores logs that arrive after the panel changed", async () => {
@@ -1014,7 +1035,7 @@ describe("topology page", () => {
   it("keeps stale values and updates their age", async () => {
     const T = 1_800_000_000;
     const clock = { ms: T * 1000 };
-    const { root, controller } = await setup({ "/c": () => jsonResponse([{ topic: "lab/temp", value: 22.41, unit: "°C", timestamp: T - 7200 }]) }, "", { now: () => clock.ms });
+    const { root, controller, push } = await setup({ "/c": () => jsonResponse([{ topic: "lab/temp", value: 22.41, unit: "°C", timestamp: T - 7200 }]) }, "", { now: () => clock.ms });
     const pill = () => nodeEl(root, "channel:lab/temp").querySelector(".topo-node__value");
     assert.equal(pill().textContent, "22.41 °C");
     assert.equal(pill().title, "Last value 2 h ago");
@@ -1022,7 +1043,7 @@ describe("topology page", () => {
     const value = root.querySelector(".topo-panel [data-value='lab/temp']");
     assert.equal(value.title, "Last value 2 h ago");
     clock.ms = (T + 86400) * 1000;
-    await controller.poll();
+    await push();
     assert.equal(pill().textContent, "22.41 °C");
     assert.equal(pill().title, "Last value 1 d ago");
     assert.equal(value.textContent, "22.41 °C");
@@ -1047,27 +1068,32 @@ describe("topology page", () => {
     assert.equal(other.querySelector(".topo-panel__kicker").textContent, "Kraken node");
   });
 
-  it("reports the connection state of the polls and stops on 401 without redirecting", async () => {
+  it("reports the connection state of the live values without redirecting", async () => {
     let status = 500;
     let failure = null;
-    const { root, timers, cleared, redirects, reports } = await setup({ "/c": () => (failure ? Promise.reject(failure) : jsonResponse({ error: "x" }, status)) });
+    const { root, controller, redirects, reports } = await setup({ "/c": () => (failure ? Promise.reject(failure) : jsonResponse({ error: "x" }, status)) });
     assert.equal(root.querySelector(".stat--accent .stat__value").textContent, "0 / 5");
     assert.deepEqual(reports, ["ok"]);
     failure = new TypeError("Failed to fetch");
-    await timers[0].fn();
+    await controller.refresh();
     assert.deepEqual(reports, ["ok", "lost"]);
     failure = null;
     status = 401;
-    await timers[0].fn();
-    assert.deepEqual(cleared, [42]);
+    await controller.refresh();
     assert.deepEqual(reports, ["ok", "lost", "expired"]);
     assert.equal(redirects.length, 0, "the header asks to log in again");
   });
 
-  it("reports a working poll", async () => {
-    const { timers, reports } = await setup();
-    await timers[0].fn();
+  it("reports a working refresh", async () => {
+    const { controller, reports } = await setup();
+    await controller.refresh();
     assert.deepEqual(reports, ["ok", "ok"]);
+  });
+
+  it("works without a socket, without updates", async () => {
+    const { root, push } = await setup({}, "", { socket: null });
+    await push();
+    assert.equal(root.querySelector(".stat--accent .stat__value").textContent, "2 / 5");
   });
 
   it("shows errors and the empty state", async () => {
@@ -1110,9 +1136,9 @@ describe("topology page", () => {
       const alert = run.root.querySelector(".alert.alert--error");
       assert.match(alert.textContent, /database is unavailable\. The topology is shown again as soon as the database is reachable/);
       assert.equal(run.root.querySelector(".topo-toolbar").hidden, true);
-      assert.deepEqual(run.timers, []);
+      assert.deepEqual(run.socket.streams, []);
       assert.equal(run.retries.length, 1);
-      assert.equal(run.retries[0].ms, POLL_INTERVAL);
+      assert.equal(run.retries[0].ms, RETRY_INTERVAL);
       run.retries[0].fn();
       await settle();
       assert.equal(run.retries.length, 2, "one timer at a time");
@@ -1130,7 +1156,7 @@ describe("topology page", () => {
       assert.equal(run.root.querySelector(".alert"), null);
       assert.equal(run.root.querySelector(".topo-toolbar").hidden, false);
       assert.ok(run.root.querySelector(".topo-node"));
-      assert.equal(run.timers.length, 1, "the channel poll runs");
+      assert.deepEqual(run.socket.streams, ["channels", "devices"], "the live values are pushed");
       assert.equal(run.retries.length, 3);
     } finally {
       run.root.remove();
@@ -1171,8 +1197,7 @@ describe("topology page", () => {
     const controller = await mount(root, {
       fetchFn,
       EventSourceClass: FakeEventSource,
-      setIntervalFn: () => 7,
-      clearIntervalFn: () => {},
+      socket: null,
       setTimeoutFn: (fn, ms) => delays.push({ fn, ms }),
       clearTimeoutFn: (id) => cleared.push(id),
       query: "?collection=tinkerforge-sensors&id=s-tf",
@@ -1222,16 +1247,14 @@ describe("topology page", () => {
   it("mounts automatically only when the mount element is present", async () => {
     assert.equal(autoMount(undefined), null);
     assert.equal(autoMount({ querySelector: () => null }), null);
-    const originals = { fetch: globalThis.fetch, setInterval: globalThis.setInterval };
+    const originalFetch = globalThis.fetch;
     globalThis.fetch = fakeFetch({ "/g": graph(), "/c": [] });
-    globalThis.setInterval = () => 9;
     try {
       const controller = await autoMount({ querySelector: () => makeRoot() });
-      assert.equal(controller.state.timer, 9);
+      assert.ok(controller.state.prepared, "without the socket of a header: no updates");
       controller.stop();
     } finally {
-      globalThis.fetch = originals.fetch;
-      globalThis.setInterval = originals.setInterval;
+      globalThis.fetch = originalFetch;
     }
     await tick();
   });

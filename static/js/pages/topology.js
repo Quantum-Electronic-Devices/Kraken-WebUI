@@ -6,13 +6,17 @@
  * configUrl (the configuration pages), nodeLogsUrl (the logs of the Kraken node with the zero UUID; the page puts in the id
  * of the selected node), documentUrl (the configdb JSON API, used for the "Modified" date) and streamUrl
  * (the change stream of the configuration database: the graph is reloaded after changes).
+ *
+ * The live values, the devices and the Kraken nodes, and the logs of the node in the panel are loaded once and then
+ * pushed by the server over the WebSocket of the page (lib/socket.js) whenever they change.
  */
 
 import { getJSON, loginRedirect } from "../lib/api.js";
 import { connectionState, reportConnection } from "../lib/connection.js";
 import { clear, h, icon } from "../lib/dom.js";
-import { errorAlert, isRetryable, unavailableMessage } from "../lib/retry.js";
+import { RETRY_INTERVAL, errorAlert, isRetryable, unavailableMessage } from "../lib/retry.js";
 import { formatDateTime } from "../lib/format.js";
+import { sharedSocket } from "../lib/socket.js";
 import { ZERO_UUID, knownNodeIds, setKnownNodes } from "../config/nodes.js";
 import { debounce, openConfigStream } from "../config/stream.js";
 import { layoutForest } from "../topology/layout.js";
@@ -34,8 +38,7 @@ import {
   statTile,
 } from "../topology/render.js";
 
-export { isRetryable };
-export const POLL_INTERVAL = 5000;
+export { RETRY_INTERVAL, isRetryable };
 /** The delay before the graph is reloaded after changes of the configuration database (ms). */
 export const RELOAD_DELAY = 500;
 
@@ -57,22 +60,22 @@ function emptyState(urls) {
 }
 
 /**
- * Render the page into `root`, load the graph and poll the live values every POLL_INTERVAL ms.
+ * Render the page into `root`, load the graph and the live values, then follow the updates of the live values, the
+ * devices and the node logs pushed over `socket` (a LiveSocket, default: the socket of the page; null: no updates).
  *
  * `query` (default: location.search) may preselect a node with ?collection=<slug>&id=<document id>.
  * `now` (ms) is the clock of the value tooltips ("Last value 3 h ago").
  * If the config database or the server is unavailable, the error is shown and the graph is loaded again every
- * POLL_INTERVAL ms, as long as `root` is in the document.
+ * RETRY_INTERVAL ms, as long as `root` is in the document.
  * Changes of the configuration database (data-stream-url) reload the graph, debounced by RELOAD_DELAY ms.
- * Resolves to a controller {state, select(id), poll(), stop(), reloadGraph()} once the graph is shown, or to null if there is no graph
- * to show.
+ * Resolves to a controller {state, select(id), refresh(), stop(), reloadGraph()} once the graph is shown, or to null if there
+ * is no graph to show.
  */
 export async function mount(
   root,
   {
     fetchFn = globalThis.fetch,
-    setIntervalFn = globalThis.setInterval,
-    clearIntervalFn = globalThis.clearInterval,
+    socket = sharedSocket(),
     setTimeoutFn = globalThis.setTimeout,
     clearTimeoutFn = globalThis.clearTimeout,
     EventSourceClass = globalThis.EventSource,
@@ -83,7 +86,7 @@ export async function mount(
   } = {},
 ) {
   const urls = { ...root.dataset };
-  const state = { prepared: null, stats: null, live: new Map(), byId: new Map(), selected: null, logs: null, logsKey: null, devices: [], krakens: [], query: "", channels: true, disabled: true, hideInactive: true, nodes: new Map(), edges: [], timer: null };
+  const state = { prepared: null, stats: null, live: new Map(), byId: new Map(), selected: null, logs: null, logsKey: null, devices: [], krakens: [], query: "", channels: true, disabled: true, hideInactive: true, nodes: new Map(), edges: [], unwatchLogs: null };
 
   const search = h("input", { class: "topo-search__input", type: "search", placeholder: "Search label, topic, UID…" });
   const toggle = (name, label, title = null) => {
@@ -137,7 +140,7 @@ export async function mount(
       if (!isRetryable(error)) {
         return null;
       }
-      await new Promise((resolve) => setTimeoutFn(resolve, POLL_INTERVAL));
+      await new Promise((resolve) => setTimeoutFn(resolve, RETRY_INTERVAL));
       if (!root.isConnected) {
         return null; // the page is gone
       }
@@ -231,9 +234,24 @@ export async function mount(
     }
   };
 
+  /** Show the logs pushed for the Kraken node `node` (or nothing: null) in the logs section of the panel. */
+  const watchLogs = (node) => {
+    state.unwatchLogs?.();
+    state.unwatchLogs = null;
+    if (node && socket) {
+      state.unwatchLogs = socket.subscribe(`logs:${node.data.node_id.toLowerCase()}`, (logs) => {
+        const section = panel.querySelector(".topo-logs");
+        if (section) {
+          showLogsData(state.byId.get(state.logs), section, logs);
+        }
+      });
+    }
+  };
+
   const deselect = () => {
     state.selected = null;
     state.logs = null;
+    watchLogs(null);
     applySelection();
     panel.hidden = true;
     panel.replaceChildren();
@@ -247,28 +265,29 @@ export async function mount(
   };
   root.ownerDocument.addEventListener("keydown", onKeydown);
 
-  /**
-   * Show the logs of the Kraken node in the logs section. They are rendered again only if they changed, so that open
-   * tracebacks stay open. If the logs cannot be loaded, the logs shown are kept; without logs, the error is shown.
-   */
-  const loadLogs = async (node, section) => {
-    let content;
-    try {
-      const logs = await getJSON(urls.nodeLogsUrl.replace(ZERO_UUID, node.data.node_id.toLowerCase()), { fetchFn });
-      const online = node.status?.online ?? null;
-      const key = JSON.stringify([logs.errors, logs.warnings, online]);
-      if (key === state.logsKey || !panel.contains(section)) {
-        return;
-      }
-      state.logsKey = key;
-      content = renderLogs(logs, online);
-    } catch (error) {
-      if (state.logsKey !== null || !panel.contains(section)) {
-        return;
-      }
-      content = [errorAlert(`Could not load the logs: ${error.message}`)];
+  /** Show the logs of the Kraken node in the logs section. They are rendered again only if they changed, so that open tracebacks stay open. */
+  const showLogsData = (node, section, logs) => {
+    const online = node.status?.online ?? null;
+    const key = JSON.stringify([logs.errors, logs.warnings, online]);
+    if (key === state.logsKey || !panel.contains(section)) {
+      return;
     }
-    section.replaceChildren(...content.filter(Boolean));
+    state.logsKey = key;
+    section.replaceChildren(...renderLogs(logs, online).filter(Boolean));
+  };
+
+  /** Load the logs of the Kraken node. If they cannot be loaded, the logs shown are kept; without logs, the error is shown. */
+  const loadLogs = async (node, section) => {
+    let logs;
+    try {
+      logs = await getJSON(urls.nodeLogsUrl.replace(ZERO_UUID, node.data.node_id.toLowerCase()), { fetchFn });
+    } catch (error) {
+      if (state.logsKey === null && panel.contains(section)) {
+        section.replaceChildren(errorAlert(`Could not load the logs: ${error.message}`));
+      }
+      return;
+    }
+    showLogsData(node, section, logs);
   };
 
   const setLogsButton = (button, open) => {
@@ -276,7 +295,7 @@ export async function mount(
     button.setAttribute("aria-expanded", String(open));
   };
 
-  /** Show or hide the logs section of the panel; the logs are loaded when it is shown. */
+  /** Show or hide the logs section of the panel; the logs are loaded when it is shown and follow the pushed changes. */
   const showLogs = (node, open) => {
     const section = panel.querySelector(".topo-logs");
     state.logs = open ? node.id : null;
@@ -284,16 +303,20 @@ export async function mount(
     setLogsButton(panel.querySelector("[data-logs]"), open);
     section.hidden = !open;
     if (!open) {
+      watchLogs(null);
       section.replaceChildren();
       return Promise.resolve();
     }
     section.replaceChildren(h("p", { class: "topo-logs__note" }, "Loading the logs…"));
-    return loadLogs(node, section);
+    const loaded = loadLogs(node, section);
+    watchLogs(node);
+    return loaded;
   };
 
   const select = (id) => {
     if (state.logs !== id) {
       state.logs = null; // the logs stay open while the same node is shown again
+      watchLogs(null);
     }
     const again = state.selected === id;
     state.selected = id;
@@ -360,7 +383,7 @@ export async function mount(
     try {
       graph = await getJSON(urls.graphUrl, { fetchFn });
     } catch {
-      return; // the next change or poll tries again; the header reports a lost connection
+      return; // the next change tries again; the header reports a lost connection
     }
     prepare();
     const next = renderStats();
@@ -377,42 +400,47 @@ export async function mount(
   const graphChanged = debounce(reloadGraph, RELOAD_DELAY, { setTimeoutFn, clearTimeoutFn });
   const stream = openConfigStream(urls.streamUrl, { EventSourceClass, onChange: graphChanged, onReset: graphChanged });
 
+  const subscriptions = [];
   const stop = () => {
-    clearIntervalFn(state.timer);
+    for (const unsubscribe of subscriptions.splice(0)) {
+      unsubscribe();
+    }
+    watchLogs(null);
     stream?.close();
     root.ownerDocument.removeEventListener("keydown", onKeydown);
   };
 
-  const poll = async () => {
+  /** Apply the devices and Kraken nodes {devices, nodes}; the graph is drawn again only if they changed. */
+  const applyDevices = async (devices) => {
+    if (devicesKey(devices) === devicesKey({ devices: state.devices, nodes: state.krakens })) {
+      return;
+    }
+    // A host found or lost a device (the runtime links change), a node changed its name or state, or a node that is
+    // only seen on MQTT came or went
+    ({ devices: state.devices, nodes: state.krakens } = devices);
+    prepare();
+    renderStage();
+    if (state.byId.has(state.selected)) {
+      await select(state.selected);
+    } else if (state.selected !== null) {
+      deselect();
+    }
+    updateLive();
+  };
+
+  /** Load the live values and the devices from the JSON API. */
+  const refresh = async () => {
     let devices;
     try {
       // A failing devices request keeps the current runtime links; the channels request reports the connection.
       [state.live, devices] = await Promise.all([getJSON(urls.channelsUrl, { fetchFn }).then(liveMap), fetchDevices().catch(() => ({ devices: state.devices, nodes: state.krakens }))]);
     } catch (error) {
       // The header shows the "connection lost" / "session expired" notice; no redirect while the user reads the page.
-      const connection = connectionState(error);
-      if (connection === "expired") {
-        stop();
-      }
-      report(connection);
+      report(connectionState(error));
       return;
     }
     report("ok");
-    if (devicesKey(devices) !== devicesKey({ devices: state.devices, nodes: state.krakens })) {
-      // A host found or lost a device (the runtime links change), a node changed its name or state, or a node that
-      // is only seen on MQTT came or went
-      ({ devices: state.devices, nodes: state.krakens } = devices);
-      prepare();
-      renderStage();
-      if (state.byId.has(state.selected)) {
-        await select(state.selected);
-      } else if (state.selected !== null) {
-        deselect();
-      }
-    } else if (state.logs !== null) {
-      // New errors or warnings of the node, whose logs are shown
-      await loadLogs(state.byId.get(state.logs), panel.querySelector(".topo-logs"));
-    }
+    await applyDevices(devices);
     updateLive();
   };
 
@@ -435,9 +463,18 @@ export async function mount(
     select(linked.id);
     state.nodes.get(linked.id).focus(); // only Kraken nodes, which have no ref, are filtered yet, so the node is rendered
   }
-  await poll();
-  state.timer = setIntervalFn(poll, POLL_INTERVAL);
-  return { state, select, poll, stop, reloadGraph };
+  await refresh();
+  // From now on the server pushes the changes; the first updates repeat what was just loaded.
+  if (socket) {
+    subscriptions.push(
+      socket.subscribe("channels", (channels) => {
+        state.live = liveMap(channels);
+        updateLive();
+      }),
+      socket.subscribe("devices", (data) => applyDevices({ devices: data.devices, nodes: data.nodes })),
+    );
+  }
+  return { state, select, refresh, stop, reloadGraph };
 }
 
 export function autoMount(doc = globalThis.document) {
