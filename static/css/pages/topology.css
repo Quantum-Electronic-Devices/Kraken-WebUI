@@ -155,10 +155,15 @@
     border: 1px solid #2a2a2a; border-left: 3px solid var(--secondary); background: var(--surface-sunken); padding: 8px 10px;
     display: flex; flex-direction: column; gap: 4px; min-width: 0;
 }
-.topo-log--errors { border-left-color: var(--danger); }
+/* Warnings use the default colours */
+.topo-log--critical, .topo-log--error { border-left-color: var(--danger); }
+.topo-log--info { border-left-color: var(--info); }
+.topo-log--debug { border-left-color: var(--faint); }
 .topo-log__meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 0.6875rem; color: var(--faint); }
 .topo-log__level { font-weight: 700; letter-spacing: 0.5px; color: var(--secondary-text); }
-.topo-log--errors .topo-log__level { color: var(--danger-text); }
+.topo-log--critical .topo-log__level, .topo-log--error .topo-log__level { color: var(--danger-text); }
+.topo-log--info .topo-log__level { color: var(--info); }
+.topo-log--debug .topo-log__level { color: var(--faint); }
 .topo-log__logger { min-width: 0; overflow-wrap: anywhere; }
 .topo-log__message { margin: 0; font-size: 0.8125rem; color: var(--text-soft); overflow-wrap: anywhere; white-space: pre-wrap; }
 .topo-log__trace summary { cursor: pointer; font-size: 0.75rem; color: var(--muted); }

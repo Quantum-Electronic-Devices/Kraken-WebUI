@@ -403,6 +403,15 @@ export function hasNodeLogs(node) {
   return node.kind === "kraken" && node.id !== ANY_NODE_ID && Boolean(node.data.node_id);
 }
 
+/** The log levels of the node logs, the most severe first: [level, title of its group]. */
+export const LOG_LEVELS = [
+  ["critical", "Critical"],
+  ["error", "Errors"],
+  ["warning", "Warnings"],
+  ["info", "Info"],
+  ["debug", "Debug"],
+];
+
 function logEntry(entry, kind) {
   return h(
     "li",
@@ -410,7 +419,7 @@ function logEntry(entry, kind) {
     h(
       "div",
       { class: "topo-log__meta" },
-      h("span", { class: "topo-log__level" }, entry.level || (kind === "errors" ? "ERROR" : "WARNING")),
+      h("span", { class: "topo-log__level" }, entry.level || kind.toUpperCase()),
       h("time", { class: "topo-log__time mono", datetime: new Date(entry.timestamp * 1000).toISOString() }, formatDateTime(entry.timestamp, { seconds: true })),
       entry.logger ? h("span", { class: "topo-log__logger mono", title: "Logger" }, entry.logger) : null,
     ),
@@ -419,27 +428,25 @@ function logEntry(entry, kind) {
   );
 }
 
-function logGroup(kind, entries) {
-  const title = kind === "errors" ? "Errors" : "Warnings";
+function logGroup(kind, title, entries) {
   return h(
     "div",
     { class: "topo-logs__group" },
     h("div", { class: "topo-panel__heading" }, `${title} · ${entries.length}`),
-    entries.length
-      ? // The newest first
-        h("ol", { class: "topo-logs__list" }, [...entries].reverse().map((entry) => logEntry(entry, kind)))
-      : h("p", { class: "topo-logs__note" }, `No ${kind}`),
+    // The newest first
+    h("ol", { class: "topo-logs__list" }, [...entries].reverse().map((entry) => logEntry(entry, kind))),
   );
 }
 
 /**
- * The content of the logs section: the last errors and warnings a node published (GET /api/live/nodes/<id>/logs/,
- * each list null if it was not published, the oldest entry first), newest first. `online` is the state of the node:
- * true, false or null (unknown).
+ * The content of the logs section: the last log entries a node published per log level (GET
+ * /api/live/nodes/<id>/logs/, each list null if it was not published, the oldest entry first). Each level with entries
+ * is a group, the most severe first, the newest entry first. `online` is the state of the node: true, false or null
+ * (unknown).
  */
 export function renderLogs(logs, online) {
-  const heading = h("div", { class: "topo-logs__title" }, "Last errors and warnings");
-  if (logs.errors === null && logs.warnings === null) {
+  const heading = h("div", { class: "topo-logs__title" }, "Last log entries");
+  if (LOG_LEVELS.every(([kind]) => logs[kind] === null || logs[kind] === undefined)) {
     const reason =
       online === true
         ? "This node has not published any logs. Older versions of the Kraken daemon do not publish them."
@@ -448,16 +455,13 @@ export function renderLogs(logs, online) {
           : "No logs received from this node.";
     return [heading, h("p", { class: "topo-logs__note" }, reason)];
   }
-  const errors = logs.errors ?? [];
-  const warnings = logs.warnings ?? [];
-  if (!errors.length && !warnings.length) {
-    return [heading, h("p", { class: "topo-logs__note topo-logs__note--ok" }, icon("check"), "No errors or warnings")];
-  }
+  const groups = LOG_LEVELS.map(([kind, title]) => [kind, title, logs[kind] ?? []]).filter(([, , entries]) => entries.length);
+  const problems = groups.some(([kind]) => kind === "critical" || kind === "error" || kind === "warning");
   return [
     heading,
-    online === false ? h("p", { class: "topo-logs__note" }, "The node is offline. These are the last logs it published.") : null,
-    logGroup("errors", errors),
-    logGroup("warnings", warnings),
+    online === false && groups.length ? h("p", { class: "topo-logs__note" }, "The node is offline. These are the last logs it published.") : null,
+    problems ? null : h("p", { class: "topo-logs__note topo-logs__note--ok" }, icon("check"), "No errors or warnings"),
+    ...groups.map(([kind, title, entries]) => logGroup(kind, title, entries)),
   ];
 }
 

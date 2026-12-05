@@ -7,6 +7,8 @@ from django.test import SimpleTestCase
 from realtime.presence import InvalidPresenceError, NodeStatus, PresenceRegistry
 
 NODE = "4a7c2b8e-0000-4000-8000-000000000001"
+# The logs of a node, that published none
+NO_LOGS = {"critical": None, "error": None, "warning": None, "info": None, "debug": None}
 OTHER_NODE = "4a7c2b8e-0000-4000-8000-000000000002"
 HOST = "11111111-2222-4333-8444-555555555555"
 STARTED = 1700000000.0
@@ -156,7 +158,7 @@ class PresenceRegistryTests(SimpleTestCase):
         self.registry.handle(device_topic(), device())
         self.registry.clear()
         self.assertEqual(self.registry.as_dict(), {"nodes": [], "devices": []})
-        self.assertEqual(self.registry.logs(NODE), {"errors": None, "warnings": None})
+        self.assertEqual(self.registry.logs(NODE), NO_LOGS)
         self.assertEqual(self.registry._devices, {})  # pylint: disable=protected-access
 
     def test_invalid(self):
@@ -178,27 +180,30 @@ class PresenceRegistryTests(SimpleTestCase):
             (device_topic(), device(started=None)),
             (device_topic(), device(driver=5)),
             (device_topic(), device(seen_since=float("inf"))),
-            ("nodes/x/logs/errors", logs()),
-            (f"nodes/{NODE}/logs/errors", b"{}"),
-            (f"nodes/{NODE}/logs/errors", logs("error")),
-            (f"nodes/{NODE}/logs/errors", logs(log_entry(), log_entry(timestamp=None))),
-            (f"nodes/{NODE}/logs/warnings", logs(log_entry(message=5))),
-            (f"nodes/{NODE}/logs/warnings", logs(log_entry(exception=["Traceback"]))),
+            ("nodes/x/logs/error", logs()),
+            (f"nodes/{NODE}/logs/error", b"{}"),
+            (f"nodes/{NODE}/logs/error", logs("error")),
+            (f"nodes/{NODE}/logs/critical", logs(log_entry(), log_entry(timestamp=None))),
+            (f"nodes/{NODE}/logs/warning", logs(log_entry(message=5))),
+            (f"nodes/{NODE}/logs/debug", logs(log_entry(exception=["Traceback"]))),
         ]
         for topic, payload in cases:
             with self.subTest(topic=topic, payload=payload), self.assertRaises(InvalidPresenceError):
                 self.registry.handle(topic, payload)
         self.assertEqual(self.registry.as_dict(), {"nodes": [], "devices": []})
-        self.assertEqual(self.registry.logs(NODE), {"errors": None, "warnings": None})
+        self.assertEqual(self.registry.logs(NODE), NO_LOGS)
 
     def test_logs(self):
-        """The last errors and warnings of a node are kept per node, also while it is offline."""
-        self.assertEqual(self.registry.logs(NODE), {"errors": None, "warnings": None})
+        """The last log entries of a node are kept per node and level, also while it is offline."""
+        self.assertEqual(self.registry.logs(NODE), NO_LOGS)
         warning = log_entry(level="WARNING", logger="kraken", message="Slow", exception=None, extra="ignored")
-        self.registry.handle(f"nodes/{NODE}/logs/errors", logs(log_entry(), log_entry(timestamp=STARTED + 1)))
-        self.registry.handle(f"nodes/{NODE.upper()}/logs/warnings", logs(warning))
-        self.registry.handle(f"nodes/{OTHER_NODE}/logs/errors", logs())
-        self.registry.handle(f"nodes/{NODE}/logs/debug", b"anything")  # Unknown lists are ignored
+        self.registry.handle(f"nodes/{NODE}/logs/error", logs(log_entry(), log_entry(timestamp=STARTED + 1)))
+        self.registry.handle(f"nodes/{NODE.upper()}/logs/warning", logs(warning))
+        self.registry.handle(f"nodes/{NODE}/logs/info", logs())
+        self.registry.handle(f"nodes/{OTHER_NODE}/logs/error", logs())
+        # Unknown lists, e.g. of older daemon versions, are ignored
+        self.registry.handle(f"nodes/{NODE}/logs/errors", b"anything")
+        self.registry.handle(f"nodes/{NODE}/logs/trace", b"anything")
         self.online(payload=b"false")
         expected_warning = {
             "timestamp": STARTED,
@@ -209,19 +214,20 @@ class PresenceRegistryTests(SimpleTestCase):
         }
         self.assertEqual(
             self.registry.logs(NODE.upper()),
-            {"errors": [log_entry(), log_entry(timestamp=STARTED + 1)], "warnings": [expected_warning]},
+            NO_LOGS
+            | {"error": [log_entry(), log_entry(timestamp=STARTED + 1)], "warning": [expected_warning], "info": []},
         )
-        self.assertEqual(self.registry.logs(OTHER_NODE), {"errors": [], "warnings": None})
+        self.assertEqual(self.registry.logs(OTHER_NODE), NO_LOGS | {"error": []})
         # Missing texts are empty
-        self.registry.handle(f"nodes/{NODE}/logs/errors", logs({"timestamp": 5}))
+        self.registry.handle(f"nodes/{NODE}/logs/error", logs({"timestamp": 5}))
         self.assertEqual(
-            self.registry.logs(NODE)["errors"],
+            self.registry.logs(NODE)["error"],
             [{"timestamp": 5.0, "level": "", "logger": "", "message": "", "exception": None}],
         )
         # An empty payload deletes the list, clear() forgets all lists
-        self.registry.handle(f"nodes/{NODE}/logs/errors", b"")
-        self.assertEqual(self.registry.logs(NODE), {"errors": None, "warnings": [expected_warning]})
+        self.registry.handle(f"nodes/{NODE}/logs/error", b"")
+        self.assertEqual(self.registry.logs(NODE), NO_LOGS | {"warning": [expected_warning], "info": []})
         self.registry.clear()
-        self.assertEqual(self.registry.logs(NODE), {"errors": None, "warnings": None})
+        self.assertEqual(self.registry.logs(NODE), NO_LOGS)
         # The logs are not part of the node list
         self.assertEqual(self.registry.as_dict()["nodes"], [])

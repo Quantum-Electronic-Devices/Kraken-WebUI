@@ -33,6 +33,7 @@ from core.api import async_api_login_required, error_response
 from core.shutdown import install_shutdown_handlers
 from realtime.hub import Subscription, get_hub, json_safe, validate_topic_filter
 from realtime.mqtt import ensure_listener_started, get_listener_status, get_presence
+from realtime.presence import LOG_KINDS
 
 # The time in seconds data points are collected before they are sent as one event.
 BATCH_INTERVAL = 0.2
@@ -251,7 +252,7 @@ async def devices(request: HttpRequest) -> HttpResponseBase:  # pylint: disable=
 @async_api_login_required
 async def node_logs(request: HttpRequest, node_id: UUID) -> HttpResponseBase:  # pylint: disable=unused-argument
     """
-    Return the last errors and warnings a Kraken node published, see :mod:`realtime.presence`.
+    Return the last log entries a Kraken node published per log level, see :mod:`realtime.presence`.
 
     Parameters
     ----------
@@ -263,13 +264,13 @@ async def node_logs(request: HttpRequest, node_id: UUID) -> HttpResponseBase:  #
     Returns
     -------
     HttpResponseBase
-        ``{"node_id": str, "errors": [...] | null, "warnings": [...] | null}``, see
+        ``{"node_id": str, "critical": [...] | null, "error": ..., "warning": ..., "info": ..., "debug": ...}``, see
         :meth:`realtime.presence.PresenceRegistry.logs`. A list is null, if the node did not publish it or the listener
         is not running.
     """
     ensure_listener_started()
     presence = get_presence()
-    logs = presence.logs(str(node_id)) if presence is not None else {"errors": None, "warnings": None}
+    logs = presence.logs(str(node_id)) if presence is not None else dict.fromkeys(LOG_KINDS)
     return _json_response({"node_id": str(node_id)} | logs)
 
 
