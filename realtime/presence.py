@@ -14,10 +14,12 @@ of the node). Generic sensors are published as well, while their host is connect
     "seen_since": <timestamp>}`` while the host sees the device. ``device_uuid`` is the id of the sensor config of the
     device, not its uid, because the uid can be changed. ``uid`` is informational only. An empty payload deletes the
     retained message when the device is gone.
-``nodes/<node_id>/logs/errors`` and ``nodes/<node_id>/logs/warnings``
-    The last errors and the last warnings of the node, a JSON list, the oldest entry first:
-    ``[{"timestamp": <timestamp>, "level": str, "logger": str, "message": str, "exception": str | null}]``. The lists
-    are kept, while the node is offline, because they tell what went wrong. An empty payload deletes the list.
+``nodes/<node_id>/logs/<level>``
+    The last log entries of the node per log level (``critical``, ``error``, ``warning``, ``info`` and ``debug``), a
+    JSON list, the oldest entry first:
+    ``[{"timestamp": <timestamp>, "level": str, "logger": str, "message": str, "exception": str | null}]``. The node
+    publishes the levels it logs, so ``info`` and ``debug`` depend on its log level. The lists are kept, while the node
+    is offline, because they tell what went wrong. An empty payload deletes the list.
 
 A node that crashes cannot delete its device messages. A device is therefore only current while its node is online and
 its ``started`` equals the ``started`` of the node's info, i.e. it was published by the running process. Other topics
@@ -39,8 +41,8 @@ from uuid import UUID
 # All presence topics start with this prefix. The listener always subscribes to PRESENCE_TOPIC_FILTER.
 PRESENCE_TOPIC_PREFIX = "nodes/"
 PRESENCE_TOPIC_FILTER = "nodes/#"
-# The kinds of node logs: nodes/<node_id>/logs/<kind>
-LOG_KINDS = ("errors", "warnings")
+# The log levels of the node logs, the most severe first: nodes/<node_id>/logs/<level>
+LOG_KINDS = ("critical", "error", "warning", "info", "debug")
 # Publishing to this topic asks the nodes to publish their status and their devices again
 ANNOUNCE_TOPIC = "nodes/announce"
 
@@ -315,8 +317,9 @@ class PresenceRegistry:
         Returns
         -------
         dict
-            ``{"errors": [...], "warnings": [...]}``, the last errors and warnings the node published, the oldest
-            first. A list is None, if the node did not publish it (yet).
+            ``{"critical": [...], "error": [...], "warning": [...], "info": [...], "debug": [...]}``, the last log
+            entries the node published per level, the oldest first. A list is None, if the node did not publish it
+            (yet).
         """
         node_id = str(UUID(node_id))
         return {kind: self._logs.get((node_id, kind)) for kind in LOG_KINDS}

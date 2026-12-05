@@ -34,6 +34,7 @@ import {
   renderEdges,
   renderLegend,
   renderLogs,
+  LOG_LEVELS,
   renderNode,
   renderPanel,
   renderSparkline,
@@ -572,51 +573,61 @@ describe("topology rendering", () => {
     assert.equal(hasNodeLogs(node(TF)), false);
   });
 
-  it("renders the logs of a node, the newest first", () => {
+  it("renders the logs of a node per level, the most severe level and the newest entry first", () => {
     const text = (parts) => h("div", {}, parts.filter(Boolean)).textContent;
-    const none = { errors: null, warnings: null };
+    const none = { critical: null, error: null, warning: null, info: null, debug: null };
+    assert.deepEqual(LOG_LEVELS.map(([kind]) => kind), ["critical", "error", "warning", "info", "debug"]);
     assert.match(text(renderLogs(none, true)), /has not published any logs\. Older versions/);
     assert.match(text(renderLogs(none, false)), /No logs received from this node\. It is offline\.$/);
-    assert.match(text(renderLogs(none, null)), /No logs received from this node\.$/);
-    for (const logs of [{ errors: [], warnings: [] }, { errors: null, warnings: [] }]) {
-      const ok = h("div", {}, renderLogs(logs, true));
+    assert.match(text(renderLogs({}, null)), /No logs received from this node\.$/);
+    for (const logs of [{ ...none, error: [], warning: [] }, { error: [], info: [] }]) {
+      const ok = h("div", {}, renderLogs(logs, true).filter(Boolean));
       assert.equal(ok.querySelector(".topo-logs__note--ok").textContent, "No errors or warnings");
       assert.ok(ok.querySelector(".topo-logs__note--ok .icon--check"));
+      assert.equal(ok.querySelector(".topo-logs__group"), null);
     }
+    const entry = (level, message, extra = {}) => ({ timestamp: 1700000000, level, logger: "kraken", message, exception: null, ...extra });
     const logs = {
-      errors: [
-        { timestamp: 1700000000, level: "ERROR", logger: "managers", message: "First", exception: "Traceback (most recent call last):\n  boom" },
-        { timestamp: 1700000060, level: "CRITICAL", logger: "kraken", message: "Second", exception: null },
+      critical: [entry("CRITICAL", "Crashed")],
+      error: [
+        entry("ERROR", "First", { logger: "managers", exception: "Traceback (most recent call last):\n  boom" }),
+        entry("ERROR", "Second", { timestamp: 1700000060 }),
       ],
-      warnings: null,
+      warning: [],
+      info: [entry("INFO", "Connected")],
+      debug: null,
     };
     const el = h("div", {}, renderLogs(logs, true).filter(Boolean));
-    assert.equal(el.querySelector(".topo-logs__title").textContent, "Last errors and warnings");
-    assert.deepEqual([...el.querySelectorAll(".topo-panel__heading")].map((heading) => heading.textContent), ["Errors · 2", "Warnings · 0"]);
-    const entries = [...el.querySelectorAll(".topo-log--errors")];
-    assert.deepEqual(entries.map((entry) => entry.querySelector(".topo-log__message").textContent), ["Second", "First"]);
-    assert.equal(entries[0].querySelector(".topo-log__level").textContent, "CRITICAL");
-    assert.match(entries[0].querySelector(".topo-log__time").textContent, /^2023-11-1\d \d\d:\d4:20$/);
-    assert.equal(entries[0].querySelector("time").getAttribute("datetime"), "2023-11-14T22:14:20.000Z");
-    assert.equal(entries[0].querySelector("details"), null);
-    const trace = entries[1].querySelector("details.topo-log__trace");
+    assert.equal(el.querySelector(".topo-logs__title").textContent, "Last log entries");
+    // Only the levels with entries
+    assert.deepEqual([...el.querySelectorAll(".topo-panel__heading")].map((heading) => heading.textContent), ["Critical · 1", "Errors · 2", "Info · 1"]);
+    assert.equal(el.querySelector(".topo-logs__note--ok"), null);
+    assert.equal(el.querySelector(".topo-log--critical .topo-log__message").textContent, "Crashed");
+    assert.equal(el.querySelector(".topo-log--info .topo-log__level").textContent, "INFO");
+    const errors = [...el.querySelectorAll(".topo-log--error")];
+    assert.deepEqual(errors.map((item) => item.querySelector(".topo-log__message").textContent), ["Second", "First"]);
+    assert.match(errors[0].querySelector(".topo-log__time").textContent, /^2023-11-1\d \d\d:\d4:20$/);
+    assert.equal(errors[0].querySelector("time").getAttribute("datetime"), "2023-11-14T22:14:20.000Z");
+    assert.equal(errors[0].querySelector("details"), null);
+    const trace = errors[1].querySelector("details.topo-log__trace");
     assert.equal(trace.open, false);
     assert.equal(trace.querySelector("summary").textContent, "Traceback");
     assert.equal(trace.querySelector("pre").textContent, "Traceback (most recent call last):\n  boom");
-    assert.equal(entries[1].querySelector(".topo-log__logger").textContent, "managers");
-    assert.equal(el.querySelector(".topo-logs__group:last-child .topo-logs__note").textContent, "No warnings");
+    assert.equal(errors[1].querySelector(".topo-log__logger").textContent, "managers");
     assert.equal(el.textContent.includes("offline"), false);
-    // Missing fields of a warning; an offline node
-    const warning = { timestamp: 1700000000, level: "", logger: "", message: "", exception: null };
-    const offline = h("div", {}, renderLogs({ errors: [], warnings: [warning] }, false).filter(Boolean));
+    // Missing fields; an offline node. Info and debug entries alone are no problem.
+    const empty = { timestamp: 1700000000, level: "", logger: "", message: "", exception: null };
+    const offline = h("div", {}, renderLogs({ ...none, debug: [empty] }, false).filter(Boolean));
     assert.match(offline.querySelector(".topo-logs__note").textContent, /offline\. These are the last logs/);
-    assert.equal(offline.querySelector(".topo-logs__group .topo-logs__note").textContent, "No errors");
-    const entry = offline.querySelector(".topo-log--warnings");
-    assert.equal(entry.querySelector(".topo-log__level").textContent, "WARNING");
-    assert.equal(entry.querySelector(".topo-log__logger"), null);
-    assert.equal(entry.querySelector(".topo-log__message").textContent, "–");
-    const error = h("div", {}, renderLogs({ errors: [{ ...warning, level: "" }], warnings: [] }, true).filter(Boolean));
-    assert.equal(error.querySelector(".topo-log__level").textContent, "ERROR");
+    assert.equal(offline.querySelector(".topo-logs__note--ok").textContent, "No errors or warnings");
+    const debug = offline.querySelector(".topo-log--debug");
+    assert.equal(debug.querySelector(".topo-log__level").textContent, "DEBUG");
+    assert.equal(debug.querySelector(".topo-log__logger"), null);
+    assert.equal(debug.querySelector(".topo-log__message").textContent, "–");
+    const warning = h("div", {}, renderLogs({ warning: [empty] }, true).filter(Boolean));
+    assert.equal(warning.querySelector(".topo-log--warning .topo-log__level").textContent, "WARNING");
+    // An offline node without entries
+    assert.doesNotMatch(text(renderLogs({ ...none, error: [] }, false)), /offline/);
   });
 });
 
@@ -901,7 +912,7 @@ describe("topology page", () => {
     const lab1 = { node_id: NODE, online: true, name: "Lab 1", hostname: "lab1-pi", address: null, version: "5.1.0", started: 1 };
     let nodes = [lab1];
     const entry = (message, exception = null) => ({ timestamp: 1700000000, level: "ERROR", logger: "managers", message, exception });
-    let logs = { errors: [entry("Boom", "Traceback ...")], warnings: [] };
+    let logs = { error: [entry("Boom", "Traceback ...")], warning: [] };
     const LOGS = `/nodes/${NODE}/logs/`;
     const { root, controller, fetchFn } = await setup({ "/dev": () => jsonResponse({ nodes, devices: DEVICES }), [LOGS]: () => (logs instanceof Error ? jsonResponse({ error: logs.message }, 503) : jsonResponse(logs)) });
     const panel = root.querySelector(".topo-panel");
@@ -934,7 +945,7 @@ describe("topology page", () => {
     await controller.poll();
     assert.equal(section().querySelector(".topo-log"), shown);
     // New errors are shown
-    logs = { errors: [entry("Boom", "Traceback ..."), entry("Again")], warnings: [] };
+    logs = { error: [entry("Boom", "Traceback ..."), entry("Again")], warning: [] };
     await controller.poll();
     assert.deepEqual([...section().querySelectorAll(".topo-log__message")].map((el) => el.textContent), ["Again", "Boom"]);
     // The panel is drawn again, e.g. the node changed its name: the logs shown are kept, nothing is loading
@@ -974,7 +985,7 @@ describe("topology page", () => {
     await controller.select(KRAKEN);
     assert.equal(section().hidden, true);
     // No logs, and the error if they cannot be loaded
-    logs = { errors: null, warnings: null };
+    logs = { critical: null, error: null, warning: null, info: null, debug: null };
     button().click();
     await settle();
     assert.match(section().textContent, /No logs received from this node\. It is offline\./);
@@ -991,7 +1002,7 @@ describe("topology page", () => {
     const LOGS = `/nodes/${NODE}/logs/`;
     const { root, controller } = await setup({ [LOGS]: () => new Promise((resolve) => pending.push(resolve)) });
     const panel = root.querySelector(".topo-panel");
-    for (const response of [jsonResponse({ errors: [], warnings: [] }), jsonResponse({ error: "down" }, 503)]) {
+    for (const response of [jsonResponse({ error: [], warning: [] }), jsonResponse({ error: "down" }, 503)]) {
       await controller.select(KRAKEN);
       panel.querySelector("[data-logs]").click();
       await tick();

@@ -152,13 +152,14 @@ class JsonViewTests(ViewTestCase):
         url = reverse("realtime:node_logs", args=[node])
         with mock.patch.object(views, "get_presence", return_value=None):
             response = await self.async_client.get(url)
-        self.assertEqual(response.json(), {"node_id": node, "errors": None, "warnings": None})
+        no_logs = {"critical": None, "error": None, "warning": None, "info": None, "debug": None}
+        self.assertEqual(response.json(), {"node_id": node} | no_logs)
         registry = PresenceRegistry()
         entry = {"timestamp": 1.5, "level": "ERROR", "logger": "managers", "message": "Failed", "exception": None}
-        registry.handle(f"nodes/{node}/logs/errors", json.dumps([entry]))
+        registry.handle(f"nodes/{node}/logs/error", json.dumps([entry]))
         with mock.patch.object(views, "get_presence", return_value=registry):
             response = await self.async_client.get(url)
-        self.assertEqual(response.json(), {"node_id": node, "errors": [entry], "warnings": None})
+        self.assertEqual(response.json(), {"node_id": node} | no_logs | {"error": [entry]})
         self.ensure_listener_started.assert_called()
         response = await self.async_client.get("/api/live/nodes/not-a-uuid/logs/")
         self.assertEqual(response.status_code, 404)

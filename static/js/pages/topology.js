@@ -21,6 +21,7 @@ import {
   channelValueText,
   channelValueTitle,
   isLiveEdge,
+  LOG_LEVELS,
   renderChannelValue,
   renderColumnLabels,
   renderEdges,
@@ -256,7 +257,7 @@ export async function mount(
     try {
       const logs = await getJSON(urls.nodeLogsUrl.replace(ZERO_UUID, node.data.node_id.toLowerCase()), { fetchFn });
       const online = node.status?.online ?? null;
-      const key = JSON.stringify([logs.errors, logs.warnings, online]);
+      const key = JSON.stringify([LOG_LEVELS.map(([kind]) => logs[kind]), online]);
       if (key === state.logsKey || !panel.contains(section)) {
         return;
       }
