@@ -147,19 +147,23 @@ jobs:
     - name: Run isort
       # --check-only bails out on error but does not fix it
       run: |
+        # shellcheck disable=SC2086 # PACKAGES is a space-separated list and must split
         isort --check-only ${PACKAGES}
 
     - name: Run Black
       run: |
+        # shellcheck disable=SC2086 # PACKAGES is a space-separated list and must split
         black --check ${PACKAGES}
 
     - name: Run Pylint
       run: |
         # stop the build if there are Python syntax errors or undefined names
+        # shellcheck disable=SC2086 # PACKAGES is a space-separated list and must split
         pylint --reports n ${PACKAGES}
 
     - name: Run MyPy
       run: |
+        # shellcheck disable=SC2086 # PACKAGES is a space-separated list and must split
         mypy ${PACKAGES}
 
   js-tests:
@@ -247,6 +251,7 @@ jobs:
 
     - name: Smoke Test
       run: |
+        # shellcheck disable=SC2016 # expanded by the inner bash
         if ! timeout 60s bash -c 'until [ "$(docker inspect -f "{{.State.Health.Status}}" kraken-webui)" = "healthy" ]; do sleep 2; done'; then
           echo "::error::The container did not become healthy"
           docker inspect -f '{{json .State.Health}}' kraken-webui
@@ -429,6 +434,7 @@ jobs:
           META_JSON: ${{ needs.prepare.outputs.meta-json }}
           IMAGE: ${{ needs.prepare.outputs.image }}
         run: |
+          # shellcheck disable=SC2046 # the tag list and the digests must split into separate arguments
           docker buildx imagetools create \
             $(jq -r '"-t " + (.tags | join(" -t "))' <<< "${META_JSON}") \
             $(printf "${IMAGE}@sha256:%s " *)
