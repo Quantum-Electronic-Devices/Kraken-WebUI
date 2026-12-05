@@ -120,7 +120,7 @@ class JsonViewTests(ViewTestCase):
         await self.async_client.aforce_login(self.user)
         with mock.patch.object(views, "get_presence", return_value=None):
             response = await self.async_client.get(reverse("realtime:devices"))
-        self.assertEqual(response.json(), {"nodes": [], "devices": []})
+        self.assertEqual(response.json(), {"nodes": [], "hosts": [], "devices": []})
         registry = PresenceRegistry()
         node = "00000000-0000-0000-0000-000000000000"
         registry.handle(f"nodes/{node}/online", b"true")
@@ -133,13 +133,14 @@ class JsonViewTests(ViewTestCase):
                     {
                         "node_id": node,
                         "online": True,
-                        "name": None,
+                        "label": None,
                         "hostname": None,
                         "address": None,
                         "version": None,
                         "started": None,
                     }
                 ],
+                "hosts": [],
                 "devices": [],
             },
         )

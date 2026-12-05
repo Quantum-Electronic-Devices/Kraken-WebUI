@@ -230,7 +230,8 @@ async def history(request: HttpRequest) -> HttpResponseBase:
 @async_api_login_required
 async def devices(request: HttpRequest) -> HttpResponseBase:  # pylint: disable=unused-argument
     """
-    Return the Kraken nodes and the devices their hosts currently see, see :mod:`realtime.presence`.
+    Return the Kraken nodes, the hosts they serve and the devices the hosts currently see, see
+    :mod:`realtime.presence`.
 
     Parameters
     ----------
@@ -240,12 +241,12 @@ async def devices(request: HttpRequest) -> HttpResponseBase:  # pylint: disable=
     Returns
     -------
     HttpResponseBase
-        ``{"nodes": [...], "devices": [...]}``, see :meth:`realtime.presence.PresenceRegistry.as_dict`. Both lists are
-        empty if the listener is not running.
+        ``{"nodes": [...], "hosts": [...], "devices": [...]}``, see
+        :meth:`realtime.presence.PresenceRegistry.as_dict`. All lists are empty if the listener is not running.
     """
     ensure_listener_started()
     presence = get_presence()
-    return _json_response(presence.as_dict() if presence is not None else {"nodes": [], "devices": []})
+    return _json_response(presence.as_dict() if presence is not None else {"nodes": [], "hosts": [], "devices": []})
 
 
 @require_GET

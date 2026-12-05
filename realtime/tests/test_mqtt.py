@@ -281,13 +281,13 @@ class ListenerTests(SimpleTestCase):
         """Presence messages go to the registry, not the hub; the registry is rebuilt after every reconnect."""
         node, host = "00000000-0000-0000-0000-000000000000", "11111111-2222-4333-8444-555555555555"
         status = b"true"
-        found = json.dumps({"started": 1.0, "uid": 1}).encode()
+        found = json.dumps({"node_started": 1.0, "label": "Bricklet"}).encode()
         factory = FakeClientFactory(
             {
                 "messages": [
                     message(f"nodes/{node}/online", status),
-                    message(f"nodes/{node}/hosts/{host}/devices/{host}", found),
-                    message(f"nodes/{node}/hosts/{host}/devices/x", found),
+                    message(f"nodes/{node}/hosts/{host}/devices/{host}/info", found),
+                    message(f"nodes/{node}/hosts/{host}/devices/x/info", found),
                 ],
                 "error": aiomqtt.MqttError("Disconnected during message iteration"),
             },
@@ -295,7 +295,7 @@ class ListenerTests(SimpleTestCase):
         )
         listener = self.make_listener(factory)
         with self.assertLogs("realtime.mqtt", level="DEBUG"):
-            listener.handle_message(f"nodes/{node}/hosts/{host}/devices/{host}", found)
+            listener.handle_message(f"nodes/{node}/hosts/{host}/devices/{host}/info", found)
             task = listener.start()
             await wait_until(lambda: len(factory.clients) == 2 and listener.presence.nodes())
             self.assertIs(listener.start(), task)

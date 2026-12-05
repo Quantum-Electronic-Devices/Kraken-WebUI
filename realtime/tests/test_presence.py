@@ -1,16 +1,17 @@
-"""Tests of the presence registry (which Kraken nodes are online and which host of a node discovered which device)."""
+"""Tests of the presence registry (which Kraken nodes are online, which hosts they serve and the devices found)."""
 
 import json
 
 from django.test import SimpleTestCase
 
-from realtime.presence import InvalidPresenceError, NodeStatus, PresenceRegistry
+from realtime.presence import Device, Host, InvalidPresenceError, NodeStatus, PresenceRegistry
 
 NODE = "4a7c2b8e-0000-4000-8000-000000000001"
 # The logs of a node, that published none
 NO_LOGS = {"critical": None, "error": None, "warning": None, "info": None, "debug": None}
 OTHER_NODE = "4a7c2b8e-0000-4000-8000-000000000002"
 HOST = "11111111-2222-4333-8444-555555555555"
+OTHER_HOST = "11111111-2222-4333-8444-666666666666"
 STARTED = 1700000000.0
 SENSOR = "a1a1a1a1-0000-4000-8000-000000000001"
 
@@ -21,22 +22,34 @@ def dev(number):
 
 
 def info(started=STARTED, **extra):
-    """An encoded info payload."""
+    """An encoded node info payload."""
     return json.dumps(
-        {"name": "Lab 1", "hostname": "lab1", "address": None, "version": "5.1.0", "started": started, **extra}
+        {"label": "Lab 1", "hostname": "lab1", "address": None, "version": "5.1.0", "started": started, **extra}
     ).encode()
 
 
-def device(uid=125633, started=STARTED, **extra):
-    """An encoded device payload."""
-    data = {"started": started, "driver": "tinkerforge2", "uid": uid, "device_type": "Humidity Bricklet 2.0"}
-    data.update({"host_label": "Tinkerforge lab", "seen_since": 1700000000.5}, **extra)
+def host_info(node_started=STARTED, **extra):
+    """An encoded host info payload."""
+    data = {"node_started": node_started, "driver": "tinkerforge", "address": "192.168.1.60:4223", "enabled": True}
+    data.update({"label": "Tinkerforge lab", "started": STARTED + 1}, **extra)
     return json.dumps(data).encode()
 
 
-def device_topic(node=NODE, host=HOST, device_uuid=SENSOR):
-    """The topic of a device."""
-    return f"nodes/{node}/hosts/{host}/devices/{device_uuid}"
+def device(node_started=STARTED, **extra):
+    """An encoded device info payload."""
+    data = {"node_started": node_started, "driver": "tinkerforge2", "label": "Humidity", "enabled": True}
+    data.update({"started": 1700000000.5}, **extra)
+    return json.dumps(data).encode()
+
+
+def host_topic(node=NODE, host=HOST, kind="info"):
+    """The info or online topic of a host."""
+    return f"nodes/{node}/hosts/{host}/{kind}"
+
+
+def device_topic(node=NODE, host=HOST, device_uuid=SENSOR, kind="info"):
+    """The info or online topic of a device."""
+    return f"nodes/{node}/hosts/{host}/devices/{device_uuid}/{kind}"
 
 
 def log_entry(**extra):
@@ -56,6 +69,9 @@ def logs(*entries):
     return json.dumps(list(entries)).encode()
 
 
+EMPTY: dict[str, list[dict]] = {"nodes": [], "hosts": [], "devices": []}
+
+
 class PresenceRegistryTests(SimpleTestCase):
     """Applying the retained node messages."""
 
@@ -66,17 +82,28 @@ class PresenceRegistryTests(SimpleTestCase):
         """Apply the online state of a node."""
         self.registry.handle(f"nodes/{node}/online", payload)
 
+    def found(self, device_uuid=SENSOR, node_started=STARTED, host=HOST, **extra):
+        """Apply the info of a device and mark it online."""
+        self.registry.handle(device_topic(host=host, device_uuid=device_uuid), device(node_started, **extra))
+        self.registry.handle(device_topic(host=host, device_uuid=device_uuid, kind="online"), b"true")
+
+    def uuids(self):
+        """The uuids of the present devices."""
+        return [item.device_uuid for item in self.registry.devices()]
+
     def test_is_presence_topic(self):
         """Only topics below nodes/ are presence topics."""
         self.assertTrue(PresenceRegistry.is_presence_topic(f"nodes/{NODE}/online"))
         self.assertFalse(PresenceRegistry.is_presence_topic("sensors/nodes/1"))
 
-    def test_device_of_running_node(self):
-        """A device is present while its node is online and it was published by the running process."""
-        self.registry.handle(device_topic(), device())
-        self.assertEqual(self.registry.devices(), [])  # The node status is not known yet
+    def test_running_node(self):
+        """Hosts and devices are current while their node is online and they were published by the running process."""
+        self.registry.handle(host_topic(), host_info())
+        self.registry.handle(host_topic(kind="online"), b"true")
+        self.found()
+        self.assertEqual(self.registry.as_dict(), EMPTY)  # The node status is not known yet
         self.online(NODE.upper())
-        self.assertEqual(self.registry.devices(), [])  # The info is missing
+        self.assertEqual((self.registry.hosts(), self.registry.devices()), ([], []))  # The info is missing
         self.registry.handle(f"nodes/{NODE}/info", info())
         self.assertEqual(
             self.registry.as_dict(),
@@ -85,11 +112,23 @@ class PresenceRegistryTests(SimpleTestCase):
                     {
                         "node_id": NODE,
                         "online": True,
-                        "name": "Lab 1",
+                        "label": "Lab 1",
                         "hostname": "lab1",
                         "address": None,
                         "version": "5.1.0",
                         "started": STARTED,
+                    }
+                ],
+                "hosts": [
+                    {
+                        "node_id": NODE,
+                        "host_uuid": HOST,
+                        "label": "Tinkerforge lab",
+                        "driver": "tinkerforge",
+                        "address": "192.168.1.60:4223",
+                        "enabled": True,
+                        "online": True,
+                        "started": STARTED + 1,
                     }
                 ],
                 "devices": [
@@ -97,31 +136,78 @@ class PresenceRegistryTests(SimpleTestCase):
                         "node_id": NODE,
                         "host_uuid": HOST,
                         "device_uuid": SENSOR,
-                        "uid": 125633,
+                        "label": "Humidity",
                         "driver": "tinkerforge2",
-                        "device_type": "Humidity Bricklet 2.0",
-                        "host_label": "Tinkerforge lab",
-                        "seen_since": 1700000000.5,
+                        "enabled": True,
+                        "started": 1700000000.5,
                     }
                 ],
             },
         )
 
+    def test_message_order(self):
+        """The online state of a host or device may arrive before its info."""
+        self.online()
+        self.registry.handle(f"nodes/{NODE}/info", info())
+        self.registry.handle(host_topic(kind="online"), b"false")
+        self.registry.handle(device_topic(kind="online"), b"true")
+        self.assertEqual((self.registry.hosts(), self.registry.devices()), ([], []))
+        self.registry.handle(host_topic(), host_info(enabled=None, started=None, label=None))
+        self.registry.handle(device_topic(), device())
+        self.assertEqual(
+            self.registry.hosts(),
+            [Host(NODE, HOST, STARTED, "", "tinkerforge", "192.168.1.60:4223", None, None, online=False)],
+        )
+        self.assertEqual(
+            self.registry.devices(),
+            [Device(NODE, HOST, SENSOR, STARTED, "Humidity", "tinkerforge2", True, 1700000000.5)],
+        )
+        # A host without an online state yet
+        self.registry.handle(host_topic(host=OTHER_HOST), host_info())
+        self.assertEqual([host.online for host in self.registry.hosts()], [False, None])
+
+    def test_lost_device(self):
+        """A lost device is offline, its info is kept: it is not present until it is found again."""
+        self.online()
+        self.registry.handle(f"nodes/{NODE}/info", info())
+        self.found()
+        self.found(dev(2))
+        self.registry.handle(device_topic(device_uuid=dev(2), kind="online"), b"false")
+        self.assertEqual(self.uuids(), [SENSOR])
+        self.registry.handle(device_topic(device_uuid=dev(2), kind="online"), b"true")
+        self.assertEqual(self.uuids(), [SENSOR, dev(2)])
+        # Found on another host of the node: the old topics are deleted
+        self.registry.handle(device_topic(device_uuid=dev(2)), b"")
+        self.registry.handle(device_topic(device_uuid=dev(2), kind="online"), b"")
+        self.found(dev(2), host=OTHER_HOST)
+        self.assertEqual(
+            [(item.host_uuid, item.device_uuid) for item in self.registry.devices()],
+            [(HOST, SENSOR), (OTHER_HOST, dev(2))],
+        )
+        # Without the online state, a device is not present
+        self.registry.handle(device_topic(device_uuid=dev(3)), device())
+        self.assertEqual(len(self.registry.devices()), 2)
+
     def test_stale_and_offline(self):
-        """Devices of a previous run or of an offline node are ignored."""
+        """Hosts and devices of a previous run or of an offline node are ignored."""
         self.online()
         self.registry.handle(f"nodes/{NODE}/info", info(started=STARTED + 60))
-        self.registry.handle(device_topic(), device())
+        self.registry.handle(host_topic(), host_info())
+        self.registry.handle(host_topic(host=OTHER_HOST), host_info(node_started=STARTED + 60))
+        self.found()
         self.assertEqual(self.registry.devices(), [])
-        self.registry.handle(device_topic(device_uuid=dev(7)), device(uid=7, started=STARTED + 60))
-        self.assertEqual([item.uid for item in self.registry.devices()], [7])
+        self.assertEqual([host.host_uuid for host in self.registry.hosts()], [OTHER_HOST])
+        self.found(dev(7), node_started=STARTED + 60)
+        self.assertEqual(self.uuids(), [dev(7)])
         self.online(payload=b"false")
-        self.assertEqual(self.registry.devices(), [])
+        self.assertEqual((self.registry.hosts(), self.registry.devices()), ([], []))
         self.assertIs(self.registry.nodes()[0].online, False)
-        # Only the info, without a name or start time
-        self.registry.handle(f"nodes/{OTHER_NODE}/info", b'{"name": null}')
+        # Only the info, without a label or start time
+        self.registry.handle(f"nodes/{OTHER_NODE}/info", b'{"label": null}')
         self.assertEqual(self.registry.nodes()[1], NodeStatus(OTHER_NODE, None, None, None))
+        self.online(OTHER_NODE)
         self.registry.handle(device_topic(node=OTHER_NODE), device())
+        self.registry.handle(device_topic(node=OTHER_NODE, kind="online"), b"true")
         self.assertEqual(self.registry.devices(), [])
 
     def test_hostname_and_address(self):
@@ -138,28 +224,48 @@ class PresenceRegistryTests(SimpleTestCase):
         self.registry.handle(f"nodes/{NODE}/info", info())
         self.online(OTHER_NODE, "")
         self.registry.handle(f"nodes/{OTHER_NODE}/info", None)
+        self.registry.handle(host_topic(), bytearray(host_info()))
+        self.registry.handle(host_topic(host=OTHER_HOST.upper()), host_info(driver=None, address=None))
         self.registry.handle(device_topic(), bytearray(device()))
-        self.registry.handle(
-            device_topic(device_uuid=dev(2)), device(uid=1, driver=None, device_type=None, host_label=None)
-        )
-        self.registry.handle(device_topic(device_uuid=dev(3).upper()), device(uid=None))
-        self.assertEqual([item.uid for item in self.registry.devices()], [125633, 1, None])
+        self.registry.handle(device_topic(kind="online"), bytearray(b"true"))
+        self.found(dev(2), driver=None, label=None, enabled=None)
+        self.found(dev(3).upper())
+        self.assertEqual(self.uuids(), [SENSOR, dev(2), dev(3)])
         self.assertEqual(self.registry.devices()[1].driver, "")
-        self.assertEqual(self.registry.devices()[2].device_uuid, dev(3))
+        self.assertEqual(self.registry.hosts()[1].host_uuid, OTHER_HOST)
+        self.assertEqual((self.registry.hosts()[1].driver, self.registry.hosts()[1].address), ("", ""))
+        # The host is no longer served: both topics are deleted
+        self.registry.handle(host_topic(host=OTHER_HOST), b"")
+        self.registry.handle(host_topic(host=OTHER_HOST, kind="online"), b"")
         self.registry.handle(device_topic(device_uuid=dev(2)), b"")
         self.registry.handle(device_topic(device_uuid=dev(99)), None)  # Deleting an unknown device is a no-op
-        self.assertEqual(len(self.registry.devices()), 2)
-        for topic in (f"nodes/{NODE}/other", f"nodes/{NODE}/hosts/{HOST}/sensors/1", "nodes/x"):
+        self.registry.handle(device_topic(device_uuid=dev(99), kind="online"), None)
+        self.assertEqual(self.uuids(), [SENSOR, dev(3)])
+        self.assertEqual([host.host_uuid for host in self.registry.hosts()], [HOST])
+        for topic in (
+            f"nodes/{NODE}/other",
+            f"nodes/{NODE}/statistics/uptime",
+            f"nodes/{NODE}/hosts/{HOST}/sensors/1",
+            f"nodes/{NODE}/hosts/{HOST}/other",
+            f"nodes/{NODE}/hosts/{HOST}/devices/{SENSOR}",  # The topic of older daemons
+            f"nodes/{NODE}/hosts/{HOST}/devices/{SENSOR}/other",
+            f"nodes/{NODE}/hosts/{HOST}/sensors/{SENSOR}/info",
+            "nodes/announce",
+            "nodes/x",
+        ):
             self.registry.handle(topic, b"anything")
         self.assertEqual(len(self.registry.nodes()), 1)
         self.online(payload=b"")
         self.registry.handle(f"nodes/{NODE}/info", b"")
         self.assertEqual(self.registry.nodes(), [])
-        self.registry.handle(device_topic(), device())
+        self.found()
+        self.registry.handle(host_topic(kind="online"), b"true")
         self.registry.clear()
-        self.assertEqual(self.registry.as_dict(), {"nodes": [], "devices": []})
+        self.assertEqual(self.registry.as_dict(), EMPTY)
         self.assertEqual(self.registry.logs(NODE), NO_LOGS)
-        self.assertEqual(self.registry._devices, {})  # pylint: disable=protected-access
+        # pylint: disable=protected-access
+        registry = self.registry
+        self.assertEqual([registry._hosts, registry._host_online, registry._devices, registry._device_online], [{}] * 4)
 
     def test_invalid(self):
         """Invalid topics and payloads raise InvalidPresenceError and change nothing."""
@@ -170,16 +276,27 @@ class PresenceRegistryTests(SimpleTestCase):
             (f"nodes/{NODE}/info", b"[]"),
             (f"nodes/{NODE}/info", info(started="yesterday")),
             (f"nodes/{NODE}/info", info(started=True)),
-            (f"nodes/{NODE}/info", info(name=5)),
+            (f"nodes/{NODE}/info", info(label=5)),
             (f"nodes/{NODE}/info", info(hostname=["lab1"])),
             (f"nodes/{NODE}/info", info(address=192)),
-            (f"nodes/{NODE}/hosts/x/devices/{SENSOR}", device()),
-            (f"nodes/{NODE}/hosts/{HOST}/devices/125633", device()),  # The uid is not the device uuid
-            (device_topic(), device(uid=True)),
-            (device_topic(), device(uid="125633")),
-            (device_topic(), device(started=None)),
+            (f"nodes/{NODE}/hosts/x/info", host_info()),
+            (f"nodes/x/hosts/{HOST}/online", b"true"),
+            (host_topic(kind="online"), b"1"),
+            (host_topic(), b"true"),
+            (host_topic(), host_info(node_started=None)),
+            (host_topic(), host_info(node_started="now")),
+            (host_topic(), host_info(started=float("nan"))),
+            (host_topic(), host_info(enabled="yes")),
+            (host_topic(), host_info(label=1)),
+            (f"nodes/{NODE}/hosts/x/devices/{SENSOR}/info", device()),
+            (f"nodes/{NODE}/hosts/{HOST}/devices/125633/online", b"true"),  # The uid is not the device uuid
+            (device_topic(kind="online"), b"null-ish"),
+            (device_topic(kind="online"), b'{"online": true}'),
+            (device_topic(), device(node_started=None)),
+            (device_topic(), device(node_started=True)),
             (device_topic(), device(driver=5)),
-            (device_topic(), device(seen_since=float("inf"))),
+            (device_topic(), device(enabled=1)),
+            (device_topic(), device(started=float("inf"))),
             ("nodes/x/logs/error", logs()),
             (f"nodes/{NODE}/logs/error", b"{}"),
             (f"nodes/{NODE}/logs/error", logs("error")),
@@ -190,7 +307,7 @@ class PresenceRegistryTests(SimpleTestCase):
         for topic, payload in cases:
             with self.subTest(topic=topic, payload=payload), self.assertRaises(InvalidPresenceError):
                 self.registry.handle(topic, payload)
-        self.assertEqual(self.registry.as_dict(), {"nodes": [], "devices": []})
+        self.assertEqual(self.registry.as_dict(), EMPTY)
         self.assertEqual(self.registry.logs(NODE), NO_LOGS)
 
     def test_logs(self):
