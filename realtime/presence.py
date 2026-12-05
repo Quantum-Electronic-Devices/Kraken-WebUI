@@ -21,8 +21,8 @@ uid, because the uid can be changed). Generic sensors are published as well. All
     ``true`` while the transport of the host is connected, else ``false``.
 ``nodes/<node_id>/hosts/<host_uuid>/devices/<device_uuid>/info``
     ``{"label": str, "driver": str, "enabled": bool, "started": <timestamp>, "node_started": <timestamp>}``.
-    ``driver`` is the type of the device, e.g. "Humidity Bricklet 2.0" for a Tinkerforge device, the model reported by
-    a SCPI instrument or the name of its driver. ``started`` is the time the device was found.
+    ``driver`` is the type of the device, e.g. "Humidity Bricklet 2.0" for a Tinkerforge device, the full ``*IDN?``
+    reply of a SCPI instrument or the name of its driver. ``started`` is the time the device was found.
 ``nodes/<node_id>/hosts/<host_uuid>/devices/<device_uuid>/online``
     ``true`` while the host sees the device. A device lost by an error becomes ``false``, its info is kept.
 ``nodes/<node_id>/logs/<level>``
