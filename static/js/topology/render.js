@@ -67,12 +67,12 @@ export function nodeSubtitle(node) {
       }
       const count = `${node.hostCount} host${node.hostCount === 1 ? "" : "s"}`;
       const hosts = node.mqttOnly ? `${count} · MQTT only` : count;
-      return node.status?.online === false ? `${hosts} · offline` : hosts;
+      return hosts;
     }
     case "host": {
       const address = data.hostname === null || data.hostname === undefined ? (data.driver ?? "") : `${data.hostname}:${data.port}`;
       const text = data.pad === null || data.pad === undefined ? address : `${address} · pad ${data.pad}`;
-      return node.online === false ? `${text} · offline` : text;
+      return text;
     }
     case "orphans":
       return "host not found";

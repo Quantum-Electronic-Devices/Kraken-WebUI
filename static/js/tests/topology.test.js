@@ -355,7 +355,7 @@ describe("topology rendering", () => {
     assert.equal(nodeSubtitle({ ...node(KRAKEN), hostCount: 1 }), "1 host");
     assert.equal(nodeSubtitle(node("host:h-gpib")), "192.168.1.40:1234 · pad 22");
     assert.equal(nodeSubtitle(node("host:h-tf")), "192.168.1.60:4223");
-    assert.equal(nodeSubtitle({ ...node("host:h-tf"), online: false }), "192.168.1.60:4223 · offline");
+    assert.equal(nodeSubtitle({ ...node("host:h-tf"), online: false }), "192.168.1.60:4223");
     assert.equal(nodeSubtitle({ ...node("host:h-gpib"), online: true }), "192.168.1.40:1234 · pad 22");
     assert.equal(nodeSubtitle(node("host:h-null")), "generic_ethernet");
     assert.equal(onlineState(node("kraken:any")), null);
@@ -939,14 +939,14 @@ describe("topology page", () => {
     hosts = [{ ...gpib, online: false }];
     await controller.poll();
     assert.ok(host().classList.contains("topo-node--offline"));
-    assert.equal(host().querySelector(".topo-node__sub").textContent, "192.168.1.40:1234 · pad 22 · offline");
+    assert.equal(host().querySelector(".topo-node__sub").textContent, "192.168.1.40:1234 · pad 22");
     assert.equal(dot(host()), "topo-node__dot topo-node__dot--offline");
     assert.match(panel(), /StateOffline/);
     hosts = [];
     // The node stops: the graph is rendered again
     nodes = [{ ...lab1, online: false, address: null }];
     await controller.poll();
-    assert.equal(kraken().querySelector(".topo-node__sub").textContent, "2 hosts · offline");
+    assert.equal(kraken().querySelector(".topo-node__sub").textContent, "2 hosts");
     assert.ok(kraken().classList.contains("topo-node--offline"));
     assert.equal(dot(kraken()), "topo-node__dot topo-node__dot--offline");
     // A host without a published state has no dot
