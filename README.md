@@ -21,7 +21,9 @@ A web interface for the [LabKraken sensor daemon](https://github.com/PatrickBaus
 - **Topology graph**: an overview of which daemon node serves which hosts and which sensors are attached to them.
 - **Live data**: the web interface subscribes to the MQTT broker the daemon publishes to and streams the
   measurements to the browser (Server-Sent Events) for live plots. A short history per channel is kept in memory, so
-  a freshly opened plot is not empty.
+  a freshly opened plot is not empty. The state of the MQTT connection, the latest value of every channel, the
+  Kraken nodes, their hosts and the devices the hosts see, and the logs of the nodes are pushed to the pages over a
+  WebSocket (`/ws/live/`) whenever they change, so the pages do not poll the JSON API.
 - User accounts with three roles: *viewer* (any active user, read-only), *editor* (staff, may change the sensor
   configuration) and *admin* (superuser, may additionally use the admin settings: connection settings and user
   accounts). Users sign in with their username or their email address.
@@ -36,7 +38,7 @@ database only holds the user accounts and sessions.
 - `core/`: shared views (health check) and API helpers
 - `configdb/`: the configuration editor (MongoDB of the daemon)
 - `topology/`: the topology graph
-- `realtime/`: the MQTT subscriber and the live data stream
+- `realtime/`: the MQTT subscriber, the live data stream and the WebSocket endpoint (Django Channels)
 - `service/`: the admin settings (connection settings that override the defaults, user management) and the
   effective settings used by `configdb` and `realtime`
 - `web/`: the page shells (login, topology, live data, configuration); the pages are filled by the JavaScript
@@ -96,7 +98,10 @@ Notes:
   readable (and `/data` writable) by this user.
 - TLS is expected to be handled by a reverse proxy in front of the container (e.g. Traefik). Set
   `DJANGO_CSRF_TRUSTED_ORIGINS` to the public URL, and `FORWARDED_ALLOW_IPS` to the address of the proxy, so uvicorn
-  trusts its `X-Forwarded-*` headers.
+  trusts its `X-Forwarded-*` headers. The proxy must pass WebSocket connections to `/ws/` (Traefik does by default,
+  nginx needs the `Upgrade` and `Connection` headers), and the public host name must be in `DJANGO_ALLOWED_HOSTS`:
+  WebSocket connections from other origins are refused. Without the WebSocket, the pages show "Connection to the
+  server lost".
 - The Docker health check requests `/health/` with the first host name of `DJANGO_ALLOWED_HOSTS`.
 
 ### Creating the first admin user

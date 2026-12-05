@@ -1,0 +1,69 @@
+"""
+The current live state as JSON-encodable data: the same documents for the JSON API (:mod:`realtime.views`) and the
+WebSocket streams (:mod:`realtime.consumers`).
+"""
+
+from collections.abc import Iterable
+from typing import Any
+
+from realtime.hub import get_hub
+from realtime.mqtt import get_listener_status, get_presence
+from realtime.presence import LOG_KINDS
+
+
+def status() -> dict[str, Any]:
+    """
+    Returns
+    -------
+    dict
+        The state of the MQTT listener, see :func:`realtime.mqtt.get_listener_status`, plus the number of ``channels``
+        and ``subscribers`` of the hub.
+    """
+    hub = get_hub()
+    return get_listener_status() | {"channels": hub.channel_count, "subscribers": hub.subscriber_count}
+
+
+def channels(topic_filters: Iterable[str] = ()) -> list[dict[str, Any]]:
+    """
+    Parameters
+    ----------
+    topic_filters: iterable of str, default=()
+        Valid MQTT topic filters. If empty, all channels are returned.
+
+    Returns
+    -------
+    list of dict
+        The known channels with their metadata and latest value, see :meth:`realtime.hub.Channel.as_dict`.
+    """
+    return [channel.as_dict() for channel in get_hub().channels(topic_filters)]
+
+
+def devices() -> dict[str, Any]:
+    """
+    Returns
+    -------
+    dict
+        ``{"nodes": [...], "hosts": [...], "devices": [...]}``, see
+        :meth:`realtime.presence.PresenceRegistry.as_dict`. All lists are empty if the listener is not running.
+    """
+    presence = get_presence()
+    return presence.as_dict() if presence is not None else {"nodes": [], "hosts": [], "devices": []}
+
+
+def node_logs(node_id: str) -> dict[str, Any]:
+    """
+    Parameters
+    ----------
+    node_id: str
+        The id of a Kraken node (a UUID).
+
+    Returns
+    -------
+    dict
+        ``{"node_id": str, "critical": [...] | None, "error": [...] | None, "warning": [...] | None, "info": [...] |
+        None, "debug": [...] | None}``, see :meth:`realtime.presence.PresenceRegistry.logs`. A list is None, if the
+        node did not publish it or the listener is not running.
+    """
+    presence = get_presence()
+    logs = presence.logs(node_id) if presence is not None else dict.fromkeys(LOG_KINDS)
+    return {"node_id": node_id} | logs

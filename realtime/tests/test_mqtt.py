@@ -9,7 +9,7 @@ from unittest import mock
 import aiomqtt
 from django.test import SimpleTestCase, override_settings
 
-from realtime import mqtt
+from realtime import events, mqtt
 from realtime.hosts import format_host, parse_host, parse_hosts
 from realtime.hub import LiveDataHub, get_hub, reset_hub
 from realtime.mqtt import (
@@ -302,6 +302,24 @@ class ListenerTests(SimpleTestCase):
         self.assertEqual(self.hub.channels(), [])
         await listener.stop()
 
+    def test_status_changes(self):
+        """Changes of the state, the broker and the last error are reported to the status stream, others are not."""
+        changes = []
+        events.add_listener(changes.append)
+        self.addCleanup(events.remove_listener, changes.append)
+        listener = self.make_listener(FakeClientFactory())
+        changes.clear()
+        listener.state = ListenerState.CONNECTING
+        listener.state = ListenerState.CONNECTING
+        listener.broker = ("broker1", 1883)
+        listener.last_error = "boom"
+        listener.messages_received = 5
+        self.assertEqual(changes, ["status"] * 3)
+        changes.clear()
+        listener.handle_message(f"nodes/{UUID}/online", b"true")
+        listener.handle_message("sensors/a", payload())
+        self.assertEqual(changes, ["devices", "channels"])
+
     def test_subscriptions(self):
         """The presence topics are only added if the configured filters do not cover them."""
         listener = self.make_listener(FakeClientFactory())
@@ -376,6 +394,23 @@ class EnsureListenerTests(SimpleTestCase):
         finally:
             await stop_listener()
         self.assertEqual(get_listener_status()["state"], "stopped")
+
+    @override_settings(KRAKEN_MQTT=MQTT_SETTINGS)
+    async def test_replacement_reported(self):
+        """Starting and stopping the listener of the process changes its status, presence and logs."""
+        changes = []
+        events.add_listener(changes.append)
+        self.addCleanup(events.remove_listener, changes.append)
+        try:
+            with mock.patch("aiomqtt.Client", FakeClientFactory()):
+                ensure_listener_started()
+                self.assertEqual(changes[-3:], ["status", "devices", "logs"])
+                changes.clear()
+                ensure_listener_started()  # Running: no change
+                self.assertEqual(changes, [])
+        finally:
+            await stop_listener()
+        self.assertEqual(changes[-3:], ["status", "devices", "logs"])
 
     @override_settings(KRAKEN_MQTT=MQTT_SETTINGS | {"hosts": "bad host"})
     async def test_misconfigured(self):

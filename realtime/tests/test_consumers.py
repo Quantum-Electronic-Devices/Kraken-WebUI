@@ -1,0 +1,386 @@
+"""Tests of the WebSocket endpoint that pushes the live state (realtime.consumers), through the ASGI application."""
+
+import asyncio
+import functools
+import inspect
+import json
+import math
+from datetime import timedelta
+from importlib import import_module
+from unittest import mock
+
+from asgiref.sync import sync_to_async
+from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.contrib.auth.signals import user_logged_out
+from django.contrib.sessions.models import Session
+from django.test import AsyncClient, SimpleTestCase, TestCase
+from django.utils import timezone
+
+from config.asgi import application
+from realtime import consumers, events, snapshots
+from realtime.hub import get_hub, reset_hub
+from realtime.presence import PresenceRegistry
+from realtime.tests.communicator import WebsocketCommunicator
+from realtime.tests.test_hub import make_point
+from realtime.tests.test_presence import NO_LOGS, NODE, info, log_entry, logs
+
+ORIGIN = (b"origin", b"http://localhost:8000")
+
+
+class SocketTestCase(TestCase):
+    """A logged-in user, a fresh hub, a presence registry and no MQTT listener."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = get_user_model().objects.create_user("alice", password="secret")
+
+    def setUp(self):
+        reset_hub()
+        self.addCleanup(reset_hub)
+        self.registry = PresenceRegistry(on_change=events.notify)
+        patcher = mock.patch.object(consumers, "ensure_listener_started")
+        self.ensure_listener_started = patcher.start()
+        self.addCleanup(patcher.stop)
+        patcher = mock.patch.object(snapshots, "get_presence", return_value=self.registry)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        timing = mock.patch.multiple(consumers, CHANNELS_INTERVAL=0.2, UPDATE_INTERVAL=0.05)
+        timing.start()
+        self.addCleanup(timing.stop)
+        self.communicators = []
+        # The connections use the database connection of the test, which is inside the transaction of the test.
+        patcher = mock.patch("channels.db.close_old_connections")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def __init_subclass__(cls, **kwargs):
+        """Close the connections a test opened at its end, on its event loop."""
+        super().__init_subclass__(**kwargs)
+        for name, test in list(vars(cls).items()):
+            if name.startswith("test_") and inspect.iscoroutinefunction(test):
+                setattr(cls, name, cls._closing_connections(test))
+
+    @staticmethod
+    def _closing_connections(test):
+        @functools.wraps(test)
+        async def wrapper(self):
+            try:
+                await test(self)
+            finally:
+                for communicator in self.communicators:
+                    await communicator.disconnect()
+
+        return wrapper
+
+    def save_user(self):
+        """Save the user and run the on-commit callbacks, in the thread of the database connection of the test."""
+
+        @sync_to_async
+        def save():
+            with self.captureOnCommitCallbacks(execute=True):
+                self.user.save()
+
+        return save()
+
+    async def session_key(self):
+        """Log in with a new client and return the key of its session."""
+        client = AsyncClient()
+        await client.aforce_login(self.user)
+        return client.cookies[settings.SESSION_COOKIE_NAME].value
+
+    async def connect(self, session_key=None, headers=(ORIGIN,)):
+        """Open a connection, with the session cookie if a key is given. Returns the communicator."""
+        headers = list(headers)
+        if session_key is not None:
+            headers.append((b"cookie", f"{settings.SESSION_COOKIE_NAME}={session_key}".encode()))
+        communicator = WebsocketCommunicator(application, "/ws/live/", headers=headers)
+        self.communicators.append(communicator)
+        self.assertTrue(await communicator.connect())
+        return communicator
+
+    async def login_and_connect(self):
+        """Log in and open a connection."""
+        return await self.connect(await self.session_key())
+
+    async def subscribe(self, communicator, *streams, kind="subscribe"):
+        """Send a subscribe (or unsubscribe) request."""
+        await communicator.send_json_to({"type": kind, "streams": list(streams)})
+
+    async def receive(self, communicator, timeout=1):
+        """Receive the next message."""
+        return await communicator.receive_json_from(timeout)
+
+    async def assert_closed(self, communicator, code):
+        """The server closes the connection with the code."""
+        message = await communicator.receive_output(3)
+        self.assertEqual(message, {"type": "websocket.close", "code": code})
+
+
+class AuthTests(SocketTestCase):
+    """Only logged-in users from an allowed origin get the live state."""
+
+    async def test_anonymous(self):
+        """A connection without a session is accepted and closed at once with 4401, the 401 of the JSON API."""
+        communicator = await self.connect()
+        await self.assert_closed(communicator, consumers.UNAUTHORIZED)
+        self.ensure_listener_started.assert_not_called()
+
+    async def test_origin(self):
+        """Handshakes from other origins, or without an origin, are refused before the consumer sees them."""
+        session_key = await self.session_key()
+        for headers in ([(b"origin", b"http://evil.example.com")], []):
+            headers.append((b"cookie", f"{settings.SESSION_COOKIE_NAME}={session_key}".encode()))
+            communicator = WebsocketCommunicator(application, "/ws/live/", headers=headers)
+            self.assertFalse(await communicator.connect(), headers)
+        self.ensure_listener_started.assert_not_called()
+
+    async def test_logout(self):
+        """Logging out closes the connections of that session only."""
+        session_key = await self.session_key()
+        communicator = await self.connect(session_key)
+        other_session = await self.connect(await self.session_key())
+        request = mock.Mock()
+        request.session.session_key = "other"  # Not connected: the sessions are checked, they are valid
+        # The signal is sent by the thread of the logout view
+        await asyncio.to_thread(user_logged_out.send, sender=type(self.user), request=request, user=self.user)
+        user_logged_out.send(sender=type(self.user), request=None, user=self.user)  # Nothing to close
+        self.assertTrue(await communicator.receive_nothing(0.2))
+        request.session.session_key = session_key
+        await asyncio.to_thread(user_logged_out.send, sender=type(self.user), request=request, user=self.user)
+        await self.assert_closed(communicator, consumers.UNAUTHORIZED)
+        self.assertTrue(await other_session.receive_nothing(0.1))
+
+    async def test_user_changed(self):
+        """A deactivated user loses the connections; a save that keeps the session valid does not."""
+        communicator = await self.login_and_connect()
+        await self.subscribe(communicator, "status")
+        await self.receive(communicator)
+        await self.save_user()
+        self.assertTrue(await communicator.receive_nothing(0.2))
+        self.user.is_active = False
+        await self.save_user()
+        await self.assert_closed(communicator, consumers.UNAUTHORIZED)
+
+    async def test_new_password(self):
+        """A new password ends the other sessions of the user."""
+        communicator = await self.login_and_connect()
+        self.user.set_password("changed")
+        await self.save_user()
+        await self.assert_closed(communicator, consumers.UNAUTHORIZED)
+
+    async def test_session_expires(self):
+        """The session is checked again when it expires."""
+        session_key = await self.session_key()
+        await Session.objects.filter(session_key=session_key).aupdate(expire_date=timezone.now() + timedelta(seconds=1))
+        with mock.patch.object(consumers, "SESSION_CHECK_DELAY", 0.0):
+            communicator = await self.connect(session_key)
+            await self.subscribe(communicator, "status")
+            await self.receive(communicator)
+            await Session.objects.filter(session_key=session_key).aupdate(expire_date=timezone.now())
+            await self.assert_closed(communicator, consumers.UNAUTHORIZED)
+
+    async def test_session_deleted(self):
+        """A session that is gone when the connection opens is checked at once."""
+        session_key = await self.session_key()
+
+        def expiry(session):
+            Session.objects.filter(session_key=session.session_key).delete()
+
+        with mock.patch.multiple(consumers, SESSION_CHECK_DELAY=0.0, session_expiry=expiry):
+            communicator = await self.connect(session_key)
+            await self.assert_closed(communicator, consumers.UNAUTHORIZED)
+
+
+class SessionExpiryTests(TestCase):
+    """When a session expires."""
+
+    def test_database(self):
+        """Sessions in the database: their expiry date, None if they are gone."""
+        store = import_module("django.contrib.sessions.backends.db").SessionStore()
+        store["x"] = 1
+        store.create()
+        row = Session.objects.get(session_key=store.session_key)
+        self.assertEqual(consumers.session_expiry(store), row.expire_date)
+        row.delete()
+        self.assertIsNone(consumers.session_expiry(store))
+
+    def test_other_engines(self):
+        """Other engines: the latest possible date."""
+        store = import_module("django.contrib.sessions.backends.signed_cookies").SessionStore()
+        with mock.patch.object(store, "get_expiry_date", return_value="date"):
+            self.assertEqual(consumers.session_expiry(store), "date")
+
+
+class StreamTests(SocketTestCase):
+    """Snapshots on subscribe, updates on changes."""
+
+    async def test_snapshots(self):
+        """Every stream sends its current state at once, the document of the JSON API."""
+        communicator = await self.login_and_connect()
+        self.ensure_listener_started.assert_called_once()
+        get_hub().publish(make_point("lab/a", timestamp=1.0, value=math.nan))
+        self.registry.handle(f"nodes/{NODE}/online", b"true")
+        self.registry.handle(f"nodes/{NODE}/info", info())
+        self.registry.handle(f"nodes/{NODE}/logs/error", logs(log_entry()))
+        await self.subscribe(communicator, "status", "devices", "channels", f"logs:{NODE.upper()}")
+        received = {}
+        for _ in range(4):
+            message = await self.receive(communicator)
+            self.assertEqual(message["type"], "update")
+            received[message["stream"]] = message["data"]
+        self.assertEqual(received["status"], snapshots.status())
+        self.assertEqual(received["status"]["channels"], 1)
+        self.assertEqual(received["devices"], self.registry.as_dict())
+        self.assertEqual(received["devices"]["nodes"][0]["label"], "Lab 1")
+        self.assertEqual(received["channels"], snapshots.channels())
+        self.assertIsNone(received["channels"][0]["value"])  # NaN is not valid JSON
+        self.assertEqual(received[f"logs:{NODE}"], {"node_id": NODE} | NO_LOGS | {"error": [log_entry()]})
+        # Subscribing again sends the state again
+        await self.subscribe(communicator, "devices")
+        self.assertEqual((await self.receive(communicator))["stream"], "devices")
+        self.assertTrue(await communicator.receive_nothing(0.2))
+
+    async def test_updates(self):
+        """A change is pushed; a change that does not change the document is not."""
+        communicator = await self.login_and_connect()
+        await self.subscribe(communicator, "devices", "status", f"logs:{NODE}")
+        for _ in range(3):
+            await self.receive(communicator)
+        self.registry.handle(f"nodes/{NODE}/online", b"true")
+        message = await self.receive(communicator)
+        self.assertEqual(message["stream"], "devices")
+        self.assertEqual(message["data"]["nodes"][0]["online"], True)
+        # Not a change of the document: a device of a node whose info is unknown is not present
+        self.registry.handle(f"nodes/{NODE}/hosts/{NODE}/devices/{NODE}/info", json.dumps({"node_started": 1}).encode())
+        self.assertTrue(await communicator.receive_nothing(0.2))
+        # A burst of changes is one update
+        self.registry.handle(f"nodes/{NODE}/logs/error", logs(log_entry()))
+        self.registry.handle(f"nodes/{NODE}/logs/warning", logs(log_entry()))
+        message = await self.receive(communicator)
+        self.assertEqual(message["data"]["warning"], [log_entry()])
+        self.assertTrue(await communicator.receive_nothing(0.2))
+        # A new listener: its logs are read again, but sent only if they changed
+        events.notify(events.ALL_LOGS)
+        self.assertTrue(await communicator.receive_nothing(0.2))
+        self.registry.clear()
+        received = {(await self.receive(communicator))["stream"] for _ in range(2)}
+        self.assertEqual(received, {"devices", f"logs:{NODE}"})
+        events.notify(events.STATUS)  # Unchanged
+        events.notify("logs:other")  # Not subscribed
+        self.assertTrue(await communicator.receive_nothing(0.2))
+
+    async def test_channels_throttled(self):
+        """The channels change with every data point: at most one update per interval, none without new points."""
+        communicator = await self.login_and_connect()
+        await self.subscribe(communicator, "channels")
+        self.assertEqual((await self.receive(communicator))["data"], [])
+        loop = asyncio.get_running_loop()
+        start = loop.time()
+        for index in range(20):
+            get_hub().publish(make_point("lab/a", timestamp=float(index), value=index))
+        message = await self.receive(communicator)
+        self.assertGreaterEqual(loop.time() - start, 0.15)  # Not before the interval since the snapshot
+        self.assertEqual(message["data"][0]["value"], 19)
+        self.assertEqual(message["data"][0]["message_count"], 20)
+        self.assertTrue(await communicator.receive_nothing(0.4))
+        get_hub().publish(make_point("lab/a", timestamp=20.0, value=20))
+        self.assertEqual((await self.receive(communicator, timeout=0.1))["data"][0]["value"], 20)  # At once
+
+    async def test_unsubscribe(self):
+        """No updates after unsubscribing; the logs follow the selected node."""
+        communicator = await self.login_and_connect()
+        await self.subscribe(communicator, "channels", f"logs:{NODE}")
+        await self.receive(communicator)
+        await self.receive(communicator)
+        get_hub().publish(make_point("lab/a"))
+        await self.subscribe(communicator, "channels", f"logs:{NODE}", "status", kind="unsubscribe")
+        self.registry.handle(f"nodes/{NODE}/logs/error", logs(log_entry()))
+        self.assertTrue(await communicator.receive_nothing(0.4))
+
+    async def test_invalid_requests(self):
+        """Invalid requests are answered with an error; the connection stays open."""
+        communicator = await self.login_and_connect()
+        for request in ("no json", "[]", '{"type": "subscribe"}', '{"type": "x", "streams": []}'):
+            await communicator.send_to(text_data=request)
+            message = await self.receive(communicator)
+            self.assertEqual(message["type"], "error")
+            self.assertNotIn("stream", message)
+        await communicator.send_to(bytes_data=b"{}")
+        self.assertEqual((await self.receive(communicator))["type"], "error")
+        await communicator.send_json_to({"type": "subscribe", "streams": {"status": 1}})
+        self.assertEqual((await self.receive(communicator))["type"], "error")
+        await self.subscribe(communicator, "nope", "logs:nope", 5, "status")
+        self.assertEqual(
+            await self.receive(communicator), {"type": "error", "message": "Unknown stream 'nope'.", "stream": "nope"}
+        )
+        self.assertEqual((await self.receive(communicator))["stream"], "logs:nope")
+        self.assertEqual(await self.receive(communicator), {"type": "error", "message": "Unknown stream 5."})
+        self.assertEqual((await self.receive(communicator))["stream"], "status")
+
+    async def test_stream_limit(self):
+        """A connection can subscribe to a limited number of streams."""
+        communicator = await self.login_and_connect()
+        with mock.patch.object(consumers, "MAX_STREAMS", 2):
+            await self.subscribe(communicator, "status", "devices", "channels", "status")
+            self.assertEqual((await self.receive(communicator))["stream"], "status")
+            self.assertEqual((await self.receive(communicator))["stream"], "devices")
+            message = await self.receive(communicator)
+            self.assertEqual((message["type"], message["stream"]), ("error", "channels"))
+            self.assertEqual((await self.receive(communicator))["stream"], "status")
+
+    async def test_disconnect(self):
+        """Closing the connection stops its updates and pending timers."""
+        communicator = await self.login_and_connect()
+        await self.subscribe(communicator, "channels")
+        await self.receive(communicator)
+        get_hub().publish(make_point("lab/a"))
+        await communicator.disconnect()
+        self.communicators.remove(communicator)
+        self.assertEqual(consumers._connections, set())  # pylint: disable=protected-access
+        get_hub().publish(make_point("lab/a"))
+
+
+class ConsumerUnitTests(SimpleTestCase):
+    """Edge cases of the consumer that a real connection hardly reaches."""
+
+    async def test_send_after_close(self):
+        """An update for a closed connection is dropped; a failing send is logged at debug level."""
+        consumer = consumers.LiveConsumer()
+        consumer.send = mock.AsyncMock(side_effect=OSError("closed"))
+        consumer._streams["status"] = consumers._Stream(1.0)  # pylint: disable=protected-access
+        with (
+            self.assertLogs("realtime.consumers", level="DEBUG"),
+            mock.patch.object(consumers, "snapshot", return_value={}),
+        ):
+            await consumer.push("status")
+        consumer._closed = True  # pylint: disable=protected-access
+        await consumer.push("status", force=True)
+        await consumer.push("devices")  # Not subscribed
+        self.assertEqual(consumer.send.await_count, 1)
+        await consumer.check_session()  # Closed: nothing to check
+        await consumer.close_unauthorized()  # Closed already
+
+    async def test_disconnect_cancels_tasks(self):
+        """Updates still being sent when the connection closes are cancelled."""
+        consumer = consumers.LiveConsumer()
+        consumer._spawn(asyncio.Event().wait())  # pylint: disable=protected-access
+        task = next(iter(consumer._tasks))  # pylint: disable=protected-access
+        await consumer.disconnect(1000)
+        await asyncio.sleep(0)
+        self.assertTrue(task.cancelled())
+
+    def test_call_threadsafe_without_loop(self):
+        """A consumer that never connected has no loop: nothing is called."""
+        consumer = consumers.LiveConsumer()
+        function = mock.Mock()
+        consumer.call_threadsafe(function)
+        function.assert_not_called()
+
+    def test_parse_stream(self):
+        """Stream names: the fixed streams and the logs of a node (normalized)."""
+        self.assertEqual(consumers.parse_stream("status"), "status")
+        self.assertEqual(consumers.parse_stream(f"logs:{NODE.upper()}"), f"logs:{NODE}")
+        for name in ("logs", "logs:", "logs:1", None, ["status"]):
+            with self.assertRaises(ValueError):
+                consumers.parse_stream(name)

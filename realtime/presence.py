@@ -50,9 +50,12 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any
 from uuid import UUID
+
+from realtime import events
 
 # All presence topics start with this prefix. The listener always subscribes to PRESENCE_TOPIC_FILTER.
 PRESENCE_TOPIC_PREFIX = "nodes/"
@@ -247,10 +250,19 @@ HostKey = tuple[str, str]
 DeviceKey = tuple[str, str, str]
 
 
-class PresenceRegistry:
-    """The status of the Kraken nodes, their hosts and the devices the hosts found, built from the retained messages."""
+class PresenceRegistry:  # pylint: disable=too-many-instance-attributes
+    """
+    The status of the Kraken nodes, their hosts and the devices the hosts found, built from the retained messages.
 
-    def __init__(self) -> None:
+    Parameters
+    ----------
+    on_change: callable or None, default=None
+        Called with the name of the stream that changed (see :mod:`realtime.events`): ``devices`` if the online state
+        or the info of a node, a host or a device changed, ``logs:<node_id>`` if the logs of a node changed. Messages
+        that repeat the known state, e.g. when the nodes announce themselves again, are no change.
+    """
+
+    def __init__(self, on_change: Callable[[str], None] | None = None) -> None:
         self._online: dict[str, bool] = {}
         self._info: dict[str, dict[str, Any]] = {}
         # The info and the online state arrive as separate messages in any order, so both are kept on their own.
@@ -259,6 +271,12 @@ class PresenceRegistry:
         self._devices: dict[DeviceKey, Device] = {}
         self._device_online: dict[DeviceKey, bool] = {}
         self._logs: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        self._on_change = on_change
+
+    def _changed(self, stream: str) -> None:
+        """Report a change to the on_change callback."""
+        if self._on_change is not None:
+            self._on_change(stream)
 
     @staticmethod
     def is_presence_topic(topic: str) -> bool:
@@ -277,6 +295,10 @@ class PresenceRegistry:
 
     def clear(self) -> None:
         """Forget everything, e.g. before the retained messages are received again after a reconnect."""
+        devices_changed = bool(
+            self._online or self._info or self._hosts or self._host_online or self._devices or self._device_online
+        )
+        logs_changed = sorted({node_id for node_id, _kind in self._logs})
         self._online.clear()
         self._info.clear()
         self._hosts.clear()
@@ -284,6 +306,10 @@ class PresenceRegistry:
         self._devices.clear()
         self._device_online.clear()
         self._logs.clear()
+        if devices_changed:
+            self._changed(events.DEVICES)
+        for node_id in logs_changed:
+            self._changed(events.logs_stream(node_id))
 
     def handle(self, topic: str, payload: Any) -> None:
         """
@@ -302,39 +328,57 @@ class PresenceRegistry:
             If the topic or payload is invalid. The registry is not changed.
         """
         levels = topic[len(PRESENCE_TOPIC_PREFIX) :].split("/")
-        if len(levels) == 2 and levels[1] == "online":
-            self._set(self._online, _uuid(levels[0], "node id"), _online(_decode(payload)))
-        elif len(levels) == 2 and levels[1] == "info":
-            self._handle_info(_uuid(levels[0], "node id"), _object(payload))
-        elif len(levels) == 3 and levels[1] == "logs" and levels[2] in LOG_KINDS:
-            self._handle_logs(_uuid(levels[0], "node id"), levels[2], _decode(payload))
+        if len(levels) == 3 and levels[1] == "logs" and levels[2] in LOG_KINDS:
+            node_id = _uuid(levels[0], "node id")
+            if self._handle_logs(node_id, levels[2], _decode(payload)):
+                self._changed(events.logs_stream(node_id))
+        elif self._handle_status(levels, payload):
+            self._changed(events.DEVICES)
+
+    def _handle_status(self, levels: list[str], payload: Any) -> bool:
+        """Apply a message of a node, host or device topic. Returns True if it changed the registry."""
+        store: dict[Any, Any]
+        key: Any
+        value: Any
+        if len(levels) == 2 and levels[1] in ("info", "online"):
+            key = _uuid(levels[0], "node id")
+            if levels[1] == "online":
+                store, value = self._online, _online(_decode(payload))
+            else:
+                store, value = self._info, self._node_info(_object(payload))
         elif len(levels) == 4 and levels[1] == "hosts" and levels[3] in ("info", "online"):
             key = (_uuid(levels[0], "node id"), _uuid(levels[2], "host uuid"))
             if levels[3] == "online":
-                self._set(self._host_online, key, _online(_decode(payload)))
+                store, value = self._host_online, _online(_decode(payload))
             else:
-                self._set(self._hosts, key, self._host(key, _object(payload)))
+                store, value = self._hosts, self._host(key, _object(payload))
         elif len(levels) == 6 and levels[1] == "hosts" and levels[3] == "devices" and levels[5] in ("info", "online"):
-            node_id, host_uuid = _uuid(levels[0], "node id"), _uuid(levels[2], "host uuid")
-            device_key = (node_id, host_uuid, _uuid(levels[4], "device uuid"))
+            key = (_uuid(levels[0], "node id"), _uuid(levels[2], "host uuid"), _uuid(levels[4], "device uuid"))
             if levels[5] == "online":
-                self._set(self._device_online, device_key, _online(_decode(payload)))
+                store, value = self._device_online, _online(_decode(payload))
             else:
-                self._set(self._devices, device_key, self._device(device_key, _object(payload)))
+                store, value = self._devices, self._device(key, _object(payload))
+        else:
+            return False
+        return self._set(store, key, value)
+
+    # The handlers return True if the message changed the registry.
 
     @staticmethod
-    def _set(store: dict[Any, Any], key: Any, value: Any) -> None:
-        """Store a value, or delete it if it is None (a deleted retained message)."""
+    def _set(store: dict[Any, Any], key: Any, value: Any) -> bool:
+        """Store a value, or delete it if it is None (a deleted retained message). Returns True if that changed it."""
         if value is None:
-            store.pop(key, None)
-        else:
-            store[key] = value
+            return store.pop(key, None) is not None
+        if store.get(key) == value:
+            return False
+        store[key] = value
+        return True
 
-    def _handle_info(self, node_id: str, data: dict[str, Any] | None) -> None:
+    @staticmethod
+    def _node_info(data: dict[str, Any] | None) -> dict[str, Any] | None:
         if data is None:
-            self._info.pop(node_id, None)
-            return
-        self._info[node_id] = {
+            return None
+        return {
             "label": _text(data, "label") or None,
             "hostname": _text(data, "hostname") or None,
             "address": _text(data, "address") or None,
@@ -342,13 +386,10 @@ class PresenceRegistry:
             "started": _timestamp(data, "started"),
         }
 
-    def _handle_logs(self, node_id: str, kind: str, data: Any) -> None:
-        if data is None:
-            self._logs.pop((node_id, kind), None)
-            return
-        if not isinstance(data, list):
+    def _handle_logs(self, node_id: str, kind: str, data: Any) -> bool:
+        if data is not None and not isinstance(data, list):
             raise InvalidPresenceError("The logs must be a JSON list.")
-        self._logs[(node_id, kind)] = [_log_entry(entry) for entry in data]
+        return self._set(self._logs, (node_id, kind), None if data is None else [_log_entry(entry) for entry in data])
 
     @staticmethod
     def _host(key: HostKey, data: dict[str, Any] | None) -> Host | None:

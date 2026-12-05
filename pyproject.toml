@@ -10,6 +10,8 @@ license = "GPL-3.0-or-later"
 requires-python = ">=3.13"
 dependencies = [
     "aiomqtt>=2.4,<3",
+    # The WebSocket endpoint that pushes the live state to the browsers (realtime.consumers)
+    "channels>=4.3,<5",
     "Django>=6.0.4,<6.2",
     "django-environ>=0.14,<0.15",
     "pydantic>=2.12,<3",
@@ -24,6 +26,8 @@ sync-git-assets = "core.git_assets:main"
 [project.optional-dependencies]
 prod = [
     "uvicorn>=0.35,<1",
+    # The WebSocket protocol implementation of uvicorn (pure Python, uses h11 like uvicorn's HTTP/1.1 server)
+    "wsproto>=1.2,<2",
 ]
 
 # The version is the git tag of the release (e.g. 0.2.0), commits after it get a development version like

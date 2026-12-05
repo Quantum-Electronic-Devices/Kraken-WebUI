@@ -190,7 +190,8 @@ SECURE_CSP = {
     "style-src": [CSP.SELF],
     "img-src": [CSP.SELF, "data:"],
     "font-src": [CSP.SELF],
-    # fetch() of the JSON API and the EventSource of the live data stream
+    # fetch() of the JSON API, the EventSource of the live data stream and the WebSocket of the live state ('self'
+    # includes ws: and wss: of the same host in current browsers)
     "connect-src": [CSP.SELF],
     "base-uri": [CSP.SELF],
     "object-src": [CSP.NONE],
