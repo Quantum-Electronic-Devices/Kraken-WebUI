@@ -1,0 +1,24 @@
+# Prettier formats the hand-written JavaScript (static/js, docker/mongo/seed.js) and package.json. Prettier also reads
+# .gitignore, so node_modules/, staticfiles/, htmlcov/ and the downloaded static files are skipped as well.
+
+# Third-party code
+static/vendor/
+
+# Dependencies, build output and coverage reports
+node_modules/
+staticfiles/
+coverage/
+htmlcov/
+
+# Generated files
+package-lock.json
+static/js/tests/fixtures/
+
+# Django templates: Prettier does not understand the template language
+*.html
+
+# Kept in their own, more compact style (one rule per line), or not checked by the JavaScript CI job
+*.css
+*.md
+*.yml
+*.yaml

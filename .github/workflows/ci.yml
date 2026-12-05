@@ -193,6 +193,10 @@ jobs:
       # package.json enforces 100 % line, branch and function coverage
       run: npm test
 
+    - name: Check formatting
+      # Prettier, configured in .prettierrc.json and .prettierignore. Run `npm run format` to fix.
+      run: npm run format:check
+
   smoke-test:
     name: Run smoke test
     needs: changes
