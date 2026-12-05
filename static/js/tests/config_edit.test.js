@@ -165,10 +165,58 @@ describe("config editor: loading", () => {
   it("shows load errors", async () => {
     const root = page("tinkerforge-sensors", "00000000-0000-0000-0000-000000000001");
     assert.equal(await mount(root, { fetchFn: fakeFetch(routes()), document }), null);
-    assert.equal(root.querySelector(".alert--error").textContent, "not found");
+    assert.equal(root.querySelector(".alert--error").textContent, "Could not load the configuration: not found");
+    assert.equal(await mount(page("nope"), { fetchFn: fakeFetch(routes()), document }), null);
+    assert.equal(document.querySelector(".alert--error").textContent, "Could not load the configuration: Unknown collection nope");
     const location = fakeLocation();
     await mount(page("hosts", HOST_ID), { fetchFn: async () => jsonResponse({ error: "Authentication required." }, 401), location, document });
     assert.deepEqual(location.assigned, ["/accounts/login/?next=%2Fconfig%2Fx%2F"]);
+  });
+
+  it("retries while the database or the server is unavailable", async () => {
+    const root = page("hosts", HOST_ID);
+    let failure = () => jsonResponse({ error: "The configuration database is unavailable." }, 503);
+    const timers = [];
+    const setTimeoutFn = (callback, delay) => timers.push({ callback, delay });
+    const flush = () => new Promise((resolve) => setImmediate(resolve));
+    const mounted = mount(root, { fetchFn: fakeFetch(routes({ "/api/config/schema/": () => (failure ? failure() : jsonResponse(schema())) })), document, setTimeoutFn });
+    await flush();
+    assert.equal(root.querySelector(".alert--error").textContent, "The configuration database is unavailable. The configuration is shown again as soon as the database is reachable.");
+    assert.ok(root.querySelector(".alert--error .icon--cross"));
+    assert.equal(timers.at(-1).delay, 5000);
+    failure = () => {
+      throw new TypeError("Failed to fetch");
+    };
+    timers.at(-1).callback();
+    await flush();
+    assert.equal(root.querySelector(".alert--error").textContent, "The connection to the server is lost. The configuration is shown again as soon as the server is reachable.");
+    failure = null;
+    timers.at(-1).callback();
+    assert.ok((await mounted).form);
+    assert.doesNotMatch(root.textContent, /shown again/);
+  });
+
+  it("stops retrying when the page is gone or the session expired", async () => {
+    const timers = [];
+    const setTimeoutFn = (callback) => timers.push(callback);
+    const flush = () => new Promise((resolve) => setImmediate(resolve));
+    let root = page("hosts", HOST_ID);
+    let mounted = mount(root, { fetchFn: fakeFetch(routes({ "/api/config/schema/": () => jsonResponse({ error: "Down" }, 503) })), document, setTimeoutFn });
+    await flush();
+    root.remove();
+    timers.pop()();
+    assert.equal(await mounted, null);
+
+    root = page("hosts", HOST_ID);
+    let status = 503;
+    const location = fakeLocation();
+    mounted = mount(root, { fetchFn: fakeFetch(routes({ "/api/config/schema/": () => jsonResponse({ error: "Down" }, status) })), document, setTimeoutFn, location });
+    await flush();
+    status = 401;
+    timers.pop()();
+    assert.equal(await mounted, null);
+    assert.deepEqual(location.assigned, []); // the header asks to log in again
+    assert.equal(timers.length, 0);
   });
 
   it("names documents without label", async () => {

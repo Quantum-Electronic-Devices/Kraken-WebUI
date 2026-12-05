@@ -206,10 +206,51 @@ describe("config list page", () => {
     assert.deepEqual(withSensorsColumn([{ key: "x" }, { key: "enabled" }]).map((column) => column.key), ["x", "sensors", "enabled"]);
   });
 
-  it("shows an error if the database is unavailable", async () => {
+  it("retries while the database or the server is unavailable", async () => {
     const root = page("hosts");
-    await mount(root, { fetchFn: fakeFetch(routes({ "/api/config/hosts/": () => jsonResponse({ error: "The configuration database is unavailable." }, 503) })), document });
-    assert.equal(root.querySelector(".alert--error").textContent, "The configuration database is unavailable.");
+    let failure = () => jsonResponse({ error: "The configuration database is unavailable." }, 503);
+    const timers = [];
+    const setTimeoutFn = (callback, delay) => timers.push({ callback, delay });
+    const flush = () => new Promise((resolve) => setImmediate(resolve));
+    const mounted = mount(root, { fetchFn: fakeFetch(routes({ "/api/config/hosts/": () => (failure ? failure() : jsonResponse(data().documents.hosts)) })), document, setTimeoutFn });
+    await flush();
+    assert.equal(root.querySelector(".alert--error").textContent, "The configuration database is unavailable. The configuration is shown again as soon as the database is reachable.");
+    assert.ok(root.querySelector(".alert--error .icon--cross"));
+    assert.equal(timers.at(-1).delay, 5000);
+    failure = () => {
+      throw new TypeError("Failed to fetch");
+    };
+    timers.at(-1).callback();
+    await flush();
+    assert.equal(root.querySelector(".alert--error").textContent, "The connection to the server is lost. The configuration is shown again as soon as the server is reachable.");
+    failure = null;
+    timers.at(-1).callback();
+    assert.equal((await mounted).slug, "hosts");
+    assert.equal(rows(root).length, 4);
+  });
+
+  it("stops retrying when the page is gone or the session expired", async () => {
+    let root = page("hosts");
+    const timers = [];
+    const setTimeoutFn = (callback) => timers.push(callback);
+    const flush = () => new Promise((resolve) => setImmediate(resolve));
+    let mounted = mount(root, { fetchFn: fakeFetch(routes({ "/api/config/hosts/": () => jsonResponse({ error: "Down" }, 503) })), document, setTimeoutFn });
+    await flush();
+    root.remove();
+    timers.pop()(); // the page is gone
+    assert.equal(await mounted, null);
+
+    root = page("hosts");
+    let status = 503;
+    let target = null;
+    const location = { pathname: "/config/hosts/", search: "", assign: (url) => (target = url) };
+    mounted = mount(root, { fetchFn: fakeFetch(routes({ "/api/config/hosts/": () => jsonResponse({ error: "Down" }, status) })), document, setTimeoutFn, location });
+    await flush();
+    status = 401;
+    timers.pop()();
+    assert.equal(await mounted, null);
+    assert.equal(target, null); // the header asks to log in again
+    assert.equal(timers.length, 0);
   });
 
   it("shows other errors", async () => {

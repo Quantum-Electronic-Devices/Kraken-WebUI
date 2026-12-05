@@ -11,6 +11,7 @@
 import { getJSON, loginRedirect } from "../lib/api.js";
 import { connectionState, reportConnection } from "../lib/connection.js";
 import { clear, h, icon } from "../lib/dom.js";
+import { errorAlert, isRetryable, unavailableMessage } from "../lib/retry.js";
 import { formatDateTime } from "../lib/format.js";
 import { ZERO_UUID, knownNodeIds, setKnownNodes } from "../config/nodes.js";
 import { debounce, openConfigStream } from "../config/stream.js";
@@ -33,31 +34,16 @@ import {
   statTile,
 } from "../topology/render.js";
 
+export { isRetryable };
 export const POLL_INTERVAL = 5000;
 /** The delay before the graph is reloaded after changes of the configuration database (ms). */
 export const RELOAD_DELAY = 500;
 
 const LEAD = "Kraken nodes → hosts → sensors → data channels, built from the config database. Click a node for details.";
 
-/** True if the graph request is retried: the config database is unavailable or the server is unreachable. */
-export function isRetryable(error) {
-  const connection = connectionState(error);
-  return connection === "lost" || (connection === "ok" && error.status === 503);
-}
-
 /** A human-readable message for a failed graph request. */
 export function graphErrorMessage(error) {
-  if (connectionState(error) === "lost") {
-    return "The connection to the server is lost. The topology is shown again as soon as the server is reachable.";
-  }
-  if (isRetryable(error)) {
-    return `${error.message} The topology is shown again as soon as the database is reachable.`;
-  }
-  return `Could not load the topology: ${error.message}`;
-}
-
-function errorAlert(message) {
-  return h("div", { class: "alert alert--error", role: "alert" }, icon("cross"), h("span", {}, message));
+  return unavailableMessage(error, "topology") ?? `Could not load the topology: ${error.message}`;
 }
 
 function emptyState(urls) {
