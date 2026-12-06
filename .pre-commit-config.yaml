@@ -60,5 +60,5 @@ repos:
           "mongomock",
           "pydantic",
           "pymongo",
-          "whitenoise",
+          "servestatic",
         ]

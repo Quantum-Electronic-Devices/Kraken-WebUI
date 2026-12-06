@@ -174,7 +174,7 @@ USER ${APP_USER}
 
 ENTRYPOINT ["docker-entrypoint.sh"]
 # serve runs uvicorn instead of runserver, as the live data is served via ASGI. It takes UVICORN_HOST and UVICORN_PORT
-# from the container environment or from a .env file in the mounted source tree, like a local run. WhiteNoise serves
+# from the container environment or from a .env file in the mounted source tree, like a local run. ServeStatic serves
 # the static files from the source tree in debug mode.
 CMD ["python", "manage.py", "serve", "--reload"]
 
