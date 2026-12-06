@@ -167,7 +167,9 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
-    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    # The messages of the application look like those of uvicorn ("INFO:     message")
+    "formatters": {"level_prefix": {"()": "core.logformat.LevelPrefixFormatter"}},
+    "handlers": {"console": {"class": "logging.StreamHandler", "formatter": "level_prefix"}},
     # The environment/default layer; a level set on the admin settings page is applied by service.apply.
     "root": {"handlers": ["console"], "level": LOG_LEVEL},
 }
