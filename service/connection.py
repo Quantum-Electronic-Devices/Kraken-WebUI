@@ -6,16 +6,18 @@ replaced, so that the tests of this module need no network.
 """
 
 import asyncio
+import re
 import time
 from collections.abc import Callable
 from typing import Any
 from uuid import uuid4
 
 import aiomqtt
+import psycopg
 import pymongo
 
-from realtime.mqtt import format_host, parse_hosts
-from service import mongo_uri
+from realtime.hosts import format_host, parse_hosts
+from service import mongo_uri, postgres
 from service.effective import config_database_credentials
 
 # Upper bound of the timeouts in seconds, so that a test never blocks a request for long.
@@ -106,7 +108,7 @@ def check_config_database(config: dict[str, Any], client_factory: Callable[..., 
         return _failure(mongo_uri.redact(message))
     except Exception as exc:  # pylint: disable=broad-exception-caught
         # pymongo may echo parts of the URI: never return a password to the browser.
-        message = f"Cannot connect to the configuration database: {type(exc).__name__}: {exc}"
+        message = f"Cannot connect to the configuration database: {_mongo_error(exc)}"
         return _failure(mongo_uri.redact(message))
     problem = _write_problem(hello, status, config["database"])
     connected = f"Connected to MongoDB {info.get('version', '(unknown version)')}"
@@ -134,6 +136,95 @@ def _write_problem(hello: dict[str, Any], status: dict[str, Any], database: str)
             "readWrite on the database."
         )
     return None
+
+
+# The error of each server in a ServerSelectionTimeoutError, e.g. "db:27017: [Errno 111] Connection refused
+# (configured timeouts: ...)". The servers are separated by commas, the topology description follows.
+MONGO_SERVER_ERROR = re.compile(
+    r"(?:^|,)\s*(?P<server>[^,]+?): (?:\[Errno -?\d+\] )?(?P<error>[^,]+?)(?: \(configured timeouts: [^)]*\))?(?=,)"
+)
+
+
+def _mongo_error(exc: Exception) -> str:
+    """
+    Shorten the error of a failed MongoDB server selection to the error of the first server, like
+    :func:`_postgres_error`. pymongo adds the configured timeouts to each and the description of the topology, which
+    repeats them; these are left out, the number of servers tried is given instead.
+    """
+    if not isinstance(exc, pymongo.errors.ServerSelectionTimeoutError):
+        return f"{type(exc).__name__}: {exc}"
+    text = str(exc).split(", Timeout: ", 1)[0] + ","
+    errors = list(MONGO_SERVER_ERROR.finditer(text))
+    if not errors:
+        return text.removesuffix(",")
+    # The address as libpq writes it: "host", port 27017. pymongo writes host:port, IPv6 addresses in brackets.
+    host, _, port = errors[0]["server"].rpartition(":")
+    message = f'connection to server at "{host.strip("[]")}", port {port} failed: {errors[0]["error"]}'
+    return f"{message} ({len(errors)} attempts)" if len(errors) > 1 else message
+
+
+def _postgres_error(exc: Exception) -> str:
+    """
+    Shorten the error of a failed PostgreSQL connection to its first line. libpq adds a hint on a line of its own and,
+    if several addresses were tried, every failure again; these are left out, the number of attempts is given instead.
+    """
+    if not isinstance(exc, psycopg.OperationalError):
+        return f"{type(exc).__name__}: {exc}"
+    lines = str(exc).splitlines()
+    message = lines[0].removeprefix("connection failed: ") if lines else type(exc).__name__
+    attempts = sum(1 for line in lines if line.startswith("- host: "))
+    return f"{message} ({attempts} attempts)" if attempts > 1 else message
+
+
+# The privileges the web interface needs on the table "sensors", see the README.
+DATA_DATABASE_PRIVILEGES = """
+    SELECT version(),
+           has_table_privilege('sensors', 'SELECT') AND has_table_privilege('sensors', 'INSERT')
+               AND has_table_privilege('sensors', 'UPDATE')
+               AND has_sequence_privilege(pg_get_serial_sequence('sensors', 'id'), 'USAGE')
+"""
+
+
+def check_data_database(config: dict[str, Any], connection_factory: Callable[..., Any] | None = None) -> dict[str, Any]:
+    """
+    Try to connect to the sensor data database and check the privileges on the table ``sensors``.
+
+    The user needs ``SELECT``, ``INSERT`` and ``UPDATE`` on ``sensors`` and ``USAGE`` on the sequence of its ``id``.
+
+    Parameters
+    ----------
+    config: dict
+        The settings, see :func:`service.effective.data_database_settings`.
+    connection_factory: callable or None, default=None
+        Opens the connection, see :func:`service.postgres.connect`.
+
+    Returns
+    -------
+    dict
+        ``ok`` (bool), ``message`` (str) and ``latency_ms`` (float or None if the connection failed).
+    """
+    if not config["host"]:
+        return _failure("No host is configured.")
+    start = time.monotonic()
+    try:
+        timeout = min(float(config["timeout"]), MAX_TEST_TIMEOUT)
+        with postgres.connect(config | {"timeout": timeout}, connection_factory) as connection:
+            # The table check comes first: the privilege functions fail if the table does not exist.
+            if not connection.execute("SELECT to_regclass('sensors') IS NOT NULL").fetchone()[0]:
+                return _failure(f"Connected, but the database {config['database']!r} has no table sensors.")
+            version, privileged = connection.execute(DATA_DATABASE_PRIVILEGES).fetchone()
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        # Never return the password of a URL to the browser.
+        return _failure(postgres.redact(f"Cannot connect to the sensor data database: {_postgres_error(exc)}"))
+    if not privileged:
+        return _failure(
+            "Connected, but the user lacks SELECT, INSERT or UPDATE on the table sensors or USAGE on its id sequence."
+        )
+    return {
+        "ok": True,
+        "message": f"Connected to {' '.join(str(version).split()[:2])}.",
+        "latency_ms": _latency_ms(start),
+    }
 
 
 async def check_mqtt(

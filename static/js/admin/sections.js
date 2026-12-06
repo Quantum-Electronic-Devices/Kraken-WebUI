@@ -36,7 +36,7 @@ export function buildSection(section, { onTest }) {
     },
   };
   testButton?.addEventListener("click", () => onTest(result));
-  const grid = h("div", { class: ["admin-fields", controls.length % 2 === 1 ? "admin-fields--lead" : null] }, controls.map((control) => control.el));
+  const grid = h("div", { class: "admin-fields" }, controls.map((control) => control.el));
   result.el = h(
     "section",
     { class: "card admin-section", aria: { labelledby: titleId }, dataset: { group: section.group } },

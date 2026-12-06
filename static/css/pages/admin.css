@@ -32,7 +32,7 @@
 .admin-section__sub { margin-left: 6px; font-weight: 400; font-size: 0.75rem; color: var(--muted); }
 .admin-section__result:empty { display: none; }
 .admin-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
-.admin-fields--lead > :first-child { grid-column: 1 / -1; }
+.admin-field--wide { grid-column: 1 / -1; }
 .admin-field__label { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .admin-field .input { width: 100%; min-width: 0; }
 .admin-field .input--changed { border-color: var(--secondary); }

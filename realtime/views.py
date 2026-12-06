@@ -31,9 +31,10 @@ from django.views.decorators.http import require_GET
 
 from core.api import async_api_login_required, error_response
 from core.shutdown import install_shutdown_handlers
-from realtime.hub import Subscription, get_hub, json_safe, validate_topic_filter
+from realtime.hub import Subscription, get_hub, json_safe
 from realtime.mqtt import ensure_listener_started, get_listener_status, get_presence
 from realtime.presence import LOG_KINDS
+from realtime.topics import validate_topic_filter
 
 # The time in seconds data points are collected before they are sent as one event.
 BATCH_INTERVAL = 0.2

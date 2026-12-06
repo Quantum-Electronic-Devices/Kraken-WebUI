@@ -1,12 +1,15 @@
 """Tests of the connection tests with fake clients."""
 
 import asyncio
+from unittest import mock
 
 import aiomqtt
+import psycopg
 import pymongo.errors
 from django.test import SimpleTestCase
 
-from service.connection import check_config_database, check_mqtt
+from service.connection import check_config_database, check_data_database, check_mqtt
+from service.tests.fake_postgres import FakeServer
 
 CONFIG_DATABASE = {
     "host": "mongodb://db:27017",
@@ -257,8 +260,31 @@ class ConfigDatabaseTests(SimpleTestCase):
         result = check_config_database(CONFIG_DATABASE, FakeMongoClient.failing)
         self.assertEqual(result["ok"], False)
         self.assertIsNone(result["latency_ms"])
-        self.assertIn("ServerSelectionTimeoutError: No servers found yet", result["message"])
+        self.assertIn("No servers found yet", result["message"])
         self.assertTrue(FakeMongoClient.instances[0].closed)
+
+    def test_failure_shortened(self):
+        """Of a failed server selection, only the error of each server is reported."""
+        timeouts = "(configured timeouts: socketTimeoutMS: 2000.0ms, connectTimeoutMS: 2000.0ms)"
+        topology = ", Timeout: 2.0s, Topology Description: <TopologyDescription servers: [error=AutoReconnect('a, b')]>"
+        cases = {
+            f"db:27017: [Errno 111] Connection refused {timeouts}{topology}": (
+                'connection to server at "db", port 27017 failed: Connection refused'
+            ),
+            f"[::1]:1: [Errno -2] Name or service not known {timeouts},db2:2: timed out {timeouts}{topology}": (
+                'connection to server at "::1", port 1 failed: Name or service not known (2 attempts)'
+            ),
+            f'No replica set members match selector "Primary()"{topology}': (
+                'No replica set members match selector "Primary()"'
+            ),
+        }
+        for error, expected in cases.items():
+
+            def factory(host, error=error, **options):
+                raise pymongo.errors.ServerSelectionTimeoutError(error)
+
+            result = check_config_database(CONFIG_DATABASE, factory)
+            self.assertEqual(result["message"], f"Cannot connect to the configuration database: {expected}", error)
 
     def test_invalid_host(self):
         """An error creating the client is reported, too."""
@@ -269,6 +295,82 @@ class ConfigDatabaseTests(SimpleTestCase):
         result = check_config_database(CONFIG_DATABASE, factory)
         self.assertEqual(result["ok"], False)
         self.assertIn("Invalid URI scheme", result["message"])
+
+
+DATA_DATABASE = {"host": "pg", "username": "kraken", "password": "secret", "database": "sensors", "timeout": 5.0}
+
+
+class DataDatabaseTests(SimpleTestCase):
+    """The connection test of the sensor data database."""
+
+    def test_success(self):
+        """The server version is returned; the connection is closed."""
+        server = FakeServer()
+        result = check_data_database(DATA_DATABASE, server.connect)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["message"], "Connected to PostgreSQL 16.4.")
+        self.assertGreaterEqual(result["latency_ms"], 0)
+        self.assertEqual(server.connections[0].options["user"], "kraken")
+        self.assertEqual(server.connections[0].options["port"], 5432)
+        self.assertTrue(server.connections[0].closed)
+
+    def test_timeout_capped(self):
+        """The test waits at most MAX_TEST_TIMEOUT."""
+        server = FakeServer()
+        check_data_database(DATA_DATABASE | {"timeout": 60.0}, server.connect)
+        self.assertEqual(server.connections[0].options["connect_timeout"], 10)
+
+    def test_no_host(self):
+        """Without a host, nothing is connected."""
+        result = check_data_database(DATA_DATABASE | {"host": None}, FakeServer().connect)
+        self.assertEqual(result, {"ok": False, "message": "No host is configured.", "latency_ms": None})
+
+    def test_no_table(self):
+        """A database without the table sensors is reported."""
+        result = check_data_database(DATA_DATABASE, FakeServer(has_table=False).connect)
+        self.assertEqual(result["message"], "Connected, but the database 'sensors' has no table sensors.")
+
+    def test_missing_privileges(self):
+        """A user that cannot write the table is reported."""
+        result = check_data_database(
+            DATA_DATABASE | {"username": None, "password": ""}, FakeServer(privileged=False).connect
+        )
+        self.assertFalse(result["ok"])
+        self.assertIn("lacks SELECT, INSERT or UPDATE", result["message"])
+
+    def test_failure(self):
+        """A failed connection and an invalid host are reported."""
+        result = check_data_database(DATA_DATABASE, FakeServer(down=True).connect)
+        self.assertEqual(result["message"], "Cannot connect to the sensor data database: connection refused")
+        result = check_data_database(DATA_DATABASE | {"host": "a b"}, FakeServer().connect)
+        self.assertIn("ValueError: Must be a hostname", result["message"])
+
+    def test_failure_shortened(self):
+        """libpq's hint and the repeated failures of several addresses are left out, the attempts are counted."""
+        refused = 'connection failed: connection to server at "{0}", port 5433 failed: Connection refused'
+        hint = "\tIs the server running on that host and accepting TCP/IP connections?"
+        single = f"{refused.format('127.0.0.1')}\n{hint}"
+        several = "\n".join(
+            [
+                refused.format("127.0.0.1"),
+                hint,
+                "Multiple connection attempts failed. All failures were:",
+                f"- host: 'localhost', port: 5433, hostaddr: '::1': {refused.format('::1')}",
+                hint,
+                f"- host: 'localhost', port: 5433, hostaddr: '127.0.0.1': {refused.format('127.0.0.1')}",
+                hint,
+            ]
+        )
+        prefix = "Cannot connect to the sensor data database: "
+        expected = 'connection to server at "127.0.0.1", port 5433 failed: Connection refused'
+        for error, message in (
+            (single, expected),
+            (several, f"{expected} (2 attempts)"),
+            ("", "OperationalError"),
+        ):
+            with self.subTest(message=message):
+                server = mock.Mock(side_effect=psycopg.OperationalError(error))
+                self.assertEqual(check_data_database(DATA_DATABASE, server)["message"], prefix + message)
 
 
 class MqttTests(SimpleTestCase):

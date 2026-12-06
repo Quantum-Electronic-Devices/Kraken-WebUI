@@ -5,17 +5,20 @@ import { ApiError } from "../lib/api.js";
 import { adminTabs, errorAlert, guardUnload, handleAuthError, lockIcon, plural, setAlert } from "../admin/common.js";
 import {
   GROUPS,
-  HINTS,
   MASK,
   changedValues,
   fieldControl,
   hostCredentials,
+  isHostField,
   isNumeric,
   linkHostCredentials,
+  overrideNoteText,
   parseValue,
+  postgresUrlParts,
   sectionsOf,
   sourceLegend,
   sourceTag,
+  stepWhole,
 } from "../admin/fields.js";
 import { buildSection, startupEntries, startupLabel, startupPanel, testResult } from "../admin/sections.js";
 import {
@@ -196,7 +199,7 @@ describe("admin settings fields", () => {
     const topics = fieldControl(field("mqtt_topics"));
     assert.equal(topics.control.type, "text");
     assert.equal(topics.control.hasAttribute("step"), false);
-    assert.equal(topics.el.querySelector(".field__hint").textContent, HINTS.mqtt_topics);
+    assert.equal(topics.el.querySelector(".field__hint").textContent, "Comma-separated MQTT filters, + and # allowed.");
     const user = fieldControl(field("mqtt_username"));
     assert.equal(user.control.value, "");
     assert.equal(user.control.placeholder, "Not set");
@@ -312,6 +315,88 @@ describe("admin settings fields", () => {
     }
   });
 
+  it("reads the parts of a PostgreSQL URL like the server", () => {
+    const parts = (username, hasPassword, database) => ({ username, hasPassword, database });
+    const cases = [
+      ["postgres://kraken:s%40cret@db:5433/sensors?sslmode=require", parts("kraken", true, "sensors")],
+      [" PostgreSQL://a%20b@db/my+db ", parts("a b", false, "my db")],
+      ["psql://k@raken:p@ss/word@db/x", parts("k@raken", true, "x")],
+      ["pgsql://:pw@db", parts(null, true, null)],
+      ["postgis://db/", parts(null, false, null)],
+      ["postgres://db?sslmode=require", parts(null, false, null)],
+      ["postgres://db/a/b", parts(null, false, "a/b")],
+      ["postgres://db/bad%E0%A4%A", parts(null, false, "bad%E0%A4%A")],
+      ["postgres:////var/run/postgresql/sensors", parts(null, false, "sensors")],
+      ["postgres://u:p@//var/run/postgresql/x?sslmode=disable", parts("u", true, "x")],
+      ["postgres://%2Fvar%2Frun%2Fpostgresql:5433/x", parts(null, false, "x")],
+      ["psql:///x", parts(null, false, "x")],
+      ["postgres://kraken:pw@db1:5433,db2,[::1]:5434/sensors?target_session_attrs=read-write", parts("kraken", true, "sensors")],
+      ["postgres://%2Fvar%2Frun%2Fpostgresql,db2:5433/x", parts(null, false, "x")],
+      ["postgresql://db1,db2?load_balance_hosts=random", parts(null, false, null)],
+      ["db:5432", null],
+      ["mongodb://u:p@db/x", null],
+      ["", null],
+      [null, null],
+    ];
+    for (const [host, expected] of cases) {
+      assert.deepEqual(postgresUrlParts(host), expected, host);
+    }
+  });
+
+  it("steps a decimal field to the next whole number with the arrow keys", () => {
+    assert.equal(stepWhole("2", 1, 0.1, 60), 3);
+    assert.equal(stepWhole("2.5", 1, 0.1, 60), 3);
+    assert.equal(stepWhole("2.5", -1, 0.1, 60), 2);
+    assert.equal(stepWhole("1", -1, 0.1, 60), 0.1);
+    assert.equal(stepWhole("60", 1, 0.1, 60), 60);
+    assert.equal(stepWhole("", 1, 0.1, 60, 2), 3);
+    assert.equal(stepWhole("", -1, 0.1, 60, 2), 1);
+    assert.equal(stepWhole("abc", 1, 0.1, 60, 2), 3);
+    assert.equal(stepWhole("", -1, null, null), -1);
+    assert.equal(stepWhole("-1.5", -1, null, null), -2);
+    const timeout = fieldControl(field("config_db_timeout"));
+    assert.equal(timeout.control.step, "any");
+    timeout.control.value = "2";
+    assert.equal(key(timeout.control, "ArrowUp").defaultPrevented, true);
+    assert.equal(timeout.control.value, "3");
+    assert.equal(timeout.control.classList.contains("input--changed"), true);
+    key(timeout.control, "ArrowDown");
+    key(timeout.control, "ArrowDown");
+    assert.equal(timeout.control.value, "1");
+    timeout.control.value = "";
+    key(timeout.control, "ArrowUp");
+    assert.equal(timeout.control.value, String(field("config_db_timeout").default + 1));
+    assert.equal(key(timeout.control, "Enter").defaultPrevented, false);
+    // Integer fields step from a whole minimum anyway: the browser handles them.
+    assert.equal(key(fieldControl(field("session_days")).control, "ArrowUp").defaultPrevented, false);
+  });
+
+  it("shows the whole host in the tooltip of a host field", () => {
+    assert.deepEqual(["config_db_host", "data_db_host", "mqtt_hosts", "config_db_username", "mqtt_topics"].map(isHostField), [true, true, true, false, false]);
+    const host = fieldControl(field("config_db_host"));
+    assert.equal(host.control.title, host.control.value);
+    type(host.control, "mongodb://kraken:********@db1.example.com:27017,db2.example.com:27017/?replicaSet=rs0");
+    assert.equal(host.control.title, "mongodb://kraken:********@db1.example.com:27017,db2.example.com:27017/?replicaSet=rs0");
+    assert.equal(fieldControl(field("mqtt_hosts")).control.title, fieldControl(field("mqtt_hosts")).control.value);
+    // Other fields have no tooltip
+    assert.equal(fieldControl(field("config_db_username")).control.title, "");
+    assert.equal(fieldControl(field("log_level")).control.title, "");
+  });
+
+  it("names the part of the host, that overrides a field", () => {
+    const cases = [
+      ["config_db_username", "the credentials"],
+      ["config_db_password", "the credentials"],
+      ["data_db_username", "the user name"],
+      ["data_db_password", "the password"],
+      ["data_db_name", "the database name"],
+      ["mqtt_hosts", "it"],
+    ];
+    for (const [name, part] of cases) {
+      assert.equal(overrideNoteText(name), `Taken from the host URL. Remove ${part} from the host URL to set it here.`, name);
+    }
+  });
+
   it("shows the host tag with a lock", () => {
     const tag = sourceTag("host");
     assert.equal(tag.textContent, "host URL");
@@ -330,7 +415,13 @@ describe("admin settings fields", () => {
     assert.equal(control.control.classList.contains("input--changed"), false);
     assert.equal(control.changed(), false);
     assert.equal(hint.hidden, false);
-    assert.equal(hint.textContent, "Taken from the host URL. Remove the credentials from the host to set it here.");
+    assert.equal(hint.textContent, "Taken from the host URL. Remove it from the host URL to set it here.");
+    // The note names what has to be removed from the host to set the field here
+    // The fixture predates the data_db group, so its fields are built from those of the config database.
+    const dataName = fieldControl({ ...field("config_db_name"), name: "data_db_name" });
+    assert.equal(dataName.el.querySelector(".admin-override").textContent, overrideNoteText("data_db_name"));
+    const dataPassword = fieldControl({ ...field("config_db_password"), name: "data_db_password" });
+    assert.equal(dataPassword.el.querySelector(".admin-override").textContent, overrideNoteText("data_db_password"));
     assert.equal(control.el.querySelector(".source-tag").textContent, "host URL");
     control.setOverride(null);
     assert.equal(control.control.disabled, false);
@@ -409,6 +500,41 @@ describe("admin settings fields", () => {
     linkHostCredentials([fieldControl(field("mqtt_hosts"))]);
   });
 
+  it("locks the parts given in the PostgreSQL URL, also while typing", () => {
+    const like = (name, base) => ({ ...field(base), name, locked: false, source: "default", is_set: false, value: null, default: null });
+    const controls = [
+      fieldControl(like("data_db_host", "config_db_name")),
+      fieldControl(like("data_db_username", "config_db_name")),
+      fieldControl(like("data_db_password", "mqtt_password")),
+      fieldControl({ ...like("data_db_name", "config_db_name"), value: "sensors", default: "sensors" }),
+    ];
+    const [host, username, password, database] = controls;
+    linkHostCredentials(controls);
+    assert.equal(username.control.disabled, false);
+    type(host.control, "postgres://kr%40ken:pw@db/data");
+    assert.equal(username.control.disabled, true);
+    assert.equal(username.control.value, "kr@ken");
+    assert.equal(password.control.disabled, true);
+    assert.equal(password.control.placeholder, MASK);
+    assert.equal(database.control.disabled, true);
+    assert.equal(database.control.value, "data");
+    assert.deepEqual(changedValues(controls), { data_db_host: "postgres://kr%40ken:pw@db/data" });
+    // Only the given parts are locked
+    type(host.control, "postgres://kraken@db");
+    assert.equal(username.control.value, "kraken");
+    assert.equal(password.control.disabled, false);
+    assert.equal(password.control.placeholder, "Not set");
+    assert.equal(database.control.disabled, false);
+    assert.equal(database.control.value, "sensors");
+    type(host.control, "postgres://k:pw@db1:5433,[::1]/multi");
+    assert.equal(username.control.value, "k");
+    assert.equal(password.control.placeholder, MASK);
+    assert.equal(database.control.value, "multi");
+    type(host.control, "db:5432");
+    assert.equal(username.control.disabled, false);
+    assert.equal(username.control.value, "");
+  });
+
   it("collects the changed values", () => {
     const controls = ["config_db_name", "config_db_timeout", "mqtt_hosts"].map((name) => fieldControl(field(name)));
     assert.deepEqual(changedValues(controls), {});
@@ -435,7 +561,8 @@ describe("admin settings sections", () => {
     const section = buildSection(configDb, { onTest: (value) => tested.push(value) });
     assert.equal(section.el.querySelector("h2").textContent, "Kraken configMongoDB of the sensor daemon");
     assert.equal(section.controls.length, 5);
-    assert.ok(section.el.querySelector(".admin-fields--lead"));
+    // The host spans the whole line, the other fields share it
+    assert.deepEqual([...section.el.querySelectorAll(".admin-field--wide")].map((el) => el.dataset.field), ["config_db_host"]);
     const button = section.el.querySelector(".admin-test");
     click(button);
     assert.equal(tested[0], section);
@@ -465,7 +592,7 @@ describe("admin settings sections", () => {
     const web = sectionsOf(settings().fields)[2];
     const section = buildSection(web, { onTest: () => assert.fail("no test") });
     assert.equal(section.el.querySelector(".admin-test"), null);
-    assert.equal(section.el.querySelector(".admin-fields--lead"), null);
+    assert.equal(section.el.querySelector(".admin-field--wide"), null);
     const bare = buildSection({ ...web, subtitle: null }, { onTest: () => {} });
     assert.equal(bare.el.querySelector(".admin-section__sub"), null);
   });
