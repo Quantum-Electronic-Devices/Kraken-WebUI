@@ -9,9 +9,9 @@ the daemon. The differences to the original are:
    ``Settings`` classes of the daemon, are kept in the :data:`COLLECTIONS` registry instead.
  * ``unit: PydanticObjectId | str`` is replaced by ``unit: str``.
  * The ``execute()`` method of :class:`FunctionCall` is omitted, the web interface does not talk to sensors.
- * Every channel has an optional ``database`` section (:class:`DatabaseConfigModel`): the channels of Tinkerforge and
-   LabNode sensors in ``config``, generic sensors (a single channel, sid 0) at the top level. It configures the sensor
-   data database (see :mod:`configdb.datadb`) and is ignored by the daemon.
+ * Every channel has a ``database`` section (:class:`DatabaseConfigModel`): the channels of Tinkerforge and LabNode
+   sensors in ``config``, generic sensors (a single channel, sid 0) at the top level. It is the row of the channel in
+   the sensor data database (see :mod:`configdb.datadb`) and is not stored in the configuration database.
 
 Everything else (field names, types, defaults, constraints and validators) is identical, because the web interface
 validates the documents with these models before writing them to the database.
@@ -38,8 +38,8 @@ class FunctionCall(BaseModel):
 
 class DatabaseConfigModel(BaseModel):
     """
-    Whether the data of a channel is stored in the sensor data database, see :mod:`configdb.datadb`. Not a part of the
-    daemon models.
+    Whether the data of a channel is stored in the sensor data database: its row in the table ``sensors``, see
+    :mod:`configdb.datadb`. Not a part of the daemon models.
     """
 
     enabled: bool = Field(
@@ -48,7 +48,7 @@ class DatabaseConfigModel(BaseModel):
         description="The data of this channel is stored in the sensor data database. The sensor is read either way.",
     )
     label: str = Field(
-        min_length=1,
+        default="",
         title="Database label",
         description="The name of the channel in the database, e.g. shown by Grafana.",
     )
@@ -56,19 +56,20 @@ class DatabaseConfigModel(BaseModel):
     @field_validator("label", mode="before")
     @classmethod
     def strip_label(cls, field_value: object) -> object:
-        """Strip the label, so that a blank label is rejected: the column ``sensors.label`` is not nullable."""
+        """Strip the label."""
         return field_value.strip() if isinstance(field_value, str) else field_value
 
 
 def database_field() -> Any:
-    """Return the field of the optional ``database`` section of a channel. Without it, the database is not changed."""
+    """
+    Return the field of the ``database`` section of a channel. It is excluded from the dump, so that it is not stored
+    in the configuration database. Without it, the row of the channel is kept as it is.
+    """
     return Field(
-        default=None,
+        default_factory=DatabaseConfigModel,
+        exclude=True,
         title="Database",
-        description=(
-            "Whether the data of this channel is stored in the sensor data database. Without this section, the "
-            "sensor data database is not changed."
-        ),
+        description="Whether the data of this channel is stored in the sensor data database.",
     )
 
 
@@ -137,7 +138,7 @@ class TinkerforgeSensorConfigModel(BaseModel):
     description: str | None = ""
     topic: str
     unit: str
-    database: DatabaseConfigModel | None = database_field()
+    database: DatabaseConfigModel = database_field()
 
 
 class TinkerforgeSensorModel(DeviceDocument):
@@ -160,7 +161,7 @@ class LabnodeSensorConfigModel(BaseModel):
     topic: str
     unit: str
     timeout: float | None = Field(ge=0)
-    database: DatabaseConfigModel | None = database_field()
+    database: DatabaseConfigModel = database_field()
 
 
 class LabnodeSensorModel(DeviceDocument):
@@ -183,7 +184,7 @@ class GenericSensorModel(DeviceDocument):
     on_disconnect: list[FunctionCall] | list[None] = []
     topic: str
     unit: str
-    database: DatabaseConfigModel | None = database_field()
+    database: DatabaseConfigModel = database_field()
 
 
 @dataclass(frozen=True)

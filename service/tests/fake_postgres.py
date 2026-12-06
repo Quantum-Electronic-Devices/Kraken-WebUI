@@ -75,6 +75,10 @@ class FakeCursor:
         """Return the first row or None."""
         return self.rows[0] if self.rows else None
 
+    def fetchall(self) -> list[tuple[Any, ...]]:
+        """Return all rows."""
+        return self.rows
+
 
 class FakeConnection:
     """A connection. As a context manager it commits or rolls back, then closes, like psycopg."""
@@ -99,6 +103,7 @@ class FakeConnection:
 
     def execute(self, statement: str, params: tuple[Any, ...] = ()) -> FakeCursor:
         """Run one of the known statements."""
+        # pylint: disable=too-many-return-statements
         statement = " ".join(statement.split())
         self.server.statements.append(statement)
         if self.server.fail_on and statement.startswith(self.server.fail_on):
@@ -108,12 +113,12 @@ class FakeConnection:
             return FakeCursor([(self.server.has_table,)])
         if statement.startswith("SELECT version()"):
             return FakeCursor([("PostgreSQL 16.4 on x86_64-pc-linux-gnu", self.server.privileged)])
-        if statement.startswith("UPDATE sensors SET enabled = false"):
-            uuid, sid = params
-            for row in rows:
-                if row.uuid == uuid and row.sensor_sid == sid and row.enabled:
-                    row.enabled = False
-            return FakeCursor([])
+        if statement.startswith("SELECT sensor_sid, label, enabled FROM sensors"):
+            (uuid,) = params
+            matches = sorted(
+                (row for row in rows if row.uuid == uuid), key=lambda row: (row.sensor_sid, row.enabled, row.id)
+            )
+            return FakeCursor([(row.sensor_sid, row.label, row.enabled) for row in matches])
         if statement.startswith("SELECT id, label, enabled FROM sensors"):
             uuid, sid = params
             matches = sorted(
@@ -123,13 +128,24 @@ class FakeConnection:
             )
             return FakeCursor([(row.id, row.label, row.enabled) for row in matches[:1]])
         if statement.startswith("INSERT INTO sensors"):
-            label, sid, uuid = params
-            self.server.add(label, True, sid, uuid)
+            label, enabled, sid, uuid = params
+            self.server.add(label, enabled, sid, uuid)
             return FakeCursor([])
         if statement.startswith("UPDATE sensors SET label"):
-            label, row_id = params
+            label, enabled, row_id = params
             for row in rows:
                 if row.id == row_id:
-                    row.label, row.enabled = label, True
+                    row.label, row.enabled = label, enabled
+            return FakeCursor([])
+        if statement.startswith("UPDATE sensors SET enabled = false"):
+            uuid, sids = params
+            others = "NOT" in statement
+            for row in rows:
+                if (
+                    row.uuid == uuid
+                    and row.enabled
+                    and ((row.sensor_sid not in sids) if others else row.sensor_sid == sids)
+                ):
+                    row.enabled = False
             return FakeCursor([])
         raise AssertionError(f"Unexpected statement: {statement}")

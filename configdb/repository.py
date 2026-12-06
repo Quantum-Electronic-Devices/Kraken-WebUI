@@ -11,19 +11,23 @@ Every document returned carries its revision in the key ``"_revision"``, a hash 
 fail with :class:`RevisionMismatch` if the document was changed in the meantime. The users who write documents are
 remembered and the writes are published to the change hub, see :mod:`configdb.changes`.
 
-Creating, changing or deleting a sensor syncs the rows of its channels in the sensor data database, see
-:mod:`configdb.datadb`. If that fails, nothing is written.
+The ``database`` sections of the channels of the sensors are the rows of the channels in the sensor data database, see
+:mod:`configdb.datadb`. They are read with a sensor and written after it was saved. The sensors returned by
+:meth:`ConfigRepository.get`, :meth:`ConfigRepository.create` and :meth:`ConfigRepository.update` carry the key
+``"_data_db"``: ``{"available": bool, "configured": bool, "reason": str or None}``. If the sensor data database is not
+available, the sections are left out and the rows are not changed; the configuration is saved all the same.
 
 UUIDs are stored as BSON binary subtype 4, like the daemon does with ``uuidRepresentation="standard"``. They are
 converted explicitly, so that the repository works independent of the UUID representation configured for the client.
 """
 
+import copy
 import hashlib
 import json
+import logging
 import re
 import threading
-from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -38,13 +42,23 @@ from pydantic_core import to_jsonable_python
 from service import effective
 
 from .changes import lookup_writer, publish_local_change, remember_writer
-from .datadb import DataDatabase, DataDatabaseError
+from .datadb import (
+    ChannelState,
+    DataDatabase,
+    DataDatabaseError,
+    DataDatabaseNotConfigured,
+    has_channels,
+    insert_states,
+    requested_states,
+)
 from .schema import COLLECTIONS, CollectionSpec, DeviceDocument
 
 # Fields set by the server. They are ignored in the data passed to create and update.
-SERVER_FIELDS = ("id", "date_created", "date_modified", "_revision")
+SERVER_FIELDS = ("id", "date_created", "date_modified", "_revision", "_data_db")
 # The number of hex digits of a revision.
 REVISION_LENGTH = 16
+
+logger = logging.getLogger(__name__)
 
 
 class RepositoryError(Exception):
@@ -122,13 +136,6 @@ def database_error(exc: pymongo.errors.PyMongoError, database_name: str) -> Repo
     elif exc.code == AUTHENTICATION_FAILED:
         message += " Check the username and password of the configuration database on the settings page."
     return DatabaseRefused(message)
-
-
-class DataDatabaseUnavailable(RepositoryError):
-    """
-    The sensor data database is not configured, cannot be reached or returned an error. Nothing was written to the
-    configuration database, see :mod:`configdb.datadb`.
-    """
 
 
 class DuplicateKey(RepositoryError):
@@ -321,7 +328,7 @@ class ConfigRepository:
     database_name: str
         The name of the database, ``sensor_config`` by default for the daemon.
     data_database: DataDatabase or None, default=None
-        The sensor data database whose rows are synced with the sensors. Defaults to one with the effective settings.
+        The sensor data database with the rows of the channels. Defaults to one with the effective settings.
     """
 
     def __init__(self, client: Any, database_name: str, data_database: DataDatabase | None = None) -> None:
@@ -330,16 +337,35 @@ class ConfigRepository:
         self.database = client[database_name]
         self.data_database = data_database or DataDatabase()
 
-    @contextmanager
-    def _synced(
-        self, doc_id: UUID, before: Mapping[str, Any] | None, after: Mapping[str, Any] | None
-    ) -> Iterator[None]:
-        """Sync the sensor data database around a write, see :meth:`configdb.datadb.DataDatabase.sync`."""
+    @staticmethod
+    def _with_rows(
+        spec: CollectionSpec, document: dict[str, Any], rows: Callable[[], dict[int, ChannelState]]
+    ) -> dict[str, Any]:
+        """
+        Return a copy of a sensor with the ``database`` sections of its channels and ``"_data_db"``.
+
+        Parameters
+        ----------
+        spec: CollectionSpec
+            The collection. Documents of collections without channels are returned as they are.
+        document: dict
+            The JSON-safe document.
+        rows: callable
+            Reads or writes the rows and returns their state by sid, see :class:`configdb.datadb.DataDatabase`.
+        """
+        if not has_channels(spec.model):
+            return document
+        document = copy.deepcopy(document)
         try:
-            with self.data_database.sync(doc_id, before, after):
-                yield
+            states = rows()
         except DataDatabaseError as exc:
-            raise DataDatabaseUnavailable(str(exc)) from exc
+            logger.warning("The sensor data database is unavailable: %s", exc)
+            configured = not isinstance(exc, DataDatabaseNotConfigured)
+            document["_data_db"] = {"available": False, "configured": configured, "reason": str(exc)}
+            return document
+        insert_states(spec.model, document, states)
+        document["_data_db"] = {"available": True, "configured": True, "reason": None}
+        return document
 
     @staticmethod
     def spec(slug: str) -> CollectionSpec:
@@ -437,10 +463,9 @@ class ConfigRepository:
         model: DeviceDocument,
         user: str | None,
         replace_filter: dict[str, Any] | None = None,
-        before: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         """
-        Insert or replace a validated document and sync the sensor data database.
+        Insert or replace a validated document, then write the rows of its channels in the sensor data database.
 
         Parameters
         ----------
@@ -454,8 +479,6 @@ class ConfigRepository:
             None to insert the document. Otherwise the query of the stored document that is replaced, either its
             ``_id`` or a :func:`version_filter`. If nothing matches, :class:`DocumentNotFound` or
             :class:`RevisionMismatch` is raised, depending on whether the document still exists.
-        before: Mapping or None, default=None
-            The stored document that is replaced, None for an insert.
         """
         document = model.model_dump(mode="python")
         document["_id"] = document.pop("id")
@@ -463,20 +486,20 @@ class ConfigRepository:
         result = self._read(spec, document)
         # Remember the writer before writing: the change stream event can arrive before this method returns.
         remember_writer(spec.slug, result["id"], result["_revision"], user)
-        with self._synced(model.id, before, result):
-            try:
-                self._check_unique(spec, document)
-                if replace_filter is not None:
-                    if self._collection(spec).replace_one(replace_filter, document).matched_count == 0:
-                        raise self._conflict(spec, model.id)
-                else:
-                    self._collection(spec).insert_one(document)
-            except pymongo.errors.DuplicateKeyError:
-                raise DuplicateKey(spec.unique_fields) from None
-            except pymongo.errors.PyMongoError as exc:
-                raise database_error(exc, self.database_name) from exc
+        try:
+            self._check_unique(spec, document)
+            if replace_filter is not None:
+                if self._collection(spec).replace_one(replace_filter, document).matched_count == 0:
+                    raise self._conflict(spec, model.id)
+            else:
+                self._collection(spec).insert_one(document)
+        except pymongo.errors.DuplicateKeyError:
+            raise DuplicateKey(spec.unique_fields) from None
+        except pymongo.errors.PyMongoError as exc:
+            raise database_error(exc, self.database_name) from exc
         publish_local_change("insert" if replace_filter is None else "update", spec.slug, result["id"], result)
-        return result
+        states = requested_states(model)
+        return self._with_rows(spec, result, lambda: self.data_database.write(model.id, states))
 
     def _find_raw(self, spec: CollectionSpec, doc_id: UUID) -> dict[str, Any]:
         try:
@@ -516,7 +539,8 @@ class ConfigRepository:
 
     def get(self, slug: str, doc_id: UUID | str) -> dict[str, Any]:
         """
-        Return a single document.
+        Return a single document. Sensors carry the ``database`` sections of their channels and ``"_data_db"``, see the
+        module docstring.
 
         Raises
         ------
@@ -526,7 +550,10 @@ class ConfigRepository:
         DatabaseRefused
         """
         spec = self.spec(slug)
-        return self._read(spec, self._find_raw(spec, _parse_uuid(doc_id)))
+        uuid = _parse_uuid(doc_id)
+        return self._with_rows(
+            spec, self._read(spec, self._find_raw(spec, uuid)), lambda: self.data_database.read(uuid)
+        )
 
     def create(self, slug: str, data: dict[str, Any], *, user: str | None = None) -> dict[str, Any]:
         """
@@ -544,7 +571,8 @@ class ConfigRepository:
         Returns
         -------
         dict
-            The JSON-safe document as stored, including ``"_revision"``.
+            The JSON-safe document as stored, including ``"_revision"``. Sensors carry the ``database`` sections of
+            their channels and ``"_data_db"``, see the module docstring.
 
         Raises
         ------
@@ -553,7 +581,6 @@ class ConfigRepository:
         DuplicateKey
         DatabaseUnavailable
         DatabaseRefused
-        DataDatabaseUnavailable
         """
         spec = self.spec(slug)
         data = {key: value for key, value in data.items() if key not in SERVER_FIELDS}
@@ -593,7 +620,8 @@ class ConfigRepository:
         Returns
         -------
         dict
-            The JSON-safe document as stored, including ``"_revision"``.
+            The JSON-safe document as stored, including ``"_revision"``. Sensors carry the ``database`` sections of
+            their channels and ``"_data_db"``, see the module docstring.
 
         Raises
         ------
@@ -606,7 +634,6 @@ class ConfigRepository:
         DuplicateKey
         DatabaseUnavailable
         DatabaseRefused
-        DataDatabaseUnavailable
         """
         spec = self.spec(slug)
         uuid = _parse_uuid(doc_id)
@@ -623,11 +650,12 @@ class ConfigRepository:
         data["date_modified"] = datetime.now(UTC)
         # Without a revision, the document is replaced whatever happened since it was read above, like before.
         replace_filter = version_filter(raw) if revision is not None else {"_id": raw["_id"]}
-        return self._write(spec, self._validate(spec, data), user, replace_filter, before=raw)
+        return self._write(spec, self._validate(spec, data), user, replace_filter)
 
     def delete(self, slug: str, doc_id: UUID | str, *, revision: str | None = None, user: str | None = None) -> None:
         """
-        Delete a document.
+        Delete a document. The rows of the channels of a sensor are disabled, unless the sensor data database is not
+        available.
 
         Parameters
         ----------
@@ -650,25 +678,27 @@ class ConfigRepository:
             If a revision was given and the document has another one.
         DatabaseUnavailable
         DatabaseRefused
-        DataDatabaseUnavailable
         """
         spec = self.spec(slug)
         uuid = _parse_uuid(doc_id)
-        # The stored document tells which rows of the sensor data database to disable.
         raw = self._find_raw(spec, uuid)
         query: dict[str, Any] = {"_id": raw["_id"]}
         if revision is not None:
             self._check_revision(spec, raw, revision)
             query = version_filter(raw)
         remember_writer(slug, str(uuid), None, user)
-        with self._synced(uuid, raw, None):
-            try:
-                result = self._collection(spec).delete_one(query)
-            except pymongo.errors.PyMongoError as exc:
-                raise database_error(exc, self.database_name) from exc
-            if result.deleted_count == 0:
-                raise self._conflict(spec, uuid)
+        try:
+            result = self._collection(spec).delete_one(query)
+        except pymongo.errors.PyMongoError as exc:
+            raise database_error(exc, self.database_name) from exc
+        if result.deleted_count == 0:
+            raise self._conflict(spec, uuid)
         publish_local_change("delete", slug, str(uuid), None)
+        if has_channels(spec.model):
+            try:
+                self.data_database.disable(uuid)
+            except DataDatabaseError as exc:
+                logger.warning("The rows of the deleted sensor %s were not disabled: %s", uuid, exc)
 
 
 def client_options(config: Mapping[str, Any]) -> dict[str, Any]:

@@ -270,6 +270,19 @@ def url_parts(host: str | None) -> set[str]:
     return {key for key, part in parts.items() if part is not None}
 
 
+def short_error(exc: Exception) -> str:
+    """
+    Shorten the error of a failed PostgreSQL connection to its first line. libpq adds a hint on a line of its own and,
+    if several addresses were tried, every failure again; these are left out, the number of attempts is given instead.
+    """
+    if not isinstance(exc, psycopg.OperationalError):
+        return f"{type(exc).__name__}: {exc}"
+    lines = str(exc).splitlines()
+    message = lines[0].removeprefix("connection failed: ") if lines else type(exc).__name__
+    attempts = sum(1 for line in lines if line.startswith("- host: "))
+    return f"{message} ({attempts} attempts)" if attempts > 1 else message
+
+
 def connect(config: dict[str, Any], connection_factory: Callable[..., Any] | None = None) -> Any:
     """
     Open a connection to the sensor data database. The caller closes it.

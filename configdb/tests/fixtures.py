@@ -4,12 +4,26 @@ from typing import Any
 
 import mongomock
 
+from configdb.datadb import DataDatabase
 from configdb.repository import ConfigRepository
+from service.tests.fake_postgres import FakeServer
+
+
+class FakeDataDatabase(DataDatabase):
+    """The sensor data database on a fake server, independent of the effective settings."""
+
+    def __init__(self, server: FakeServer) -> None:
+        super().__init__(server.connect)
+        self.server = server
+
+    def _run(self, action: Any) -> Any:
+        with self.server.connect() as connection:
+            return action(connection)
 
 
 def make_repository(**client_options: Any) -> ConfigRepository:
-    """Create a repository backed by an empty in-memory database."""
-    return ConfigRepository(mongomock.MongoClient(**client_options), "sensor_config")
+    """Create a repository backed by an empty in-memory database and an empty fake sensor data database."""
+    return ConfigRepository(mongomock.MongoClient(**client_options), "sensor_config", FakeDataDatabase(FakeServer()))
 
 
 def host_data(**changes: Any) -> dict[str, Any]:
