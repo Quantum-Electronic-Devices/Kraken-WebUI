@@ -30,9 +30,4 @@ class Migration(migrations.Migration):
             name="data_db_username",
             field=models.CharField(blank=True, max_length=255, null=True),
         ),
-        migrations.AddField(
-            model_name="servicesettings",
-            name="data_db_timeout",
-            field=models.FloatField(blank=True, null=True),
-        ),
     ]
