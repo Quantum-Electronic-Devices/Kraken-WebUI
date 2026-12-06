@@ -5,10 +5,10 @@
         <span class="site-header__product">Kraken</span>
     </a>
     <nav class="site-nav" aria-label="Main">
-        <a class="site-nav__link" href="{% url 'web:topology' %}"{% if nav == "topology" %} aria-current="page"{% endif %}>Topology</a>
-        <a class="site-nav__link" href="{% url 'web:live' %}"{% if nav == "live" %} aria-current="page"{% endif %}>Live data</a>
-        <a class="site-nav__link" href="{% url 'web:config' %}"{% if nav == "config" %} aria-current="page"{% endif %}>Configuration</a>
-        {% if user_role == "admin" %}<a class="site-nav__link" href="{% url 'web:admin' %}"{% if nav == "admin" %} aria-current="page"{% endif %}>Admin</a>{% endif %}
+        <a class="site-nav__link" href="{% url 'web:topology' %}"{% if nav == "topology" %} aria-current="page"{% endif %} data-label="Topology">Topology</a>
+        <a class="site-nav__link" href="{% url 'web:live' %}"{% if nav == "live" %} aria-current="page"{% endif %} data-label="Live data">Live data</a>
+        <a class="site-nav__link" href="{% url 'web:config' %}"{% if nav == "config" %} aria-current="page"{% endif %} data-label="Configuration">Configuration</a>
+        {% if user_role == "admin" %}<a class="site-nav__link" href="{% url 'web:admin' %}"{% if nav == "admin" %} aria-current="page"{% endif %} data-label="Admin">Admin</a>{% endif %}
     </nav>
     <div class="site-header__status">
         {# Rendered with the current state (realtime/context_processors.py), then updated by the WebSocket of the page (realtime/consumers.py, static/js/pages/header.js) #}
