@@ -15,7 +15,7 @@ export const FIELD_TITLES = {
   node_id: "Kraken node",
   pad: "GPIB PAD",
   sad: "GPIB SAD",
-  trigger_only_on_change: "Only on change",
+  trigger_only_on_change: "Publish value only on change",
   kwargs: "kwargs",
   args: "args",
 };
