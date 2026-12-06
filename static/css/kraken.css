@@ -240,6 +240,7 @@ input[type="checkbox"] { accent-color: var(--accent); width: 18px; height: 18px;
 .fieldset--invalid { border-color: var(--danger); }
 .fieldset legend { font-size: 0.95rem; font-weight: 600; padding: 0 6px; }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px 16px; }
+.form-grid[hidden] { display: none; }
 .form-grid__wide { grid-column: 1 / -1; }
 
 /* ---- Login ---- */
