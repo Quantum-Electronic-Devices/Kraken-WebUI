@@ -10,6 +10,7 @@ import {
   changedValues,
   fieldControl,
   hostCredentials,
+  isHostField,
   isNumeric,
   linkHostCredentials,
   overrideNoteText,
@@ -340,6 +341,18 @@ describe("admin settings fields", () => {
     for (const [host, expected] of cases) {
       assert.deepEqual(postgresUrlParts(host), expected, host);
     }
+  });
+
+  it("shows the whole host in the tooltip of a host field", () => {
+    assert.deepEqual(["config_db_host", "data_db_host", "mqtt_hosts", "config_db_username", "mqtt_topics"].map(isHostField), [true, true, true, false, false]);
+    const host = fieldControl(field("config_db_host"));
+    assert.equal(host.control.title, host.control.value);
+    type(host.control, "mongodb://kraken:********@db1.example.com:27017,db2.example.com:27017/?replicaSet=rs0");
+    assert.equal(host.control.title, "mongodb://kraken:********@db1.example.com:27017,db2.example.com:27017/?replicaSet=rs0");
+    assert.equal(fieldControl(field("mqtt_hosts")).control.title, fieldControl(field("mqtt_hosts")).control.value);
+    // Other fields have no tooltip
+    assert.equal(fieldControl(field("config_db_username")).control.title, "");
+    assert.equal(fieldControl(field("log_level")).control.title, "");
   });
 
   it("names the part of the host, that overrides a field", () => {

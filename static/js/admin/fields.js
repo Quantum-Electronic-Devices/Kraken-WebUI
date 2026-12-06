@@ -247,6 +247,11 @@ function errorsSlot() {
   return { el, show };
 }
 
+/** Whether a field holds hosts or a URL: the MongoDB and PostgreSQL hosts and the MQTT brokers. */
+export function isHostField(name) {
+  return name.endsWith("_host") || name.endsWith("_hosts");
+}
+
 function plainControl(field, id) {
   const initial = displayText(field.value);
   const choices = field.choices ?? [];
@@ -269,9 +274,17 @@ function plainControl(field, id) {
     });
   }
   let overridden = false;
-  const markChanged = () => control.classList.toggle("input--changed", !overridden && control.value !== initial);
+  // A host or URL is often longer than its input: the tooltip shows all of it, as shown (a password masked).
+  const showsTooltip = control.tagName === "INPUT" && isHostField(field.name);
+  const markChanged = () => {
+    control.classList.toggle("input--changed", !overridden && control.value !== initial);
+    if (showsTooltip) {
+      control.title = control.value;
+    }
+  };
   control.addEventListener("input", markChanged);
   control.addEventListener("change", markChanged);
+  markChanged();
   const errors = errorsSlot();
   const label = labelRow(field, id);
   const hint = field.locked ? lockedNote(field) : field.help || HINTS[field.name] ? h("span", { class: "field__hint" }, field.help || HINTS[field.name]) : null;
