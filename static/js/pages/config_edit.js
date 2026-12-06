@@ -270,7 +270,13 @@ export async function mount(
     if (!live.configured) {
       return { available: false, configured: false, reason: live.reason };
     }
-    return { available: false, configured: true, reason: live.reason, text: "The sensor data database is offline. Updating it is locked until it is back." };
+    return {
+      available: false,
+      configured: true,
+      reason: live.reason,
+      text: "The sensor data database is offline. Updating it is locked until it is back.",
+      tooltip: "Locked until the database comes back online",
+    };
   };
   const formOptions = () => ({ readOnly: !canEdit, references, nodeIds, dataDb: dataDbStatus(), settingsUrl });
   /** Show the alert while the database is offline, but its sections were read with the document. */

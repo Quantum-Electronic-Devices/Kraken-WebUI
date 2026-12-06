@@ -348,7 +348,7 @@ export const DATA_DB_AVAILABLE = Object.freeze({ available: true, configured: tr
 
 /**
  * Shown in the database section of a channel while the sensor data database is unavailable (`status`, see
- * DATA_DB_AVAILABLE, with an optional `text` that replaces the default). Without a host, admins get a link to the
+ * DATA_DB_AVAILABLE, with an optional `text` that replaces the default, and an optional `tooltip` of the locked section). Without a host, admins get a link to the
  * settings page (`settingsUrl`, null for other users).
  */
 export function dataDbNote(status, settingsUrl) {
@@ -424,6 +424,11 @@ function fieldsetControl(desc, value, ctx) {
       note = unavailable() ? dataDbNote(ctx.dataDb, ctx.settingsUrl) : null;
       el.disabled = Boolean(note);
       el.classList.toggle("config-group--unavailable", Boolean(note));
+      if (note && ctx.dataDb.tooltip) {
+        el.title = ctx.dataDb.tooltip;
+      } else {
+        el.removeAttribute("title");
+      }
       if (note) {
         head.after(note);
       }

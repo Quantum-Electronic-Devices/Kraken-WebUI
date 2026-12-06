@@ -627,16 +627,19 @@ describe("config editor: sensor data database", () => {
     assert.match(state.dbAlert.textContent, /The sensor data database is offline. Updating it is locked until it is back/);
     assert.ok(sections(root).every((el) => el.disabled));
     assert.ok(notes(root).every((text) => text === "The sensor data database is offline. Updating it is locked until it is back."));
+    assert.ok(sections(root).every((el) => el.title === "Locked until the database comes back online"));
     assert.ok(Object.values(preview(root).config).every((channel) => !("database" in channel)), "left out of the document");
 
     socket.update("datadb", ONLINE);
     assert.equal(state.dbAlert.hidden, true);
     assert.ok(sections(root).every((el) => !el.disabled));
     assert.ok(sections(root).every((el) => el.querySelector("input[type=text]").value === "T"), "values kept");
+    assert.ok(sections(root).every((el) => !el.hasAttribute("title")));
 
     // The database is no longer configured
     socket.update("datadb", { state: "unconfigured", connected: false, configured: false, reason: null });
     assert.ok(notes(root).every((text) => text.startsWith("No sensor data database is configured.")));
+    assert.ok(sections(root).every((el) => !el.hasAttribute("title")), "not waiting for the database");
   });
 
   it("asks to save or reload when the database is back after the sensor was read without it", async () => {
@@ -648,6 +651,7 @@ describe("config editor: sensor data database", () => {
     socket.update("datadb", ONLINE);
     assert.ok(sections(root).every((el) => el.disabled));
     assert.ok(notes(root).every((text) => text === "The sensor data database is online again. Save or reload the page to edit the database settings."));
+    assert.ok(sections(root).every((el) => !el.hasAttribute("title")), "back online");
     assert.equal(state.dbAlert.hidden, true, "nothing to lose");
     // Not configured when the sensor was read: the database comes back with the settings
     const unconfigured = { available: false, configured: false, reason: "No host" };
