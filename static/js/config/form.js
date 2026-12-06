@@ -369,13 +369,27 @@ function fieldsetControl(desc, value, ctx) {
   const grid = h("div", { class: "form-grid" });
   const head = legend(fieldTitle(desc), desc.description);
   const el = h("fieldset", { class: "fieldset config-group form-grid__wide" }, head, grid);
-  // The database section of a channel is greyed out and left out of the document while the database is unavailable
+  // The database section of a channel is greyed out and left out of the document while the database is unavailable.
+  // It is also left out while it is unchanged, so its row is kept as it is (its label may be empty): only an edited
+  // section needs a label.
   const unavailable = desc.name === DATA_DB_FIELD && !ctx.dataDb.available;
   const control = {
     el,
     read: (errors, path) => {
       if (unavailable) {
         return undefined;
+      }
+      if (initial !== null) {
+        const found = [];
+        const result = object.read(found, path);
+        if (JSON.stringify(result) === initial) {
+          return undefined;
+        }
+        errors.push(...found);
+        if (!String(result.label ?? "").trim()) {
+          errors.push({ path: [...path, "label"], message: "A label is required", control: object.locate(["label"]) });
+        }
+        return result;
       }
       return isSet() ? object.read(errors, path) : null;
     },
@@ -385,6 +399,7 @@ function fieldsetControl(desc, value, ctx) {
   };
   const object = objectFields(desc, value, grid, ctx, control);
   const isSet = nullToggle(desc, value, head, grid);
+  const initial = desc.name === DATA_DB_FIELD ? JSON.stringify(object.read([], [])) : null;
   if (unavailable) {
     el.disabled = true;
     el.classList.add("config-group--unavailable");

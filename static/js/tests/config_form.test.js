@@ -11,7 +11,7 @@ const strip = (doc) => Object.fromEntries(Object.entries(doc).filter(([key]) => 
 const ctx = (extra = {}) => ({ readOnly: false, references: {}, nodeIds: [], onChange: () => {}, slug: "things", unique: new Set(), ...extra });
 
 // The database section of a channel, as described by GET /api/config/schema/ (configdb.schema.database_field())
-const DATABASE = {"name": "database", "title": "Database", "description": "Whether the data of this channel is stored in the sensor data database.", "required": false, "nullable": false, "read_only": false, "has_default": false, "constraints": {}, "type": "object", "widget": "fieldset", "fields": [{"name": "enabled", "title": "Store data in database", "description": "The data of this channel is stored in the sensor data database. The sensor is read either way.", "required": false, "nullable": false, "read_only": false, "has_default": true, "default": false, "constraints": {}, "type": "boolean", "widget": "checkbox"}, {"name": "label", "title": "Database label", "description": "The name of the channel in the database, e.g. shown by Grafana.", "required": false, "nullable": false, "read_only": false, "has_default": true, "default": "", "constraints": {}, "type": "string", "widget": "text"}]};
+const DATABASE = {"name": "database", "title": "Database", "description": "Storage backend", "required": false, "nullable": false, "read_only": false, "has_default": false, "constraints": {}, "type": "object", "widget": "fieldset", "fields": [{"name": "enabled", "title": "Store data in database", "description": "The data of this channel is stored in the sensor data database. The sensor is read either way.", "required": false, "nullable": false, "read_only": false, "has_default": true, "default": false, "constraints": {}, "type": "boolean", "widget": "checkbox"}, {"name": "label", "title": "Database label", "description": "The name of the channel in the database, e.g. shown by Grafana.", "required": true, "nullable": false, "read_only": false, "has_default": false, "constraints": {}, "type": "string", "widget": "text"}]};
 const UNCONFIGURED = { available: false, configured: false, reason: "No host of the sensor data database is configured on the settings page." };
 const UNREACHABLE = { available: false, configured: true, reason: "OperationalError: connection refused" };
 
@@ -494,15 +494,28 @@ describe("config form: error mapping", () => {
 describe("config form: database section", () => {
   const note = (control) => control.el.querySelector(".config-group__note");
 
-  it("is always set and editable with a sensor data database", () => {
+  it("is always set, and only sent if it was edited, then with a label", () => {
     const control = buildControl(DATABASE, undefined, ctx({ dataDb: DATA_DB_AVAILABLE }));
     assert.equal(control.el.disabled, false);
     assert.equal(control.el.querySelector("legend input"), null);
     assert.equal(note(control), null);
-    // An empty label is left out, the server defaults to it
-    assert.deepEqual(control.read([], ["database"]), { enabled: false });
-    const set = buildControl(DATABASE, { enabled: true, label: "Lab temperature" }, ctx({ dataDb: DATA_DB_AVAILABLE }));
-    assert.deepEqual(set.read([], ["database"]), { enabled: true, label: "Lab temperature" });
+    assert.equal(control.el.querySelector(".config-field__label").textContent.includes("optional"), false);
+    // Unchanged: left out, the row is kept as it is
+    const errors = [];
+    assert.equal(control.read(errors, ["database"]), undefined);
+    assert.deepEqual(errors, []);
+    // Edited without a label: an error
+    const checkbox = control.el.querySelector("input[type=checkbox]");
+    checkbox.checked = true;
+    assert.deepEqual(control.read(errors, ["database"]), { enabled: true, label: "" });
+    assert.deepEqual(errors.map((error) => error.path), [["database", "label"]]);
+    const label = control.el.querySelector("input[type=text]");
+    label.value = "Lab temperature";
+    assert.deepEqual(control.read([], ["database"]), { enabled: true, label: "Lab temperature" });
+    const stored = buildControl(DATABASE, { enabled: true, label: "Lab temperature" }, ctx({ dataDb: DATA_DB_AVAILABLE }));
+    assert.equal(stored.read([], ["database"]), undefined);
+    stored.el.querySelector("input[type=checkbox]").checked = false;
+    assert.deepEqual(stored.read([], ["database"]), { enabled: false, label: "Lab temperature" });
   });
 
   it("is greyed out and left out while the sensor data database is unavailable", () => {

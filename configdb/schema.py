@@ -22,7 +22,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, ValidationInfo, field_validator
 
 
 class FunctionCall(BaseModel):
@@ -48,7 +48,6 @@ class DatabaseConfigModel(BaseModel):
         description="The data of this channel is stored in the sensor data database. The sensor is read either way.",
     )
     label: str = Field(
-        default="",
         title="Database label",
         description="The name of the channel in the database, e.g. shown by Grafana.",
     )
@@ -59,17 +58,29 @@ class DatabaseConfigModel(BaseModel):
         """Strip the label."""
         return field_value.strip() if isinstance(field_value, str) else field_value
 
+    @field_validator("label")
+    @classmethod
+    def require_label(cls, field_value: str, info: ValidationInfo) -> str:
+        """
+        Storing the data needs a label. A new row has an empty one, so that a section read from the API can be sent
+        back unchanged; the editor requires a label as soon as the section is edited.
+        """
+        if not field_value and info.data.get("enabled"):
+            raise ValueError("A label is required to store the data.")
+        return field_value
+
 
 def database_field() -> Any:
     """
     Return the field of the ``database`` section of a channel. It is excluded from the dump, so that it is not stored
-    in the configuration database. Without it, the row of the channel is kept as it is.
+    in the configuration database. Without it, the row of the channel is kept as it is; the default is the state of a
+    new row, without validation, as its label is empty.
     """
     return Field(
-        default_factory=DatabaseConfigModel,
+        default_factory=lambda: DatabaseConfigModel.model_construct(enabled=False, label=""),
         exclude=True,
         title="Database",
-        description="Whether the data of this channel is stored in the sensor data database.",
+        description="Storage backend",
     )
 
 
