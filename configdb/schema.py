@@ -9,6 +9,9 @@ the daemon. The differences to the original are:
    ``Settings`` classes of the daemon, are kept in the :data:`COLLECTIONS` registry instead.
  * ``unit: PydanticObjectId | str`` is replaced by ``unit: str``.
  * The ``execute()`` method of :class:`FunctionCall` is omitted, the web interface does not talk to sensors.
+ * Every channel has a ``database`` section (:class:`DatabaseConfigModel`): the channels of Tinkerforge and LabNode
+   sensors in ``config``, generic sensors (a single channel, sid 0) at the top level. It is the row of the channel in
+   the sensor data database (see :mod:`configdb.datadb`) and is not stored in the configuration database.
 
 Everything else (field names, types, defaults, constraints and validators) is identical, because the web interface
 validates the documents with these models before writing them to the database.
@@ -16,9 +19,10 @@ validates the documents with these models before writing them to the database.
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, ValidationInfo, field_validator
 
 
 class FunctionCall(BaseModel):
@@ -30,6 +34,54 @@ class FunctionCall(BaseModel):
     args: list | None = []
     kwargs: dict | None = {}
     timeout: float | None = Field(ge=0)
+
+
+class DatabaseConfigModel(BaseModel):
+    """
+    Whether the data of a channel is stored in the sensor data database: its row in the table ``sensors``, see
+    :mod:`configdb.datadb`. Not a part of the daemon models.
+    """
+
+    enabled: bool = Field(
+        default=False,
+        title="Store data in database",
+        description="The data of this channel is stored in the sensor data database. The sensor is read either way.",
+    )
+    label: str = Field(
+        title="Database label",
+        description="The name of the channel in the database.",
+    )
+
+    @field_validator("label", mode="before")
+    @classmethod
+    def strip_label(cls, field_value: object) -> object:
+        """Strip the label."""
+        return field_value.strip() if isinstance(field_value, str) else field_value
+
+    @field_validator("label")
+    @classmethod
+    def require_label(cls, field_value: str, info: ValidationInfo) -> str:
+        """
+        Storing the data needs a label. A new row has an empty one, so that a section read from the API can be sent
+        back unchanged; the editor requires a label as soon as the section is edited.
+        """
+        if not field_value and info.data.get("enabled"):
+            raise ValueError("A label is required to store the data.")
+        return field_value
+
+
+def database_field() -> Any:
+    """
+    Return the field of the ``database`` section of a channel. It is excluded from the dump, so that it is not stored
+    in the configuration database. Without it, the row of the channel is kept as it is; the default is the state of a
+    new row, without validation, as its label is empty.
+    """
+    return Field(
+        default_factory=lambda: DatabaseConfigModel.model_construct(enabled=False, label=""),
+        exclude=True,
+        title="Database",
+        description="Storage backend",
+    )
 
 
 class HostBaseModel(BaseModel):
@@ -97,6 +149,7 @@ class TinkerforgeSensorConfigModel(BaseModel):
     description: str | None = ""
     topic: str
     unit: str
+    database: DatabaseConfigModel = database_field()
 
 
 class TinkerforgeSensorModel(DeviceDocument):
@@ -119,6 +172,7 @@ class LabnodeSensorConfigModel(BaseModel):
     topic: str
     unit: str
     timeout: float | None = Field(ge=0)
+    database: DatabaseConfigModel = database_field()
 
 
 class LabnodeSensorModel(DeviceDocument):
@@ -141,6 +195,7 @@ class GenericSensorModel(DeviceDocument):
     on_disconnect: list[FunctionCall] | list[None] = []
     topic: str
     unit: str
+    database: DatabaseConfigModel = database_field()
 
 
 @dataclass(frozen=True)

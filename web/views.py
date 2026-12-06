@@ -106,6 +106,8 @@ def config_edit(request: HttpRequest, slug: str, doc_id: UUID | None = None) -> 
         "nav": "config",
         "spec": spec,
         "doc_id": doc_id,
+        # The database sections of the channels are greyed out without a sensor data database
+        "data_db": effective.data_database_settings()["host"] is not None,
         "breadcrumbs": [
             {"label": "Configuration", "url": reverse("web:config")},
             {"label": spec.label, "url": reverse("web:config-list", args=[slug])},

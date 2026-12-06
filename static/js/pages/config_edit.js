@@ -21,7 +21,7 @@ import { connectionState, reportConnection } from "../lib/connection.js";
 import { errorAlert, loadWithRetry, unavailableMessage } from "../lib/retry.js";
 import { findCollection, hasHint, readOnlyFields, referencedSlugs } from "../config/descriptors.js";
 import { applyClientErrors, applyErrors } from "../config/errors.js";
-import { buildForm, clearMarks, markControl } from "../config/form.js";
+import { DATA_DB_AVAILABLE, buildForm, clearMarks, keepDataDb, markControl } from "../config/form.js";
 import { sameValue, threeWay } from "../config/merge.js";
 import { knownNodeIds, krakenNodeIds, loadKnownNodes } from "../config/nodes.js";
 import { fieldTitle } from "../config/present.js";
@@ -165,6 +165,10 @@ export async function mount(
 ) {
   const { slug, docId, listUrl } = root.dataset;
   const canEdit = root.dataset.canEdit === "true";
+  // Whether a sensor data database is configured. The status of a stored sensor comes with it (`_data_db`).
+  const configured = root.dataset.dataDb !== "false";
+  const dataDbOf = (value) => value?._data_db ?? { ...DATA_DB_AVAILABLE, available: configured, configured };
+  const settingsUrl = root.dataset.settingsUrl || null;
   const docUrl = docId ? `${root.dataset.collectionUrl}${docId}/` : null;
   const failed = (error) => {
     if (error instanceof ApiError && error.status === 401) {
@@ -214,7 +218,8 @@ export async function mount(
     return null;
   }
 
-  const state = { collection, doc: documentData, form: null, raw: false };
+  // dataDb: the status of the sensor data database; its sections are greyed out while it is unavailable
+  const state = { collection, doc: documentData, form: null, raw: false, dataDb: dataDbOf(documentData) };
   // base: the form value of state.doc (the version the edits started from); conflicts: field name -> {value, name, box};
   // pending: a change that arrived while the raw JSON could not be parsed; queue: events received while saving.
   const live = { base: null, conflicts: new Map(), pending: null, deleted: false, saving: false, queue: [], stream: null };
@@ -250,11 +255,11 @@ export async function mount(
   const updatePreview = () => {
     preview.textContent = JSON.stringify(state.form.read().value, null, 2);
   };
-  const formOptions = { readOnly: !canEdit, references, nodeIds };
+  const formOptions = () => ({ readOnly: !canEdit, references, nodeIds, dataDb: state.dataDb, settingsUrl });
   /** The form value of a document: compared with the current form value, defaults and normalisation apply alike. */
-  const normalize = (value) => buildForm(collection, value, formOptions).read().value;
+  const normalize = (value) => buildForm(collection, value, formOptions()).read().value;
   const renderForm = (value) => {
-    state.form = buildForm(collection, value, { ...formOptions, onChange: updatePreview });
+    state.form = buildForm(collection, value, { ...formOptions(), onChange: updatePreview });
     formSlot.replaceChildren(state.form.el);
     panelSlot.replaceChildren(documentPanel(collection, state.doc));
     for (const key of live.conflicts.keys()) {
@@ -351,7 +356,9 @@ export async function mount(
    * Merge a newer version of the document (from the stream, a 412 or a reload) into the editor. `name` is who changed
    * it, `user` the user name if known, `time` the ISO time of the change (or null for now).
    */
-  const applyUpdate = (theirsDoc, name, user, time) => {
+  const applyUpdate = (newer, name, user, time) => {
+    // The database sections are not stored in the configuration database: the change stream does not change them
+    const theirsDoc = keepDataDb(newer, state.doc);
     const at = clockTime(time, new Date(now()));
     if (state.raw && !setRaw(false)) {
       live.pending = { doc: theirsDoc, name, user, time };
@@ -593,12 +600,14 @@ export async function mount(
       location.assign(`${listUrl}${saved.id}/`);
       return saved;
     }
+    const lost = state.dataDb.available && !dataDbOf(saved).available;
     state.doc = saved;
+    state.dataDb = dataDbOf(saved);
     renderForm(saved);
     live.base = state.form.read().value;
     banner.hidden = true;
     showTitle();
-    setStatus("Saved");
+    setStatus(lost ? "Saved without the database settings: the sensor data database is unavailable" : "Saved", lost ? "warning" : null);
     flushQueue(false);
     return saved;
   };
