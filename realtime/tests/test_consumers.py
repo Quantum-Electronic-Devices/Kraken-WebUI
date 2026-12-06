@@ -42,6 +42,9 @@ class SocketTestCase(TestCase):
         patcher = mock.patch.object(consumers, "ensure_listener_started")
         self.ensure_listener_started = patcher.start()
         self.addCleanup(patcher.stop)
+        patcher = mock.patch.object(consumers, "ensure_monitor_started")
+        self.ensure_monitor_started = patcher.start()
+        self.addCleanup(patcher.stop)
         patcher = mock.patch.object(snapshots, "get_presence", return_value=self.registry)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -223,14 +226,17 @@ class StreamTests(SocketTestCase):
         self.registry.handle(f"nodes/{NODE}/online", b"true")
         self.registry.handle(f"nodes/{NODE}/info", info())
         self.registry.handle(f"nodes/{NODE}/logs/error", logs(log_entry()))
-        await self.subscribe(communicator, "status", "devices", "channels", f"logs:{NODE.upper()}")
+        await self.subscribe(communicator, "status", "datadb", "devices", "channels", f"logs:{NODE.upper()}")
         received = {}
-        for _ in range(4):
+        for _ in range(5):
             message = await self.receive(communicator)
             self.assertEqual(message["type"], "update")
             received[message["stream"]] = message["data"]
         self.assertEqual(received["status"], snapshots.status())
         self.assertEqual(received["status"]["channels"], 1)
+        self.ensure_monitor_started.assert_called_once()
+        self.assertEqual(received["datadb"], snapshots.data_db())
+        self.assertEqual(received["datadb"]["state"], "connecting")
         self.assertEqual(received["devices"], self.registry.as_dict())
         self.assertEqual(received["devices"]["nodes"][0]["label"], "Lab 1")
         self.assertEqual(received["channels"], snapshots.channels())

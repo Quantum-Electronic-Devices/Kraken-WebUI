@@ -4,7 +4,7 @@ import { afterEach, describe, it } from "node:test";
 
 import { autoMount, documentPanel, mount, singular, summaryBox } from "../pages/config_edit.js";
 import { GENERIC_ID, HOST_ID, INVALID_ID, NODE_ID, TF_ID, collectionOf, data, documentsOf, schema } from "./config_fixtures.js";
-import { fakeFetch, jsonResponse } from "./helpers.js";
+import { FakeLiveSocket, fakeFetch, jsonResponse } from "./helpers.js";
 
 const SLUGS = ["hosts", "generic-sensors", "tinkerforge-sensors", "labnode-sensors"];
 const SERVER_FIELDS = ["id", "date_created", "date_modified"];
@@ -585,5 +585,95 @@ describe("config editor: copy JSON", () => {
     } finally {
       delete document.execCommand;
     }
+  });
+});
+
+describe("config editor: sensor data database", () => {
+  // The database section of a channel (configdb.schema.database_field()), added to the Tinkerforge channels
+  const DATABASE = {"name": "database", "title": "Database", "description": "Whether the data of this channel is stored in the sensor data database.", "required": false, "nullable": false, "read_only": false, "has_default": false, "constraints": {}, "type": "object", "widget": "fieldset", "fields": [{"name": "enabled", "title": "Store data in database", "description": null, "required": false, "nullable": false, "read_only": false, "has_default": true, "default": false, "constraints": {}, "type": "boolean", "widget": "checkbox"}, {"name": "label", "title": "Database label", "description": null, "required": false, "nullable": false, "read_only": false, "has_default": true, "default": "", "constraints": {}, "type": "string", "widget": "text"}]};
+  const AVAILABLE = { available: true, configured: true, reason: null };
+  const ONLINE = { state: "connected", connected: true, configured: true, reason: null };
+  const OFFLINE = { state: "disconnected", connected: false, configured: true, reason: "connection refused" };
+  const url = `/api/config/tinkerforge-sensors/${TF_ID}/`;
+
+  function sensorRoutes(doc, extra = {}) {
+    const withDb = schema();
+    const config = withDb.collections.find((item) => item.slug === "tinkerforge-sensors").form.fields.find((item) => item.name === "config");
+    config.values.fields.push(DATABASE);
+    return routes({ "/api/config/schema/": withDb, [url]: doc, ...extra });
+  }
+  const sensor = (dataDb = AVAILABLE) => {
+    const doc = documentsOf("tinkerforge-sensors")[0];
+    for (const channel of Object.values(doc.config)) {
+      channel.database = dataDb.available ? { enabled: true, label: "T" } : undefined;
+    }
+    return { ...doc, _data_db: dataDb };
+  };
+  const sections = (root) => [...root.querySelectorAll("fieldset.config-group")].filter((el) => el.querySelector(":scope > legend")?.textContent.startsWith("Database"));
+  const notes = (root) => sections(root).map((el) => el.querySelector(".config-group__note")?.textContent ?? null);
+
+  it("locks the database sections while the database is offline, keeping their values", async () => {
+    const root = page("tinkerforge-sensors", TF_ID);
+    const socket = new FakeLiveSocket();
+    const state = await mount(root, { fetchFn: fakeFetch(sensorRoutes(sensor())), document, socket });
+    assert.ok(socket.streams.includes("datadb"));
+    assert.ok(sections(root).length > 0);
+    socket.update("datadb", ONLINE);
+    assert.equal(state.dbAlert.hidden, true);
+    assert.ok(sections(root).every((el) => !el.disabled));
+
+    socket.update("datadb", OFFLINE);
+    assert.equal(state.dbAlert.hidden, false);
+    assert.match(state.dbAlert.textContent, /The sensor data database is offline. Updating it is locked until it is back/);
+    assert.ok(sections(root).every((el) => el.disabled));
+    assert.ok(notes(root).every((text) => text === "The sensor data database is offline. Updating it is locked until it is back."));
+    assert.ok(Object.values(preview(root).config).every((channel) => !("database" in channel)), "left out of the document");
+
+    socket.update("datadb", ONLINE);
+    assert.equal(state.dbAlert.hidden, true);
+    assert.ok(sections(root).every((el) => !el.disabled));
+    assert.ok(sections(root).every((el) => el.querySelector("input[type=text]").value === "T"), "values kept");
+
+    // The database is no longer configured
+    socket.update("datadb", { state: "unconfigured", connected: false, configured: false, reason: null });
+    assert.ok(notes(root).every((text) => text.startsWith("No sensor data database is configured.")));
+  });
+
+  it("asks to save or reload when the database is back after the sensor was read without it", async () => {
+    const root = page("tinkerforge-sensors", TF_ID);
+    const socket = new FakeLiveSocket();
+    const unavailable = { available: false, configured: true, reason: "connection refused" };
+    const state = await mount(root, { fetchFn: fakeFetch(sensorRoutes(sensor(unavailable))), document, socket });
+    assert.ok(notes(root).every((text) => text === "The sensor data database is unavailable (connection refused). The database settings cannot be changed now."));
+    socket.update("datadb", ONLINE);
+    assert.ok(sections(root).every((el) => el.disabled));
+    assert.ok(notes(root).every((text) => text === "The sensor data database is online again. Save or reload the page to edit the database settings."));
+    assert.equal(state.dbAlert.hidden, true, "nothing to lose");
+    // Not configured when the sensor was read: the database comes back with the settings
+    const unconfigured = { available: false, configured: false, reason: "No host" };
+    const other = await mount(page("tinkerforge-sensors", TF_ID), { fetchFn: fakeFetch(sensorRoutes(sensor(unconfigured))), document, socket });
+    socket.update("datadb", ONLINE);
+    assert.equal(other.dataDb.configured, false);
+  });
+
+  it("shows the alert after saving while the database is offline", async () => {
+    const root = page("tinkerforge-sensors", TF_ID);
+    const socket = new FakeLiveSocket();
+    const loaded = sensor();
+    const fetchFn = fakeFetch(sensorRoutes(loaded, { [url]: (requestUrl, init) => jsonResponse(init.method === "PUT" ? { ...loaded, _revision: "r2" } : loaded) }));
+    const state = await mount(root, { fetchFn, document, socket });
+    socket.update("datadb", OFFLINE);
+    await state.save();
+    const put = fetchFn.calls.find((call) => call.init.method === "PUT");
+    assert.ok(Object.values(JSON.parse(put.init.body).config).every((channel) => !("database" in channel)), "rows not changed");
+    assert.equal(state.dbAlert.hidden, false);
+  });
+
+  it("does not watch the database for documents without channels or without a socket", async () => {
+    const socket = new FakeLiveSocket();
+    await mount(page("hosts", HOST_ID), { fetchFn: fakeFetch(routes()), document, socket });
+    assert.deepEqual(socket.streams, []);
+    const state = await mount(page("tinkerforge-sensors", TF_ID), { fetchFn: fakeFetch(sensorRoutes(sensor())), document, socket: null });
+    assert.equal(state.dataDbLive, null);
   });
 });

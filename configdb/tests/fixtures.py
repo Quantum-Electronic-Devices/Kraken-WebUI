@@ -9,21 +9,11 @@ from configdb.repository import ConfigRepository
 from service.tests.fake_postgres import FakeServer
 
 
-class FakeDataDatabase(DataDatabase):
-    """The sensor data database on a fake server, independent of the effective settings."""
-
-    def __init__(self, server: FakeServer) -> None:
-        super().__init__(server.connect)
-        self.server = server
-
-    def _run(self, action: Any) -> Any:
-        with self.server.connect() as connection:
-            return action(connection)
-
-
 def make_repository(**client_options: Any) -> ConfigRepository:
-    """Create a repository backed by an empty in-memory database and an empty fake sensor data database."""
-    return ConfigRepository(mongomock.MongoClient(**client_options), "sensor_config", FakeDataDatabase(FakeServer()))
+    """Create a repository backed by empty in-memory fakes of the configuration and the sensor data database."""
+    return ConfigRepository(
+        mongomock.MongoClient(**client_options), "sensor_config", DataDatabase(FakeServer().connect)
+    )
 
 
 def host_data(**changes: Any) -> dict[str, Any]:

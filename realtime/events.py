@@ -10,6 +10,8 @@ changes:
     The Kraken nodes, the hosts they serve and the devices the hosts see, see :mod:`realtime.presence`.
 ``channels``
     The channels of the hub, i.e. a new data point arrived, see :mod:`realtime.hub`.
+``datadb``
+    Whether the sensor data database is online, see :mod:`service.datapool`.
 ``logs:<node_id>``
     The logs of one Kraken node per log level. ``logs`` (without a node id) means the logs of every node, e.g. after
     the MQTT listener was replaced.
@@ -26,6 +28,7 @@ logger = logging.getLogger(__name__)
 STATUS = "status"
 DEVICES = "devices"
 CHANNELS = "channels"
+DATA_DB = "datadb"
 # The logs of one node are the stream LOGS_PREFIX + <node_id>; ALL_LOGS stands for the logs of every node.
 LOGS_PREFIX = "logs:"
 ALL_LOGS = "logs"
