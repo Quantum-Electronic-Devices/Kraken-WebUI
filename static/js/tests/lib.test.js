@@ -7,8 +7,9 @@ import { COPY_FEEDBACK_MS, copyButton } from "../lib/clipboard.js";
 import { clear, h, icon, s, stateBadge, warningIcon } from "../lib/dom.js";
 import { base58, formatDateTime, formatRate, formatValue } from "../lib/format.js";
 import { onPageRestore } from "../lib/page.js";
-import { EXPIRED_TEXT, LOST_TEXT, POLL_INTERVAL, RETRY_INTERVAL, autoMount, mount, renderNotice, updateStatus } from "../pages/header.js";
-import { fakeFetch, jsonResponse, tick } from "./helpers.js";
+import { resetSharedSocket } from "../lib/socket.js";
+import { EXPIRED_TEXT, LOST_TEXT, autoMount, mount, renderNotice, renderStatus } from "../pages/header.js";
+import { FakeLiveSocket, FakeWebSocket, fakeFetch, jsonResponse, tick } from "./helpers.js";
 
 describe("api", () => {
   it("reads the CSRF token from the cookie", () => {
@@ -193,20 +194,18 @@ describe("format", () => {
 });
 
 describe("header status", () => {
-  const el = () => h("span", { dataset: { status: "mqtt", statusUrl: "/s" } });
+  const el = () => h("span", { dataset: { status: "mqtt", socketUrl: "/ws/live/" } });
   const loc = { pathname: "/topology/", search: "?id=1" };
 
-  it("shows connected, other states and errors", async () => {
+  it("shows connected, other states and no connection", () => {
     const dot = el();
-    assert.deepEqual(await updateStatus(dot, { fetchFn: fakeFetch({ "/s": { connected: true, state: "connected" } }) }), { state: "connected", connection: "ok" });
+    renderStatus(dot, "connected");
     assert.equal(dot.textContent, "MQTT connected");
     assert.ok(dot.classList.contains("status-dot--ok"));
-    assert.deepEqual(await updateStatus(dot, { fetchFn: fakeFetch({ "/s": { connected: false, state: "connecting" } }) }), { state: "connecting", connection: "ok" });
+    renderStatus(dot, "connecting");
+    assert.equal(dot.textContent, "MQTT connecting");
     assert.ok(dot.classList.contains("status-dot--error"));
-    assert.deepEqual(await updateStatus(dot, { fetchFn: async () => jsonResponse({}, 500) }), { state: "unreachable", connection: "ok" });
-    assert.deepEqual(await updateStatus(dot, { fetchFn: async () => Promise.reject(new TypeError("Failed to fetch")) }), { state: "unreachable", connection: "lost" });
-    assert.deepEqual(await updateStatus(dot, { fetchFn: async () => jsonResponse({ error: "Authentication required." }, 401) }), { state: "unknown", connection: "expired" });
-    assert.equal(dot.textContent, "MQTT unknown");
+    assert.ok(!dot.classList.contains("status-dot--ok"));
   });
 
   it("renders the notice", () => {
@@ -228,149 +227,112 @@ describe("header status", () => {
     assert.equal(notice.childNodes.length, 0);
   });
 
-  function setup(route) {
+  function setup() {
     const header = h("header", { class: "site-header" }, h("div", {}, el()));
     const container = h("div", {}, header);
     const dot = header.querySelector("span");
     const doc = h("div");
     const winListeners = {};
     const win = { addEventListener: (type, fn) => (winListeners[type] = fn) };
-    const timers = [];
-    const cleared = [];
-    const response = { current: route };
-    const fetchFn = async () => response.current();
-    const watcher = mount(dot, {
-      fetchFn,
-      setTimeoutFn: (fn, ms) => (timers.push({ fn, ms }), timers.length),
-      clearTimeoutFn: (id) => cleared.push(id),
-      doc,
-      win,
-      loc,
-    });
-    const last = () => timers.at(-1);
-    const fire = async () => {
-      await last().fn();
-    };
+    const socket = new FakeLiveSocket();
+    const watcher = mount(dot, { socket, doc, win, loc });
     const report = (state) => doc.dispatchEvent(new CustomEvent(CONNECTION_EVENT, { detail: { state } }));
-    return { container, dot, doc, watcher, timers, cleared, last, fire, report, response, winListeners };
+    return { container, dot, doc, watcher, socket, report, winListeners };
   }
 
-  const ok = () => jsonResponse({ connected: true });
-  const down = () => Promise.reject(new TypeError("Failed to fetch"));
-  const expired = () => jsonResponse({ error: "Authentication required." }, 401);
-
-  it("polls periodically and puts the hidden notice below the header", async () => {
-    const { container, watcher, last, fire, dot } = setup(ok);
-    await watcher.ready;
+  it("shows the pushed status and puts the hidden notice below the header", () => {
+    const { container, watcher, dot, socket } = setup();
     assert.equal(container.lastChild.className, "connection-notice-dock");
     assert.equal(container.lastChild.firstChild, watcher.notice);
     assert.equal(watcher.notice.hidden, true);
-    assert.equal(last().ms, POLL_INTERVAL);
-    await fire();
+    assert.deepEqual(socket.streams, ["status"]);
+    assert.equal(dot.textContent, "", "nothing known before the first update");
+    socket.update("status", { connected: true, state: "connected" });
     assert.equal(dot.textContent, "MQTT connected");
-    assert.equal(last().ms, POLL_INTERVAL);
+    socket.update("status", { connected: false, state: "disconnected" });
+    assert.equal(dot.textContent, "MQTT disconnected");
   });
 
-  it("shows connection lost, retries faster and hides it again", async () => {
-    const { watcher, last, fire, response } = setup(down);
-    await watcher.ready;
+  it("shows connection lost while the socket is closed and hides it again", () => {
+    const { watcher, dot, socket } = setup();
+    socket.setState("lost");
     assert.equal(watcher.notice.textContent, LOST_TEXT);
-    assert.equal(last().ms, RETRY_INTERVAL);
-    await fire();
-    assert.equal(last().ms, RETRY_INTERVAL);
-    response.current = ok;
-    await fire();
+    assert.equal(dot.textContent, "MQTT unreachable");
+    socket.setState("open");
     assert.equal(watcher.notice.hidden, true);
-    assert.equal(last().ms, POLL_INTERVAL);
   });
 
-  it("asks to log in again once the server answers 401 and stops polling", async () => {
-    const { watcher, timers, fire, response } = setup(down);
-    await watcher.ready;
-    response.current = expired;
-    await fire();
+  it("asks to log in again once the server closes the socket as unauthorized", () => {
+    const { watcher, dot, socket } = setup();
+    socket.setState("expired");
     assert.match(watcher.notice.textContent, /session has expired/);
-    assert.equal(watcher.timer, null);
-    const count = timers.length;
-    await watcher.check();
-    assert.equal(timers.length, count);
+    assert.equal(dot.textContent, "MQTT unknown");
   });
 
-  it("follows the reports of the pages", async () => {
-    const { watcher, timers, last, report, response, cleared } = setup(ok);
-    await watcher.ready;
-    const count = timers.length;
-    report("ok"); // already ok: polling continues unchanged
-    assert.equal(timers.length, count);
-    response.current = down;
-    report("lost"); // checked right away
-    assert.equal(last().ms, 0);
+  it("follows the reports of the pages", () => {
+    const { watcher, socket, report } = setup();
+    report("ok"); // already ok
+    assert.equal(socket.reconnects, 0);
+    report("lost"); // the socket tells whether the server is reachable
+    assert.equal(socket.reconnects, 1);
     assert.equal(watcher.notice.hidden, true);
-    await last().fn();
-    assert.equal(watcher.notice.textContent, LOST_TEXT);
-    report("ok"); // e.g. the live stream is open again
-    assert.equal(watcher.notice.hidden, true);
-    assert.equal(last().ms, POLL_INTERVAL);
     report("expired");
     assert.match(watcher.notice.textContent, /session has expired/);
-    assert.equal(watcher.timer, null);
-    assert.ok(cleared.length > 0);
-    const after = timers.length;
-    report("lost"); // stays expired
-    assert.equal(timers.length, after);
+    report("lost"); // stays expired, e.g. the live data stream gets a 401: no new connection
     assert.match(watcher.notice.textContent, /session has expired/);
+    assert.equal(socket.reconnects, 1);
+    report("ok"); // e.g. logged in again in another tab: the socket connects again
+    assert.equal(watcher.notice.hidden, true);
+    assert.equal(socket.reconnects, 2);
   });
 
-  it("checks at once when the browser goes on- or offline and when the tab is shown or focused", async () => {
-    const { watcher, winListeners, response, doc } = setup(ok);
-    await watcher.ready;
-    for (const type of ["offline", "online", "focus"]) {
-      response.current = type === "online" ? ok : down;
-      await winListeners[type]();
-      assert.equal(watcher.notice.hidden, type === "online", type);
-    }
-    response.current = ok;
+  it("reconnects at once when the browser goes online and when the tab is shown or focused", () => {
+    const { socket, winListeners, doc } = setup();
+    winListeners.online();
+    winListeners.focus();
+    assert.equal(socket.reconnects, 2);
     doc.visibilityState = "hidden";
     doc.dispatchEvent(new Event("visibilitychange"));
-    await tick();
-    assert.equal(watcher.notice.hidden, false, "not checked while hidden");
+    assert.equal(socket.reconnects, 2, "not while hidden");
     doc.visibilityState = "visible";
     doc.dispatchEvent(new Event("visibilitychange"));
-    await tick();
-    assert.equal(watcher.notice.hidden, true);
+    assert.equal(socket.reconnects, 3);
   });
 
-  it("ignores aborted requests when the page is left", async () => {
-    const { watcher, winListeners } = setup(down);
+  it("ignores the closed socket when the page is left", () => {
+    const { watcher, socket, winListeners, dot } = setup();
+    socket.update("status", { connected: true, state: "connected" });
     winListeners.beforeunload();
-    await watcher.ready;
+    socket.setState("lost");
     assert.equal(watcher.notice.hidden, true);
+    assert.equal(dot.textContent, "MQTT connected", "the status keeps its state");
+    assert.equal(dot.classList.contains("status-dot--ok"), true);
   });
 
-  it("mounts after the status element without a header", async () => {
+  it("mounts after the status element without a header", () => {
     const dot = el();
     const parent = h("div", {}, dot);
-    const watcher = mount(dot, { fetchFn: ok, setTimeoutFn: () => 1, clearTimeoutFn: () => {}, doc: h("div"), win: h("div"), loc });
-    await watcher.ready;
+    const watcher = mount(dot, { socket: new FakeLiveSocket(), doc: h("div"), win: h("div"), loc });
     assert.equal(parent.lastChild.firstChild, watcher.notice);
   });
 
-  it("mounts automatically only when the header is present", async () => {
+  it("mounts automatically only when the header is present, with the shared socket", () => {
     assert.equal(autoMount({ querySelector: () => null }), null);
     assert.equal(autoMount(undefined), null);
-    const originalFetch = globalThis.fetch;
-    const originalTimeout = globalThis.setTimeout;
-    globalThis.fetch = fakeFetch({ "/s": { connected: true } });
-    globalThis.setTimeout = () => 9;
+    const original = globalThis.WebSocket;
+    globalThis.WebSocket = FakeWebSocket;
     try {
       const dot = el();
       h("div", {}, dot);
       const watcher = autoMount({ querySelector: () => dot });
-      await watcher.ready;
-      assert.equal(watcher.timer, 9);
+      assert.ok(watcher.notice);
+      const socket = FakeWebSocket.instances.at(-1);
+      assert.equal(socket.url, "ws://localhost/ws/live/");
+      socket.open();
+      assert.deepEqual(socket.messages, [{ type: "subscribe", streams: ["status"] }]);
     } finally {
-      globalThis.fetch = originalFetch;
-      globalThis.setTimeout = originalTimeout;
+      resetSharedSocket();
+      globalThis.WebSocket = original;
     }
   });
 });

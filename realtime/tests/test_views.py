@@ -10,7 +10,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from realtime import hub as hub_module
-from realtime import views
+from realtime import snapshots, views
 from realtime.hub import LiveDataHub, get_hub, reset_hub
 from realtime.presence import PresenceRegistry
 from realtime.tests.test_hub import make_point
@@ -118,13 +118,13 @@ class JsonViewTests(ViewTestCase):
     async def test_devices(self):
         """The presence registry of the listener, or empty lists without a listener."""
         await self.async_client.aforce_login(self.user)
-        with mock.patch.object(views, "get_presence", return_value=None):
+        with mock.patch.object(snapshots, "get_presence", return_value=None):
             response = await self.async_client.get(reverse("realtime:devices"))
         self.assertEqual(response.json(), {"nodes": [], "hosts": [], "devices": []})
         registry = PresenceRegistry()
         node = "00000000-0000-0000-0000-000000000000"
         registry.handle(f"nodes/{node}/online", b"true")
-        with mock.patch.object(views, "get_presence", return_value=registry):
+        with mock.patch.object(snapshots, "get_presence", return_value=registry):
             response = await self.async_client.get(reverse("realtime:devices"))
         self.assertEqual(
             response.json(),
@@ -151,14 +151,14 @@ class JsonViewTests(ViewTestCase):
         await self.async_client.aforce_login(self.user)
         node = "4a7c2b8e-0000-4000-8000-000000000001"
         url = reverse("realtime:node_logs", args=[node])
-        with mock.patch.object(views, "get_presence", return_value=None):
+        with mock.patch.object(snapshots, "get_presence", return_value=None):
             response = await self.async_client.get(url)
         no_logs = {"critical": None, "error": None, "warning": None, "info": None, "debug": None}
         self.assertEqual(response.json(), {"node_id": node} | no_logs)
         registry = PresenceRegistry()
         entry = {"timestamp": 1.5, "level": "ERROR", "logger": "managers", "message": "Failed", "exception": None}
         registry.handle(f"nodes/{node}/logs/error", json.dumps([entry]))
-        with mock.patch.object(views, "get_presence", return_value=registry):
+        with mock.patch.object(snapshots, "get_presence", return_value=registry):
             response = await self.async_client.get(url)
         self.assertEqual(response.json(), {"node_id": node} | no_logs | {"error": [entry]})
         self.ensure_listener_started.assert_called()

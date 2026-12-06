@@ -34,6 +34,7 @@ from uuid import uuid4
 import aiomqtt
 
 from core.subscription import cancel_task
+from realtime import events
 from realtime.hosts import format_host, parse_hosts
 from realtime.hub import DataPoint, LiveDataHub, get_hub, validate_topic_filter
 from realtime.presence import ANNOUNCE_TOPIC, PRESENCE_TOPIC_FILTER, InvalidPresenceError, PresenceRegistry
@@ -52,6 +53,10 @@ RECONNECT_INTERVAL_MIN = 1.0
 RECONNECT_INTERVAL_MAX = 30.0
 # Invalid payloads are always logged at debug level, but at most once per interval (in seconds) as a warning.
 INVALID_PAYLOAD_LOG_INTERVAL = 60.0
+# Setting one of these attributes of the listener to a new value changes its status (see MqttListener.status): the
+# WebSocket connections are told, see realtime.events. The message counters are not among them: they change with
+# every message and are sent along with the next change.
+STATUS_ATTRIBUTES = frozenset({"state", "broker", "last_error"})
 
 
 class InvalidPayloadError(ValueError):
@@ -126,6 +131,9 @@ class MqttListener:  # pylint: disable=too-many-instance-attributes
     The listener connects to the brokers in turn. If a connection fails or is lost, it waits with exponential backoff
     before connecting to the next broker of the list.
 
+    Changes of its state, its broker or its last error and of the presence registry are reported to
+    :mod:`realtime.events`.
+
     Parameters
     ----------
     hub: LiveDataHub
@@ -161,7 +169,7 @@ class MqttListener:  # pylint: disable=too-many-instance-attributes
         self.hub = hub
         self.hosts = list(hosts)
         self.topics = list(topics)
-        self.presence = PresenceRegistry()
+        self.presence = PresenceRegistry(on_change=events.notify)
         self._username = username or None
         self._password = password or None
         self._client_factory = client_factory
@@ -177,6 +185,13 @@ class MqttListener:  # pylint: disable=too-many-instance-attributes
         self.messages_invalid = 0
         self._invalid_since_warning = 0
         self._last_invalid_warning: float | None = None
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        """Set an attribute and report a change of the status, see ``STATUS_ATTRIBUTES``."""
+        changed = name in STATUS_ATTRIBUTES and getattr(self, name, None) != value
+        super().__setattr__(name, value)
+        if changed:
+            events.notify(events.STATUS)
 
     @classmethod
     def from_settings(cls, hub: LiveDataHub) -> MqttListener:
@@ -399,6 +414,12 @@ _config_error: str | None = None  # pylint: disable=invalid-name
 _listener_lock = threading.Lock()
 
 
+def _listener_replaced() -> None:
+    """Report that the listener of this process was started, stopped or replaced: its status, presence and logs."""
+    for stream in (events.STATUS, events.DEVICES, events.ALL_LOGS):
+        events.notify(stream)
+
+
 def ensure_listener_started() -> MqttListener | None:
     """
     Start the MQTT listener of this process on the running event loop, unless it is already running.
@@ -424,15 +445,17 @@ def ensure_listener_started() -> MqttListener | None:
             return _listener
         if _config_error is not None:
             return None
+        listener: MqttListener | None = None
         try:
             listener = MqttListener.from_settings(get_hub())
         except ValueError as exc:
             _config_error = str(exc)
             logger.error("Invalid MQTT configuration, live data is disabled: %s", exc)
-            return None
-        _listener, _listener_loop = listener, loop
-        listener.start()
-        return listener
+        else:
+            _listener, _listener_loop = listener, loop
+            listener.start()
+    _listener_replaced()
+    return listener
 
 
 async def stop_listener() -> None:
@@ -442,6 +465,7 @@ async def stop_listener() -> None:
         listener, _listener, _listener_loop, _config_error = _listener, None, None, None
     if listener is not None:
         await listener.stop()
+    _listener_replaced()
 
 
 async def restart_listener() -> MqttListener | None:

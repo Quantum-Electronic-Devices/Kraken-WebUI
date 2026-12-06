@@ -64,6 +64,20 @@ class PageTests(TestCase):
         self.assertContains(response, 'breadcrumbs__item--current" aria-current="page">Topology</span>')
         self.assertNotContains(response, "· editor")
 
+    def test_header_mqtt_state(self):
+        """The header is rendered with the state of the MQTT listener, so that it does not change on every page."""
+        self.client.force_login(self.user)
+        stopped = {"state": "stopped", "connected": False}
+        with mock.patch("realtime.context_processors.get_listener_status", return_value=stopped):
+            response = self.client.get(reverse("web:topology"))
+        self.assertContains(response, '<span class="status-dot status-dot--error" data-status="mqtt"')
+        self.assertContains(response, ">MQTT stopped</span>")
+        connected = {"state": "connected", "connected": True}
+        with mock.patch("realtime.context_processors.get_listener_status", return_value=connected):
+            response = self.client.get(reverse("web:live"))
+        self.assertContains(response, '<span class="status-dot status-dot--ok" data-status="mqtt"')
+        self.assertContains(response, ">MQTT connected</span>")
+
     def test_live(self):
         """The live page passes preselected topics as JSON."""
         self.client.force_login(self.user)

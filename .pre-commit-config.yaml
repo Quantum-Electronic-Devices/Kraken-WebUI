@@ -54,6 +54,7 @@ repos:
     -   id: mypy
         additional_dependencies: [
           "aiomqtt",
+          "channels",
           "django",
           "django-stubs[compatible-mypy]",
           "mongomock",

@@ -31,9 +31,9 @@ from django.views.decorators.http import require_GET
 
 from core.api import async_api_login_required, error_response
 from core.shutdown import install_shutdown_handlers
+from realtime import snapshots
 from realtime.hub import Subscription, get_hub, json_safe
-from realtime.mqtt import ensure_listener_started, get_listener_status, get_presence
-from realtime.presence import LOG_KINDS
+from realtime.mqtt import ensure_listener_started
 from realtime.topics import validate_topic_filter
 
 # The time in seconds data points are collected before they are sent as one event.
@@ -188,7 +188,7 @@ async def channels(request: HttpRequest) -> HttpResponseBase:
     except ValueError as exc:
         return error_response("Invalid topic filter.", status=400, details=str(exc))
     ensure_listener_started()
-    return _json_response([channel.as_dict() for channel in get_hub().channels(topic_filters)])
+    return _json_response(snapshots.channels(topic_filters))
 
 
 @require_GET
@@ -246,8 +246,7 @@ async def devices(request: HttpRequest) -> HttpResponseBase:  # pylint: disable=
         :meth:`realtime.presence.PresenceRegistry.as_dict`. All lists are empty if the listener is not running.
     """
     ensure_listener_started()
-    presence = get_presence()
-    return _json_response(presence.as_dict() if presence is not None else {"nodes": [], "hosts": [], "devices": []})
+    return _json_response(snapshots.devices())
 
 
 @require_GET
@@ -271,9 +270,7 @@ async def node_logs(request: HttpRequest, node_id: UUID) -> HttpResponseBase:  #
         is not running.
     """
     ensure_listener_started()
-    presence = get_presence()
-    logs = presence.logs(str(node_id)) if presence is not None else dict.fromkeys(LOG_KINDS)
-    return _json_response({"node_id": str(node_id)} | logs)
+    return _json_response(snapshots.node_logs(str(node_id)))
 
 
 @require_GET
@@ -294,5 +291,4 @@ async def status(request: HttpRequest) -> HttpResponseBase:  # pylint: disable=u
         ``subscribers`` of the hub.
     """
     ensure_listener_started()
-    hub = get_hub()
-    return _json_response(get_listener_status() | {"channels": hub.channel_count, "subscribers": hub.subscriber_count})
+    return _json_response(snapshots.status())

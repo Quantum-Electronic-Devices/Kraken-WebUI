@@ -6,12 +6,16 @@
  * of arrival does not matter and nothing is duplicated. After a reconnect or an overflow the history is fetched again
  * with `since` = the oldest "newest point" of the buffers, which fills the gap. Redraws are throttled to one per
  * animation frame; while paused the buffers keep filling but the plots and the statistics are frozen.
+ *
+ * The state of the MQTT listener and the channel list (latest values and rates of the sidebar) are loaded once and
+ * then pushed by the server over the WebSocket of the page (lib/socket.js) whenever they change.
  */
 
 import { getJSON } from "../lib/api.js";
 import { reportConnection } from "../lib/connection.js";
 import { h, icon, s } from "../lib/dom.js";
 import { formatRate, formatValue } from "../lib/format.js";
+import { sharedSocket } from "../lib/socket.js";
 import { DEFAULT_CAPACITY, RingBuffer } from "../live/buffer.js";
 import { MAX_PLOTTED, defaultSelection, groupTopics, indexGraph, matchesFilter } from "../live/channels.js";
 import { csvFilename, toCSV } from "../live/csv.js";
@@ -27,9 +31,7 @@ export const WINDOWS = [
 export const DEFAULT_WINDOW = 300;
 /** Points older than the largest window are dropped from the buffers. */
 export const MAX_AGE = 3600;
-export const CHANNEL_POLL_INTERVAL = 5000;
-/** How often the state of the MQTT listener is checked. The page is disabled while it is not connected. */
-export const BROKER_POLL_INTERVAL = 5000;
+/** How often old points are dropped and the plots move on (ms); nothing is requested. */
 export const TICK_INTERVAL = 1000;
 export const CHART_HEIGHT = 220;
 export const NO_DATA_TEXT = "No data in this time window";
@@ -132,6 +134,7 @@ export class LivePage {
     this.started = false;
     this.brokerState = null; // the state of the MQTT listener while it is not connected, else null
     this.timers = [];
+    this.subscriptions = [];
     this.onResize = () => {
       this.pendingResize = true;
       this.schedule();
@@ -268,8 +271,8 @@ export class LivePage {
   }
 
   /**
-   * Check the MQTT listener. Starts the page the first time it is connected. If the status cannot be fetched (the
-   * server is unreachable, which the header reports), the page stays as it is.
+   * Load the state of the MQTT listener. If it cannot be fetched (the server is unreachable, which the header reports),
+   * the page stays as it is until the socket pushes the state.
    */
   async checkBroker() {
     let status;
@@ -278,9 +281,21 @@ export class LivePage {
     } catch {
       return;
     }
+    await this.onBrokerStatus(status);
+  }
+
+  /** Apply a state of the MQTT listener (the status document of the API). Starts the page the first time it is connected. */
+  async onBrokerStatus(status) {
     this.setBrokerState(status.connected ? null : status.state);
     if (status.connected && !this.started) {
       await this.begin();
+    }
+  }
+
+  /** Subscribe to a stream of the socket of the page, if there is one. */
+  subscribe(stream, onUpdate) {
+    if (this.deps.socket) {
+      this.subscriptions.push(this.deps.socket.subscribe(stream, onUpdate));
     }
   }
 
@@ -310,9 +325,8 @@ export class LivePage {
     for (const el of this.content) {
       el.hidden = true; // until the first check: no flash of an empty page
     }
-    const { setIntervalFn } = this.deps; // a plain call: setInterval throws "Illegal invocation" as a method of deps
-    this.timers.push(setIntervalFn(() => this.checkBroker(), BROKER_POLL_INTERVAL));
-    return this.checkBroker();
+    await this.checkBroker();
+    this.subscribe("status", (status) => this.onBrokerStatus(status));
   }
 
   async begin() {
@@ -335,8 +349,8 @@ export class LivePage {
       (t) => this.unitOf(t),
     );
     this.setSelection(selection);
-    const { setIntervalFn, win } = this.deps;
-    this.timers.push(setIntervalFn(() => this.pollChannels(), CHANNEL_POLL_INTERVAL));
+    this.subscribe("channels", (channels) => this.onChannels(channels));
+    const { setIntervalFn, win } = this.deps; // a plain call: setInterval throws "Illegal invocation" as a method of deps
     this.timers.push(setIntervalFn(() => this.tick(), TICK_INTERVAL));
     win.addEventListener("resize", this.onResize);
   }
@@ -380,15 +394,14 @@ export class LivePage {
     return added;
   }
 
-  async pollChannels() {
-    const channels = await this.load(this.urls.channels, this.errorAlert, "Could not load the channels:");
-    if (channels) {
-      if (this.updateMeta(channels)) {
-        this.rebuildSidebar();
-      }
-      this.updateRate();
-      this.schedule();
+  /** Apply the channel list pushed by the server: new topics appear in the sidebar, the values and rates are updated. */
+  onChannels(channels) {
+    this.showAlert(this.errorAlert, "");
+    if (this.updateMeta(channels)) {
+      this.rebuildSidebar();
     }
+    this.updateRate();
+    this.schedule();
   }
 
   async backfill() {
@@ -843,6 +856,9 @@ export class LivePage {
   destroy() {
     this.source?.close();
     this.source = null;
+    for (const unsubscribe of this.subscriptions.splice(0)) {
+      unsubscribe();
+    }
     for (const timer of this.timers) {
       this.deps.clearIntervalFn(timer);
     }
@@ -861,6 +877,7 @@ export function mount(root, deps = {}) {
   const page = new LivePage(root, {
     fetchFn: globalThis.fetch,
     EventSourceClass: globalThis.EventSource,
+    socket: sharedSocket(doc),
     setIntervalFn: globalThis.setInterval,
     clearIntervalFn: globalThis.clearInterval,
     setTimeoutFn: globalThis.setTimeout,

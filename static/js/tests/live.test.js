@@ -2,10 +2,8 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
 
 import { CONNECTION_EVENT } from "../lib/connection.js";
-import { fakeFetch, jsonResponse, tick } from "./helpers.js";
+import { FakeLiveSocket, fakeFetch, jsonResponse, tick } from "./helpers.js";
 import {
-  BROKER_POLL_INTERVAL,
-  CHANNEL_POLL_INTERVAL,
   CHART_HEIGHT,
   DEFAULT_WINDOW,
   MAX_AGE,
@@ -165,6 +163,7 @@ async function setup({ preset = [], routes = {}, nowMs = NOW * 1000, status } = 
   const clock = { ms: nowMs };
   const unauthorized = [];
   const reports = [];
+  const socket = new FakeLiveSocket();
   const fetchFn = fakeFetch({
     "/api/live/channels/": CHANNELS,
     "/api/topology/graph/": GRAPH,
@@ -180,6 +179,7 @@ async function setup({ preset = [], routes = {}, nowMs = NOW * 1000, status } = 
   const page = mount(root, {
     fetchFn,
     EventSourceClass: FakeEventSource,
+    socket,
     uPlot: FakeUPlot,
     setIntervalFn: (fn, ms) => intervals.push({ fn, ms }),
     clearIntervalFn: (id) => intervals.splice(id - 1, 1, null),
@@ -200,7 +200,7 @@ async function setup({ preset = [], routes = {}, nowMs = NOW * 1000, status } = 
     }
   };
   flush();
-  return { root, page, frames, flush, intervals, timeouts, urls, listeners, clock, fetchFn, unauthorized, reports, win };
+  return { root, page, frames, flush, intervals, timeouts, urls, listeners, clock, fetchFn, socket, unauthorized, reports, win };
 }
 
 async function settle() {
@@ -312,18 +312,19 @@ describe("live page sidebar", () => {
     assert.equal([...root.querySelectorAll(".live-channel")].filter((row) => !row.hidden).length, 2);
   });
 
-  it("polls the channels and adds new topics", async () => {
-    let channels = CHANNELS;
-    const { root, intervals, flush } = await setup({ routes: { "/api/live/channels/": () => jsonResponse(channels) } });
-    const poll = intervals.find((entry) => entry.ms === CHANNEL_POLL_INTERVAL);
-    channels = [...CHANNELS.slice(0, 4), channel("lab2/pressure", "hPa", 1000.5, NOW, 3)];
-    await poll.fn();
+  it("follows the pushed channels and adds new topics", async () => {
+    const { root, socket, flush, intervals, fetchFn } = await setup();
+    assert.deepEqual(socket.streams, ["channels"]);
+    assert.deepEqual(intervals.map((entry) => entry.ms), [TICK_INTERVAL], "nothing is polled");
+    let channels = [...CHANNELS.slice(0, 4), channel("lab2/pressure", "hPa", 1000.5, NOW, 3)];
+    socket.update("channels", channels);
     flush();
     assert.equal(rowOf(root, "lab2/pressure").querySelector(".live-channel__value").textContent, "1000.5 hPa");
     channels = [...channels, channel("lab3/new", "A", 1, NOW)];
-    await poll.fn();
+    socket.update("channels", channels);
     assert.ok(rowOf(root, "lab3/new"));
     assert.equal(root.querySelector(".live-side__count").textContent, "7 known · 3 plotted");
+    assert.equal(fetchFn.calls.filter((call) => call.url === "/api/live/channels/").length, 1);
   });
 });
 
@@ -473,20 +474,11 @@ describe("live page data flow", () => {
 
   it("reports an expired session on 401 and stops", async () => {
     const unauthorizedRoute = () => jsonResponse({ error: "Authentication required." }, 401);
-    const { unauthorized, intervals } = await setup({ routes: { "/api/live/channels/": unauthorizedRoute, "/api/topology/graph/": unauthorizedRoute } });
+    const { unauthorized, intervals, socket } = await setup({ routes: { "/api/live/channels/": unauthorizedRoute, "/api/topology/graph/": unauthorizedRoute } });
     assert.equal(unauthorized.length, 1);
     assert.equal(intervals.length, 0);
+    assert.deepEqual(socket.streams, []);
     assert.equal(FakeEventSource.instances.length, 0);
-  });
-
-  it("reports an expired session once when a poll gets a 401", async () => {
-    let status = 200;
-    const route = () => (status === 200 ? jsonResponse(CHANNELS) : jsonResponse({ error: "x" }, 401));
-    const { unauthorized, intervals } = await setup({ routes: { "/api/live/channels/": route } });
-    status = 401;
-    await intervals[0].fn();
-    await intervals[0].fn();
-    assert.equal(unauthorized.length, 1);
   });
 
   it("shows load errors and works without the configuration database", async () => {
@@ -824,7 +816,7 @@ describe("live page without the MQTT broker", () => {
   beforeEach(() => Object.assign(broker, { state: "disconnected", connected: false, fail: false }));
 
   it("is disabled until the broker is connected, then loads the data", async () => {
-    const { root, page, fetchFn, intervals } = await setup({ status: statusRoute });
+    const { root, page, fetchFn, socket } = await setup({ status: statusRoute });
     assert.equal(notice(root).hidden, false);
     assert.equal(
       notice(root).textContent,
@@ -834,16 +826,12 @@ describe("live page without the MQTT broker", () => {
     // Nothing else is loaded: no errors of the configuration or the channels
     assert.deepEqual(fetchFn.calls.map((call) => call.url), ["/api/live/status/"]);
     assert.equal(page.started, false);
-    const poll = intervals.find((entry) => entry?.ms === BROKER_POLL_INTERVAL);
-    broker.state = "stopped";
-    await poll.fn();
+    // The server pushes the state of the listener
+    assert.deepEqual(socket.streams, ["status"]);
+    const push = (state) => socket.update("status", { state, connected: state === "connected" });
+    await push("stopped");
     assert.match(notice(root).textContent, /The MQTT broker is stopped\./);
-    // An unreachable server leaves the page as it is (the header reports it)
-    broker.fail = true;
-    await poll.fn();
-    assert.match(notice(root).textContent, /The MQTT broker is stopped\./);
-    Object.assign(broker, { fail: false, state: "connected", connected: true });
-    await poll.fn();
+    await push("connected");
     await settle();
     assert.equal(page.started, true);
     assert.equal(notice(root).hidden, true);
@@ -851,15 +839,27 @@ describe("live page without the MQTT broker", () => {
     assert.ok(fetchFn.calls.some((call) => call.url === "/api/live/channels/"));
     // A lost broker disables the page again; when it is back, the page continues without loading everything again
     const calls = fetchFn.calls.length;
-    Object.assign(broker, { state: "disconnected", connected: false });
-    await poll.fn();
+    await push("disconnected");
     assert.equal(notice(root).hidden, false);
     assert.deepEqual(content(root).map((el) => el.hidden), [true, true]);
-    Object.assign(broker, { state: "connected", connected: true });
-    await poll.fn();
+    await push("connected");
     assert.equal(notice(root).hidden, true);
     assert.equal(fetchFn.calls.filter((call) => call.url === "/api/topology/graph/").length, 1);
-    assert.ok(fetchFn.calls.length > calls);
+    assert.equal(fetchFn.calls.length, calls, "nothing is requested again");
+    assert.deepEqual(socket.streams, ["status", "channels"]);
+    page.destroy();
+    assert.deepEqual(socket.streams, []);
+  });
+
+  it("waits for the pushed state if the status cannot be loaded", async () => {
+    broker.fail = true;
+    const { root, page, socket } = await setup({ status: statusRoute });
+    // An unreachable server leaves the page as it is (the header reports it)
+    assert.equal(notice(root).hidden, true);
+    assert.equal(page.started, false);
+    await socket.update("status", { state: "connected", connected: true });
+    await settle();
+    assert.equal(page.started, true);
     page.destroy();
   });
 
