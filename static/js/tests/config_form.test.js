@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { applyClientErrors, applyErrors, fieldMessage, locText, relevantErrors } from "../config/errors.js";
-import { NO_DATA_DB_TEXT, buildControl, buildForm, clearMarks, markControl } from "../config/form.js";
+import { buildControl, buildForm, clearMarks, markControl } from "../config/form.js";
 import { fieldTitle } from "../config/present.js";
 import { NODE_ID, collectionOf, data, documentsOf, fakeCollection, field, schema } from "./config_fixtures.js";
 
@@ -507,7 +507,13 @@ describe("config form: database section", () => {
     assert.equal(unset.el.disabled, true);
     assert.ok(unset.el.classList.contains("config-group--unavailable"));
     assert.equal(toggle(unset).disabled, true);
-    assert.equal(note(unset).textContent, NO_DATA_DB_TEXT);
+    assert.equal(note(unset).textContent, "No sensor data database is configured. An admin can set its host on the admin settings page.");
+    assert.equal(note(unset).querySelector("a"), null);
+    // Admins get a link to the settings page
+    const linked = note(buildControl(DATABASE, null, ctx({ dataDb: false, settingsUrl: "/admin/settings/" })));
+    assert.equal(linked.textContent, "No sensor data database is configured. Set its host on the admin settings page.");
+    assert.equal(linked.querySelector("a").getAttribute("href"), "/admin/settings/");
+    assert.equal(linked.querySelector("a").textContent, "admin settings page");
     assert.equal(unset.read([], ["database"]), null);
     const set = buildControl(DATABASE, { enabled: true, label: "Lab temperature" }, ctx({ dataDb: false }));
     assert.equal(toggle(set).checked, true);

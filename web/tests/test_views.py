@@ -117,6 +117,15 @@ class PageTests(TestCase):
         with mock.patch.object(effective, "data_database_settings", return_value={"host": "postgres://db/sensors"}):
             self.assertContains(self.client.get(url), 'data-data-db="true"')
 
+    def test_config_edit_settings_url(self):
+        """Only admins get the link to the settings page."""
+        url = reverse("web:config-edit", args=["generic-sensors", uuid4()])
+        self.client.force_login(self.staff)
+        self.assertContains(self.client.get(url), 'data-settings-url=""')
+        admin = get_user_model().objects.create_superuser("carol", password="pw-123456!")
+        self.client.force_login(admin)
+        self.assertContains(self.client.get(url), f'data-settings-url="{reverse("web:admin-settings")}"')
+
     def test_config_edit(self):
         """The editor gets the document id (empty for new documents) and breadcrumbs."""
         self.client.force_login(self.staff)
