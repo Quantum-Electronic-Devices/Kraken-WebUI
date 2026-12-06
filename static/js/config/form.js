@@ -21,7 +21,7 @@ import { h, warningIcon } from "../lib/dom.js";
 import { SCALAR_WIDGETS, editableFields, initialValue, isComposite } from "./descriptors.js";
 import { hintParts } from "./hints.js";
 import { UNASSIGNED_WARNING, isUnassigned, nodeDisplay } from "./nodes.js";
-import { FIRST_FIELDS, MONO_FIELDS, MULTILINE_FIELDS, WIDE_FIELDS, fieldTitle, listLabels, liveHint, mapLabels } from "./present.js";
+import { FIELD_TOOLTIPS, FIRST_FIELDS, MONO_FIELDS, MULTILINE_FIELDS, WIDE_FIELDS, fieldTitle, listLabels, liveHint, mapLabels } from "./present.js";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
 const OTHER = "__other__";
@@ -197,7 +197,7 @@ function jsonInput(desc, value, opts) {
 function checkboxControl(desc, value, opts) {
   const input = h("input", { type: "checkbox", id: opts.id, name: opts.path });
   input.checked = Boolean(value);
-  const el = h("div", { class: "config-field config-field--checkbox" }, h("label", { class: "checkbox", for: opts.id }, input, fieldTitle(desc)));
+  const el = h("div", { class: "config-field config-field--checkbox" }, h("label", { class: "checkbox", for: opts.id, title: FIELD_TOOLTIPS[desc.name] }, input, fieldTitle(desc)));
   const control = {
     el,
     read: () => input.checked,

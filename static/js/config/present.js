@@ -20,6 +20,11 @@ export const FIELD_TITLES = {
   args: "args",
 };
 
+/** Tooltips of fields, shown when the mouse is over the field. */
+export const FIELD_TOOLTIPS = {
+  trigger_only_on_change: "Uncheck, if you want evenly spaced data",
+};
+
 /** Top level fields shown first in the "General" fieldset of the editor. */
 export const FIRST_FIELDS = ["label"];
 
