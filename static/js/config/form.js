@@ -386,7 +386,7 @@ function fieldsetControl(desc, value, ctx) {
           return undefined;
         }
         errors.push(...found);
-        if (!String(result.label ?? "").trim()) {
+        if (!result.label.trim()) {
           errors.push({ path: [...path, "label"], message: "A label is required", control: object.locate(["label"]) });
         }
         return result;
