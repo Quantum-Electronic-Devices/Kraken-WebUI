@@ -1,8 +1,10 @@
 """Tests of the connection tests with fake clients."""
 
 import asyncio
+from unittest import mock
 
 import aiomqtt
+import psycopg
 import pymongo.errors
 from django.test import SimpleTestCase
 
@@ -310,11 +312,36 @@ class DataDatabaseTests(SimpleTestCase):
     def test_failure(self):
         """A failed connection and an invalid host are reported."""
         result = check_data_database(DATA_DATABASE, FakeServer(down=True).connect)
-        self.assertEqual(
-            result["message"], "Cannot connect to the sensor data database: OperationalError: connection refused"
-        )
+        self.assertEqual(result["message"], "Cannot connect to the sensor data database: connection refused")
         result = check_data_database(DATA_DATABASE | {"host": "a b"}, FakeServer().connect)
         self.assertIn("ValueError: Must be a hostname", result["message"])
+
+    def test_failure_shortened(self):
+        """libpq's hint and the repeated failures of several addresses are left out, the attempts are counted."""
+        refused = 'connection failed: connection to server at "{0}", port 5433 failed: Connection refused'
+        hint = "\tIs the server running on that host and accepting TCP/IP connections?"
+        single = f"{refused.format('127.0.0.1')}\n{hint}"
+        several = "\n".join(
+            [
+                refused.format("127.0.0.1"),
+                hint,
+                "Multiple connection attempts failed. All failures were:",
+                f"- host: 'localhost', port: 5433, hostaddr: '::1': {refused.format('::1')}",
+                hint,
+                f"- host: 'localhost', port: 5433, hostaddr: '127.0.0.1': {refused.format('127.0.0.1')}",
+                hint,
+            ]
+        )
+        prefix = "Cannot connect to the sensor data database: "
+        expected = 'connection to server at "127.0.0.1", port 5433 failed: Connection refused'
+        for error, message in (
+            (single, expected),
+            (several, f"{expected} (2 attempts)"),
+            ("", "OperationalError"),
+        ):
+            with self.subTest(message=message):
+                server = mock.Mock(side_effect=psycopg.OperationalError(error))
+                self.assertEqual(check_data_database(DATA_DATABASE, server)["message"], prefix + message)
 
 
 class MqttTests(SimpleTestCase):

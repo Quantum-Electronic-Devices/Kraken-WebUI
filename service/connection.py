@@ -12,6 +12,7 @@ from typing import Any
 from uuid import uuid4
 
 import aiomqtt
+import psycopg
 import pymongo
 
 from realtime.mqtt import format_host, parse_hosts
@@ -136,6 +137,19 @@ def _write_problem(hello: dict[str, Any], status: dict[str, Any], database: str)
     return None
 
 
+def _postgres_error(exc: Exception) -> str:
+    """
+    Shorten the error of a failed PostgreSQL connection to its first line. libpq adds a hint on a line of its own and,
+    if several addresses were tried, every failure again; these are left out, the number of attempts is given instead.
+    """
+    if not isinstance(exc, psycopg.OperationalError):
+        return f"{type(exc).__name__}: {exc}"
+    lines = str(exc).splitlines()
+    message = lines[0].removeprefix("connection failed: ") if lines else type(exc).__name__
+    attempts = sum(1 for line in lines if line.startswith("- host: "))
+    return f"{message} ({attempts} attempts)" if attempts > 1 else message
+
+
 # The privileges the web interface needs on the table "sensors" of the database logger, see the README.
 DATA_DATABASE_PRIVILEGES = """
     SELECT version(),
@@ -174,7 +188,7 @@ def check_data_database(config: dict[str, Any], connection_factory: Callable[...
             version, privileged = connection.execute(DATA_DATABASE_PRIVILEGES).fetchone()
     except Exception as exc:  # pylint: disable=broad-exception-caught
         # Never return the password of a URL to the browser.
-        return _failure(postgres.redact(f"Cannot connect to the sensor data database: {type(exc).__name__}: {exc}"))
+        return _failure(postgres.redact(f"Cannot connect to the sensor data database: {_postgres_error(exc)}"))
     if not privileged:
         return _failure(
             "Connected, but the user lacks SELECT, INSERT or UPDATE on the table sensors or USAGE on its id sequence."
