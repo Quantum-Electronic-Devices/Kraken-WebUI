@@ -45,6 +45,9 @@
 .config-field__title { margin-right: 4px; }
 .config-field--checkbox { align-self: end; }
 .config-field--checkbox .field__error { display: block; }
+/* The database section of a channel: "Store data in database" first, level with the label field to its right */
+.config-group--data-db > .form-grid { grid-template-columns: auto minmax(180px, 1fr) 1fr; column-gap: 28px; }
+.config-group--data-db > .form-grid > .config-field--checkbox { align-self: start; margin-top: 22px; }
 .config-group__body { display: flex; flex-direction: column; gap: 12px; }
 .config-items { display: flex; flex-direction: column; gap: 12px; }
 .config-item { border: 1px solid #2a2a2a; border-radius: 0; padding: 14px; display: flex; gap: 12px; align-items: flex-start; }
@@ -73,6 +76,8 @@
 .config-form__lock:disabled .config-add, .config-form__lock:disabled .config-tool { display: none; }
 
 @media (max-width: 760px) {
+    .config-group--data-db > .form-grid { grid-template-columns: minmax(0, 1fr); }
+    .config-group--data-db > .form-grid > .config-field--checkbox { margin-top: 0; }
     .config-general.form-grid, .config-item__grid { grid-template-columns: minmax(0, 1fr); }
     .config-span-2 { grid-column: auto; }
 }

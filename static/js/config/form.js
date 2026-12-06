@@ -364,6 +364,49 @@ export function dataDbNote(status, settingsUrl) {
   return h("p", { class: "field__hint config-group__note" }, "No sensor data database is configured. ", action, page, ".");
 }
 
+const isPlainObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+
+/**
+ * Apply `fn(part, pick)` to a document and to each of its channels (`config`), where `pick(other)` is the same part of
+ * another version of the document (or undefined).
+ */
+function eachSection(target, fn) {
+  const out = fn(target, (other) => other);
+  if (isPlainObject(target.config)) {
+    out.config = Object.fromEntries(Object.entries(target.config).map(([key, channel]) => [key, isPlainObject(channel) ? fn(channel, (other) => other?.config?.[key]) : channel]));
+  }
+  return out;
+}
+
+/** Where a database section given to buildForm() was loaded from, if it was edited since: see fieldsetControl(). */
+const DATA_DB_LOADED = Symbol("loaded database section");
+
+/**
+ * A copy of the document `target` with the database sections of `source`, where `source` has them (not undefined).
+ * With `loaded`, the version the form was loaded with, the copied sections stay edited: they are saved, even if the
+ * form is built anew with them (e.g. after raw editing).
+ */
+export function copyDataDb(target, source, loaded = null) {
+  return eachSection(target, (part, pick) => {
+    const section = pick(source)?.[DATA_DB_FIELD];
+    if (section === undefined) {
+      return { ...part };
+    }
+    return { ...part, [DATA_DB_FIELD]: loaded && isPlainObject(section) ? { ...section, [DATA_DB_LOADED]: pick(loaded)?.[DATA_DB_FIELD] } : section };
+  });
+}
+
+/**
+ * The document without its database sections: they are rows of the sensor data database, not part of the document
+ * in the configuration database (the JSON preview and raw editing).
+ */
+export function withoutDataDb(value) {
+  return eachSection(value, (part) => {
+    const { [DATA_DB_FIELD]: _section, ...rest } = part;
+    return rest;
+  });
+}
+
 /**
  * Copy the database sections of the channels and `_data_db` of `current` to a newer version of the document that comes
  * without them: from the change stream (the configuration database does not store them), or read while the sensor
@@ -373,13 +416,7 @@ export function keepDataDb(theirs, current) {
   if (theirs._data_db?.available || !current?._data_db) {
     return theirs;
   }
-  const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-  const withSection = (target, source) => (isObject(target) && isObject(source) && Object.hasOwn(source, DATA_DB_FIELD) ? { ...target, [DATA_DB_FIELD]: source[DATA_DB_FIELD] } : target);
-  const out = withSection({ ...theirs, _data_db: current._data_db }, current);
-  if (isObject(theirs.config) && isObject(current.config)) {
-    out.config = Object.fromEntries(Object.entries(theirs.config).map(([key, channel]) => [key, withSection(channel, current.config[key])]));
-  }
-  return out;
+  return copyDataDb({ ...theirs, _data_db: current._data_db }, current);
 }
 
 function fieldsetControl(desc, value, ctx) {
@@ -416,8 +453,13 @@ function fieldsetControl(desc, value, ctx) {
   };
   const object = objectFields(desc, value, grid, ctx, control);
   const isSet = nullToggle(desc, value, head, grid);
-  const initial = desc.name === DATA_DB_FIELD ? JSON.stringify(object.read([], [])) : null;
+  // Compared with the section as loaded: the value of an edited section (see copyDataDb()) is not
+  const loaded = value && Object.hasOwn(value, DATA_DB_LOADED) ? objectFields(desc, value[DATA_DB_LOADED], h("div"), ctx, control) : object;
+  const initial = desc.name === DATA_DB_FIELD ? JSON.stringify(loaded.read([], [])) : null;
   if (desc.name === DATA_DB_FIELD) {
+    // "Store data in database" comes first, left of the label (see config.css)
+    el.classList.add("config-group--data-db");
+    grid.prepend(object.locate(["enabled"]).el);
     let note = null;
     const update = () => {
       note?.remove();
