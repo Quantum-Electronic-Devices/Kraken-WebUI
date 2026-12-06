@@ -8,6 +8,7 @@ import psycopg
 import pymongo.errors
 from bson import Binary
 from django.test import SimpleTestCase, TestCase, override_settings
+from pydantic import ValidationError
 
 from configdb.datadb import (
     ChannelState,
@@ -17,7 +18,7 @@ from configdb.datadb import (
     requested_states,
 )
 from configdb.repository import ConfigRepository, DatabaseUnavailable, DuplicateKey
-from configdb.schema import GenericSensorModel, SensorHostModel, TinkerforgeSensorModel
+from configdb.schema import DatabaseConfigModel, GenericSensorModel, SensorHostModel, TinkerforgeSensorModel
 from service.tests.fake_postgres import FakeServer
 from service.tests.helpers import DEFAULT_DATA_DATABASE, isolate_settings
 
@@ -56,7 +57,7 @@ class ChannelTests(SimpleTestCase):
     def test_requested_states(self):
         """Channels without a section in the data are None."""
         model = TinkerforgeSensorModel.model_validate(
-            tinkerforge_data(config={"0": channel(store(" T ")), "1": channel(), "2": channel({})})
+            tinkerforge_data(config={"0": channel(store(" T ")), "1": channel(), "2": channel({"label": ""})})
         )
         self.assertEqual(requested_states(model), {0: ChannelState(True, "T"), 1: None, 2: ChannelState()})
         host = str(uuid4())
@@ -74,6 +75,19 @@ class ChannelTests(SimpleTestCase):
         document = {}
         insert_states(GenericSensorModel, document, {})
         self.assertEqual(document, {"database": DISABLED})
+
+
+class LabelTests(SimpleTestCase):
+    """The label of a section."""
+
+    def test_label(self):
+        """A section needs the key label; storing the data needs a label that is not blank."""
+        for section, loc in (({"enabled": False}, "label"), ({"enabled": True, "label": "  "}, "label")):
+            with self.subTest(section=section):
+                with self.assertRaises(ValidationError) as context:
+                    DatabaseConfigModel.model_validate(section)
+                self.assertEqual(context.exception.errors()[0]["loc"], (loc,))
+        self.assertEqual(DatabaseConfigModel.model_validate({"label": " "}).label, "")
 
 
 @override_settings(KRAKEN_DATA_DATABASE=DATA_DATABASE)
