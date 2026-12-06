@@ -10,9 +10,8 @@ Every setting is resolved in this order:
    ``settings.KRAKEN_MQTT`` / ``settings.KRAKEN_WEB``. As no environment variable is set at this point, these dicts
    hold the defaults (tests override them with ``override_settings``).
 
-The settings are grouped: ``config_db`` (the sensor configuration database), ``data_db`` (the sensor data database
-of the database logger), ``mqtt`` (the MQTT broker and the live data) and ``web`` (the web interface itself: session
-length and log level).
+The settings are grouped: ``config_db`` (the sensor configuration database), ``data_db`` (the sensor data database),
+``mqtt`` (the MQTT broker and the live data) and ``web`` (the web interface itself: session length and log level).
 
 :func:`describe` returns one dict per setting, which the admin settings page renders generically::
 
@@ -597,7 +596,7 @@ def warn_ignored_credentials() -> None:
 
 def data_database_settings(overrides: dict[str, Any] | None = None) -> dict[str, Any]:
     """
-    Return the effective settings of the sensor data database (PostgreSQL) of the database logger.
+    Return the effective settings of the sensor data database (PostgreSQL).
 
     Parameters
     ----------

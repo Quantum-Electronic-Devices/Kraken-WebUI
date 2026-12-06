@@ -1,5 +1,5 @@
 """
-The connection to the sensor data database (PostgreSQL) of the database logger.
+The connection to the sensor data database (PostgreSQL).
 
 The settings are those of :func:`service.effective.data_database_settings`. The host (``DATABASE_HOST``) is one of:
 

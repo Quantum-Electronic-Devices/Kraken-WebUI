@@ -147,7 +147,7 @@ is ignored by git and not copied into the Docker image; with Docker Compose use 
 | `SENSORS_DATABASE_PASSWORD`*  | (none)                      | MongoDB password. Ignored if the host contains credentials                                                                         |
 | `SENSORS_DATABASE_NAME`*      | `sensor_config`             | Name of the configuration database. The daemon uses `sensor_config`                                                                |
 | `SENSORS_DATABASE_TIMEOUT`*   | `2.0`                       | Server selection timeout of the configuration database in seconds                                                                  |
-| `DATABASE_HOST`*              | (none)                      | PostgreSQL database of the [database logger](https://github.com/PatrickBaus/database_logger): `hostname[:port]` or a URL, see [below](#the-sensor-data-database). Required to store the data of sensors |
+| `DATABASE_HOST`*              | (none)                      | PostgreSQL sensor data database: `hostname[:port]` or a URL, see [below](#the-sensor-data-database). Required to store the data of sensors |
 | `DATABASE_USER`*              | (none)                      | PostgreSQL user name. Ignored if the URL in `DATABASE_HOST` contains a user                                                        |
 | `DATABASE_PASSWORD`*          | (none)                      | PostgreSQL password. Ignored if the URL in `DATABASE_HOST` contains a password                                                     |
 | `DATABASE_NAME`*              | `sensors`                   | Name of the sensor data database. Ignored if the URL in `DATABASE_HOST` contains a database name                                    |

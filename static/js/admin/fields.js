@@ -14,7 +14,7 @@ import { lockIcon } from "./common.js";
 /** Titles of the known groups. Unknown groups are shown with their `group_label` (or name), so nothing is lost. */
 export const GROUPS = {
   config_db: { title: "Kraken config", subtitle: "MongoDB of the sensor daemon", testable: true },
-  data_db: { title: "Sensor data", subtitle: "PostgreSQL of the database logger", testable: true },
+  data_db: { title: "Sensor data", subtitle: "PostgreSQL", testable: true },
   mqtt: { title: "MQTT broker", subtitle: "live data source", testable: true },
   web: { title: "Web interface", subtitle: "sessions and logging", testable: false },
 };
