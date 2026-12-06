@@ -12,9 +12,9 @@
     </nav>
     <div class="site-header__status">
         {# Rendered with the current state (realtime/context_processors.py), then updated by the WebSocket of the page (realtime/consumers.py, static/js/pages/header.js) #}
-        <span class="status-dot {% if mqtt_state == "connected" %}status-dot--ok{% else %}status-dot--error{% endif %}" data-status="mqtt" data-socket-url="/ws/live/">MQTT {{ mqtt_state }}</span>
-        <span class="status-dot {% if config_db_state == "connected" %}status-dot--ok{% else %}status-dot--error{% endif %}" data-status="configdb">MongoDB {{ config_db_state }}</span>
-        <span class="status-dot {% if data_db_state == "connected" %}status-dot--ok{% elif data_db_state != "unconfigured" %}status-dot--error{% endif %}" data-status="datadb">PostgreSQL {% if data_db_state == "unconfigured" %}not configured{% else %}{{ data_db_state }}{% endif %}</span>
+        <span class="status-dot {% if mqtt_state == "connected" %}status-dot--ok{% else %}status-dot--error{% endif %}" data-status="mqtt" data-socket-url="/ws/live/" title="MQTT {{ mqtt_state }}" aria-label="MQTT {{ mqtt_state }}">MQTT</span>
+        <span class="status-dot {% if config_db_state == "connected" %}status-dot--ok{% else %}status-dot--error{% endif %}" data-status="configdb" title="MongoDB {{ config_db_state }}" aria-label="MongoDB {{ config_db_state }}">MongoDB</span>
+        <span class="status-dot {% if data_db_state == "connected" %}status-dot--ok{% elif data_db_state != "unconfigured" %}status-dot--error{% endif %}" data-status="datadb" title="PostgreSQL {% if data_db_state == "unconfigured" %}not configured{% else %}{{ data_db_state }}{% endif %}" aria-label="PostgreSQL {% if data_db_state == "unconfigured" %}not configured{% else %}{{ data_db_state }}{% endif %}">PostgreSQL</span>
         <span>{{ user.get_username }}{% if user_role == "admin" or user_role == "editor" %} · {{ user_role }}{% endif %}</span>
         <form class="site-header__logout" method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="link-button" type="submit">Sign out</button></form>
     </div>

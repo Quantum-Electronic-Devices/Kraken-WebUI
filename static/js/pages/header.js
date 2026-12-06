@@ -19,35 +19,33 @@ import { sharedSocket } from "../lib/socket.js";
 export const LOST_TEXT = "Connection to the server lost. Reconnecting…";
 export const EXPIRED_TEXT = "Your session has expired. Please log in again to continue.";
 
+/**
+ * Show a status of the header: the name next to a dot coloured by the state (`ok`, `error`, else grey). The state, and
+ * the reason of an error, are the tooltip and are read by screen readers.
+ */
+function showDot(el, name, stateText, { ok, error, reason = null }) {
+  const label = `${name} ${stateText}`;
+  el.classList.toggle("status-dot--ok", ok);
+  el.classList.toggle("status-dot--error", error);
+  el.textContent = name;
+  el.title = reason ? `${label}\n${reason}` : label;
+  el.setAttribute("aria-label", label);
+}
+
 /** Show a listener state ("connected", "disconnected", ..., or "unreachable"/"unknown" without a connection). */
 export function renderStatus(el, state) {
-  el.classList.toggle("status-dot--ok", state === "connected");
-  el.classList.toggle("status-dot--error", state !== "connected");
-  el.textContent = state === "connected" ? "MQTT connected" : `MQTT ${state}`;
+  showDot(el, "MQTT", state, { ok: state === "connected", error: state !== "connected" });
 }
 
 /** Show the state of the configuration database ("connected", "connecting", "disconnected", or "unreachable"/"unknown"). */
 export function renderConfigDb(el, state, reason = null) {
-  el.classList.toggle("status-dot--ok", state === "connected");
-  el.classList.toggle("status-dot--error", state !== "connected");
-  el.textContent = `MongoDB ${state}`;
-  if (reason) {
-    el.title = reason;
-  } else {
-    el.removeAttribute("title");
-  }
+  showDot(el, "MongoDB", state, { ok: state === "connected", error: state !== "connected", reason });
 }
 
 /** Show the state of the sensor data database: grey if it is not configured, otherwise like the listener state. */
 export function renderDataDb(el, state, reason = null) {
-  el.classList.toggle("status-dot--ok", state === "connected");
-  el.classList.toggle("status-dot--error", state !== "connected" && state !== "unconfigured");
-  el.textContent = state === "unconfigured" ? "PostgreSQL not configured" : `PostgreSQL ${state}`;
-  if (reason) {
-    el.title = reason;
-  } else {
-    el.removeAttribute("title");
-  }
+  const configured = state !== "unconfigured";
+  showDot(el, "PostgreSQL", configured ? state : "not configured", { ok: state === "connected", error: state !== "connected" && configured, reason });
 }
 
 /** Show the notice for a connection state ("ok" hides it). */
