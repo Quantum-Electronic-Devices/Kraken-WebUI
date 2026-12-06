@@ -118,7 +118,8 @@ KRAKEN_MQTT = {
     "history_size": env.int("REALTIME_HISTORY_SIZE", default=1000),
 }
 
-# The sensor data database (PostgreSQL).
+# The sensor data database (PostgreSQL). Its table "sensors" holds a row for every channel of a sensor: whether its data
+# is stored and its label, see configdb.datadb. Without a host, sensors cannot be configured to store their data.
 KRAKEN_DATA_DATABASE = {
     # hostname or hostname:port (the default port is 5432), or a URL postgres://user:password@host:port/dbname,
     # see service.postgres.

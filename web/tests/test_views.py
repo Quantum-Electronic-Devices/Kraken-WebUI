@@ -8,6 +8,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
+from service import effective
 from service.models import ServiceSettings
 from service.tests.helpers import DEFAULT_WEB, isolate_settings
 from web import views
@@ -106,6 +107,24 @@ class PageTests(TestCase):
         self.assertContains(response, 'data-can-edit="true"')
         self.assertContains(response, reverse("web:config-new", args=["tinkerforge-sensors"]))
         self.assertContains(response, "· editor")
+
+    def test_config_edit_data_db(self):
+        """The editor knows whether a sensor data database is configured."""
+        self.client.force_login(self.staff)
+        url = reverse("web:config-edit", args=["generic-sensors", uuid4()])
+        with mock.patch.object(effective, "data_database_settings", return_value={"host": None}):
+            self.assertContains(self.client.get(url), 'data-data-db="false"')
+        with mock.patch.object(effective, "data_database_settings", return_value={"host": "postgres://db/sensors"}):
+            self.assertContains(self.client.get(url), 'data-data-db="true"')
+
+    def test_config_edit_settings_url(self):
+        """Only admins get the link to the settings page."""
+        url = reverse("web:config-edit", args=["generic-sensors", uuid4()])
+        self.client.force_login(self.staff)
+        self.assertContains(self.client.get(url), 'data-settings-url=""')
+        admin = get_user_model().objects.create_superuser("carol", password="pw-123456!")
+        self.client.force_login(admin)
+        self.assertContains(self.client.get(url), f'data-settings-url="{reverse("web:admin-settings")}"')
 
     def test_config_edit(self):
         """The editor gets the document id (empty for new documents) and breadcrumbs."""

@@ -11,15 +11,23 @@ Every document returned carries its revision in the key ``"_revision"``, a hash 
 fail with :class:`RevisionMismatch` if the document was changed in the meantime. The users who write documents are
 remembered and the writes are published to the change hub, see :mod:`configdb.changes`.
 
+The ``database`` sections of the channels of the sensors are the rows of the channels in the sensor data database, see
+:mod:`configdb.datadb`. They are read with a sensor and written after it was saved. The sensors returned by
+:meth:`ConfigRepository.get`, :meth:`ConfigRepository.create` and :meth:`ConfigRepository.update` carry the key
+``"_data_db"``: ``{"available": bool, "configured": bool, "reason": str or None}``. If the sensor data database is not
+available, the sections are left out and the rows are not changed; the configuration is saved all the same.
+
 UUIDs are stored as BSON binary subtype 4, like the daemon does with ``uuidRepresentation="standard"``. They are
 converted explicitly, so that the repository works independent of the UUID representation configured for the client.
 """
 
+import copy
 import hashlib
 import json
+import logging
 import re
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -34,12 +42,23 @@ from pydantic_core import to_jsonable_python
 from service import effective
 
 from .changes import lookup_writer, publish_local_change, remember_writer
+from .datadb import (
+    ChannelState,
+    DataDatabase,
+    DataDatabaseError,
+    DataDatabaseNotConfigured,
+    has_channels,
+    insert_states,
+    requested_states,
+)
 from .schema import COLLECTIONS, CollectionSpec, DeviceDocument
 
 # Fields set by the server. They are ignored in the data passed to create and update.
-SERVER_FIELDS = ("id", "date_created", "date_modified", "_revision")
+SERVER_FIELDS = ("id", "date_created", "date_modified", "_revision", "_data_db")
 # The number of hex digits of a revision.
 REVISION_LENGTH = 16
+
+logger = logging.getLogger(__name__)
 
 
 class RepositoryError(Exception):
@@ -308,12 +327,45 @@ class ConfigRepository:
         The (sync) MongoDB client.
     database_name: str
         The name of the database, ``sensor_config`` by default for the daemon.
+    data_database: DataDatabase or None, default=None
+        The sensor data database with the rows of the channels. Defaults to one with the effective settings.
     """
 
-    def __init__(self, client: Any, database_name: str) -> None:
+    def __init__(self, client: Any, database_name: str, data_database: DataDatabase | None = None) -> None:
         self.client = client
         self.database_name = database_name
         self.database = client[database_name]
+        self.data_database = data_database or DataDatabase()
+
+    @staticmethod
+    def _with_rows(
+        spec: CollectionSpec, document: dict[str, Any], rows: Callable[[], dict[int, ChannelState]]
+    ) -> dict[str, Any]:
+        """
+        Return a copy of a sensor with the ``database`` sections of its channels and ``"_data_db"``.
+
+        Parameters
+        ----------
+        spec: CollectionSpec
+            The collection. Documents of collections without channels are returned as they are.
+        document: dict
+            The JSON-safe document.
+        rows: callable
+            Reads or writes the rows and returns their state by sid, see :class:`configdb.datadb.DataDatabase`.
+        """
+        if not has_channels(spec.model):
+            return document
+        document = copy.deepcopy(document)
+        try:
+            states = rows()
+        except DataDatabaseError as exc:
+            logger.warning("The sensor data database is unavailable: %s", exc)
+            configured = not isinstance(exc, DataDatabaseNotConfigured)
+            document["_data_db"] = {"available": False, "configured": configured, "reason": str(exc)}
+            return document
+        insert_states(spec.model, document, states)
+        document["_data_db"] = {"available": True, "configured": True, "reason": None}
+        return document
 
     @staticmethod
     def spec(slug: str) -> CollectionSpec:
@@ -413,7 +465,7 @@ class ConfigRepository:
         replace_filter: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """
-        Insert or replace a validated document.
+        Insert or replace a validated document, then write the rows of its channels in the sensor data database.
 
         Parameters
         ----------
@@ -446,7 +498,8 @@ class ConfigRepository:
         except pymongo.errors.PyMongoError as exc:
             raise database_error(exc, self.database_name) from exc
         publish_local_change("insert" if replace_filter is None else "update", spec.slug, result["id"], result)
-        return result
+        states = requested_states(model)
+        return self._with_rows(spec, result, lambda: self.data_database.write(model.id, states))
 
     def _find_raw(self, spec: CollectionSpec, doc_id: UUID) -> dict[str, Any]:
         try:
@@ -486,7 +539,8 @@ class ConfigRepository:
 
     def get(self, slug: str, doc_id: UUID | str) -> dict[str, Any]:
         """
-        Return a single document.
+        Return a single document. Sensors carry the ``database`` sections of their channels and ``"_data_db"``, see the
+        module docstring.
 
         Raises
         ------
@@ -496,7 +550,10 @@ class ConfigRepository:
         DatabaseRefused
         """
         spec = self.spec(slug)
-        return self._read(spec, self._find_raw(spec, _parse_uuid(doc_id)))
+        uuid = _parse_uuid(doc_id)
+        return self._with_rows(
+            spec, self._read(spec, self._find_raw(spec, uuid)), lambda: self.data_database.read(uuid)
+        )
 
     def create(self, slug: str, data: dict[str, Any], *, user: str | None = None) -> dict[str, Any]:
         """
@@ -514,7 +571,8 @@ class ConfigRepository:
         Returns
         -------
         dict
-            The JSON-safe document as stored, including ``"_revision"``.
+            The JSON-safe document as stored, including ``"_revision"``. Sensors carry the ``database`` sections of
+            their channels and ``"_data_db"``, see the module docstring.
 
         Raises
         ------
@@ -562,7 +620,8 @@ class ConfigRepository:
         Returns
         -------
         dict
-            The JSON-safe document as stored, including ``"_revision"``.
+            The JSON-safe document as stored, including ``"_revision"``. Sensors carry the ``database`` sections of
+            their channels and ``"_data_db"``, see the module docstring.
 
         Raises
         ------
@@ -595,7 +654,8 @@ class ConfigRepository:
 
     def delete(self, slug: str, doc_id: UUID | str, *, revision: str | None = None, user: str | None = None) -> None:
         """
-        Delete a document.
+        Delete a document. The rows of the channels of a sensor are disabled, unless the sensor data database is not
+        available.
 
         Parameters
         ----------
@@ -621,9 +681,9 @@ class ConfigRepository:
         """
         spec = self.spec(slug)
         uuid = _parse_uuid(doc_id)
-        query: dict[str, Any] = {"_id": Binary.from_uuid(uuid)}
+        raw = self._find_raw(spec, uuid)
+        query: dict[str, Any] = {"_id": raw["_id"]}
         if revision is not None:
-            raw = self._find_raw(spec, uuid)
             self._check_revision(spec, raw, revision)
             query = version_filter(raw)
         remember_writer(slug, str(uuid), None, user)
@@ -634,6 +694,11 @@ class ConfigRepository:
         if result.deleted_count == 0:
             raise self._conflict(spec, uuid)
         publish_local_change("delete", slug, str(uuid), None)
+        if has_channels(spec.model):
+            try:
+                self.data_database.disable(uuid)
+            except DataDatabaseError as exc:
+                logger.warning("The rows of the deleted sensor %s were not disabled: %s", uuid, exc)
 
 
 def client_options(config: Mapping[str, Any]) -> dict[str, Any]:
