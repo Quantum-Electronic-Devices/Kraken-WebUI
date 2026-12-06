@@ -11,6 +11,9 @@ Every document returned carries its revision in the key ``"_revision"``, a hash 
 fail with :class:`RevisionMismatch` if the document was changed in the meantime. The users who write documents are
 remembered and the writes are published to the change hub, see :mod:`configdb.changes`.
 
+Creating, changing or deleting a sensor syncs the rows of its channels in the sensor data database, see
+:mod:`configdb.datadb`. If that fails, nothing is written.
+
 UUIDs are stored as BSON binary subtype 4, like the daemon does with ``uuidRepresentation="standard"``. They are
 converted explicitly, so that the repository works independent of the UUID representation configured for the client.
 """
@@ -19,7 +22,8 @@ import hashlib
 import json
 import re
 import threading
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -34,6 +38,7 @@ from pydantic_core import to_jsonable_python
 from service import effective
 
 from .changes import lookup_writer, publish_local_change, remember_writer
+from .datadb import DataDatabase, DataDatabaseError
 from .schema import COLLECTIONS, CollectionSpec, DeviceDocument
 
 # Fields set by the server. They are ignored in the data passed to create and update.
@@ -117,6 +122,13 @@ def database_error(exc: pymongo.errors.PyMongoError, database_name: str) -> Repo
     elif exc.code == AUTHENTICATION_FAILED:
         message += " Check the username and password of the configuration database on the settings page."
     return DatabaseRefused(message)
+
+
+class DataDatabaseUnavailable(RepositoryError):
+    """
+    The sensor data database is not configured, cannot be reached or returned an error. Nothing was written to the
+    configuration database, see :mod:`configdb.datadb`.
+    """
 
 
 class DuplicateKey(RepositoryError):
@@ -308,12 +320,26 @@ class ConfigRepository:
         The (sync) MongoDB client.
     database_name: str
         The name of the database, ``sensor_config`` by default for the daemon.
+    data_database: DataDatabase or None, default=None
+        The sensor data database whose rows are synced with the sensors. Defaults to one with the effective settings.
     """
 
-    def __init__(self, client: Any, database_name: str) -> None:
+    def __init__(self, client: Any, database_name: str, data_database: DataDatabase | None = None) -> None:
         self.client = client
         self.database_name = database_name
         self.database = client[database_name]
+        self.data_database = data_database or DataDatabase()
+
+    @contextmanager
+    def _synced(
+        self, doc_id: UUID, before: Mapping[str, Any] | None, after: Mapping[str, Any] | None
+    ) -> Iterator[None]:
+        """Sync the sensor data database around a write, see :meth:`configdb.datadb.DataDatabase.sync`."""
+        try:
+            with self.data_database.sync(doc_id, before, after):
+                yield
+        except DataDatabaseError as exc:
+            raise DataDatabaseUnavailable(str(exc)) from exc
 
     @staticmethod
     def spec(slug: str) -> CollectionSpec:
@@ -411,9 +437,10 @@ class ConfigRepository:
         model: DeviceDocument,
         user: str | None,
         replace_filter: dict[str, Any] | None = None,
+        before: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         """
-        Insert or replace a validated document.
+        Insert or replace a validated document and sync the sensor data database.
 
         Parameters
         ----------
@@ -427,6 +454,8 @@ class ConfigRepository:
             None to insert the document. Otherwise the query of the stored document that is replaced, either its
             ``_id`` or a :func:`version_filter`. If nothing matches, :class:`DocumentNotFound` or
             :class:`RevisionMismatch` is raised, depending on whether the document still exists.
+        before: Mapping or None, default=None
+            The stored document that is replaced, None for an insert.
         """
         document = model.model_dump(mode="python")
         document["_id"] = document.pop("id")
@@ -434,17 +463,18 @@ class ConfigRepository:
         result = self._read(spec, document)
         # Remember the writer before writing: the change stream event can arrive before this method returns.
         remember_writer(spec.slug, result["id"], result["_revision"], user)
-        try:
-            self._check_unique(spec, document)
-            if replace_filter is not None:
-                if self._collection(spec).replace_one(replace_filter, document).matched_count == 0:
-                    raise self._conflict(spec, model.id)
-            else:
-                self._collection(spec).insert_one(document)
-        except pymongo.errors.DuplicateKeyError:
-            raise DuplicateKey(spec.unique_fields) from None
-        except pymongo.errors.PyMongoError as exc:
-            raise database_error(exc, self.database_name) from exc
+        with self._synced(model.id, before, result):
+            try:
+                self._check_unique(spec, document)
+                if replace_filter is not None:
+                    if self._collection(spec).replace_one(replace_filter, document).matched_count == 0:
+                        raise self._conflict(spec, model.id)
+                else:
+                    self._collection(spec).insert_one(document)
+            except pymongo.errors.DuplicateKeyError:
+                raise DuplicateKey(spec.unique_fields) from None
+            except pymongo.errors.PyMongoError as exc:
+                raise database_error(exc, self.database_name) from exc
         publish_local_change("insert" if replace_filter is None else "update", spec.slug, result["id"], result)
         return result
 
@@ -523,6 +553,7 @@ class ConfigRepository:
         DuplicateKey
         DatabaseUnavailable
         DatabaseRefused
+        DataDatabaseUnavailable
         """
         spec = self.spec(slug)
         data = {key: value for key, value in data.items() if key not in SERVER_FIELDS}
@@ -575,6 +606,7 @@ class ConfigRepository:
         DuplicateKey
         DatabaseUnavailable
         DatabaseRefused
+        DataDatabaseUnavailable
         """
         spec = self.spec(slug)
         uuid = _parse_uuid(doc_id)
@@ -591,7 +623,7 @@ class ConfigRepository:
         data["date_modified"] = datetime.now(UTC)
         # Without a revision, the document is replaced whatever happened since it was read above, like before.
         replace_filter = version_filter(raw) if revision is not None else {"_id": raw["_id"]}
-        return self._write(spec, self._validate(spec, data), user, replace_filter)
+        return self._write(spec, self._validate(spec, data), user, replace_filter, before=raw)
 
     def delete(self, slug: str, doc_id: UUID | str, *, revision: str | None = None, user: str | None = None) -> None:
         """
@@ -618,21 +650,24 @@ class ConfigRepository:
             If a revision was given and the document has another one.
         DatabaseUnavailable
         DatabaseRefused
+        DataDatabaseUnavailable
         """
         spec = self.spec(slug)
         uuid = _parse_uuid(doc_id)
-        query: dict[str, Any] = {"_id": Binary.from_uuid(uuid)}
+        # The stored document tells which rows of the sensor data database to disable.
+        raw = self._find_raw(spec, uuid)
+        query: dict[str, Any] = {"_id": raw["_id"]}
         if revision is not None:
-            raw = self._find_raw(spec, uuid)
             self._check_revision(spec, raw, revision)
             query = version_filter(raw)
         remember_writer(slug, str(uuid), None, user)
-        try:
-            result = self._collection(spec).delete_one(query)
-        except pymongo.errors.PyMongoError as exc:
-            raise database_error(exc, self.database_name) from exc
-        if result.deleted_count == 0:
-            raise self._conflict(spec, uuid)
+        with self._synced(uuid, raw, None):
+            try:
+                result = self._collection(spec).delete_one(query)
+            except pymongo.errors.PyMongoError as exc:
+                raise database_error(exc, self.database_name) from exc
+            if result.deleted_count == 0:
+                raise self._conflict(spec, uuid)
         publish_local_change("delete", slug, str(uuid), None)
 
 
