@@ -117,6 +117,23 @@ describe("config editor: loading", () => {
     setKnownNodes([]);
   });
 
+  it("updates the Kraken nodes live, keeping the chosen node", async () => {
+    const root = page("hosts", HOST_ID);
+    const socket = new FakeLiveSocket();
+    const state = await mount(root, { fetchFn: fakeFetch(routes()), document, socket });
+    assert.ok(socket.streams.includes("devices"));
+    const nodeSelect = root.querySelector("[name=node_id]");
+    const other = "0b4f3f2e-1111-4222-8333-444455556666";
+    socket.update("devices", { nodes: [{ node_id: NODE_ID, online: true, label: "Lab 1" }, { node_id: other, online: true, label: "Lab 2" }], devices: [] });
+    assert.deepEqual([...nodeSelect.options].map((option) => option.textContent), ["Any node", `Lab 1 · ${NODE_ID}`, `Lab 2 · ${other}`, "Other…"]);
+    assert.equal(nodeSelect.value, NODE_ID);
+    socket.update("devices", { nodes: [{ node_id: NODE_ID, online: false, label: "Lab 1 (renamed)" }], devices: [] });
+    assert.deepEqual([...nodeSelect.options].map((option) => option.textContent), ["Any node", `Lab 1 (renamed) · ${NODE_ID}`, "Other…"]);
+    assert.equal(nodeSelect.value, NODE_ID);
+    assert.equal(state.form.read().value.node_id, NODE_ID);
+    setKnownNodes([]);
+  });
+
   it("works without the topology graph and referenced documents", async () => {
     let root = page("hosts", HOST_ID);
     await mount(root, { fetchFn: fakeFetch(routes({ "/api/topology/graph/": () => jsonResponse({ error: "Down" }, 503) })), document });
@@ -704,7 +721,8 @@ describe("config editor: sensor data database", () => {
   it("does not watch the database for documents without channels or without a socket", async () => {
     const socket = new FakeLiveSocket();
     await mount(page("hosts", HOST_ID), { fetchFn: fakeFetch(routes()), document, socket });
-    assert.deepEqual(socket.streams, []);
+    assert.deepEqual(socket.streams, ["devices"]);
+    await mount(page("generic-sensors", GENERIC_ID), { fetchFn: fakeFetch(routes()), document, socket: new FakeLiveSocket() });
     const state = await mount(page("tinkerforge-sensors", TF_ID), { fetchFn: fakeFetch(sensorRoutes(sensor())), document, socket: null });
     assert.equal(state.dataDbLive, null);
   });

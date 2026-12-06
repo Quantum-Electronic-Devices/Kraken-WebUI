@@ -24,7 +24,7 @@ import { findCollection, hasHint, readOnlyFields, referencedSlugs } from "../con
 import { applyClientErrors, applyErrors } from "../config/errors.js";
 import { DATA_DB_AVAILABLE, buildForm, clearMarks, copyDataDb, hasDataDbField, keepDataDb, markControl, withoutDataDb } from "../config/form.js";
 import { sameValue, threeWay } from "../config/merge.js";
-import { knownNodeIds, krakenNodeIds, loadKnownNodes } from "../config/nodes.js";
+import { knownNodeIds, krakenNodeIds, loadKnownNodes, setKnownNodes } from "../config/nodes.js";
 import { fieldTitle } from "../config/present.js";
 import { clockTime, openConfigStream } from "../config/stream.js";
 import { collectionUrl } from "../config/urls.js";
@@ -126,10 +126,16 @@ async function loadReferences(collection, root, fetchFn) {
 }
 
 /**
- * The Kraken nodes to choose from: the nodes of the hosts in the graph and the nodes that published their status, e.g.
- * a new node that serves no host yet. Loads the names of the nodes as well.
+ * The Kraken nodes to choose from: the nodes of the hosts in the graph (`graphIds`) and the nodes that published their
+ * status, e.g. a new node that serves no host yet.
  */
-async function loadNodeIds(collection, root, fetchFn) {
+function nodeChoices(graphIds) {
+  const seen = new Set(graphIds.map((id) => id.toLowerCase()));
+  return [...graphIds, ...knownNodeIds().filter((id) => !seen.has(id.toLowerCase()))];
+}
+
+/** Load the ids of the Kraken nodes of the hosts in the graph, and the names of the nodes as well. */
+async function loadGraphNodeIds(collection, root, fetchFn) {
   if (!hasHint(collection.form, "kraken-node-id")) {
     return [];
   }
@@ -144,8 +150,7 @@ async function loadNodeIds(collection, root, fetchFn) {
     }
   };
   const [ids] = await Promise.all([graphIds(), loadKnownNodes(root.dataset.devicesUrl, { fetchFn })]);
-  const seen = new Set(ids.map((id) => id.toLowerCase()));
-  return [...ids, ...knownNodeIds().filter((id) => !seen.has(id.toLowerCase()))];
+  return ids;
 }
 
 /** Load and render the editor. Returns the editor state (for tests) or null if loading failed. */
@@ -184,7 +189,7 @@ export async function mount(
   let collection;
   let documentData = null;
   let references;
-  let nodeIds;
+  let graphNodeIds;
   // While the configuration database or the server is unavailable, the load is retried (lib/retry.js)
   let attempt = 0;
   const loaded = await loadWithRetry(
@@ -196,7 +201,7 @@ export async function mount(
         throw new ApiError(error.message, 404); // not retried
       }
       documentData = docUrl ? await getJSON(docUrl, { fetchFn }) : null;
-      [references, nodeIds] = await Promise.all([loadReferences(collection, root, fetchFn), loadNodeIds(collection, root, fetchFn)]);
+      [references, graphNodeIds] = await Promise.all([loadReferences(collection, root, fetchFn), loadGraphNodeIds(collection, root, fetchFn)]);
       return true;
     },
     {
@@ -280,7 +285,7 @@ export async function mount(
       tooltip: "Locked until the database comes back online",
     };
   };
-  const formOptions = () => ({ readOnly: !canEdit, references, nodeIds, dataDb: dataDbStatus(), settingsUrl });
+  const formOptions = () => ({ readOnly: !canEdit, references, nodeIds: nodeChoices(graphNodeIds), dataDb: dataDbStatus(), settingsUrl });
   /** Show the alert while the database is offline, but its sections were read with the document. */
   const showDbAlert = () => {
     const live = state.dataDbLive;
@@ -721,6 +726,13 @@ export async function mount(
   }
   if (socket && hasDataDbField(collection.form)) {
     socket.subscribe("datadb", onDataDb);
+  }
+  // The names of the Kraken nodes and new nodes are updated live, keeping the chosen node
+  if (socket && hasHint(collection.form, "kraken-node-id")) {
+    socket.subscribe("devices", (data) => {
+      setKnownNodes(data.nodes);
+      state.form.setNodeIds(nodeChoices(graphNodeIds));
+    });
   }
   if (state.doc) {
     live.stream = openConfigStream(root.dataset.streamUrl, { EventSourceClass, onStatus, onChange, onReset: reload });

@@ -139,13 +139,17 @@ function referenceInput(desc, value, opts, ctx) {
 /** The Kraken node of a host: "Any node", one of the known nodes, or "Other…" with a free UUID. */
 function nodeInput(desc, value, opts, ctx) {
   const select = h("select", { id: opts.id, class: "input", name: opts.path });
-  const ids = [...new Set(ctx.nodeIds)].filter((id) => !isUnassigned(id));
-  select.append(h("option", { value: "" }, "Any node"));
-  for (const id of ids) {
-    const display = nodeDisplay(id);
-    select.append(h("option", { value: id, title: display.title }, `${display.text} · ${id}`));
-  }
-  select.append(h("option", { value: OTHER }, "Other…"));
+  let ids = [];
+  /** Fill the options with the nodes of `ctx.nodeIds` and their current names. */
+  const fill = () => {
+    ids = [...new Set(ctx.nodeIds)].filter((id) => !isUnassigned(id));
+    const options = ids.map((id) => {
+      const display = nodeDisplay(id);
+      return h("option", { value: id, title: display.title }, `${display.text} · ${id}`);
+    });
+    select.replaceChildren(h("option", { value: "" }, "Any node"), ...options, h("option", { value: OTHER }, "Other…"));
+  };
+  fill();
   const other = h("input", { type: "text", class: "input input--mono", placeholder: "UUID of the Kraken node", aria: { label: `${fieldTitle(desc)} UUID` } });
   const warning = warningIcon(UNASSIGNED_WARNING);
   const selectBox = h("span", { class: "config-node-field" }, select);
@@ -174,6 +178,25 @@ function nodeInput(desc, value, opts, ctx) {
     return PARSERS.uuid(other.value.trim());
   };
   const target = () => (select.value === OTHER ? other : select);
+  // The nodes changed (names, new nodes): update the options, keeping the chosen node. A chosen node that is no longer
+  // listed moves to "Other…", one typed into "Other…" is picked from the list once it is listed.
+  const refresh = () => {
+    const wasOther = select.value === OTHER;
+    const chosen = wasOther ? other.value.trim() : select.value;
+    fill();
+    const listed = chosen === "" ? undefined : ids.find((id) => id.toLowerCase() === chosen.toLowerCase());
+    if (listed) {
+      select.value = listed;
+      other.value = "";
+    } else if (chosen !== "") {
+      select.value = OTHER;
+      other.value = chosen;
+    } else {
+      select.value = wasOther ? OTHER : "";
+    }
+    sync();
+  };
+  ctx.nodeSelects?.add({ el: select, refresh });
   return { input: select, wrapper: selectBox, extra: otherBox, read, target };
 }
 
@@ -662,7 +685,7 @@ function generalRank(field) {
  * described by the schema are kept as they are.
  */
 export function buildForm(collection, doc, options = {}) {
-  const ctx = { readOnly: false, references: {}, nodeIds: [], dataDb: DATA_DB_AVAILABLE, settingsUrl: null, onChange: () => {}, ...options, slug: collection.slug, unique: new Set(collection.unique_fields), dataDbSections: new Set() };
+  const ctx = { readOnly: false, references: {}, nodeIds: [], dataDb: DATA_DB_AVAILABLE, settingsUrl: null, onChange: () => {}, ...options, slug: collection.slug, unique: new Set(collection.unique_fields), dataDbSections: new Set(), nodeSelects: new Set() };
   const fields = editableFields(collection.form);
   const value = doc ?? Object.fromEntries(fields.map((field) => [field.name, initialValue(field)]));
   const general = h("div", { class: "form-grid config-general" });
@@ -695,6 +718,17 @@ export function buildForm(collection, doc, options = {}) {
           section.update();
         } else {
           ctx.dataDbSections.delete(section); // replaced by a newer version of the document
+        }
+      }
+    },
+    /** Change the Kraken nodes to choose from (`nodeIds`, see buildForm()), keeping the chosen nodes. */
+    setNodeIds(nodeIds) {
+      ctx.nodeIds = nodeIds;
+      for (const node of ctx.nodeSelects) {
+        if (el.contains(node.el)) {
+          node.refresh();
+        } else {
+          ctx.nodeSelects.delete(node); // replaced by a newer version of the document
         }
       }
     },
