@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { applyClientErrors, applyErrors, fieldMessage, locText, relevantErrors } from "../config/errors.js";
-import { buildControl, buildForm, clearMarks, markControl } from "../config/form.js";
+import { DATA_DB_AVAILABLE, buildControl, buildForm, clearMarks, keepDataDb, markControl } from "../config/form.js";
 import { fieldTitle } from "../config/present.js";
 import { NODE_ID, collectionOf, data, documentsOf, fakeCollection, field, schema } from "./config_fixtures.js";
 
@@ -11,7 +11,9 @@ const strip = (doc) => Object.fromEntries(Object.entries(doc).filter(([key]) => 
 const ctx = (extra = {}) => ({ readOnly: false, references: {}, nodeIds: [], onChange: () => {}, slug: "things", unique: new Set(), ...extra });
 
 // The database section of a channel, as described by GET /api/config/schema/ (configdb.schema.database_field())
-const DATABASE = {"name": "database", "title": "Database", "description": "Where the database logger stores the data of this channel. Without this section, the sensor data database is not changed.", "required": false, "nullable": true, "read_only": false, "has_default": true, "default": null, "constraints": {}, "type": "object", "widget": "fieldset", "fields": [{"name": "enabled", "title": "Store data in database", "description": "The database logger stores the data of this channel. The sensor is read either way.", "required": false, "nullable": false, "read_only": false, "has_default": true, "default": false, "constraints": {}, "type": "boolean", "widget": "checkbox"}, {"name": "label", "title": "Database label", "description": "The name of the channel in the database, e.g. shown by Grafana.", "required": true, "nullable": false, "read_only": false, "has_default": false, "constraints": {"minLength": 1}, "type": "string", "widget": "text"}]};
+const DATABASE = {"name": "database", "title": "Database", "description": "Whether the data of this channel is stored in the sensor data database.", "required": false, "nullable": false, "read_only": false, "has_default": false, "constraints": {}, "type": "object", "widget": "fieldset", "fields": [{"name": "enabled", "title": "Store data in database", "description": "The data of this channel is stored in the sensor data database. The sensor is read either way.", "required": false, "nullable": false, "read_only": false, "has_default": true, "default": false, "constraints": {}, "type": "boolean", "widget": "checkbox"}, {"name": "label", "title": "Database label", "description": "The name of the channel in the database, e.g. shown by Grafana.", "required": false, "nullable": false, "read_only": false, "has_default": true, "default": "", "constraints": {}, "type": "string", "widget": "text"}]};
+const UNCONFIGURED = { available: false, configured: false, reason: "No host of the sensor data database is configured on the settings page." };
+const UNREACHABLE = { available: false, configured: true, reason: "OperationalError: connection refused" };
 
 /** Set the value of an input and fire the input event (like typing). */
 function type(input, value) {
@@ -490,43 +492,61 @@ describe("config form: error mapping", () => {
 });
 
 describe("config form: database section", () => {
-  const toggle = (control) => control.el.querySelector("legend input");
   const note = (control) => control.el.querySelector(".config-group__note");
 
-  it("is editable with a sensor data database", () => {
-    const control = buildControl(DATABASE, null, ctx({ dataDb: true }));
+  it("is always set and editable with a sensor data database", () => {
+    const control = buildControl(DATABASE, undefined, ctx({ dataDb: DATA_DB_AVAILABLE }));
     assert.equal(control.el.disabled, false);
-    assert.equal(toggle(control).disabled, false);
+    assert.equal(control.el.querySelector("legend input"), null);
     assert.equal(note(control), null);
-    assert.equal(control.read([], ["database"]), null);
-    toggle(control).checked = true;
-    toggle(control).dispatchEvent(new Event("change"));
-    assert.equal(control.el.querySelector(".form-grid").hidden, false);
-  });
-
-  it("is greyed out without a sensor data database and keeps a section that is set", () => {
-    const unset = buildControl(DATABASE, null, ctx({ dataDb: false }));
-    assert.equal(unset.el.disabled, true);
-    assert.ok(unset.el.classList.contains("config-group--unavailable"));
-    assert.equal(toggle(unset).disabled, true);
-    assert.equal(note(unset).textContent, "No sensor data database is configured. An admin can set its host on the admin settings page.");
-    assert.equal(note(unset).querySelector("a"), null);
-    // Admins get a link to the settings page
-    const linked = note(buildControl(DATABASE, null, ctx({ dataDb: false, settingsUrl: "/admin/settings/" })));
-    assert.equal(linked.textContent, "No sensor data database is configured. Set its host on the admin settings page.");
-    assert.equal(linked.querySelector("a").getAttribute("href"), "/admin/settings/");
-    assert.equal(linked.querySelector("a").textContent, "admin settings page");
-    assert.equal(unset.read([], ["database"]), null);
-    const set = buildControl(DATABASE, { enabled: true, label: "Lab temperature" }, ctx({ dataDb: false }));
-    assert.equal(toggle(set).checked, true);
-    assert.equal(set.el.querySelector(".form-grid").hidden, false);
+    // An empty label is left out, the server defaults to it
+    assert.deepEqual(control.read([], ["database"]), { enabled: false });
+    const set = buildControl(DATABASE, { enabled: true, label: "Lab temperature" }, ctx({ dataDb: DATA_DB_AVAILABLE }));
     assert.deepEqual(set.read([], ["database"]), { enabled: true, label: "Lab temperature" });
   });
 
+  it("is greyed out and left out while the sensor data database is unavailable", () => {
+    const unset = buildControl(DATABASE, undefined, ctx({ dataDb: UNCONFIGURED }));
+    assert.equal(unset.el.disabled, true);
+    assert.ok(unset.el.classList.contains("config-group--unavailable"));
+    assert.equal(note(unset).textContent, "No sensor data database is configured. An admin can set its host on the admin settings page.");
+    assert.equal(note(unset).querySelector("a"), null);
+    assert.equal(unset.read([], ["database"]), undefined);
+    // Admins get a link to the settings page
+    const linked = note(buildControl(DATABASE, undefined, ctx({ dataDb: UNCONFIGURED, settingsUrl: "/admin/settings/" })));
+    assert.equal(linked.textContent, "No sensor data database is configured. Set its host on the admin settings page.");
+    assert.equal(linked.querySelector("a").getAttribute("href"), "/admin/settings/");
+    assert.equal(linked.querySelector("a").textContent, "admin settings page");
+    const unreachable = buildControl(DATABASE, undefined, ctx({ dataDb: UNREACHABLE }));
+    assert.equal(note(unreachable).textContent, "The sensor data database is unavailable (OperationalError: connection refused). The database settings cannot be changed now.");
+    assert.equal(note(buildControl(DATABASE, undefined, ctx({ dataDb: { ...UNREACHABLE, reason: null } }))).textContent, "The sensor data database is unavailable. The database settings cannot be changed now.");
+  });
+
   it("is editable by default and greys out only the database section", () => {
-    const other = buildControl({ ...DATABASE, name: "other" }, null, ctx({ dataDb: false }));
+    const other = buildControl({ ...DATABASE, name: "other" }, undefined, ctx({ dataDb: UNCONFIGURED }));
     assert.equal(other.el.disabled, false);
     const form = buildForm({ slug: "things", unique_fields: [], form: { fields: [DATABASE] } }, null);
     assert.equal(form.el.querySelector("fieldset.config-group").disabled, false);
+    const greyed = buildForm({ slug: "things", unique_fields: [], form: { fields: [DATABASE] } }, { database: { enabled: true, label: "T" }, _data_db: UNREACHABLE }, { dataDb: UNREACHABLE });
+    assert.deepEqual(greyed.read().value, {});
+  });
+
+  it("keeps the sections of the current version for a newer one without them", () => {
+    const current = { label: "S", database: { enabled: true, label: "G" }, config: { 0: { unit: "K", database: { enabled: true, label: "T" } }, 1: { unit: "V" } }, _data_db: DATA_DB_AVAILABLE };
+    const theirs = { label: "S2", config: { 0: { unit: "C" }, 1: { unit: "A" }, 2: { unit: "B" } } };
+    assert.deepEqual(keepDataDb(theirs, current), {
+      label: "S2",
+      database: { enabled: true, label: "G" },
+      config: { 0: { unit: "C", database: { enabled: true, label: "T" } }, 1: { unit: "A" }, 2: { unit: "B" } },
+      _data_db: DATA_DB_AVAILABLE,
+    });
+    // Read while the sensor data database was unavailable
+    assert.deepEqual(keepDataDb({ label: "S3", _data_db: UNREACHABLE }, { label: "S", _data_db: DATA_DB_AVAILABLE }), { label: "S3", _data_db: DATA_DB_AVAILABLE });
+    assert.deepEqual(keepDataDb({ label: "S4", config: "invalid" }, current).config, "invalid");
+    // Newer versions with the sections, and documents without channels, are kept as they are
+    const fresh = { label: "S5", _data_db: DATA_DB_AVAILABLE };
+    assert.equal(keepDataDb(fresh, current), fresh);
+    assert.equal(keepDataDb(theirs, { label: "Host" }), theirs);
+    assert.equal(keepDataDb(theirs, null), theirs);
   });
 });

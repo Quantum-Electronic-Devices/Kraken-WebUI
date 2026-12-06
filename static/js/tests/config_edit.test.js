@@ -258,6 +258,36 @@ describe("config editor: saving", () => {
     assert.equal(state.saveButton.disabled, false);
   });
 
+  it("warns if the database settings were not saved", async () => {
+    const root = page("tinkerforge-sensors", TF_ID);
+    const url = `/api/config/tinkerforge-sensors/${TF_ID}/`;
+    const available = { available: true, configured: true, reason: null };
+    const unavailable = { available: false, configured: true, reason: "OperationalError: connection refused" };
+    const loaded = { ...documentsOf("tinkerforge-sensors")[0], _data_db: available };
+    let response = { ...loaded, _data_db: unavailable };
+    const fetchFn = fakeFetch(routes({ [url]: (requestUrl, init) => jsonResponse(init.method === "PUT" ? response : loaded) }));
+    const state = await mount(root, { fetchFn, document });
+    assert.deepEqual(state.dataDb, available);
+    await state.save();
+    assert.deepEqual(state.dataDb, unavailable);
+    assert.equal(state.status.textContent, "Saved without the database settings: the sensor data database is unavailable");
+    assert.ok(state.status.classList.contains("config-status--warning"));
+    // Unavailable before: no warning
+    response = { ...loaded, _data_db: unavailable, label: "Again" };
+    await state.save();
+    assert.equal(state.status.textContent, "Saved");
+  });
+
+  it("keeps the database settings when a newer version arrives without them", async () => {
+    const root = page("generic-sensors", GENERIC_ID);
+    const url = `/api/config/generic-sensors/${GENERIC_ID}/`;
+    const loaded = { ...documentsOf("generic-sensors")[0], database: { enabled: true, label: "DMM" }, _data_db: { available: true, configured: true, reason: null } };
+    const state = await mount(root, { fetchFn: fakeFetch(routes({ [url]: loaded })), document });
+    state.onChange({ op: "update", slug: "generic-sensors", id: GENERIC_ID, document: { ...documentsOf("generic-sensors")[0], label: "Newer", _revision: "r2" }, user: "bob" });
+    assert.deepEqual(state.doc.database, { enabled: true, label: "DMM" });
+    assert.equal(state.doc.label, "Newer");
+  });
+
   it("creates a new document with POST and opens it", async () => {
     const root = page("hosts");
     const location = fakeLocation();

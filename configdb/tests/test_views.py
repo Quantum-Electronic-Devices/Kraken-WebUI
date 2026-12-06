@@ -19,7 +19,6 @@ from configdb.changes import (
     reset_event,
     status_event,
 )
-from configdb.repository import DataDatabaseUnavailable
 from configdb.schema import COLLECTIONS
 from realtime.tests.test_views import parse_events
 from service.tests.helpers import DEFAULT_CONFIG_DATABASE, isolate_settings
@@ -177,17 +176,6 @@ class CollectionViewTests(ApiTestCase):
                 "sensor_config to execute command insert. The database user needs the role readWrite on the database "
                 "sensor_config."
             },
-        )
-
-    def test_data_database_unavailable(self):
-        """Errors of the sensor data database result in 503, too."""
-        error = DataDatabaseUnavailable("OperationalError: connection refused")
-        with mock.patch.object(self.repository, "create", side_effect=error):
-            response = self.send("post", reverse("configdb:collection", args=["hosts"]), {})
-        self.assertEqual(response.status_code, 503)
-        self.assertEqual(
-            response.json(),
-            {"error": "The sensor data database is unavailable.", "details": "OperationalError: connection refused"},
         )
 
     @override_settings(KRAKEN_CONFIG_DATABASE=DEFAULT_CONFIG_DATABASE | {"password": "pw-1"})

@@ -24,8 +24,12 @@ are atomic. Without the header the response is ``428``. If the document was chan
 
 Errors: ``404`` unknown collection or document, ``422`` validation failed (``details`` holds the pydantic errors),
 ``409`` duplicate unique key, ``428`` missing ``If-Match``, ``412`` revision mismatch, ``503`` configuration database
-or sensor data database unavailable (nothing was written, see :mod:`configdb.datadb`), ``502`` configuration database
-refused the request (e.g. the user may not write; the message says why), ``405`` method not allowed.
+unavailable, ``502`` configuration database refused the request (e.g. the user may not write; the message says why),
+``405`` method not allowed.
+
+The sensors returned by ``GET <slug>/<uuid>/``, ``PUT``, ``PATCH`` and ``POST`` carry the ``database`` section of each
+channel, its row in the sensor data database, and ``"_data_db"``: whether that database was available. If it is not,
+the sections are left out and a save does not change the rows, see :mod:`configdb.repository`.
 """
 
 import asyncio
@@ -52,7 +56,6 @@ from .changes import STATUS, StreamEvent, get_change_hub, status_event
 from .repository import (
     DatabaseRefused,
     DatabaseUnavailable,
-    DataDatabaseUnavailable,
     DuplicateKey,
     RepositoryError,
     RevisionMismatch,
@@ -85,7 +88,7 @@ def _method_not_allowed(allowed: tuple[str, ...]) -> JsonResponse:
 
 def _repository_error_response(exc: RepositoryError) -> JsonResponse:
     """Translate an error of the repository to the matching HTTP response."""
-    if isinstance(exc, (DatabaseRefused, DataDatabaseUnavailable, DatabaseUnavailable)):
+    if isinstance(exc, (DatabaseRefused, DatabaseUnavailable)):
         return _database_error_response(exc)
     if isinstance(exc, ValidationFailed):
         return error_response(str(exc), status=422, details=exc.errors)
@@ -97,14 +100,12 @@ def _repository_error_response(exc: RepositoryError) -> JsonResponse:
     return error_response(str(exc), status=404)
 
 
-def _database_error_response(exc: DatabaseRefused | DataDatabaseUnavailable | DatabaseUnavailable) -> JsonResponse:
-    """Translate an error of the configuration database or the sensor data database to the matching HTTP response."""
+def _database_error_response(exc: DatabaseRefused | DatabaseUnavailable) -> JsonResponse:
+    """Translate an error of the configuration database to the matching HTTP response."""
     if isinstance(exc, DatabaseRefused):
         message = mongo_uri.redact(str(exc))
         logger.warning("%s", message)
         return error_response(message, status=502)
-    if isinstance(exc, DataDatabaseUnavailable):
-        return error_response("The sensor data database is unavailable.", status=503, details=str(exc))
     # pymongo may echo parts of the URI: never return a password to the browser.
     details = mongo_uri.redact(str(exc))
     logger.warning("The configuration database is unavailable: %s", details)

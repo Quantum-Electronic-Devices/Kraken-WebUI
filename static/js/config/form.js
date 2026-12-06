@@ -27,8 +27,9 @@ const UUID_PATTERN = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a
 const OTHER = "__other__";
 const MONO_WIDGETS = new Set(["uuid", "datetime", "int-or-string", "integer", "number"]);
 const FOCUSABLE = "input, select, textarea";
-// Keys of a document that are managed by the server and never sent back: the validation errors and the revision.
-const SERVER_KEYS = new Set(["_invalid", "_revision"]);
+// Keys of a document that are managed by the server and never sent back: the validation errors, the revision and
+// whether the sensor data database was available.
+const SERVER_KEYS = new Set(["_invalid", "_revision", "_data_db"]);
 let lastId = 0;
 
 function nextId() {
@@ -326,39 +327,68 @@ function objectFields(desc, value, grid, ctx, owner) {
   return object;
 }
 
-/** The section of a channel that is synced to the sensor data database, see configdb.datadb. */
+/** The section of a channel that is its row in the sensor data database, see configdb.datadb. */
 export const DATA_DB_FIELD = "database";
 
+/** The status of the sensor data database while it is available (`_data_db` of a sensor). */
+export const DATA_DB_AVAILABLE = Object.freeze({ available: true, configured: true, reason: null });
+
 /**
- * Shown in the database section of a channel while no sensor data database is configured, with a link to the settings
- * page for admins (`settingsUrl`, null for other users).
+ * Shown in the database section of a channel while the sensor data database is unavailable (`status`, see
+ * DATA_DB_AVAILABLE). Without a host, admins get a link to the settings page (`settingsUrl`, null for other users).
  */
-export function noDataDbNote(settingsUrl) {
+export function dataDbNote(status, settingsUrl) {
+  if (status.configured) {
+    const reason = status.reason ? ` (${status.reason})` : "";
+    return h("p", { class: "field__hint config-group__note" }, `The sensor data database is unavailable${reason}. The database settings cannot be changed now.`);
+  }
   const page = settingsUrl ? h("a", { href: settingsUrl }, "admin settings page") : "admin settings page";
   const action = settingsUrl ? "Set its host on the " : "An admin can set its host on the ";
   return h("p", { class: "field__hint config-group__note" }, "No sensor data database is configured. ", action, page, ".");
+}
+
+/**
+ * Copy the database sections of the channels and `_data_db` of `current` to a newer version of the document that comes
+ * without them: from the change stream (the configuration database does not store them), or read while the sensor
+ * data database was unavailable.
+ */
+export function keepDataDb(theirs, current) {
+  if (theirs._data_db?.available || !current?._data_db) {
+    return theirs;
+  }
+  const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+  const withSection = (target, source) => (isObject(target) && isObject(source) && Object.hasOwn(source, DATA_DB_FIELD) ? { ...target, [DATA_DB_FIELD]: source[DATA_DB_FIELD] } : target);
+  const out = withSection({ ...theirs, _data_db: current._data_db }, current);
+  if (isObject(theirs.config) && isObject(current.config)) {
+    out.config = Object.fromEntries(Object.entries(theirs.config).map(([key, channel]) => [key, withSection(channel, current.config[key])]));
+  }
+  return out;
 }
 
 function fieldsetControl(desc, value, ctx) {
   const grid = h("div", { class: "form-grid" });
   const head = legend(fieldTitle(desc), desc.description);
   const el = h("fieldset", { class: "fieldset config-group form-grid__wide" }, head, grid);
+  // The database section of a channel is greyed out and left out of the document while the database is unavailable
+  const unavailable = desc.name === DATA_DB_FIELD && !ctx.dataDb.available;
   const control = {
     el,
-    read: (errors, path) => (isSet() ? object.read(errors, path) : null),
+    read: (errors, path) => {
+      if (unavailable) {
+        return undefined;
+      }
+      return isSet() ? object.read(errors, path) : null;
+    },
     locate: (loc) => object.locate(loc),
     invalid: (message) => markGroup(el, head, message),
     focus: () => el.querySelector(FOCUSABLE).focus(),
   };
   const object = objectFields(desc, value, grid, ctx, control);
   const isSet = nullToggle(desc, value, head, grid);
-  if (desc.name === DATA_DB_FIELD && !ctx.dataDb) {
-    // Greyed out, a section that is set is kept as it is. The toggle is in the legend, which a disabled fieldset does
-    // not disable.
+  if (unavailable) {
     el.disabled = true;
     el.classList.add("config-group--unavailable");
-    head.querySelector("input")?.setAttribute("disabled", "");
-    head.after(noDataDbNote(ctx.settingsUrl));
+    head.after(dataDbNote(ctx.dataDb, ctx.settingsUrl));
   }
   return control;
 }
@@ -535,15 +565,16 @@ function generalRank(field) {
  *
  * `collection` is an entry of `GET schema/`, `doc` the document (null for a new one, then the defaults are used) and
  * `options` the context {readOnly, references: {slug: [documents]}, nodeIds: [uuid], dataDb, settingsUrl, onChange()}.
- * `settingsUrl` is the admin settings page, null if the user is no admin. `dataDb` is false
- * if no sensor data database is configured: the database sections of the channels are greyed out.
+ * `settingsUrl` is the admin settings page, null if the user is no admin. `dataDb` is the status of the sensor data
+ * database (see DATA_DB_AVAILABLE): while it is unavailable, the database sections of the channels are greyed out and
+ * left out of the value.
  *
  * Returns {el, read() -> {value, errors}, locate(loc) -> control or null, focus()}. Top level scalars are grouped in a
  * "General" fieldset; nested objects, lists and maps get a fieldset of their own. Keys of the document that are not
  * described by the schema are kept as they are.
  */
 export function buildForm(collection, doc, options = {}) {
-  const ctx = { readOnly: false, references: {}, nodeIds: [], dataDb: true, settingsUrl: null, onChange: () => {}, ...options, slug: collection.slug, unique: new Set(collection.unique_fields) };
+  const ctx = { readOnly: false, references: {}, nodeIds: [], dataDb: DATA_DB_AVAILABLE, settingsUrl: null, onChange: () => {}, ...options, slug: collection.slug, unique: new Set(collection.unique_fields) };
   const fields = editableFields(collection.form);
   const value = doc ?? Object.fromEntries(fields.map((field) => [field.name, initialValue(field)]));
   const general = h("div", { class: "form-grid config-general" });

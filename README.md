@@ -223,9 +223,10 @@ Rejected are the parts of the URL itself (`host`, `port`, `dbname`, `user`, `pas
 
 ##### Privileges of the database user
 
-The web interface only writes the table `sensors`: when a sensor config is saved, it creates or updates the row of
-each channel with a database section and disables the rows of channels that no longer store their data. Rows are never
-deleted, and the data in `sensor_data` is not read. The user therefore needs:
+The web interface only uses the table `sensors`: every channel of a sensor has a row, which holds whether its data is
+stored and its label. The configuration editor reads and writes these rows; saving a sensor adds the missing rows,
+disabled, and disables the rows of removed channels and deleted sensors. Rows are never deleted, and the data in
+`sensor_data` is not read. The user therefore needs:
 
 | Privilege                    | On                                       | Used for                               |
 |------------------------------|------------------------------------------|----------------------------------------|
