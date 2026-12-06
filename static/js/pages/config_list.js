@@ -10,12 +10,13 @@
 import { ApiError, getJSON, loginRedirect } from "../lib/api.js";
 import { clear, h, icon, warningIcon } from "../lib/dom.js";
 import { onPageRestore } from "../lib/page.js";
+import { sharedSocket } from "../lib/socket.js";
 import { connectionState, reportConnection } from "../lib/connection.js";
 import { errorAlert, loadWithRetry, unavailableMessage } from "../lib/retry.js";
 import { findCollection, referencedSlugs } from "../config/descriptors.js";
 import { locText } from "../config/errors.js";
 import { listColumns } from "../config/columns.js";
-import { loadKnownNodes } from "../config/nodes.js";
+import { loadKnownNodes, setKnownNodes } from "../config/nodes.js";
 import { collectionUrl } from "../config/urls.js";
 import { hostSensors, withSensorsColumn } from "../config/sensors.js";
 import { applyChange, debounce, openConfigStream, relativeTime } from "../config/stream.js";
@@ -184,8 +185,9 @@ export function liveText(status, last, nowMs) {
 
 /**
  * Load and render the page. Then follow the change stream (data-stream-url): changes of any loaded collection update
- * the table, the references and the tab counts, changed rows flash, and a reset reloads everything.
- * Resolves to the collection, or null if loading failed.
+ * the table, the references and the tab counts, changed rows flash, and a reset reloads everything. The Kraken nodes
+ * of the hosts follow the stream "devices" of the WebSocket (`socket`): a node that comes online, goes offline or
+ * changes its label is shown at once. Resolves to the collection, or null if loading failed.
  */
 
 export async function mount(
@@ -200,6 +202,7 @@ export async function mount(
     setIntervalFn = globalThis.setInterval,
     now = () => Date.now(),
     window: win = globalThis.window,
+    socket = sharedSocket(doc),
   } = {},
 ) {
   const { slug } = root.dataset;
@@ -322,6 +325,12 @@ export async function mount(
   };
   // After the back button, e.g. from the editor after saving, the browser may show the list as it was left
   onPageRestore(reload, win);
+  if (slug === "hosts" && socket) {
+    socket.subscribe("devices", (data) => {
+      setKnownNodes(data.nodes);
+      render();
+    });
+  }
   if (openConfigStream(root.dataset.streamUrl, { EventSourceClass, onStatus, onChange, onReset: reload })) {
     setIntervalFn(updateLive, LIVE_REFRESH);
   }

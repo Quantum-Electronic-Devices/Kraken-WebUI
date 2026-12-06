@@ -4,7 +4,7 @@ import { afterEach, describe, it } from "node:test";
 
 import { autoMount, firstProblem, linkRows, mount, renderTable, setTabCounts } from "../pages/config_list.js";
 import { NODE_ID, collectionOf, data, documentsOf, schema } from "./config_fixtures.js";
-import { fakeFetch, jsonResponse } from "./helpers.js";
+import { FakeLiveSocket, fakeFetch, jsonResponse } from "./helpers.js";
 import { hostSensors, sensorsCell, withSensorsColumn } from "../config/sensors.js";
 
 const SLUGS = ["hosts", "generic-sensors", "tinkerforge-sensors", "labnode-sensors"];
@@ -157,6 +157,24 @@ describe("config list page", () => {
     fetchFn = fakeFetch(routes());
     await mount(root, { fetchFn, document });
     assert.equal(fetchFn.calls.some((call) => call.url.startsWith("/api/live/")), false);
+  });
+
+  it("updates the Kraken nodes of the hosts live, and only watches them for hosts", async () => {
+    const socket = new FakeLiveSocket();
+    const root = page("hosts");
+    await mount(root, { fetchFn: fakeFetch(routes()), document, socket });
+    assert.deepEqual(socket.streams, ["devices"]);
+    const cell = () => root.querySelector(".config-node-id");
+    assert.equal(cell().textContent, NODE_ID.slice(0, 8));
+    await socket.update("devices", { nodes: [{ node_id: NODE_ID, online: true, label: "Lab 1", hostname: "lab1-pi", address: "192.168.1.23" }], hosts: [], devices: [] });
+    assert.equal(cell().textContent, "Lab 1");
+    await socket.update("devices", { nodes: [{ node_id: NODE_ID, online: false, label: "Lab 1 (spare)", hostname: "lab1-pi", address: "192.168.1.23" }], hosts: [], devices: [] });
+    assert.equal(cell().textContent, "Lab 1 (spare)");
+    assert.match(cell().title, /Offline/);
+    setKnownNodes([]);
+    const sensors = new FakeLiveSocket();
+    await mount(page("generic-sensors"), { fetchFn: fakeFetch(routes()), document, socket: sensors });
+    assert.deepEqual(sensors.streams, []);
   });
 
   it("shows a dash for the sensors if the topology graph fails, and only fetches it for hosts", async () => {

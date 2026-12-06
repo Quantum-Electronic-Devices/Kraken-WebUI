@@ -310,6 +310,36 @@ describe("config form: Kraken node", () => {
     assert.equal(control.read([], ["node_id"]), "11111111-2222-3333-4444-555555555555");
   });
 
+  it("updates the nodes to choose from, keeping the chosen node", () => {
+    const hosts = collectionOf("hosts");
+    const second = "11111111-2222-3333-4444-555555555555";
+    const options = (form) => [...form.el.querySelector("[name=node_id]").options].map((option) => option.value);
+    const nodeOf = (form) => form.read().value.node_id;
+    // A listed node that is no longer listed moves to "Other…", and back to the list once it is listed again
+    const form = buildForm(hosts, { ...documentsOf("hosts")[0], node_id: NODE_ID }, { nodeIds: [NODE_ID] });
+    const input = form.el.querySelector("[name=node_id]");
+    form.setNodeIds([second]);
+    assert.deepEqual(options(form), ["", second, "__other__"]);
+    assert.equal(input.value, "__other__");
+    assert.equal(nodeOf(form), NODE_ID);
+    form.setNodeIds([NODE_ID.toUpperCase(), second]);
+    assert.equal(input.value, NODE_ID.toUpperCase());
+    assert.equal(form.el.querySelector(".config-node-field input").value, "");
+    // "Any node" and an empty "Other…" are kept
+    select(input, "");
+    form.setNodeIds([second]);
+    assert.equal(input.value, "");
+    select(input, "__other__");
+    form.setNodeIds([NODE_ID]);
+    assert.equal(input.value, "__other__");
+    assert.equal(form.el.querySelector(".config-node-field input").value, "");
+    // A replaced control is no longer updated
+    const replaced = form.replace("node_id", second);
+    form.setNodeIds([second]);
+    assert.equal(replaced.el.querySelector("select").value, second);
+    assert.equal(input.options.length, 3, "the old select is not updated");
+  });
+
   it("shows unknown nodes as other", () => {
     const { control, input, value } = readOne(desc, "11111111-2222-3333-4444-555555555555", {});
     assert.equal(input.value, "__other__");
