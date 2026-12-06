@@ -252,6 +252,19 @@ export function isHostField(name) {
   return name.endsWith("_host") || name.endsWith("_hosts");
 }
 
+/**
+ * The value after pressing the up (+1) or down (-1) arrow in a decimal field: the next whole number, within the bounds.
+ * The browser would step from the minimum instead, e.g. from 2 to 2.1 with the minimum 0.1.
+ */
+export function stepWhole(value, direction, min, max) {
+  const number = Number(value);
+  let next = direction > 0 ? Math.floor(number) + 1 : Math.ceil(number) - 1;
+  if (value === "" || !Number.isFinite(number)) {
+    next = min ?? 0;
+  }
+  return Math.min(max ?? Infinity, Math.max(min ?? -Infinity, next));
+}
+
 function plainControl(field, id) {
   const initial = displayText(field.value);
   const choices = field.choices ?? [];
@@ -284,6 +297,15 @@ function plainControl(field, id) {
   };
   control.addEventListener("input", markChanged);
   control.addEventListener("change", markChanged);
+  if (control.step === "any") {
+    control.addEventListener("keydown", (event) => {
+      if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+        event.preventDefault();
+        control.value = String(stepWhole(control.value, event.key === "ArrowUp" ? 1 : -1, field.min, field.max));
+        control.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    });
+  }
   markChanged();
   const errors = errorsSlot();
   const label = labelRow(field, id);

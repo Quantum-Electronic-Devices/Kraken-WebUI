@@ -19,6 +19,7 @@ import {
   sectionsOf,
   sourceLegend,
   sourceTag,
+  stepWhole,
 } from "../admin/fields.js";
 import { buildSection, startupEntries, startupLabel, startupPanel, testResult } from "../admin/sections.js";
 import {
@@ -341,6 +342,29 @@ describe("admin settings fields", () => {
     for (const [host, expected] of cases) {
       assert.deepEqual(postgresUrlParts(host), expected, host);
     }
+  });
+
+  it("steps a decimal field to the next whole number with the arrow keys", () => {
+    assert.equal(stepWhole("2", 1, 0.1, 60), 3);
+    assert.equal(stepWhole("2.5", 1, 0.1, 60), 3);
+    assert.equal(stepWhole("2.5", -1, 0.1, 60), 2);
+    assert.equal(stepWhole("1", -1, 0.1, 60), 0.1);
+    assert.equal(stepWhole("60", 1, 0.1, 60), 60);
+    assert.equal(stepWhole("", 1, 0.1, 60), 0.1);
+    assert.equal(stepWhole("", -1, null, null), 0);
+    assert.equal(stepWhole("-1.5", -1, null, null), -2);
+    const timeout = fieldControl(field("config_db_timeout"));
+    assert.equal(timeout.control.step, "any");
+    timeout.control.value = "2";
+    assert.equal(key(timeout.control, "ArrowUp").defaultPrevented, true);
+    assert.equal(timeout.control.value, "3");
+    assert.equal(timeout.control.classList.contains("input--changed"), true);
+    key(timeout.control, "ArrowDown");
+    key(timeout.control, "ArrowDown");
+    assert.equal(timeout.control.value, "1");
+    assert.equal(key(timeout.control, "Enter").defaultPrevented, false);
+    // Integer fields step from a whole minimum anyway: the browser handles them.
+    assert.equal(key(fieldControl(field("session_days")).control, "ArrowUp").defaultPrevented, false);
   });
 
   it("shows the whole host in the tooltip of a host field", () => {
