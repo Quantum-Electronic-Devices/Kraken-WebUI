@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { applyClientErrors, applyErrors, fieldMessage, locText, relevantErrors } from "../config/errors.js";
-import { DATA_DB_AVAILABLE, buildControl, buildForm, clearMarks, hasDataDbField, keepDataDb, markControl } from "../config/form.js";
+import { DATA_DB_AVAILABLE, buildControl, buildForm, clearMarks, copyDataDb, hasDataDbField, keepDataDb, markControl, withoutDataDb } from "../config/form.js";
 import { fieldTitle } from "../config/present.js";
 import { NODE_ID, collectionOf, data, documentsOf, fakeCollection, field, schema } from "./config_fixtures.js";
 
@@ -580,6 +580,18 @@ describe("config form: database section", () => {
   it("finds the database section in a descriptor", () => {
     assert.equal(hasDataDbField({ fields: [{ name: "config", widget: "keyed-map", values: { widget: "fieldset", fields: [DATABASE] } }] }), true);
     assert.equal(hasDataDbField({ fields: [{ name: "list", widget: "list", items: { widget: "fieldset", fields: [] } }, { name: "database", widget: "text" }] }), false);
+  });
+
+  it("leaves out the sections of a document and copies them from another version", () => {
+    const doc = { label: "S", database: { enabled: true, label: "G" }, config: { 0: { unit: "K", database: { enabled: false, label: "T" } }, 1: { unit: "V" }, 2: "invalid" } };
+    const bare = withoutDataDb(doc);
+    assert.deepEqual(bare, { label: "S", config: { 0: { unit: "K" }, 1: { unit: "V" }, 2: "invalid" } });
+    assert.equal(doc.config[0].database.label, "T", "not changed");
+    assert.deepEqual(withoutDataDb({ label: "Host" }), { label: "Host" });
+    assert.deepEqual(copyDataDb(bare, doc), doc);
+    // Sections that are undefined (unchanged in the form) are not copied
+    assert.deepEqual(copyDataDb(bare, { database: undefined, config: { 0: { database: undefined } } }), bare);
+    assert.deepEqual(copyDataDb(bare, null), bare);
   });
 
   it("keeps the sections of the current version for a newer one without them", () => {

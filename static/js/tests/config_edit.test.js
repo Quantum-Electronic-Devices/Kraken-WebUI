@@ -660,6 +660,34 @@ describe("config editor: sensor data database", () => {
     assert.equal(other.dataDb.configured, false);
   });
 
+  it("leaves the database sections out of the JSON, keeping them while editing it raw", async () => {
+    const root = page("tinkerforge-sensors", TF_ID);
+    const loaded = sensor();
+    const fetchFn = fakeFetch(sensorRoutes(loaded, { [url]: (requestUrl, init) => jsonResponse(init.method === "PUT" ? { ...loaded, _revision: "r2" } : loaded) }));
+    const state = await mount(root, { fetchFn, document, socket: new FakeLiveSocket() });
+    const edited = () => Object.values(state.form.read().value.config).filter((channel) => channel.database);
+    sections(root)[0].querySelector("input[type=checkbox]").click();
+    assert.deepEqual(edited().map((channel) => channel.database), [{ enabled: false, label: "T" }]);
+    assert.ok(Object.values(preview(root).config).every((channel) => !("database" in channel)), "not in the preview");
+
+    state.setRaw(true);
+    const raw = JSON.parse(state.rawInput.value);
+    assert.ok(Object.values(raw.config).every((channel) => !("database" in channel)), "not in the raw JSON");
+    const [key] = Object.keys(raw.config);
+    raw.config[key].unit = "K";
+    state.rawInput.value = JSON.stringify(raw);
+    assert.equal(state.setRaw(false), true);
+    // The edited section and the unchanged ones are kept
+    assert.deepEqual(edited().map((channel) => channel.database), [{ enabled: false, label: "T" }]);
+    assert.equal(state.form.read().value.config[key].unit, "K");
+    assert.ok(sections(root).every((el) => el.querySelector("input[type=text]").value === "T"));
+    assert.deepEqual(sections(root).map((el) => el.querySelector("input[type=checkbox]").checked).filter((checked) => !checked).length, 1);
+
+    await state.save();
+    const put = fetchFn.calls.find((call) => call.init.method === "PUT");
+    assert.deepEqual(Object.values(JSON.parse(put.init.body).config).filter((channel) => channel.database).map((channel) => channel.database), [{ enabled: false, label: "T" }], "saved");
+  });
+
   it("shows the alert after saving while the database is offline", async () => {
     const root = page("tinkerforge-sensors", TF_ID);
     const socket = new FakeLiveSocket();

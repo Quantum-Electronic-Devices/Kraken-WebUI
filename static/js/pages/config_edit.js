@@ -22,7 +22,7 @@ import { connectionState, reportConnection } from "../lib/connection.js";
 import { errorAlert, loadWithRetry, unavailableMessage } from "../lib/retry.js";
 import { findCollection, hasHint, readOnlyFields, referencedSlugs } from "../config/descriptors.js";
 import { applyClientErrors, applyErrors } from "../config/errors.js";
-import { DATA_DB_AVAILABLE, buildForm, clearMarks, hasDataDbField, keepDataDb, markControl } from "../config/form.js";
+import { DATA_DB_AVAILABLE, buildForm, clearMarks, copyDataDb, hasDataDbField, keepDataDb, markControl, withoutDataDb } from "../config/form.js";
 import { sameValue, threeWay } from "../config/merge.js";
 import { knownNodeIds, krakenNodeIds, loadKnownNodes } from "../config/nodes.js";
 import { fieldTitle } from "../config/present.js";
@@ -255,8 +255,10 @@ export async function mount(
     setStatus("");
     clearMarks(formSlot);
   };
+  // The JSON of the document as the configuration database stores it: without the database sections of the channels
+  const documentJson = () => JSON.stringify(withoutDataDb(state.form.read().value), null, 2);
   const updatePreview = () => {
-    preview.textContent = JSON.stringify(state.form.read().value, null, 2);
+    preview.textContent = documentJson();
   };
   const dbAlert = h("div", { class: "alert alert--warning config-db-alert", role: "alert", hidden: true });
   /** The status of the database sections, see buildForm(): locked while the database is offline. */
@@ -521,7 +523,7 @@ export async function mount(
   /** Switch between the form and raw JSON editing. Returns false if the raw JSON could not be parsed. */
   const setRaw = (raw) => {
     if (raw) {
-      rawInput.value = JSON.stringify(state.form.read().value, null, 2);
+      rawInput.value = documentJson();
     } else {
       let value;
       try {
@@ -534,7 +536,8 @@ export async function mount(
         rawError.textContent = `Invalid JSON: ${error.message}`;
         return false;
       }
-      renderForm({ ...value, _invalid: undefined });
+      // The raw JSON has no database sections: keep those of the form (edited, else as loaded)
+      renderForm(copyDataDb(copyDataDb({ ...value, _invalid: undefined }, state.doc), state.form.read().value, state.doc));
     }
     state.raw = raw;
     rawError.hidden = true;
