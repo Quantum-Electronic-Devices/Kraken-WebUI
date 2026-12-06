@@ -300,10 +300,13 @@ describe("header status", () => {
   });
 
   it("ignores the closed socket when the page is left", () => {
-    const { watcher, socket, winListeners } = setup();
+    const { watcher, socket, winListeners, dot } = setup();
+    socket.update("status", { connected: true, state: "connected" });
     winListeners.beforeunload();
     socket.setState("lost");
     assert.equal(watcher.notice.hidden, true);
+    assert.equal(dot.textContent, "MQTT connected", "the status keeps its state");
+    assert.equal(dot.classList.contains("status-dot--ok"), true);
   });
 
   it("mounts after the status element without a header", () => {

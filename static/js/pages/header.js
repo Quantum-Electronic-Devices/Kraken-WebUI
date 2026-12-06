@@ -52,15 +52,16 @@ export function mount(el, { socket, doc = globalThis.document, win = globalThis.
   const watcher = { notice, connection: "ok", leaving: false };
 
   const show = (connection) => {
-    // The socket is closed when the page is left: that is no lost connection.
-    if (watcher.leaving && connection === "lost") {
-      return;
-    }
     watcher.connection = connection;
     renderNotice(notice, connection, loc);
   };
 
   socket.onState((state) => {
+    // The socket is closed when the page is left: that is no lost connection. Some browsers (Firefox) report it while
+    // the page is still shown, so neither the status nor the notice may change.
+    if (watcher.leaving && state === "lost") {
+      return;
+    }
     if (state === "open") {
       show("ok");
     } else {
