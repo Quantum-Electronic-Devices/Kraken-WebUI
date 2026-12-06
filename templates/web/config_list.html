@@ -7,12 +7,14 @@
     <div>
         <h1>Configuration</h1>
     </div>
-    {% if user.is_staff %}<a class="button button--primary" href="{% url 'web:config-new' spec.slug %}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>New {{ spec.label|lower|slice:":-1" }}</a>{% endif %}
 </div>
-<nav class="tabs" aria-label="Collections">
-    {% for collection in collections %}<a class="tabs__tab" href="{{ collection.url }}"{% if collection.slug == spec.slug %} aria-current="page"{% endif %} data-collection="{{ collection.slug }}">{{ collection.label }}</a>
-    {% endfor %}
-</nav>
+<div class="tabbar">
+    <nav class="tabs tabbar__tabs" aria-label="Collections">
+        {% for collection in collections %}<a class="tabs__tab" href="{{ collection.url }}"{% if collection.slug == spec.slug %} aria-current="page"{% endif %} data-collection="{{ collection.slug }}">{{ collection.label }}</a>
+        {% endfor %}
+    </nav>
+    {% if user.is_staff %}<div class="tabbar__actions"><a class="button button--primary" href="{% url 'web:config-new' spec.slug %}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>New {{ spec.label|lower|slice:":-1" }}</a></div>{% endif %}
+</div>
 <div id="config-list"
      data-slug="{{ spec.slug }}"
      data-schema-url="{% url 'configdb:schema' %}"

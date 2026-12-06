@@ -50,7 +50,7 @@ describe("admin settings page", () => {
     assert.equal(root.querySelectorAll(".admin-test").length, 2);
     assert.equal(section(root, "web").querySelector(".admin-test"), null);
     assert.equal(root.querySelector(".tabs__tab[aria-current=page]").textContent, "Service settings");
-    assert.equal(root.querySelector(".admin-tabbar__actions .admin-save").textContent, "Save changes");
+    assert.equal(root.querySelector(".tabbar__actions .admin-save").textContent, "Save changes");
     assert.match(root.querySelector(".admin-meta").textContent, /^Last changed .* by pbaus$/);
     assert.equal(root.querySelectorAll(".admin-legend .source-tag").length, 3);
     assert.equal(control(root, "mqtt_hosts").disabled, true);

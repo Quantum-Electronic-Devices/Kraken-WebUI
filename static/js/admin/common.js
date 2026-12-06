@@ -48,11 +48,11 @@ export function handleAuthError(error, location) {
 export function adminTabs({ active, settingsUrl, usersUrl, userCount }) {
   const count = h("span", { class: ["count", active === "users" ? "count--current" : null] }, String(userCount));
   const tab = (name, href, ...label) => h("a", { class: "tabs__tab", href, aria: active === name ? { current: "page" } : null }, ...label);
-  const actions = h("div", { class: "admin-tabbar__actions" });
+  const actions = h("div", { class: "tabbar__actions" });
   const el = h(
     "div",
-    { class: "admin-tabbar" },
-    h("nav", { class: "tabs admin-tabbar__tabs", aria: { label: "Admin sections" } }, tab("settings", settingsUrl, "Service settings"), tab("users", usersUrl, "Users and roles ", count)),
+    { class: "tabbar" },
+    h("nav", { class: "tabs tabbar__tabs", aria: { label: "Admin sections" } }, tab("settings", settingsUrl, "Service settings"), tab("users", usersUrl, "Users and roles ", count)),
     actions,
   );
   return {
