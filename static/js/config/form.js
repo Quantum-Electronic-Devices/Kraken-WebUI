@@ -326,6 +326,12 @@ function objectFields(desc, value, grid, ctx, owner) {
   return object;
 }
 
+/** The section of a channel that is synced to the sensor data database, see configdb.datadb. */
+export const DATA_DB_FIELD = "database";
+
+/** Shown in the database section of a channel while no sensor data database is configured. */
+export const NO_DATA_DB_TEXT = "No sensor data database is configured. Set its host on the admin settings page.";
+
 function fieldsetControl(desc, value, ctx) {
   const grid = h("div", { class: "form-grid" });
   const head = legend(fieldTitle(desc), desc.description);
@@ -339,6 +345,14 @@ function fieldsetControl(desc, value, ctx) {
   };
   const object = objectFields(desc, value, grid, ctx, control);
   const isSet = nullToggle(desc, value, head, grid);
+  if (desc.name === DATA_DB_FIELD && !ctx.dataDb) {
+    // Greyed out, a section that is set is kept as it is. The toggle is in the legend, which a disabled fieldset does
+    // not disable.
+    el.disabled = true;
+    el.classList.add("config-group--unavailable");
+    head.querySelector("input")?.setAttribute("disabled", "");
+    head.after(h("p", { class: "field__hint config-group__note" }, NO_DATA_DB_TEXT));
+  }
   return control;
 }
 
@@ -513,14 +527,15 @@ function generalRank(field) {
  * Build the form of a document.
  *
  * `collection` is an entry of `GET schema/`, `doc` the document (null for a new one, then the defaults are used) and
- * `options` the context {readOnly, references: {slug: [documents]}, nodeIds: [uuid], onChange()}.
+ * `options` the context {readOnly, references: {slug: [documents]}, nodeIds: [uuid], dataDb, onChange()}. `dataDb` is false
+ * if no sensor data database is configured: the database sections of the channels are greyed out.
  *
  * Returns {el, read() -> {value, errors}, locate(loc) -> control or null, focus()}. Top level scalars are grouped in a
  * "General" fieldset; nested objects, lists and maps get a fieldset of their own. Keys of the document that are not
  * described by the schema are kept as they are.
  */
 export function buildForm(collection, doc, options = {}) {
-  const ctx = { readOnly: false, references: {}, nodeIds: [], onChange: () => {}, ...options, slug: collection.slug, unique: new Set(collection.unique_fields) };
+  const ctx = { readOnly: false, references: {}, nodeIds: [], dataDb: true, onChange: () => {}, ...options, slug: collection.slug, unique: new Set(collection.unique_fields) };
   const fields = editableFields(collection.form);
   const value = doc ?? Object.fromEntries(fields.map((field) => [field.name, initialValue(field)]));
   const general = h("div", { class: "form-grid config-general" });

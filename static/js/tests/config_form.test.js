@@ -2,13 +2,16 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { applyClientErrors, applyErrors, fieldMessage, locText, relevantErrors } from "../config/errors.js";
-import { buildControl, buildForm, clearMarks, markControl } from "../config/form.js";
+import { NO_DATA_DB_TEXT, buildControl, buildForm, clearMarks, markControl } from "../config/form.js";
 import { fieldTitle } from "../config/present.js";
 import { NODE_ID, collectionOf, data, documentsOf, fakeCollection, field, schema } from "./config_fixtures.js";
 
 const SERVER_FIELDS = ["id", "date_created", "date_modified"];
 const strip = (doc) => Object.fromEntries(Object.entries(doc).filter(([key]) => !SERVER_FIELDS.includes(key) && key !== "_invalid"));
 const ctx = (extra = {}) => ({ readOnly: false, references: {}, nodeIds: [], onChange: () => {}, slug: "things", unique: new Set(), ...extra });
+
+// The database section of a channel, as described by GET /api/config/schema/ (configdb.schema.database_field())
+const DATABASE = {"name": "database", "title": "Database", "description": "Where the database logger stores the data of this channel. Without this section, the sensor data database is not changed.", "required": false, "nullable": true, "read_only": false, "has_default": true, "default": null, "constraints": {}, "type": "object", "widget": "fieldset", "fields": [{"name": "enabled", "title": "Store data in database", "description": "The database logger stores the data of this channel. The sensor is read either way.", "required": false, "nullable": false, "read_only": false, "has_default": true, "default": false, "constraints": {}, "type": "boolean", "widget": "checkbox"}, {"name": "label", "title": "Database label", "description": "The name of the channel in the database, e.g. shown by Grafana.", "required": true, "nullable": false, "read_only": false, "has_default": false, "constraints": {"minLength": 1}, "type": "string", "widget": "text"}]};
 
 /** Set the value of an input and fire the input event (like typing). */
 function type(input, value) {
@@ -481,5 +484,41 @@ describe("config form: error mapping", () => {
     applyErrors(form, [{ type: "x", loc: ["tags", 1], msg: "Bad" }]);
     assert.equal(form.el.querySelectorAll(".config-item")[1].querySelector("input").getAttribute("aria-invalid"), "true");
     assert.equal(form.locate(["tags", 1, "deeper"]), form.locate(["tags", 1]));
+  });
+});
+
+describe("config form: database section", () => {
+  const toggle = (control) => control.el.querySelector("legend input");
+  const note = (control) => control.el.querySelector(".config-group__note");
+
+  it("is editable with a sensor data database", () => {
+    const control = buildControl(DATABASE, null, ctx({ dataDb: true }));
+    assert.equal(control.el.disabled, false);
+    assert.equal(toggle(control).disabled, false);
+    assert.equal(note(control), null);
+    assert.equal(control.read([], ["database"]), null);
+    toggle(control).checked = true;
+    toggle(control).dispatchEvent(new Event("change"));
+    assert.equal(control.el.querySelector(".form-grid").hidden, false);
+  });
+
+  it("is greyed out without a sensor data database and keeps a section that is set", () => {
+    const unset = buildControl(DATABASE, null, ctx({ dataDb: false }));
+    assert.equal(unset.el.disabled, true);
+    assert.ok(unset.el.classList.contains("config-group--unavailable"));
+    assert.equal(toggle(unset).disabled, true);
+    assert.equal(note(unset).textContent, NO_DATA_DB_TEXT);
+    assert.equal(unset.read([], ["database"]), null);
+    const set = buildControl(DATABASE, { enabled: true, label: "Lab temperature" }, ctx({ dataDb: false }));
+    assert.equal(toggle(set).checked, true);
+    assert.equal(set.el.querySelector(".form-grid").hidden, false);
+    assert.deepEqual(set.read([], ["database"]), { enabled: true, label: "Lab temperature" });
+  });
+
+  it("is editable by default and greys out only the database section", () => {
+    const other = buildControl({ ...DATABASE, name: "other" }, null, ctx({ dataDb: false }));
+    assert.equal(other.el.disabled, false);
+    const form = buildForm({ slug: "things", unique_fields: [], form: { fields: [DATABASE] } }, null);
+    assert.equal(form.el.querySelector("fieldset.config-group").disabled, false);
   });
 });

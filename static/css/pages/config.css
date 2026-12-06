@@ -38,6 +38,9 @@
 .config-general.form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .config-legend__sub { margin-left: 8px; font-weight: 400; font-size: 0.75rem; color: var(--muted); }
 .config-legend__toggle { display: inline-flex; min-height: 0; margin-left: 10px; font-weight: 400; color: var(--muted); }
+/* The database section of a channel without a sensor data database: greyed out, with a note */
+.config-group--unavailable > legend, .config-group--unavailable > .form-grid { opacity: 0.5; }
+.config-group__note { grid-column: 1 / -1; margin: 0 0 8px; }
 .config-field__label { display: block; line-height: 1.5; }
 .config-field__title { margin-right: 4px; }
 .config-field--checkbox { align-self: end; }

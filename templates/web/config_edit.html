@@ -13,6 +13,7 @@
      data-graph-url="{% url 'topology:graph' %}"
      data-devices-url="{% url 'realtime:devices' %}"
      data-stream-url="{% url 'configdb:stream' %}"
+     data-data-db="{{ data_db|yesno:'true,false' }}"
      data-can-edit="{{ user.is_staff|yesno:'true,false' }}"></div>
 {% endblock %}
 {% block scripts %}{{ block.super }}<script type="module" src="{% static 'js/pages/config_edit.js' %}"></script>{% endblock %}
