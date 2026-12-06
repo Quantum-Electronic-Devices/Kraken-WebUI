@@ -10,17 +10,15 @@ import aiomqtt
 from django.test import SimpleTestCase, override_settings
 
 from realtime import mqtt
+from realtime.hosts import format_host, parse_host, parse_hosts
 from realtime.hub import LiveDataHub, get_hub, reset_hub
 from realtime.mqtt import (
     InvalidPayloadError,
     ListenerState,
     MqttListener,
     ensure_listener_started,
-    format_host,
     get_listener_status,
     get_presence,
-    parse_host,
-    parse_hosts,
     parse_payload,
     restart_listener,
     stop_listener,

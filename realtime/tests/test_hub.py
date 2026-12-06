@@ -14,8 +14,8 @@ from realtime.hub import (
     json_safe,
     reset_hub,
     topic_matches,
-    validate_topic_filter,
 )
+from realtime.topics import validate_topic_filter
 from service.tests.helpers import isolate_settings
 
 

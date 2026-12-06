@@ -19,13 +19,6 @@ export const GROUPS = {
   web: { title: "Web interface", subtitle: "sessions and logging", testable: false },
 };
 
-/** Hints shown below the fields that have no `help` text in the API. */
-export const HINTS = {
-  config_db_host: "URL mongodb://user:password@host:port or mongodb+srv://user:password@host.",
-  mqtt_hosts: "Comma-separated host[:port], tried in order. Default port 1883.",
-  mqtt_topics: "Comma-separated MQTT filters, + and # allowed.",
-};
-
 /** Shown instead of a password, like service.uri_credentials.MASK. */
 export const MASK = "********";
 
@@ -308,7 +301,7 @@ function plainControl(field, id) {
   markChanged();
   const errors = errorsSlot();
   const label = labelRow(field, id);
-  const hint = field.locked ? lockedNote(field) : field.help || HINTS[field.name] ? h("span", { class: "field__hint" }, field.help || HINTS[field.name]) : null;
+  const hint = field.locked ? lockedNote(field) : field.help ? h("span", { class: "field__hint" }, field.help) : null;
   const note = overrideNote(field.name);
   // Shows the value taken from another field (text) and locks the input, or restores the own value (null).
   const setOverride = (text) => {

@@ -21,7 +21,7 @@ from service.tests.helpers import (
     DEFAULT_WEB,
     isolate_settings,
 )
-from service.validation import CLEANERS, InvalidValuesError, LockedFieldsError, clean_values
+from service.validation import InvalidValuesError, LockedFieldsError, clean_values
 
 # field: (environment value, parsed environment value, stored value, effective stored value, default)
 MATRIX = {
@@ -377,10 +377,6 @@ class ValidationTests(TestCase):
         self.assertEqual(list(context.exception.errors), [name])
         self.assertIn(message, context.exception.errors[name][0])
 
-    def test_every_field_is_validated(self):
-        """Every field of the settings page has a cleaner, so that saving it does not fail."""
-        self.assertEqual(set(CLEANERS), set(effective.FIELDS_BY_NAME))
-
     def test_valid(self):
         """Valid values are normalized."""
         self.assertEqual(
@@ -453,8 +449,8 @@ class ValidationTests(TestCase):
             self.assert_invalid("config_db_timeout", value, "Must be a number")
         for value in (0, 0.05, -1, 61):
             self.assert_invalid("config_db_timeout", value, "between 0.1 and 60")
-        for value in (0.5, 61):
-            self.assert_invalid("data_db_timeout", value, "between 1 and 60")
+        for value in (0.05, 61):
+            self.assert_invalid("data_db_timeout", value, "between 0.1 and 60")
         for value in ("bad host", "pg:0", "pg:65536", "pg:", "postgres://pg:0", "postgres://[pg"):
             self.assert_invalid("data_db_host", value, "Must be a hostname or hostname:port")
         self.assert_invalid("data_db_host", "mysql://pg/x", "Unsupported scheme")
@@ -570,7 +566,7 @@ class HostCredentialsTests(TestCase):
         host = fields["config_db_host"]
         self.assertEqual((host["value"], host["source"], host["locked"]), (MASKED, "environment", True))
         self.assertIsNone(host["overridden_by"])
-        for name in effective.CREDENTIAL_FIELDS:
+        for name in effective.FIELDS_BY_NAME["config_db_host"].replaces.values():
             self.assertEqual(fields[name]["overridden_by"], "config_db_host")
         self.assertEqual(
             (fields["config_db_username"]["value"], fields["config_db_username"]["locked"]), ("ui-user", False)
@@ -607,7 +603,8 @@ class HostCredentialsTests(TestCase):
             logs.output,
             [
                 "WARNING:service.effective:The host of the configuration database "
-                f"({MASKED}) contains credentials. They are used, the username stored on the settings page is ignored."
+                f"({MASKED}) contains the credentials. They are used, the username stored on the settings page is "
+                "ignored."
             ],
         )
         with mock.patch.dict(os.environ, {"SENSORS_DATABASE_PASSWORD": "env-pw"}):
@@ -727,7 +724,7 @@ class DataHostUrlTests(TestCase):
             self.assertEqual(effective.data_database_settings()["host"], DATA_HOST)
             fields = self.describe()
         self.assertEqual((fields["data_db_host"]["value"], fields["data_db_host"]["locked"]), (DATA_MASKED, True))
-        for name in effective.DATA_URL_FIELDS.values():
+        for name in effective.FIELDS_BY_NAME["data_db_host"].replaces.values():
             self.assertEqual(fields[name]["overridden_by"], "data_db_host")
         self.assertNotIn("s@cret", str(fields))
         self.assertNotIn("s%40cret", str(fields))
@@ -799,7 +796,7 @@ class DataHostUrlTests(TestCase):
         self.assertEqual(
             logs.output,
             [
-                f"WARNING:service.effective:The URL of the sensor data database ({DATA_MASKED}) contains the user "
+                f"WARNING:service.effective:The host of the sensor data database ({DATA_MASKED}) contains the user "
                 "name, password and database name. They are used, the username stored on the settings page, "
                 "DATABASE_PASSWORD and DATABASE_NAME are ignored."
             ],

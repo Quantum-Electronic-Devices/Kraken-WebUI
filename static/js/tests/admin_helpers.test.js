@@ -5,7 +5,6 @@ import { ApiError } from "../lib/api.js";
 import { adminTabs, errorAlert, guardUnload, handleAuthError, lockIcon, plural, setAlert } from "../admin/common.js";
 import {
   GROUPS,
-  HINTS,
   MASK,
   changedValues,
   fieldControl,
@@ -200,7 +199,7 @@ describe("admin settings fields", () => {
     const topics = fieldControl(field("mqtt_topics"));
     assert.equal(topics.control.type, "text");
     assert.equal(topics.control.hasAttribute("step"), false);
-    assert.equal(topics.el.querySelector(".field__hint").textContent, HINTS.mqtt_topics);
+    assert.equal(topics.el.querySelector(".field__hint").textContent, "Comma-separated MQTT filters, + and # allowed.");
     const user = fieldControl(field("mqtt_username"));
     assert.equal(user.control.value, "");
     assert.equal(user.control.placeholder, "Not set");

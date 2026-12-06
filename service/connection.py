@@ -16,7 +16,7 @@ import aiomqtt
 import psycopg
 import pymongo
 
-from realtime.mqtt import format_host, parse_hosts
+from realtime.hosts import format_host, parse_hosts
 from service import mongo_uri, postgres
 from service.effective import config_database_credentials
 

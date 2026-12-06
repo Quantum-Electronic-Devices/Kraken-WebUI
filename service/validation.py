@@ -1,27 +1,12 @@
-"""Validation of the values sent by the admin settings page."""
+"""
+Validation of the values sent by the admin settings page.
 
-import math
-import re
-from collections.abc import Callable
+Each field validates its own value, see :meth:`service.effective.FieldSpec.clean`. The checks between fields are here.
+"""
+
 from typing import Any
 
-from realtime.hub import validate_topic_filter
-from realtime.mqtt import parse_hosts
-from service import effective, mongo_uri, postgres
-from service.effective import (
-    CREDENTIAL_FIELDS,
-    DATA_HOST_FIELD,
-    DATA_URL_FIELDS,
-    FIELDS_BY_NAME,
-    HOST_FIELD,
-    PART_LABELS,
-    FieldSpec,
-    is_locked,
-)
-
-MONGODB_SCHEMES = mongo_uri.SCHEMES
-# Characters MongoDB does not allow in database names (on any platform).
-INVALID_DATABASE_NAME = re.compile(r'[/\\. "$*<>:|?\x00]')
+from service.effective import FIELDS_BY_NAME, HOST_FIELDS, HostField, is_locked, resolve
 
 
 class SettingsError(Exception):
@@ -58,145 +43,6 @@ class InvalidValuesError(SettingsError):
     def __init__(self, errors: dict[str, list[str]]) -> None:
         super().__init__("Some settings are invalid.")
         self.errors = errors
-
-
-def _string(value: Any, max_length: int) -> str | None:
-    if not isinstance(value, str):
-        raise ValueError("Must be a string or null.")
-    value = value.strip()
-    if len(value) > max_length:
-        raise ValueError(f"At most {max_length} characters are allowed.")
-    return value or None
-
-
-def _secret(value: Any) -> str | None:
-    # Secrets are not stripped: leading or trailing spaces may be part of a password.
-    if not isinstance(value, str):
-        raise ValueError("Must be a string or null.")
-    if len(value) > 255:
-        raise ValueError("At most 255 characters are allowed.")
-    return value or None
-
-
-def _host(value: Any) -> str | None:
-    host = _string(value, 2048)
-    if host is not None and not host.startswith(MONGODB_SCHEMES):
-        raise ValueError("Must be a MongoDB connection string starting with mongodb:// or mongodb+srv://.")
-    if host is not None:
-        host = mongo_uri.encode_credentials(host)
-        if mongo_uri.is_masked(host):
-            host = mongo_uri.unmask(host, effective.value(HOST_FIELD))
-    return host
-
-
-def _postgres_host(value: Any) -> str | None:
-    host = _string(value, 2048)
-    if host is not None:
-        host = postgres.encode_credentials(host)  # Only changes a URL
-        if postgres.is_masked(host):
-            host = postgres.unmask(host, effective.value(DATA_HOST_FIELD))
-        postgres.parse_host(host)
-    return host
-
-
-def _database_name(value: Any) -> str | None:
-    name = _string(value, 63)
-    if name is not None and INVALID_DATABASE_NAME.search(name):
-        raise ValueError('A database name must not contain spaces or any of /\\."$*<>:|?')
-    return name
-
-
-def _check_bounds(spec: FieldSpec, value: float) -> None:
-    assert spec.min_value is not None and spec.max_value is not None
-    if not spec.min_value <= value <= spec.max_value:
-        raise ValueError(f"Must be between {spec.min_value:g} and {spec.max_value:g}.")
-
-
-def _number(spec: FieldSpec) -> Callable[[Any], float]:
-    """Return the cleaner of a number between the bounds of the field."""
-
-    def clean(value: Any) -> float:
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-            raise ValueError("Must be a number.")
-        _check_bounds(spec, value)
-        return float(value)
-
-    return clean
-
-
-def _integer(spec: FieldSpec) -> Callable[[Any], int]:
-    """Return the cleaner of an integer between the bounds of the field."""
-
-    def clean(value: Any) -> int:
-        if isinstance(value, bool) or not isinstance(value, int):
-            raise ValueError("Must be an integer.")
-        _check_bounds(spec, value)
-        return value
-
-    return clean
-
-
-def _choice(spec: FieldSpec) -> Callable[[Any], str | None]:
-    """Return the cleaner of one of the choices of the field. The case is ignored, an empty string clears it."""
-    assert spec.choices is not None
-    choices = spec.choices
-
-    def clean(value: Any) -> str | None:
-        if not isinstance(value, str):
-            raise ValueError("Must be a string or null.")
-        choice = value.strip().upper()
-        if not choice:
-            return None
-        if choice not in choices:
-            raise ValueError(f"Must be one of {', '.join(choices)}.")
-        return choice
-
-    return clean
-
-
-def _mqtt_hosts(value: Any) -> str | None:
-    hosts = _string(value, 2048)
-    if hosts is not None:
-        parse_hosts(hosts)
-        hosts = ",".join(host.strip() for host in hosts.split(","))
-    return hosts
-
-
-def _mqtt_topics(value: Any) -> str | None:
-    if isinstance(value, list):
-        if not all(isinstance(item, str) for item in value):
-            raise ValueError("Must be a comma-separated string or a list of strings.")
-        value = ",".join(value)
-    topics_string = _string(value, 4096)
-    if topics_string is None:
-        return None
-    topics = [topic.strip() for topic in topics_string.split(",") if topic.strip()]
-    if not topics:
-        raise ValueError("At least one topic is required.")
-    for topic in topics:
-        validate_topic_filter(topic)
-    return ",".join(topics)
-
-
-CLEANERS: dict[str, Callable[[Any], Any]] = {
-    "config_db_host": _host,
-    "config_db_username": lambda value: _string(value, 255),
-    "config_db_password": _secret,
-    "config_db_name": _database_name,
-    "config_db_timeout": _number(FIELDS_BY_NAME["config_db_timeout"]),
-    "data_db_host": _postgres_host,
-    "data_db_username": lambda value: _string(value, 255),
-    "data_db_password": _secret,
-    "data_db_name": lambda value: _string(value, 63),
-    "data_db_timeout": _number(FIELDS_BY_NAME["data_db_timeout"]),
-    "mqtt_hosts": _mqtt_hosts,
-    "mqtt_username": lambda value: _string(value, 255),
-    "mqtt_password": _secret,
-    "mqtt_topics": _mqtt_topics,
-    "realtime_history_size": _integer(FIELDS_BY_NAME["realtime_history_size"]),
-    "session_days": _integer(FIELDS_BY_NAME["session_days"]),
-    "log_level": _choice(FIELDS_BY_NAME["log_level"]),
-}
 
 
 def clean_values(data: dict[str, Any]) -> dict[str, Any]:
@@ -239,29 +85,23 @@ def clean_values(data: dict[str, Any]) -> dict[str, Any]:
             cleaned[name] = None
         else:
             try:
-                cleaned[name] = CLEANERS[name](raw)
+                cleaned[name] = FIELDS_BY_NAME[name].clean(raw)
             except ValueError as exc:
                 errors[name] = [str(exc)]
-    if HOST_FIELD not in errors:
-        _check_host_credentials(cleaned, errors)
-    if DATA_HOST_FIELD not in errors:
-        _check_data_host_parts(cleaned, errors)
+    for host in HOST_FIELDS:
+        if host.name not in errors:
+            _check_replaced(host, cleaned, errors)
     if errors:
         raise InvalidValuesError(errors)
     return cleaned
 
 
-def _check_host_credentials(cleaned: dict[str, Any], errors: dict[str, list[str]]) -> None:
-    """Reject a username or password if the (new) host of the configuration database contains credentials."""
-    given = [name for name in CREDENTIAL_FIELDS if cleaned.get(name) is not None]
-    if given and mongo_uri.credentials(effective.resolve(FIELDS_BY_NAME[HOST_FIELD], cleaned)[0]) is not None:
-        for name in given:
-            errors[name] = ["Taken from the host URL. Remove the credentials from the host URL to set it here."]
-
-
-def _check_data_host_parts(cleaned: dict[str, Any], errors: dict[str, list[str]]) -> None:
-    """Reject a username, password or database name if the (new) URL of the sensor data database contains it."""
-    parts = postgres.url_parts(effective.resolve(FIELDS_BY_NAME[DATA_HOST_FIELD], cleaned)[0])
-    for key, name in DATA_URL_FIELDS.items():
-        if key in parts and cleaned.get(name) is not None:
-            errors[name] = [f"Taken from the host URL. Remove the {PART_LABELS[key]} from the host URL to set it here."]
+def _check_replaced(host: HostField, cleaned: dict[str, Any], errors: dict[str, list[str]]) -> None:
+    """Reject a setting that the (new) host replaces, e.g. a username while the host contains credentials."""
+    current = resolve(host, cleaned)[0]
+    for key in host.replaced_parts(current):
+        name = host.replaces[key]
+        if cleaned.get(name) is not None:
+            errors[name] = [
+                f"Taken from the host URL. Remove the {host.part_label(key)} from the host URL to set it here."
+            ]
