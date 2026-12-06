@@ -261,6 +261,19 @@ FIELDS: tuple[FieldSpec, ...] = (
         is_secret=True,
     ),
     FieldSpec("data_db_name", GROUP_DATA_DB, "Database name", "DATABASE_NAME", "database", "sensors"),
+    FieldSpec(
+        "data_db_timeout",
+        GROUP_DATA_DB,
+        "Timeout (s)",
+        "DATABASE_TIMEOUT",
+        "timeout",
+        5.0,
+        float,
+        kind="number",
+        min_value=1.0,
+        max_value=60.0,
+        help_text="Timeout of the connection and of every statement in seconds.",
+    ),
     FieldSpec("mqtt_hosts", GROUP_MQTT, "Brokers", "MQTT_HOST", "hosts", "localhost"),
     FieldSpec("mqtt_username", GROUP_MQTT, "Username", "MQTT_CLIENT_USER", "username", None, optional_text),
     FieldSpec(
@@ -594,7 +607,7 @@ def data_database_settings(overrides: dict[str, Any] | None = None) -> dict[str,
     Returns
     -------
     dict
-        The keys ``host`` (None if not configured), ``username``, ``password`` and ``database``, like
+        The keys ``host`` (None if not configured), ``username``, ``password``, ``database`` and ``timeout``, like
         ``settings.KRAKEN_DATA_DATABASE``. A URL in ``host`` is returned as is: its parts win over the other keys
         when connecting, see :func:`service.postgres.connect`.
     """

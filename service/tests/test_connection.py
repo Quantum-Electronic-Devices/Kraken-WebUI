@@ -274,7 +274,7 @@ class ConfigDatabaseTests(SimpleTestCase):
         self.assertIn("Invalid URI scheme", result["message"])
 
 
-DATA_DATABASE = {"host": "pg", "username": "kraken", "password": "secret", "database": "sensors"}
+DATA_DATABASE = {"host": "pg", "username": "kraken", "password": "secret", "database": "sensors", "timeout": 5.0}
 
 
 class DataDatabaseTests(SimpleTestCase):
@@ -290,6 +290,12 @@ class DataDatabaseTests(SimpleTestCase):
         self.assertEqual(server.connections[0].options["user"], "kraken")
         self.assertEqual(server.connections[0].options["port"], 5432)
         self.assertTrue(server.connections[0].closed)
+
+    def test_timeout_capped(self):
+        """The test waits at most MAX_TEST_TIMEOUT."""
+        server = FakeServer()
+        check_data_database(DATA_DATABASE | {"timeout": 60.0}, server.connect)
+        self.assertEqual(server.connections[0].options["connect_timeout"], 10)
 
     def test_no_host(self):
         """Without a host, nothing is connected."""

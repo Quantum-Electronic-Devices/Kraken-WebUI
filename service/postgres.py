@@ -26,7 +26,7 @@ Values in the URL win: its user, password, port and database name replace the se
 the settings (default ``sensors``). The query parameters are passed to :func:`psycopg.connect` as libpq parameters
 (e.g. ``sslmode``, ``sslrootcert``, ``target_session_attrs``, ``options``), empty values are ignored. Not allowed in
 the query: the parts of the URL itself (``host``, ``port``, ``dbname``, ``user``, ``password``), ``sslpassword``
-(it would be shown in clear text), ``connect_timeout`` (fixed to :data:`TIMEOUT`) and the Django settings that
+(it would be shown in clear text), ``connect_timeout`` (set by ``DATABASE_TIMEOUT``) and the Django settings that
 django-environ reads from the query (``conn_max_age`` and the like). ``hostname[:port]`` without a scheme is always a
 single host, like the ``DATABASE_HOST`` of the database logger.
 
@@ -35,6 +35,7 @@ The credentials are percent-encoded, masked and redacted like those of the Mongo
 """
 
 import ipaddress
+import math
 import re
 import warnings
 from collections.abc import Callable
@@ -49,8 +50,6 @@ from psycopg.conninfo import make_conninfo
 from service.uri_credentials import UriCredentials
 
 DEFAULT_PORT = 5432
-# Seconds to wait for the connection and for every statement, so that a request never blocks for long.
-TIMEOUT = 5
 SCHEMES = ("postgres://", "postgresql://", "psql://", "pgsql://", "postgis://")
 URIS = UriCredentials(SCHEMES)
 encode_credentials = URIS.encode_credentials
@@ -79,7 +78,7 @@ RESERVED_PARAMETERS = {
     "user": "Put the user into the URL (user@host), not into the query string.",
     "password": "Put the password into the URL (user:password@host) or the password setting, not into the query.",
     "sslpassword": "sslpassword is not supported: it would be shown in clear text.",
-    "connect_timeout": f"connect_timeout cannot be changed, it is {TIMEOUT} seconds.",
+    "connect_timeout": "Set the timeout with DATABASE_TIMEOUT or on the settings page, not in the query string.",
 }
 
 
@@ -297,7 +296,11 @@ def connect(config: dict[str, Any], connection_factory: Callable[..., Any] | Non
         If the connection fails.
     """
     target = parse_host(config["host"])
-    timeouts = f"-c statement_timeout={TIMEOUT * 1000} -c lock_timeout={TIMEOUT * 1000}"
+    # The timeout applies to the connection and to every statement, so that a request never blocks for long.
+    # libpq only takes whole seconds for connect_timeout.
+    timeout = float(config["timeout"])
+    timeout_ms = round(timeout * 1000)
+    timeouts = f"-c statement_timeout={timeout_ms} -c lock_timeout={timeout_ms}"
     options: dict[str, Any] = {
         "port": target.port or DEFAULT_PORT,
         "dbname": target.dbname or config["database"],
@@ -306,7 +309,7 @@ def connect(config: dict[str, Any], connection_factory: Callable[..., Any] | Non
     # The parameters of the URL win, but the timeouts of options come last, so that they cannot be changed.
     options |= target.options
     options |= {
-        "connect_timeout": TIMEOUT,
+        "connect_timeout": math.ceil(timeout),
         "options": " ".join(filter(None, [str(target.options.get("options", "")), timeouts])),
     }
     if target.hosts:  # One port per host, as libpq expects

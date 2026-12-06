@@ -126,6 +126,8 @@ KRAKEN_DATA_DATABASE = {
     "username": env("DATABASE_USER", cast=optional_text, default=None),
     "password": env("DATABASE_PASSWORD", cast=optional_text, default=None),
     "database": env("DATABASE_NAME", cast=text, default="sensors"),
+    # Timeout of the connection and of every statement in seconds. Not a variable of the logger.
+    "timeout": env.float("DATABASE_TIMEOUT", default=5.0),
 }
 
 # The web interface itself. Both can be overridden on the admin settings page, unless given in the environment.

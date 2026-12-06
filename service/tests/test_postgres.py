@@ -7,7 +7,7 @@ from service.postgres import Target
 from service.tests.fake_postgres import FakeServer
 
 TIMEOUTS = "-c statement_timeout=5000 -c lock_timeout=5000"
-CONFIG = {"host": None, "username": "setting-user", "password": "setting-pw", "database": "setting_db"}
+CONFIG = {"host": None, "username": "setting-user", "password": "setting-pw", "database": "setting_db", "timeout": 5.0}
 
 
 class ParseTests(SimpleTestCase):
@@ -143,7 +143,7 @@ class ParseTests(SimpleTestCase):
             "postgres://db/x?user=y": "Put the user into the URL",
             "postgres://db/x?password=y": "Put the password into the URL",
             "postgres://db/x?sslpassword=y": "sslpassword is not supported",
-            "postgres://db/x?connect_timeout=60": "connect_timeout cannot be changed",
+            "postgres://db/x?connect_timeout=60": "Set the timeout with DATABASE_TIMEOUT",
         }
         for host, message in cases.items():
             with self.assertRaisesRegex(ValueError, message):
@@ -247,6 +247,13 @@ class ConnectTests(SimpleTestCase):
         options = self.connect("db", username=None, password="")
         self.assertNotIn("user", options)
         self.assertNotIn("password", options)
+
+    def test_timeout(self):
+        """The timeout applies to the connection in whole seconds and to every statement in milliseconds."""
+        self.assertEqual(
+            self.connect("db", timeout=2.5),
+            self.expected(connect_timeout=3, options="-c statement_timeout=2500 -c lock_timeout=2500"),
+        )
 
     def test_url_wins(self):
         """User, password, port and database name of the URL replace the settings, for every scheme."""

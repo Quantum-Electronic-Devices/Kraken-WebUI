@@ -181,7 +181,8 @@ def check_data_database(config: dict[str, Any], connection_factory: Callable[...
         return _failure("No host is configured.")
     start = time.monotonic()
     try:
-        with postgres.connect(config, connection_factory) as connection:
+        timeout = min(float(config["timeout"]), MAX_TEST_TIMEOUT)
+        with postgres.connect(config | {"timeout": timeout}, connection_factory) as connection:
             # The table check comes first: the privilege functions fail if the table does not exist.
             if not connection.execute("SELECT to_regclass('sensors') IS NOT NULL").fetchone()[0]:
                 return _failure(f"Connected, but the database {config['database']!r} has no table sensors.")

@@ -27,6 +27,7 @@ class ServiceSettings(models.Model):
     data_db_username = models.CharField(max_length=255, null=True, blank=True)
     data_db_password = models.CharField(max_length=255, null=True, blank=True)
     data_db_name = models.CharField(max_length=63, null=True, blank=True)
+    data_db_timeout = models.FloatField(null=True, blank=True)
 
     mqtt_hosts = models.CharField(max_length=2048, null=True, blank=True)
     mqtt_username = models.CharField(max_length=255, null=True, blank=True)
