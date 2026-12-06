@@ -6,6 +6,7 @@ replaced, so that the tests of this module need no network.
 """
 
 import asyncio
+import re
 import time
 from collections.abc import Callable
 from typing import Any
@@ -107,7 +108,7 @@ def check_config_database(config: dict[str, Any], client_factory: Callable[..., 
         return _failure(mongo_uri.redact(message))
     except Exception as exc:  # pylint: disable=broad-exception-caught
         # pymongo may echo parts of the URI: never return a password to the browser.
-        message = f"Cannot connect to the configuration database: {type(exc).__name__}: {exc}"
+        message = f"Cannot connect to the configuration database: {_mongo_error(exc)}"
         return _failure(mongo_uri.redact(message))
     problem = _write_problem(hello, status, config["database"])
     connected = f"Connected to MongoDB {info.get('version', '(unknown version)')}"
@@ -135,6 +136,29 @@ def _write_problem(hello: dict[str, Any], status: dict[str, Any], database: str)
             "readWrite on the database."
         )
     return None
+
+
+# The error of each server in a ServerSelectionTimeoutError, e.g. "db:27017: [Errno 111] Connection refused
+# (configured timeouts: ...)". The servers are separated by commas, the topology description follows.
+MONGO_SERVER_ERROR = re.compile(
+    r"(?:^|,)\s*(?P<server>[^,]+?): (?:\[Errno -?\d+\] )?(?P<error>[^,]+?)(?: \(configured timeouts: [^)]*\))?(?=,)"
+)
+
+
+def _mongo_error(exc: Exception) -> str:
+    """
+    Shorten the error of a failed MongoDB server selection to the error of the first server, like
+    :func:`_postgres_error`. pymongo adds the configured timeouts to each and the description of the topology, which
+    repeats them; these are left out, the number of servers tried is given instead.
+    """
+    if not isinstance(exc, pymongo.errors.ServerSelectionTimeoutError):
+        return f"{type(exc).__name__}: {exc}"
+    text = str(exc).split(", Timeout: ", 1)[0] + ","
+    errors = list(MONGO_SERVER_ERROR.finditer(text))
+    if not errors:
+        return text.removesuffix(",")
+    message = f"connection to server at {errors[0]['server']} failed: {errors[0]['error']}"
+    return f"{message} ({len(errors)} attempts)" if len(errors) > 1 else message
 
 
 def _postgres_error(exc: Exception) -> str:

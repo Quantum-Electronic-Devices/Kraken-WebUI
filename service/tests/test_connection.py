@@ -260,8 +260,31 @@ class ConfigDatabaseTests(SimpleTestCase):
         result = check_config_database(CONFIG_DATABASE, FakeMongoClient.failing)
         self.assertEqual(result["ok"], False)
         self.assertIsNone(result["latency_ms"])
-        self.assertIn("ServerSelectionTimeoutError: No servers found yet", result["message"])
+        self.assertIn("No servers found yet", result["message"])
         self.assertTrue(FakeMongoClient.instances[0].closed)
+
+    def test_failure_shortened(self):
+        """Of a failed server selection, only the error of each server is reported."""
+        timeouts = "(configured timeouts: socketTimeoutMS: 2000.0ms, connectTimeoutMS: 2000.0ms)"
+        topology = ", Timeout: 2.0s, Topology Description: <TopologyDescription servers: [error=AutoReconnect('a, b')]>"
+        cases = {
+            f"db:27017: [Errno 111] Connection refused {timeouts}{topology}": (
+                "connection to server at db:27017 failed: Connection refused"
+            ),
+            f"db1:1: [Errno -2] Name or service not known {timeouts},db2:2: timed out {timeouts}{topology}": (
+                "connection to server at db1:1 failed: Name or service not known (2 attempts)"
+            ),
+            f'No replica set members match selector "Primary()"{topology}': (
+                'No replica set members match selector "Primary()"'
+            ),
+        }
+        for error, expected in cases.items():
+
+            def factory(host, error=error, **options):
+                raise pymongo.errors.ServerSelectionTimeoutError(error)
+
+            result = check_config_database(CONFIG_DATABASE, factory)
+            self.assertEqual(result["message"], f"Cannot connect to the configuration database: {expected}", error)
 
     def test_invalid_host(self):
         """An error creating the client is reported, too."""
