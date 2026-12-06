@@ -418,6 +418,9 @@ function fieldsetControl(desc, value, ctx) {
   const isSet = nullToggle(desc, value, head, grid);
   const initial = desc.name === DATA_DB_FIELD ? JSON.stringify(object.read([], [])) : null;
   if (desc.name === DATA_DB_FIELD) {
+    // "Store data in database" comes first, left of the label (see config.css)
+    el.classList.add("config-group--data-db");
+    grid.prepend(object.locate(["enabled"]).el);
     let note = null;
     const update = () => {
       note?.remove();

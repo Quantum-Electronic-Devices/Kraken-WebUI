@@ -500,7 +500,7 @@ describe("config form: database section", () => {
     const channel = { ...DATABASE, name: "channel", title: "Channel", fields: [DATABASE, flag, name] };
     const control = buildControl(channel, undefined, ctx({ dataDb: DATA_DB_AVAILABLE }));
     const names = [...control.el.querySelectorAll("input")].map((input) => input.name);
-    assert.deepEqual(names, ["name", "flag", "label", "enabled"]);
+    assert.deepEqual(names, ["name", "flag", "enabled", "label"], "its checkbox first");
   });
 
   it("is always set, and only sent if it was edited, then with a label", () => {
@@ -509,6 +509,9 @@ describe("config form: database section", () => {
     assert.equal(control.el.querySelector("legend input"), null);
     assert.equal(note(control), null);
     assert.equal(control.el.querySelector(".config-field__label").textContent.includes("optional"), false);
+    // "Store data in database" comes first, left of the label
+    assert.ok(control.el.classList.contains("config-group--data-db"));
+    assert.ok(control.el.querySelector(".form-grid").firstElementChild.classList.contains("config-field--checkbox"));
     // Unchanged: left out, the row is kept as it is
     const errors = [];
     assert.equal(control.read(errors, ["database"]), undefined);
