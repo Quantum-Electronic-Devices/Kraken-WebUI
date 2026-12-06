@@ -151,7 +151,7 @@ is ignored by git and not copied into the Docker image; with Docker Compose use 
 | `DATABASE_USER`*              | (none)                      | PostgreSQL user name. Ignored if the URL in `DATABASE_HOST` contains a user                                                        |
 | `DATABASE_PASSWORD`*          | (none)                      | PostgreSQL password. Ignored if the URL in `DATABASE_HOST` contains a password                                                     |
 | `DATABASE_NAME`*              | `sensors`                   | Name of the sensor data database. Ignored if the URL in `DATABASE_HOST` contains a database name                                    |
-| `DATABASE_TIMEOUT`*           | `5.0`                       | Timeout of the connection and of every statement on the sensor data database in seconds (1 to 60). Not read by the database logger |
+| `DATABASE_TIMEOUT`*           | `5.0`                       | Timeout of the connection and of every statement on the sensor data database in seconds (1 to 60) |
 | `MQTT_HOST`*                  | `localhost`                 | The MQTT broker(s) the daemon publishes to, `host[:port]`, comma-separated                                                         |
 | `MQTT_CLIENT_USER`*           | (none)                      | MQTT user name. It must be allowed to publish to `nodes/announce`, which asks the Kraken nodes to publish their status again       |
 | `MQTT_CLIENT_PASSWORD`*       | (none)                      | MQTT password                                                                                                                      |
