@@ -165,6 +165,8 @@ export async function mount(
 ) {
   const { slug, docId, listUrl } = root.dataset;
   const canEdit = root.dataset.canEdit === "true";
+  // Whether a sensor data database is configured: the database sections of the channels are greyed out otherwise
+  const dataDb = root.dataset.dataDb !== "false";
   const docUrl = docId ? `${root.dataset.collectionUrl}${docId}/` : null;
   const failed = (error) => {
     if (error instanceof ApiError && error.status === 401) {
@@ -250,7 +252,7 @@ export async function mount(
   const updatePreview = () => {
     preview.textContent = JSON.stringify(state.form.read().value, null, 2);
   };
-  const formOptions = { readOnly: !canEdit, references, nodeIds };
+  const formOptions = { readOnly: !canEdit, references, nodeIds, dataDb };
   /** The form value of a document: compared with the current form value, defaults and normalisation apply alike. */
   const normalize = (value) => buildForm(collection, value, formOptions).read().value;
   const renderForm = (value) => {
