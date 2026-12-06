@@ -10,6 +10,7 @@ from django.urls import reverse
 
 from service.models import ServiceSettings
 from service.tests.base import PASSWORD, ApiTestCase
+from service.tests.fake_postgres import FakeServer
 from service.tests.helpers import DEFAULT_CONFIG_DATABASE, DEFAULT_MQTT, DEFAULT_WEB
 from service.tests.test_connection import FakeMongoClient, FakeMqttClient
 
@@ -251,6 +252,29 @@ class SettingsTests(ApiTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIsNone(self.fields(response.json())["config_db_username"]["overridden_by"])
 
+    def test_data_host_round_trip(self):
+        """The password in the URL of the sensor data database is never returned, like that of the MongoDB host."""
+        with self.assertLogs("service", level="INFO") as logs:
+            response = self.send("patch", SETTINGS_URL, {"data_db_host": "postgres://kraken:s@cret@pg/x"})
+        self.assertEqual(response.status_code, 200)
+        self.assert_hidden(response)
+        self.assertNotIn("s%40cret", "\n".join(logs.output))
+        self.assertEqual(ServiceSettings.objects.get().data_db_host, "postgres://kraken:s%40cret@pg/x")
+        fields = self.fields(response.json())
+        self.assertEqual(fields["data_db_host"]["value"], "postgres://kraken:********@pg/x")
+        self.assertEqual(fields["data_db_name"]["overridden_by"], "data_db_host")
+        self.assert_hidden(self.client.get(SETTINGS_URL))
+
+        response = self.send("patch", SETTINGS_URL, {"data_db_host": "postgres://kraken:********@pg/x"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(ServiceSettings.objects.get().data_db_host, "postgres://kraken:s%40cret@pg/x")
+        response = self.send("patch", SETTINGS_URL, {"data_db_host": "postgres://kraken:********@pg2/x"})
+        self.assertEqual(response.status_code, 422)
+        self.assert_hidden(response)
+        response = self.send("patch", SETTINGS_URL, {"data_db_name": "other"})
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("Taken from the host URL", response.json()["details"]["data_db_name"][0])
+
     def test_locked(self):
         """Fields set in the environment cannot be changed."""
         with mock.patch.dict(os.environ, {"MQTT_HOST": "env-broker"}):
@@ -426,6 +450,40 @@ class ConnectionTestTests(ApiTestCase):
         self.assertEqual(response.status_code, 422)
         self.assertEqual(len(FakeMongoClient.instances), 1)  # The other server was never contacted
         self.assertIn("config_db_host", response.json()["details"])
+
+    def test_data_db(self):
+        """The sensor data database is tested with the unsaved overrides."""
+        server = FakeServer()
+        with mock.patch("service.postgres.psycopg.connect", server.connect):
+            response = self.send("post", TEST_URL, {"target": "data_db", "overrides": {"data_db_host": "pg:6000"}})
+        self.assertEqual(response.json()["message"], "Connected to PostgreSQL 16.4.")
+        self.assertEqual((server.connections[0].options["host"], server.connections[0].options["port"]), ("pg", 6000))
+
+    def test_data_db_url(self):
+        """The unchanged masked URL is tested with the stored password; its parts replace the separate settings."""
+        ServiceSettings.objects.create(data_db_host="postgres://kraken:s%40cret@pg/x", data_db_password="pw")
+        server = FakeServer()
+        with mock.patch("service.postgres.psycopg.connect", server.connect):
+            response = self.send(
+                "post",
+                TEST_URL,
+                {"target": "data_db", "overrides": {"data_db_host": "postgres://kraken:********@pg/x"}},
+            )
+        self.assertTrue(response.json()["ok"])
+        options = server.connections[0].options
+        self.assertEqual((options["user"], options["password"], options["dbname"]), ("kraken", "s@cret", "x"))
+
+    def test_data_db_failure_hides_password(self):
+        """The password of the URL is not returned if an error echoes it."""
+        ServiceSettings.objects.create(data_db_host="postgres://kraken:s%40cret@pg/x")
+
+        def factory(**options):
+            raise ValueError(f"bad postgres://{options['user']}:s%40cret@{options['host']}")
+
+        with mock.patch("service.postgres.psycopg.connect", factory):
+            response = self.send("post", TEST_URL, {"target": "data_db"})
+        self.assertIn("postgres://kraken:********@pg", response.json()["message"])
+        self.assertNotContains(response, "s%40cret")
 
     def test_config_db_failure_hides_password(self):
         """The password is not returned if pymongo echoes it."""

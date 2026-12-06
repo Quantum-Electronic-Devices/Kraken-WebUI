@@ -6,18 +6,19 @@ Every setting is resolved in this order:
 1. An environment variable set explicitly to a non-empty value, or its ``_FILE`` secret (Docker secrets convention),
    wins. The field is *locked*: it cannot be changed on the admin settings page.
 2. Otherwise the value stored on the admin settings page (:class:`service.models.ServiceSettings`), if set.
-3. Otherwise the built-in default, i.e. ``settings.KRAKEN_CONFIG_DATABASE`` / ``settings.KRAKEN_MQTT`` /
-   ``settings.KRAKEN_WEB``. As no environment variable is set at this point, these dicts hold the defaults (tests
-   override them with ``override_settings``).
+3. Otherwise the built-in default, i.e. ``settings.KRAKEN_CONFIG_DATABASE`` / ``settings.KRAKEN_DATA_DATABASE`` /
+   ``settings.KRAKEN_MQTT`` / ``settings.KRAKEN_WEB``. As no environment variable is set at this point, these dicts
+   hold the defaults (tests override them with ``override_settings``).
 
-The settings are grouped: ``config_db`` (the sensor configuration database), ``mqtt`` (the MQTT broker and the live
-data) and ``web`` (the web interface itself: session length and log level).
+The settings are grouped: ``config_db`` (the sensor configuration database), ``data_db`` (the sensor data database
+of the database logger), ``mqtt`` (the MQTT broker and the live data) and ``web`` (the web interface itself: session
+length and log level).
 
 :func:`describe` returns one dict per setting, which the admin settings page renders generically::
 
     {
         "name": "realtime_history_size",   # the field name, also the key of PATCH settings/
-        "group": "mqtt",                   # "config_db", "mqtt" or "web"
+        "group": "mqtt",                   # "config_db", "data_db", "mqtt" or "web"
         "group_label": "MQTT broker",
         "label": "History size",
         "help": "...",                     # an explanation shown below the input, or None
@@ -45,6 +46,11 @@ Credentials in the host of the configuration database (``mongodb://user:password
 with ``"overridden_by": "config_db_host"``), and the client gets the credentials from the URI only. The password in the
 host is never returned: the host is described with the password replaced by ``********``.
 
+The host of the sensor data database may be a URL (``postgres://user:password@host:port/dbname``, see
+:mod:`service.postgres`). Each part it gives (user, password, database name) replaces its separate setting, which is
+described with ``"overridden_by": "data_db_host"``; the parts it leaves out are taken from the separate settings. Its
+password is masked like that of the configuration database.
+
 The values of the settings page are cached in the process. The cache is replaced when the row is saved (see
 :mod:`service.signals`), so reading the settings is cheap. If the table does not exist yet (before ``migrate``) or
 the database cannot be read, the environment and the defaults are used.
@@ -65,7 +71,7 @@ from django.conf import settings
 from django.db import DatabaseError, connections
 
 from config.env import env, is_set, optional_text, text
-from service import mongo_uri
+from service import mongo_uri, postgres
 
 if TYPE_CHECKING:
     from service.models import ServiceSettings
@@ -76,14 +82,25 @@ Source = Literal["environment", "ui", "default"]
 Kind = Literal["string", "integer", "number", "choice"]
 
 GROUP_CONFIG_DB = "config_db"
+GROUP_DATA_DB = "data_db"
 GROUP_MQTT = "mqtt"
 GROUP_WEB = "web"
-GROUPS = (GROUP_CONFIG_DB, GROUP_MQTT, GROUP_WEB)
+GROUPS = (GROUP_CONFIG_DB, GROUP_DATA_DB, GROUP_MQTT, GROUP_WEB)
 # The groups whose connection can be tested on the settings page.
-CONNECTION_GROUPS = (GROUP_CONFIG_DB, GROUP_MQTT)
-GROUP_LABELS = {GROUP_CONFIG_DB: "Configuration database", GROUP_MQTT: "MQTT broker", GROUP_WEB: "Web interface"}
+CONNECTION_GROUPS = (GROUP_CONFIG_DB, GROUP_DATA_DB, GROUP_MQTT)
+GROUP_LABELS = {
+    GROUP_CONFIG_DB: "Configuration database",
+    GROUP_DATA_DB: "Sensor data database",
+    GROUP_MQTT: "MQTT broker",
+    GROUP_WEB: "Web interface",
+}
 # The settings dict of each group, the environment/default layer.
-GROUP_SETTINGS = {GROUP_CONFIG_DB: "KRAKEN_CONFIG_DATABASE", GROUP_MQTT: "KRAKEN_MQTT", GROUP_WEB: "KRAKEN_WEB"}
+GROUP_SETTINGS = {
+    GROUP_CONFIG_DB: "KRAKEN_CONFIG_DATABASE",
+    GROUP_DATA_DB: "KRAKEN_DATA_DATABASE",
+    GROUP_MQTT: "KRAKEN_MQTT",
+    GROUP_WEB: "KRAKEN_WEB",
+}
 
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 
@@ -114,7 +131,7 @@ class FieldSpec:  # pylint: disable=too-many-instance-attributes
     name: str
         The field of :class:`service.models.ServiceSettings`.
     group: str
-        ``"config_db"``, ``"mqtt"`` or ``"web"``.
+        ``"config_db"``, ``"data_db"``, ``"mqtt"`` or ``"web"``.
     label: str
         A human readable label.
     env_var: str
@@ -175,6 +192,12 @@ def _host_from_env(raw: str) -> str:
     return mongo_uri.encode_credentials(text(raw))
 
 
+def _data_host_from_env(raw: str) -> str | None:
+    """Parse the host of the sensor data database from the environment, like :func:`_host_from_env`."""
+    host = optional_text(raw)
+    return None if host is None else postgres.encode_credentials(host)
+
+
 FIELDS: tuple[FieldSpec, ...] = (
     FieldSpec(
         "config_db_host",
@@ -214,6 +237,30 @@ FIELDS: tuple[FieldSpec, ...] = (
         max_value=60.0,
         help_text="Server selection timeout of the configuration database in seconds.",
     ),
+    FieldSpec(
+        "data_db_host",
+        GROUP_DATA_DB,
+        "Host",
+        "DATABASE_HOST",
+        "host",
+        None,
+        _data_host_from_env,
+        from_ui=postgres.encode_credentials,
+        display=postgres.mask,
+        help_text="Hostname[:port] or URL postgres://user:password@host:port/dbname.",
+    ),
+    FieldSpec("data_db_username", GROUP_DATA_DB, "Username", "DATABASE_USER", "username", None, optional_text),
+    FieldSpec(
+        "data_db_password",
+        GROUP_DATA_DB,
+        "Password",
+        "DATABASE_PASSWORD",
+        "password",
+        None,
+        optional_text,
+        is_secret=True,
+    ),
+    FieldSpec("data_db_name", GROUP_DATA_DB, "Database name", "DATABASE_NAME", "database", "sensors"),
     FieldSpec("mqtt_hosts", GROUP_MQTT, "Brokers", "MQTT_HOST", "hosts", "localhost"),
     FieldSpec("mqtt_username", GROUP_MQTT, "Username", "MQTT_CLIENT_USER", "username", None, optional_text),
     FieldSpec(
@@ -276,6 +323,11 @@ FIELDS_BY_NAME: dict[str, FieldSpec] = {spec.name: spec for spec in FIELDS}
 # The settings replaced by credentials in the host of the configuration database.
 HOST_FIELD = "config_db_host"
 CREDENTIAL_FIELDS = ("config_db_username", "config_db_password")
+# The settings replaced by the parts of a URL in the host of the sensor data database, by key of the settings dict
+# (see service.postgres.url_parts).
+DATA_HOST_FIELD = "data_db_host"
+DATA_URL_FIELDS = {"username": "data_db_username", "password": "data_db_password", "database": "data_db_name"}
+PART_LABELS = {"username": "user name", "password": "password", "database": "database name"}
 
 _cache: dict[str, Any] | None = None  # pylint: disable=invalid-name
 _cache_lock = threading.Lock()
@@ -468,23 +520,85 @@ def config_database_credentials(config: dict[str, Any]) -> dict[str, Any]:
     return {key: config[key] for key in ("username", "password") if config.get(key)}
 
 
-def warn_ignored_credentials() -> None:
-    """Warn if the host of the configuration database contains credentials and a username or password is set, too."""
-    host = value(HOST_FIELD)
-    if mongo_uri.credentials(host) is None:
-        return
+def _ignored(names: list[str]) -> str | None:
+    """Describe the settings that are set although they are ignored, e.g. ``"DATABASE_USER is"``. None if none."""
     ignored = []
-    for name in CREDENTIAL_FIELDS:
+    for name in names:
         spec = FIELDS_BY_NAME[name]
         current, source = resolve(spec)
-        if current:
+        if current and source != "default":
             ignored.append(f"the {spec.label.lower()} stored on the settings page" if source == "ui" else spec.env_var)
+    if not ignored:
+        return None
+    return _join(ignored) + (" is" if len(ignored) == 1 else " are")
+
+
+def _join(items: list[str]) -> str:
+    """Join words like ``"a, b and c"``."""
+    return ", ".join(items[:-1]) + " and " + items[-1] if len(items) > 1 else items[0]
+
+
+def overridden_fields() -> dict[str, str]:
+    """
+    Return the settings replaced by the host of their group.
+
+    Returns
+    -------
+    dict
+        The names of the replaced settings and of the host field replacing them: the username and password of the
+        configuration database if its host contains credentials, and the username, password and database name of
+        the sensor data database that its URL gives.
+    """
+    result: dict[str, str] = {}
+    if mongo_uri.credentials(value(HOST_FIELD)) is not None:
+        result |= dict.fromkeys(CREDENTIAL_FIELDS, HOST_FIELD)
+    for key in postgres.url_parts(value(DATA_HOST_FIELD)):
+        result[DATA_URL_FIELDS[key]] = DATA_HOST_FIELD
+    return result
+
+
+def warn_ignored_credentials() -> None:
+    """
+    Warn if a host replaces settings that are set, too: the username or password of the configuration database by
+    credentials in its host, or the username, password or database name of the sensor data database by its URL.
+    """
+    host = value(HOST_FIELD)
+    ignored = None if mongo_uri.credentials(host) is None else _ignored(list(CREDENTIAL_FIELDS))
     if ignored:
         logger.warning(
             "The host of the configuration database (%s) contains credentials. They are used, %s ignored.",
             mongo_uri.mask(host),
-            " and ".join(ignored) + (" is" if len(ignored) == 1 else " are"),
+            ignored,
         )
+    data_host = value(DATA_HOST_FIELD)
+    parts = postgres.url_parts(data_host)
+    ignored = _ignored([name for key, name in DATA_URL_FIELDS.items() if key in parts])
+    if ignored:
+        logger.warning(
+            "The URL of the sensor data database (%s) contains the %s. They are used, %s ignored.",
+            postgres.mask(data_host),
+            _join([PART_LABELS[key] for key in DATA_URL_FIELDS if key in parts]),
+            ignored,
+        )
+
+
+def data_database_settings(overrides: dict[str, Any] | None = None) -> dict[str, Any]:
+    """
+    Return the effective settings of the sensor data database (PostgreSQL) of the database logger.
+
+    Parameters
+    ----------
+    overrides: dict or None, default=None
+        Unsaved values of the settings page, see :func:`resolve`.
+
+    Returns
+    -------
+    dict
+        The keys ``host`` (None if not configured), ``username``, ``password`` and ``database``, like
+        ``settings.KRAKEN_DATA_DATABASE``. A URL in ``host`` is returned as is: its parts win over the other keys
+        when connecting, see :func:`service.postgres.connect`.
+    """
+    return _group_settings(GROUP_DATA_DB, overrides)
 
 
 def mqtt_settings(overrides: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -514,11 +628,11 @@ def describe() -> list[dict[str, Any]]:
         One dict per setting with the keys ``name``, ``group``, ``group_label``, ``label``, ``help``, ``type``,
         ``min``, ``max``, ``step``, ``choices``, ``value`` (None for secrets), ``default`` (None for secrets),
         ``is_secret``, ``is_set`` (whether the effective value is not empty), ``source`` (``"environment"``,
-        ``"ui"`` or ``"default"``), ``locked``, ``overridden_by`` (``"config_db_host"`` for the username and password
-        if the host contains credentials, else None) and ``env_var``. See the module docstring for an example.
+        ``"ui"`` or ``"default"``), ``locked``, ``overridden_by`` (the host field that replaces the setting, see
+        :func:`overridden_fields`, else None) and ``env_var``. See the module docstring for an example.
     """
     result = []
-    host_credentials = mongo_uri.credentials(value(HOST_FIELD)) is not None
+    overridden = overridden_fields()
     for spec in FIELDS:
         current, source = resolve(spec)
         default = spec.settings_dict.get(spec.key, spec.default)
@@ -540,7 +654,7 @@ def describe() -> list[dict[str, Any]]:
                 "is_set": current not in (None, "", []),
                 "source": source,
                 "locked": source == "environment",
-                "overridden_by": HOST_FIELD if host_credentials and spec.name in CREDENTIAL_FIELDS else None,
+                "overridden_by": overridden.get(spec.name),
                 "env_var": spec.env_var,
             }
         )

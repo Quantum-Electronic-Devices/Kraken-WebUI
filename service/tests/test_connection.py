@@ -6,7 +6,8 @@ import aiomqtt
 import pymongo.errors
 from django.test import SimpleTestCase
 
-from service.connection import check_config_database, check_mqtt
+from service.connection import check_config_database, check_data_database, check_mqtt
+from service.tests.fake_postgres import FakeServer
 
 CONFIG_DATABASE = {
     "host": "mongodb://db:27017",
@@ -269,6 +270,51 @@ class ConfigDatabaseTests(SimpleTestCase):
         result = check_config_database(CONFIG_DATABASE, factory)
         self.assertEqual(result["ok"], False)
         self.assertIn("Invalid URI scheme", result["message"])
+
+
+DATA_DATABASE = {"host": "pg", "username": "kraken", "password": "secret", "database": "sensors"}
+
+
+class DataDatabaseTests(SimpleTestCase):
+    """The connection test of the sensor data database."""
+
+    def test_success(self):
+        """The server version is returned; the connection is closed."""
+        server = FakeServer()
+        result = check_data_database(DATA_DATABASE, server.connect)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["message"], "Connected to PostgreSQL 16.4.")
+        self.assertGreaterEqual(result["latency_ms"], 0)
+        self.assertEqual(server.connections[0].options["user"], "kraken")
+        self.assertEqual(server.connections[0].options["port"], 5432)
+        self.assertTrue(server.connections[0].closed)
+
+    def test_no_host(self):
+        """Without a host, nothing is connected."""
+        result = check_data_database(DATA_DATABASE | {"host": None}, FakeServer().connect)
+        self.assertEqual(result, {"ok": False, "message": "No host is configured.", "latency_ms": None})
+
+    def test_no_table(self):
+        """A database without the table sensors is reported."""
+        result = check_data_database(DATA_DATABASE, FakeServer(has_table=False).connect)
+        self.assertEqual(result["message"], "Connected, but the database 'sensors' has no table sensors.")
+
+    def test_missing_privileges(self):
+        """A user that cannot write the table is reported."""
+        result = check_data_database(
+            DATA_DATABASE | {"username": None, "password": ""}, FakeServer(privileged=False).connect
+        )
+        self.assertFalse(result["ok"])
+        self.assertIn("lacks SELECT, INSERT or UPDATE", result["message"])
+
+    def test_failure(self):
+        """A failed connection and an invalid host are reported."""
+        result = check_data_database(DATA_DATABASE, FakeServer(down=True).connect)
+        self.assertEqual(
+            result["message"], "Cannot connect to the sensor data database: OperationalError: connection refused"
+        )
+        result = check_data_database(DATA_DATABASE | {"host": "a b"}, FakeServer().connect)
+        self.assertIn("ValueError: Must be a hostname", result["message"])
 
 
 class MqttTests(SimpleTestCase):

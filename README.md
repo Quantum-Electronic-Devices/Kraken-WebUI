@@ -147,6 +147,10 @@ is ignored by git and not copied into the Docker image; with Docker Compose use 
 | `SENSORS_DATABASE_PASSWORD`*  | (none)                      | MongoDB password. Ignored if the host contains credentials                                                                         |
 | `SENSORS_DATABASE_NAME`*      | `sensor_config`             | Name of the configuration database. The daemon uses `sensor_config`                                                                |
 | `SENSORS_DATABASE_TIMEOUT`*   | `2.0`                       | Server selection timeout of the configuration database in seconds                                                                  |
+| `DATABASE_HOST`*              | (none)                      | PostgreSQL database of the [database logger](https://github.com/PatrickBaus/database_logger): `hostname[:port]` or a URL, see [below](#the-sensor-data-database). Required to store the data of sensors |
+| `DATABASE_USER`*              | (none)                      | PostgreSQL user name. Ignored if the URL in `DATABASE_HOST` contains a user                                                        |
+| `DATABASE_PASSWORD`*          | (none)                      | PostgreSQL password. Ignored if the URL in `DATABASE_HOST` contains a password                                                     |
+| `DATABASE_NAME`*              | `sensors`                   | Name of the sensor data database. Ignored if the URL in `DATABASE_HOST` contains a database name                                    |
 | `MQTT_HOST`*                  | `localhost`                 | The MQTT broker(s) the daemon publishes to, `host[:port]`, comma-separated                                                         |
 | `MQTT_CLIENT_USER`*           | (none)                      | MQTT user name. It must be allowed to publish to `nodes/announce`, which asks the Kraken nodes to publish their status again       |
 | `MQTT_CLIENT_PASSWORD`*       | (none)                      | MQTT password                                                                                                                      |
@@ -176,14 +180,79 @@ naming them (without the password) is logged at startup. The admin settings page
 host: it is replaced by `********` there, in connection test results and in error messages. The username and password
 fields are locked ("Taken from the host URL") as long as the host contains credentials.
 
+#### The sensor data database
+
+`DATABASE_HOST`, `DATABASE_USER`, `DATABASE_PASSWORD` and `DATABASE_NAME` are the variables of the database logger,
+so both containers can share them. `DATABASE_HOST` takes one of these forms:
+
+| Form                                       | Example                                                          |
+|--------------------------------------------|------------------------------------------------------------------|
+| `hostname` or `hostname:port`              | `timescaledb`, `192.0.2.1:5433` (default port 5432)              |
+| URL                                        | `postgres://kraken:s%40cret@db:5433/sensors?sslmode=require`     |
+| URL with the directory of a UNIX socket    | `postgres:////var/run/postgresql/sensors`, `postgres://kraken@//var/run/postgresql/sensors` |
+| the same, percent-encoded                  | `postgres://%2Fvar%2Frun%2Fpostgresql:5433/sensors`              |
+| URL without a host (default of libpq)      | `postgres:///sensors`                                            |
+| URL with several hosts                     | `postgres://kraken@db1:5433,db2,[::1]/sensors?target_session_attrs=read-write`, `postgres://%2Fvar%2Frun%2Fpostgresql,db2/sensors` |
+
+The URL is parsed by django-environ: `scheme://[user[:password]@]host[:port][/dbname][?params]` with the scheme
+`postgres`, `postgresql`, `psql`, `pgsql` or `postgis`, every part optional. With a socket, the last path segment is
+the database name. (The `postgres://path/dbname` of the django-environ documentation means such an absolute path, i.e.
+four slashes; `postgres://path/dbname` itself connects to the host `path`.)
+
+Several hosts are separated by commas, as libpq takes them: each is a hostname, a bracketed IPv6 address or a
+percent-encoded socket directory, with its own optional port (default 5432). libpq tries them in order;
+`target_session_attrs` (e.g. `read-write`) and `load_balance_hosts` choose among them. `hostname[:port]` without a
+scheme is always a single host, like the `DATABASE_HOST` of the database logger.
+
+The user, password, port and database name of the URL replace `DATABASE_USER`, `DATABASE_PASSWORD`, the default port
+and `DATABASE_NAME` (also the values stored on the admin settings page, where these fields are then locked); a
+warning naming the ignored settings is logged at startup. The parts left out are taken from these settings, e.g.
+`postgres://kraken@db/sensors` with the password in `DATABASE_PASSWORD_FILE`. The credentials are percent-encoded
+automatically and masked like those of [the configuration database host](#credentials-in-the-database-host).
+
+The query parameters are passed to libpq, e.g. `sslmode`, `sslrootcert`, `target_session_attrs`,
+`load_balance_hosts` or `options`.
+Rejected are the parts of the URL itself (`host`, `port`, `dbname`, `user`, `password`), `sslpassword`,
+`connect_timeout` (the web interface always uses 5 seconds) and the Django settings of django-environ such as
+`conn_max_age`.
+
+The database logger itself only accepts `hostname` or `hostname:port` in `DATABASE_HOST` (and its hostname check
+allows only letters, digits, `-` and `.`). If both containers share the variable, keep that form and set the
+credentials with `DATABASE_USER` and `DATABASE_PASSWORD`; use a URL only for the web interface.
+
+##### Privileges of the database user
+
+The web interface only uses the table `sensors` of the database logger, which lists the channels whose data the logger
+stores: it creates, relabels and disables rows, but never deletes one, and it does not read the data in `sensor_data`.
+The user therefore needs:
+
+| Privilege                    | On                                       | Used for                               |
+|------------------------------|------------------------------------------|----------------------------------------|
+| `SELECT`, `INSERT`, `UPDATE` | the table `sensors`                      | find, create, relabel and disable rows |
+| `USAGE`                      | the sequence of the column `sensors.id`  | the id of a new row                    |
+
+For example, with the user `kraken-webui` (`DATABASE_USER=kraken-webui`; the database logger keeps its own user). The
+name must be quoted in SQL because of the hyphen:
+
+```sql
+CREATE ROLE "kraken-webui" LOGIN PASSWORD 'secret';
+GRANT SELECT, INSERT, UPDATE ON sensors TO "kraken-webui";
+-- The name of the sequence: SELECT pg_get_serial_sequence('sensors', 'id');
+GRANT USAGE ON SEQUENCE sensors_id_seq TO "kraken-webui";
+```
+
+Run it in the sensor data database. The user also needs `CONNECT` on the database and `USAGE` on the schema of
+`sensors`, which PostgreSQL grants to everyone for the schema `public` by default. The connection test on the admin
+settings page reports missing privileges.
+
 ### Admin Settings
 
-Admins can override the connection settings of the configuration database (`SENSORS_DATABASE_*`) and of the MQTT
-broker (`MQTT_*`, `REALTIME_HISTORY_SIZE`), the session length (`DJANGO_SESSION_DAYS`) and the log level
-(`LOG_LEVEL`) in the web interface (JSON API under `/api/service/`). For every setting, an environment variable set
-to a non-empty value (or its `_FILE` secret) wins and locks the setting in the web interface; otherwise the value
-stored in the web interface is used, otherwise the default above. The stored values, including the passwords, are
-kept in the SQLite database, so protect it like the environment file.
+Admins can override the connection settings of the configuration database (`SENSORS_DATABASE_*`), of the sensor data
+database (`DATABASE_*`) and of the MQTT broker (`MQTT_*`, `REALTIME_HISTORY_SIZE`), the session length
+(`DJANGO_SESSION_DAYS`) and the log level (`LOG_LEVEL`) in the web interface (JSON API under `/api/service/`). For
+every setting, an environment variable set to a non-empty value (or its `_FILE` secret) wins and locks the setting in
+the web interface; otherwise the value stored in the web interface is used, otherwise the default above. The stored
+values, including the passwords, are kept in the SQLite database, so protect it like the environment file.
 
 A host with credentials stored on the settings page is shown as `mongodb://user:********@host...`. Saving it with the
 eight stars unchanged keeps the stored password, but only if nothing else in the URI changed. If the user, a host, a

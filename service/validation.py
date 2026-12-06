@@ -7,8 +7,17 @@ from typing import Any
 
 from realtime.hub import validate_topic_filter
 from realtime.mqtt import parse_hosts
-from service import effective, mongo_uri
-from service.effective import CREDENTIAL_FIELDS, FIELDS_BY_NAME, HOST_FIELD, FieldSpec, is_locked
+from service import effective, mongo_uri, postgres
+from service.effective import (
+    CREDENTIAL_FIELDS,
+    DATA_HOST_FIELD,
+    DATA_URL_FIELDS,
+    FIELDS_BY_NAME,
+    HOST_FIELD,
+    PART_LABELS,
+    FieldSpec,
+    is_locked,
+)
 
 MONGODB_SCHEMES = mongo_uri.SCHEMES
 # Characters MongoDB does not allow in database names (on any platform).
@@ -77,6 +86,16 @@ def _host(value: Any) -> str | None:
         host = mongo_uri.encode_credentials(host)
         if mongo_uri.is_masked(host):
             host = mongo_uri.unmask(host, effective.value(HOST_FIELD))
+    return host
+
+
+def _postgres_host(value: Any) -> str | None:
+    host = _string(value, 2048)
+    if host is not None:
+        host = postgres.encode_credentials(host)  # Only changes a URL
+        if postgres.is_masked(host):
+            host = postgres.unmask(host, effective.value(DATA_HOST_FIELD))
+        postgres.parse_host(host)
     return host
 
 
@@ -165,6 +184,10 @@ CLEANERS: dict[str, Callable[[Any], Any]] = {
     "config_db_password": _secret,
     "config_db_name": _database_name,
     "config_db_timeout": _number(FIELDS_BY_NAME["config_db_timeout"]),
+    "data_db_host": _postgres_host,
+    "data_db_username": lambda value: _string(value, 255),
+    "data_db_password": _secret,
+    "data_db_name": lambda value: _string(value, 63),
     "mqtt_hosts": _mqtt_hosts,
     "mqtt_username": lambda value: _string(value, 255),
     "mqtt_password": _secret,
@@ -194,13 +217,14 @@ def clean_values(data: dict[str, Any]) -> dict[str, Any]:
     LockedFieldsError
         If a field is given in the environment. Checked first.
     InvalidValuesError
-        If a field is unknown or a value is invalid, or if a username or password of the configuration database is
-        given while its (new) host contains credentials.
+        If a field is unknown or a value is invalid, if a username or password of the configuration database is
+        given while its (new) host contains credentials, or if a username, password or database name of the sensor
+        data database is given while its (new) host URL contains it.
 
     Notes
     -----
     A host whose password is the mask ``********``, as shown by the settings page, gets the current password back,
-    see :func:`service.mongo_uri.unmask`.
+    see :func:`service.uri_credentials.UriCredentials.unmask`.
     """
     locked = [name for name in data if name in FIELDS_BY_NAME and is_locked(name)]
     if locked:
@@ -219,6 +243,8 @@ def clean_values(data: dict[str, Any]) -> dict[str, Any]:
                 errors[name] = [str(exc)]
     if HOST_FIELD not in errors:
         _check_host_credentials(cleaned, errors)
+    if DATA_HOST_FIELD not in errors:
+        _check_data_host_parts(cleaned, errors)
     if errors:
         raise InvalidValuesError(errors)
     return cleaned
@@ -230,3 +256,11 @@ def _check_host_credentials(cleaned: dict[str, Any], errors: dict[str, list[str]
     if given and mongo_uri.credentials(effective.resolve(FIELDS_BY_NAME[HOST_FIELD], cleaned)[0]) is not None:
         for name in given:
             errors[name] = ["Taken from the host URL. Remove the credentials from the host to set it here."]
+
+
+def _check_data_host_parts(cleaned: dict[str, Any], errors: dict[str, list[str]]) -> None:
+    """Reject a username, password or database name if the (new) URL of the sensor data database contains it."""
+    parts = postgres.url_parts(effective.resolve(FIELDS_BY_NAME[DATA_HOST_FIELD], cleaned)[0])
+    for key, name in DATA_URL_FIELDS.items():
+        if key in parts and cleaned.get(name) is not None:
+            errors[name] = [f"Taken from the host URL. Remove the {PART_LABELS[key]} from the host to set it here."]

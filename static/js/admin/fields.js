@@ -4,7 +4,8 @@
  * Every field returns a controller {name, field, el, changed(), value(), showErrors(messages), setOverride(text)}.
  * `value()` is the value sent with `PATCH settings/`: a string or number sets the field, null clears it (the default
  * is used again). `setOverride(text)` locks the field while another field replaces its value (the credentials in the
- * host URI replace the username and password, see `linkHostCredentials`); null unlocks it again.
+ * host URI replace the username and password, the parts of a PostgreSQL URL also the database name, see
+ * `linkHostCredentials`); null unlocks it again.
  */
 
 import { h, icon } from "../lib/dom.js";
@@ -13,24 +14,61 @@ import { lockIcon } from "./common.js";
 /** Titles of the known groups. Unknown groups are shown with their `group_label` (or name), so nothing is lost. */
 export const GROUPS = {
   config_db: { title: "Kraken config", subtitle: "MongoDB of the sensor daemon", testable: true },
+  data_db: { title: "Sensor data", subtitle: "PostgreSQL of the database logger", testable: true },
   mqtt: { title: "MQTT broker", subtitle: "live data source", testable: true },
   web: { title: "Web interface", subtitle: "sessions and logging", testable: false },
 };
 
 /** Hints shown below the fields that have no `help` text in the API. */
 export const HINTS = {
-  config_db_host: "MongoDB connection string, mongodb:// or mongodb+srv://. Credentials in it (user:password@, percent-encoded) replace the username and password.",
+  config_db_host: "URL mongodb://user:password@host:port or mongodb+srv://user:password@host.",
   mqtt_hosts: "Comma-separated host[:port], tried in order. Default port 1883.",
-  mqtt_topics: "Comma-separated MQTT filters, + and # allowed",
+  mqtt_topics: "Comma-separated MQTT filters, + and # allowed.",
 };
 
-/** The username and password fields whose values are replaced by the credentials in a host field. */
-export const HOST_CREDENTIALS = { config_db_host: { username: "config_db_username", password: "config_db_password" } };
-
-/** Shown instead of a password, like service.mongo_uri.MASK. */
+/** Shown instead of a password, like service.uri_credentials.MASK. */
 export const MASK = "********";
 
-const OVERRIDE_NOTE = "Taken from the host URL. Remove the credentials from the host to set it here.";
+/**
+ * The fields whose values are replaced by the parts of a host field, with the parser of the host: it returns the text
+ * shown in each replaced field, or null for a field that is not replaced.
+ */
+export const HOST_CREDENTIALS = {
+  // MongoDB: credentials in the host replace both the username and the password.
+  config_db_host: {
+    fields: { username: "config_db_username", password: "config_db_password" },
+    parse: (host) => {
+      const credentials = hostCredentials(host);
+      return {
+        username: credentials ? credentials.username : null,
+        password: credentials ? (credentials.hasPassword ? MASK : "Not set") : null,
+      };
+    },
+  },
+  // PostgreSQL: every part given in the URL replaces its field, the others are used (service.postgres).
+  data_db_host: {
+    fields: { username: "data_db_username", password: "data_db_password", database: "data_db_name" },
+    parse: (host) => {
+      const parts = postgresUrlParts(host);
+      return { username: parts?.username ?? null, password: parts?.hasPassword ? MASK : null, database: parts?.database ?? null };
+    },
+  },
+};
+
+// What has to be removed from the host to set a field, that the host overrides, on this page. MongoDB credentials
+// replace both fields, so both name them; a part of a PostgreSQL URL replaces only its own field.
+const OVERRIDE_PARTS = {
+  config_db_username: "the credentials",
+  config_db_password: "the credentials",
+  data_db_username: "the user name",
+  data_db_password: "the password",
+  data_db_name: "the database name",
+};
+
+/** The note shown under a field, while the host overrides it. */
+export function overrideNoteText(name) {
+  return `Taken from the host URL. Remove ${OVERRIDE_PARTS[name] ?? "it"} from the host to set it here.`;
+}
 
 const SOURCES = {
   environment: { label: "environment", title: "Set by an environment variable, locked here" },
@@ -118,9 +156,28 @@ function decodeUserinfo(text) {
 }
 
 /**
- * The credentials in a MongoDB connection string, found like the server does (service.mongo_uri, defensively, so that
- * unencoded special characters, which the server encodes, are allowed): {username, hasPassword}, or null without user
- * information. The user information ends at the last "@" before the "?" of the options.
+ * The end of the user information ("@") of a URI after its scheme, found like the server does
+ * (service.uri_credentials, defensively, so that unencoded special characters, which the server encodes, are
+ * allowed): the last "@" before the "?" of the options. -1 without user information.
+ */
+function userinfoEnd(uri, start) {
+  const query = uri.indexOf("?", start);
+  let at = uri.lastIndexOf("@", query < 0 ? uri.length : query - 1);
+  if (at < start && query >= 0 && !uri.slice(start, query).includes("/")) {
+    at = uri.lastIndexOf("@"); // An unescaped "?" in the password
+  }
+  return at < start ? -1 : at;
+}
+
+/** Split user information into the decoded user name and whether a password is given. */
+function splitUserinfo(userinfo) {
+  const colon = userinfo.indexOf(":");
+  return { username: decodeUserinfo(colon < 0 ? userinfo : userinfo.slice(0, colon)), hasPassword: colon >= 0 && colon < userinfo.length - 1 };
+}
+
+/**
+ * The credentials in a MongoDB connection string, found like the server does: {username, hasPassword}, or null without
+ * user information.
  */
 export function hostCredentials(host) {
   const uri = String(host ?? "").trim();
@@ -128,18 +185,40 @@ export function hostCredentials(host) {
   if (!scheme) {
     return null;
   }
-  const start = scheme[0].length;
-  const query = uri.indexOf("?", start);
-  let at = uri.lastIndexOf("@", query < 0 ? uri.length : query - 1);
-  if (at < start && query >= 0 && !uri.slice(start, query).includes("/")) {
-    at = uri.lastIndexOf("@"); // An unescaped "?" in the password
+  const at = userinfoEnd(uri, scheme[0].length);
+  return at < 0 ? null : splitUserinfo(uri.slice(scheme[0].length, at));
+}
+
+/** Decode a database name like django-environ (unquote_plus). Invalid escapes are shown as typed. */
+function decodeName(text) {
+  try {
+    return decodeURIComponent(text.replaceAll("+", " "));
+  } catch {
+    return text;
   }
-  if (at < start) {
+}
+
+/**
+ * The parts of a PostgreSQL URL that replace the separate settings, read like django-environ does on the server
+ * (service.postgres): {username, hasPassword, database}, with null for a part that is not given, or null if the host is
+ * no URL (hostname[:port]). The database name is the path; if it starts with "/" (a socket directory as in
+ * postgres:////var/run/postgresql/sensors), its last segment.
+ */
+export function postgresUrlParts(host) {
+  const uri = String(host ?? "").trim();
+  const scheme = /^(postgres|postgresql|psql|pgsql|postgis):\/\//i.exec(uri);
+  if (!scheme) {
     return null;
   }
-  const userinfo = uri.slice(start, at);
-  const colon = userinfo.indexOf(":");
-  return { username: decodeUserinfo(colon < 0 ? userinfo : userinfo.slice(0, colon)), hasPassword: colon >= 0 && colon < userinfo.length - 1 };
+  const start = scheme[0].length;
+  const at = userinfoEnd(uri, start);
+  const credentials = at < 0 ? { username: "", hasPassword: false } : splitUserinfo(uri.slice(start, at));
+  const rest = uri.slice(at < 0 ? start : at + 1);
+  const slash = rest.search(/[/?]/);
+  const path = slash < 0 || rest[slash] === "?" ? "" : rest.slice(slash + 1).split("?")[0];
+  const name = decodeName(path);
+  const database = name.startsWith("/") ? name.slice(name.lastIndexOf("/") + 1) : name;
+  return { username: credentials.username || null, hasPassword: credentials.hasPassword, database: database || null };
 }
 
 /** The label with the source tag. `setSource(source)` replaces the tag. */
@@ -154,8 +233,8 @@ function labelRow(field, id) {
   return { el, setSource };
 }
 
-function overrideNote() {
-  return h("span", { class: "field__hint admin-override", hidden: true }, OVERRIDE_NOTE);
+function overrideNote(name) {
+  return h("span", { class: "field__hint admin-override", hidden: true }, overrideNoteText(name));
 }
 
 function errorsSlot() {
@@ -196,7 +275,7 @@ function plainControl(field, id) {
   const errors = errorsSlot();
   const label = labelRow(field, id);
   const hint = field.locked ? lockedNote(field) : field.help || HINTS[field.name] ? h("span", { class: "field__hint" }, field.help || HINTS[field.name]) : null;
-  const note = overrideNote();
+  const note = overrideNote(field.name);
   // Shows the value taken from another field (text) and locks the input, or restores the own value (null).
   const setOverride = (text) => {
     overridden = text !== null;
@@ -288,7 +367,7 @@ function secretControl(field, id) {
   const errors = errorsSlot();
   const label = labelRow(field, id);
   const locked = field.locked ? lockedNote(field) : null;
-  const override = overrideNote();
+  const override = overrideNote(field.name);
   let overridden = false;
   // Locks the input while the password is taken from another field (text is the placeholder, MASK or "Not set").
   // Staged and typed passwords are dropped either way.
@@ -336,23 +415,23 @@ export function fieldControl(field) {
 }
 
 /**
- * Lock the username and password controls while the host control holds a URI with credentials (see
- * HOST_CREDENTIALS), also while the host is typed. The username shows the user of the URI, the password MASK (or
- * "Not set" without a password in the URI).
+ * Lock the controls whose values are replaced by the parts of the host control (see HOST_CREDENTIALS), also while the
+ * host is typed. The username shows the user of the URI, the password MASK (or "Not set" if a MongoDB URI without a
+ * password replaces it), the database name that of the URL.
  */
 export function linkHostCredentials(controls) {
   const byName = (name) => controls.find((control) => control.name === name);
-  for (const [hostName, targets] of Object.entries(HOST_CREDENTIALS)) {
+  for (const [hostName, { fields, parse }] of Object.entries(HOST_CREDENTIALS)) {
     const host = byName(hostName);
     if (!host) {
       continue;
     }
-    const username = byName(targets.username);
-    const password = byName(targets.password);
+    const targets = Object.entries(fields).map(([part, name]) => [part, byName(name)]);
     const update = () => {
-      const credentials = hostCredentials(host.control.value);
-      username?.setOverride(credentials ? credentials.username : null);
-      password?.setOverride(credentials ? (credentials.hasPassword ? MASK : "Not set") : null);
+      const overrides = parse(host.control.value);
+      for (const [part, target] of targets) {
+        target?.setOverride(overrides[part]);
+      }
     };
     host.control.addEventListener("input", update);
     update();

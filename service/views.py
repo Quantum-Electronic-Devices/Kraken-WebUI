@@ -28,7 +28,7 @@ from config.env import is_set
 from core.api import admin_required, async_admin_required, error_response, parse_json_body
 from service import effective
 from service.apply import apply_settings
-from service.connection import check_config_database, check_mqtt
+from service.connection import check_config_database, check_data_database, check_mqtt
 from service.models import ServiceSettings
 from service.roles import set_role
 from service.users import (
@@ -155,11 +155,12 @@ async def settings_view(request: HttpRequest) -> HttpResponseBase:
 @async_admin_required
 async def test_connection(request: HttpRequest) -> HttpResponseBase:
     """
-    Test the connection to the configuration database or the MQTT broker.
+    Test the connection to the configuration database, the sensor data database or the MQTT broker.
 
-    The body is ``{"target": "config_db" | "mqtt", "overrides": {"<field>": <value>, ...}}``. The optional overrides
-    are unsaved values of the settings page, validated like ``PATCH settings/``; they replace the stored values for
-    this test only. Returns ``{"ok": bool, "message": str, "latency_ms": float | null}``, also if the connection fails.
+    The body is ``{"target": "config_db" | "data_db" | "mqtt", "overrides": {"<field>": <value>, ...}}``. The optional
+    overrides are unsaved values of the settings page, validated like ``PATCH settings/``; they replace the stored
+    values for this test only. Returns ``{"ok": bool, "message": str, "latency_ms": float | null}``, also if the
+    connection fails.
     """
     try:
         data = parse_json_body(request)
@@ -180,6 +181,9 @@ async def test_connection(request: HttpRequest) -> HttpResponseBase:
     if target == effective.GROUP_CONFIG_DB:
         config = await sync_to_async(effective.config_database_settings)(cleaned)
         result = await sync_to_async(check_config_database, thread_sensitive=False)(config)
+    elif target == effective.GROUP_DATA_DB:
+        config = await sync_to_async(effective.data_database_settings)(cleaned)
+        result = await sync_to_async(check_data_database, thread_sensitive=False)(config)
     else:
         config = await sync_to_async(effective.mqtt_settings)(cleaned)
         result = await check_mqtt(config)

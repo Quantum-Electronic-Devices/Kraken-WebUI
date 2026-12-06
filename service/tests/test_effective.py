@@ -14,7 +14,13 @@ from service import effective
 from service.context_processors import user_role
 from service.models import ServiceSettings
 from service.roles import role_of, set_role
-from service.tests.helpers import DEFAULT_CONFIG_DATABASE, DEFAULT_MQTT, DEFAULT_WEB, isolate_settings
+from service.tests.helpers import (
+    DEFAULT_CONFIG_DATABASE,
+    DEFAULT_DATA_DATABASE,
+    DEFAULT_MQTT,
+    DEFAULT_WEB,
+    isolate_settings,
+)
 from service.validation import InvalidValuesError, LockedFieldsError, clean_values
 
 # field: (environment value, parsed environment value, stored value, effective stored value, default)
@@ -24,6 +30,10 @@ MATRIX = {
     "config_db_password": ("env-pw", "env-pw", "ui-pw", "ui-pw", None),
     "config_db_name": ("env_db", "env_db", "ui_db", "ui_db", None),
     "config_db_timeout": ("3.5", 3.5, 4.5, 4.5, None),
+    "data_db_host": ("env-pg:5433", "env-pg:5433", "ui-pg", "ui-pg", None),
+    "data_db_username": ("env-user", "env-user", "ui-user", "ui-user", None),
+    "data_db_password": ("env-pw", "env-pw", "ui-pw", "ui-pw", None),
+    "data_db_name": ("env_db", "env_db", "ui_db", "ui_db", None),
     "mqtt_hosts": ("env-broker:1884", "env-broker:1884", "ui-broker", "ui-broker", None),
     "mqtt_username": ("env-user", "env-user", "ui-user", "ui-user", None),
     "mqtt_password": ("env-pw", "env-pw", "ui-pw", "ui-pw", None),
@@ -39,6 +49,10 @@ DEFAULTS = {
     "config_db_password": None,
     "config_db_name": "sensor_config",
     "config_db_timeout": 2.0,
+    "data_db_host": None,
+    "data_db_username": None,
+    "data_db_password": None,
+    "data_db_name": "sensors",
     "mqtt_hosts": "default-broker",
     "mqtt_username": None,
     "mqtt_password": None,
@@ -49,7 +63,12 @@ DEFAULTS = {
 }
 
 
-@override_settings(KRAKEN_CONFIG_DATABASE=DEFAULT_CONFIG_DATABASE, KRAKEN_MQTT=DEFAULT_MQTT, KRAKEN_WEB=DEFAULT_WEB)
+@override_settings(
+    KRAKEN_CONFIG_DATABASE=DEFAULT_CONFIG_DATABASE,
+    KRAKEN_DATA_DATABASE=DEFAULT_DATA_DATABASE,
+    KRAKEN_MQTT=DEFAULT_MQTT,
+    KRAKEN_WEB=DEFAULT_WEB,
+)
 class PrecedenceTests(TestCase):
     """Environment > settings page > default, for every field."""
 
@@ -120,11 +139,15 @@ class PrecedenceTests(TestCase):
 
     def test_group_settings(self):
         """The settings dicts have the shape of KRAKEN_CONFIG_DATABASE and KRAKEN_MQTT."""
-        self.store(config_db_name="ui_db", mqtt_topics="x/#", realtime_history_size=5)
-        with mock.patch.dict(os.environ, {"SENSORS_DATABASE_USERNAME": "env-user", "MQTT_HOST": "env-broker"}):
+        self.store(config_db_name="ui_db", data_db_host="pg", mqtt_topics="x/#", realtime_history_size=5)
+        environ = {"SENSORS_DATABASE_USERNAME": "env-user", "MQTT_HOST": "env-broker", "DATABASE_USER": "kraken"}
+        with mock.patch.dict(os.environ, environ):
             self.assertEqual(
                 effective.config_database_settings(),
                 DEFAULT_CONFIG_DATABASE | {"database": "ui_db", "username": "env-user"},
+            )
+            self.assertEqual(
+                effective.data_database_settings(), DEFAULT_DATA_DATABASE | {"host": "pg", "username": "kraken"}
             )
             self.assertEqual(
                 effective.mqtt_settings(),
@@ -151,7 +174,7 @@ class PrecedenceTests(TestCase):
         self.assertEqual(config["host"], "mongodb://env:27017")
         self.assertEqual(effective.mqtt_settings({"mqtt_topics": "a,b"})["topics"], ["a", "b"])
 
-    @override_settings(KRAKEN_CONFIG_DATABASE={}, KRAKEN_MQTT={}, KRAKEN_WEB={})
+    @override_settings(KRAKEN_CONFIG_DATABASE={}, KRAKEN_DATA_DATABASE={}, KRAKEN_MQTT={}, KRAKEN_WEB={})
     def test_builtin_defaults(self):
         """Keys missing in the settings dicts fall back to the built-in defaults."""
         self.assertEqual(
@@ -163,6 +186,10 @@ class PrecedenceTests(TestCase):
                 "database": "sensor_config",
                 "timeout": 2.0,
             },
+        )
+        self.assertEqual(
+            effective.data_database_settings(),
+            {"host": None, "username": None, "password": None, "database": "sensors"},
         )
         self.assertEqual(
             effective.mqtt_settings(),
@@ -418,6 +445,12 @@ class ValidationTests(TestCase):
             self.assert_invalid("config_db_timeout", value, "Must be a number")
         for value in (0, 0.05, -1, 61):
             self.assert_invalid("config_db_timeout", value, "between 0.1 and 60")
+        for value in ("bad host", "pg:0", "pg:65536", "pg:", "postgres://pg:0", "postgres://[pg"):
+            self.assert_invalid("data_db_host", value, "Must be a hostname or hostname:port")
+        self.assert_invalid("data_db_host", "mysql://pg/x", "Unsupported scheme")
+        self.assert_invalid("data_db_host", "postgres://pg/x?nope=1", "Unknown connection parameter")
+        self.assert_invalid("data_db_host", "postgres://" + "x" * 2048, "At most 2048")
+        self.assert_invalid("data_db_name", "x" * 64, "At most 63")
         self.assert_invalid("mqtt_hosts", "bad host", "not a valid hostname")
         self.assert_invalid("mqtt_topics", "a/#/b", "not a valid topic filter")
         self.assert_invalid("mqtt_topics", " , ", "At least one topic")
@@ -433,6 +466,22 @@ class ValidationTests(TestCase):
             self.assert_invalid("session_days", value, "between 1 and 365")
         self.assert_invalid("log_level", "verbose", "Must be one of DEBUG, INFO, WARNING, ERROR, CRITICAL")
         self.assert_invalid("log_level", 10, "Must be a string")
+
+    def test_data_database(self):
+        """A PostgreSQL host is a hostname, a Docker service name or an IPv4 address, with an optional port."""
+        values = {"data_db_host": " db_timescale:5433 ", "data_db_username": "kraken", "data_db_name": "sensors"}
+        self.assertEqual(clean_values(values), values | {"data_db_host": "db_timescale:5433"})
+        self.assertEqual(clean_values({"data_db_host": "192.0.2.1"}), {"data_db_host": "192.0.2.1"})
+        self.assertEqual(clean_values({"data_db_host": ""}), {"data_db_host": None})
+        # A URL, with the credentials percent-encoded
+        self.assertEqual(
+            clean_values({"data_db_host": " postgres://kraken:p@ss/w@pg:5433/data?sslmode=require "}),
+            {"data_db_host": "postgres://kraken:p%40ss%2Fw@pg:5433/data?sslmode=require"},
+        )
+        self.assertEqual(
+            clean_values({"data_db_host": "postgres:////var/run/postgresql/x"}),
+            {"data_db_host": "postgres:////var/run/postgresql/x"},
+        )
 
     def test_several_errors(self):
         """All errors are reported at once."""
@@ -637,3 +686,113 @@ class HostValidationTests(TestCase):
         self.assert_invalid(
             {"config_db_host": "http://u@db", "config_db_password": "pw"}, {"config_db_host": "mongodb://"}
         )
+
+
+DATA_HOST = "postgres://kraken:s%40cret@pg:5433/data"
+DATA_MASKED = "postgres://kraken:********@pg:5433/data"
+
+
+@override_settings(KRAKEN_DATA_DATABASE=DEFAULT_DATA_DATABASE, KRAKEN_CONFIG_DATABASE=DEFAULT_CONFIG_DATABASE)
+class DataHostUrlTests(TestCase):
+    """The parts of a URL in the host of the sensor data database replace the separate settings."""
+
+    def setUp(self):
+        isolate_settings(self)
+
+    def store(self, **values):
+        """Store values on the settings page."""
+        instance = ServiceSettings.load()
+        for name, value in values.items():
+            setattr(instance, name, value)
+        instance.save()
+
+    def describe(self):
+        """The described fields by name."""
+        return {field["name"]: field for field in effective.describe()}
+
+    def test_environment(self):
+        """A URL in the environment is percent-encoded and shown masked; its parts override the separate fields."""
+        environ = {"DATABASE_HOST": "postgres://kraken:s@cret@pg:5433/data\n", "DATABASE_PASSWORD": "env-pw"}
+        with mock.patch.dict(os.environ, environ):
+            self.assertEqual(effective.data_database_settings()["host"], DATA_HOST)
+            fields = self.describe()
+        self.assertEqual((fields["data_db_host"]["value"], fields["data_db_host"]["locked"]), (DATA_MASKED, True))
+        for name in effective.DATA_URL_FIELDS.values():
+            self.assertEqual(fields[name]["overridden_by"], "data_db_host")
+        self.assertNotIn("s@cret", str(fields))
+        self.assertNotIn("s%40cret", str(fields))
+        self.assertNotIn("env-pw", str(fields))
+        with mock.patch.dict(os.environ, {"DATABASE_HOST": "\n"}):  # An empty secret file
+            self.assertIsNone(effective.data_database_settings()["host"])
+
+    def test_partial_url(self):
+        """Only the parts given in the URL override their fields."""
+        self.store(data_db_host="postgres://kraken@pg")
+        fields = self.describe()
+        self.assertEqual(fields["data_db_username"]["overridden_by"], "data_db_host")
+        self.assertIsNone(fields["data_db_password"]["overridden_by"])
+        self.assertIsNone(fields["data_db_name"]["overridden_by"])
+        self.store(data_db_host="pg:5433")
+        self.assertIsNone(self.describe()["data_db_username"]["overridden_by"])
+
+    def test_round_trip(self):
+        """The masked URL sent back unchanged keeps the password; with any other change it is rejected."""
+        self.store(data_db_host=DATA_HOST)
+        self.assertEqual(clean_values({"data_db_host": DATA_MASKED}), {"data_db_host": DATA_HOST})
+        with self.assertRaises(InvalidValuesError) as context:
+            clean_values({"data_db_host": "postgres://kraken:********@other:5433/data"})
+        self.assertIn("Enter the password", context.exception.errors["data_db_host"][0])
+        self.assertEqual(
+            clean_values({"data_db_host": "postgres://kraken:new@other/data"}),
+            {"data_db_host": "postgres://kraken:new@other/data"},
+        )
+
+    def test_parts_cannot_be_set(self):
+        """A username, password or database name given in the (new) URL cannot be set separately."""
+        with self.assertRaises(InvalidValuesError) as context:
+            clean_values(
+                {
+                    "data_db_host": DATA_HOST,
+                    "data_db_username": "user",
+                    "data_db_password": "pw",
+                    "data_db_name": "db",
+                }
+            )
+        errors = context.exception.errors
+        self.assertEqual(set(errors), {"data_db_username", "data_db_password", "data_db_name"})
+        self.assertIn("Remove the user name from the host", errors["data_db_username"][0])
+        self.assertIn("Remove the password from the host", errors["data_db_password"][0])
+        self.assertIn("Remove the database name from the host", errors["data_db_name"][0])
+        # The stored URL counts, too; parts it leaves out and clearing are allowed.
+        self.store(data_db_host="postgres://kraken@pg")
+        self.assertEqual(
+            clean_values({"data_db_password": "pw", "data_db_name": "db", "data_db_username": None}),
+            {"data_db_password": "pw", "data_db_name": "db", "data_db_username": None},
+        )
+        # An invalid host is reported alone.
+        with self.assertRaises(InvalidValuesError) as context:
+            clean_values({"data_db_host": "postgres://u@pg:0", "data_db_username": "user"})
+        self.assertEqual(set(context.exception.errors), {"data_db_host"})
+
+    def test_warning(self):
+        """A warning without the password names the ignored settings."""
+        with self.assertNoLogs("service.effective", "WARNING"):
+            effective.warn_ignored_credentials()  # No host
+        self.store(data_db_host=DATA_HOST)
+        with self.assertNoLogs("service.effective", "WARNING"):
+            effective.warn_ignored_credentials()  # Nothing ignored: the default database name does not count
+        self.store(data_db_username="ui-user")
+        environ = {"DATABASE_PASSWORD_FILE": "/run/secrets/x", "DATABASE_NAME": "env_db"}
+        with mock.patch.dict(os.environ, environ), mock.patch.object(effective, "env", return_value="env-pw"):
+            with self.assertLogs("service.effective", "WARNING") as logs:
+                effective.warn_ignored_credentials()
+        self.assertEqual(
+            logs.output,
+            [
+                f"WARNING:service.effective:The URL of the sensor data database ({DATA_MASKED}) contains the user "
+                "name, password and database name. They are used, the username stored on the settings page, "
+                "DATABASE_PASSWORD and DATABASE_NAME are ignored."
+            ],
+        )
+        self.assertNotIn("cret", logs.output[0])
+        self.assertNotIn("env-pw", logs.output[0])

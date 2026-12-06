@@ -12,7 +12,9 @@ import {
   hostCredentials,
   isNumeric,
   linkHostCredentials,
+  overrideNoteText,
   parseValue,
+  postgresUrlParts,
   sectionsOf,
   sourceLegend,
   sourceTag,
@@ -312,6 +314,48 @@ describe("admin settings fields", () => {
     }
   });
 
+  it("reads the parts of a PostgreSQL URL like the server", () => {
+    const parts = (username, hasPassword, database) => ({ username, hasPassword, database });
+    const cases = [
+      ["postgres://kraken:s%40cret@db:5433/sensors?sslmode=require", parts("kraken", true, "sensors")],
+      [" PostgreSQL://a%20b@db/my+db ", parts("a b", false, "my db")],
+      ["psql://k@raken:p@ss/word@db/x", parts("k@raken", true, "x")],
+      ["pgsql://:pw@db", parts(null, true, null)],
+      ["postgis://db/", parts(null, false, null)],
+      ["postgres://db?sslmode=require", parts(null, false, null)],
+      ["postgres://db/a/b", parts(null, false, "a/b")],
+      ["postgres://db/bad%E0%A4%A", parts(null, false, "bad%E0%A4%A")],
+      ["postgres:////var/run/postgresql/sensors", parts(null, false, "sensors")],
+      ["postgres://u:p@//var/run/postgresql/x?sslmode=disable", parts("u", true, "x")],
+      ["postgres://%2Fvar%2Frun%2Fpostgresql:5433/x", parts(null, false, "x")],
+      ["psql:///x", parts(null, false, "x")],
+      ["postgres://kraken:pw@db1:5433,db2,[::1]:5434/sensors?target_session_attrs=read-write", parts("kraken", true, "sensors")],
+      ["postgres://%2Fvar%2Frun%2Fpostgresql,db2:5433/x", parts(null, false, "x")],
+      ["postgresql://db1,db2?load_balance_hosts=random", parts(null, false, null)],
+      ["db:5432", null],
+      ["mongodb://u:p@db/x", null],
+      ["", null],
+      [null, null],
+    ];
+    for (const [host, expected] of cases) {
+      assert.deepEqual(postgresUrlParts(host), expected, host);
+    }
+  });
+
+  it("names the part of the host, that overrides a field", () => {
+    const cases = [
+      ["config_db_username", "the credentials"],
+      ["config_db_password", "the credentials"],
+      ["data_db_username", "the user name"],
+      ["data_db_password", "the password"],
+      ["data_db_name", "the database name"],
+      ["mqtt_hosts", "it"],
+    ];
+    for (const [name, part] of cases) {
+      assert.equal(overrideNoteText(name), `Taken from the host URL. Remove ${part} from the host to set it here.`, name);
+    }
+  });
+
   it("shows the host tag with a lock", () => {
     const tag = sourceTag("host");
     assert.equal(tag.textContent, "host URL");
@@ -330,7 +374,13 @@ describe("admin settings fields", () => {
     assert.equal(control.control.classList.contains("input--changed"), false);
     assert.equal(control.changed(), false);
     assert.equal(hint.hidden, false);
-    assert.equal(hint.textContent, "Taken from the host URL. Remove the credentials from the host to set it here.");
+    assert.equal(hint.textContent, "Taken from the host URL. Remove it from the host to set it here.");
+    // The note names what has to be removed from the host to set the field here
+    // The fixture predates the data_db group, so its fields are built from those of the config database.
+    const dataName = fieldControl({ ...field("config_db_name"), name: "data_db_name" });
+    assert.equal(dataName.el.querySelector(".admin-override").textContent, overrideNoteText("data_db_name"));
+    const dataPassword = fieldControl({ ...field("config_db_password"), name: "data_db_password" });
+    assert.equal(dataPassword.el.querySelector(".admin-override").textContent, overrideNoteText("data_db_password"));
     assert.equal(control.el.querySelector(".source-tag").textContent, "host URL");
     control.setOverride(null);
     assert.equal(control.control.disabled, false);
@@ -407,6 +457,41 @@ describe("admin settings fields", () => {
     linkHostCredentials(alone);
     type(alone[0].control, "mongodb://u:p@db");
     linkHostCredentials([fieldControl(field("mqtt_hosts"))]);
+  });
+
+  it("locks the parts given in the PostgreSQL URL, also while typing", () => {
+    const like = (name, base) => ({ ...field(base), name, locked: false, source: "default", is_set: false, value: null, default: null });
+    const controls = [
+      fieldControl(like("data_db_host", "config_db_name")),
+      fieldControl(like("data_db_username", "config_db_name")),
+      fieldControl(like("data_db_password", "mqtt_password")),
+      fieldControl({ ...like("data_db_name", "config_db_name"), value: "sensors", default: "sensors" }),
+    ];
+    const [host, username, password, database] = controls;
+    linkHostCredentials(controls);
+    assert.equal(username.control.disabled, false);
+    type(host.control, "postgres://kr%40ken:pw@db/data");
+    assert.equal(username.control.disabled, true);
+    assert.equal(username.control.value, "kr@ken");
+    assert.equal(password.control.disabled, true);
+    assert.equal(password.control.placeholder, MASK);
+    assert.equal(database.control.disabled, true);
+    assert.equal(database.control.value, "data");
+    assert.deepEqual(changedValues(controls), { data_db_host: "postgres://kr%40ken:pw@db/data" });
+    // Only the given parts are locked
+    type(host.control, "postgres://kraken@db");
+    assert.equal(username.control.value, "kraken");
+    assert.equal(password.control.disabled, false);
+    assert.equal(password.control.placeholder, "Not set");
+    assert.equal(database.control.disabled, false);
+    assert.equal(database.control.value, "sensors");
+    type(host.control, "postgres://k:pw@db1:5433,[::1]/multi");
+    assert.equal(username.control.value, "k");
+    assert.equal(password.control.placeholder, MASK);
+    assert.equal(database.control.value, "multi");
+    type(host.control, "db:5432");
+    assert.equal(username.control.disabled, false);
+    assert.equal(username.control.value, "");
   });
 
   it("collects the changed values", () => {

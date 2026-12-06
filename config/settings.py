@@ -117,6 +117,17 @@ KRAKEN_MQTT = {
     "history_size": env.int("REALTIME_HISTORY_SIZE", default=1000),
 }
 
+# The sensor data database (PostgreSQL) of the database logger (https://github.com/PatrickBaus/database_logger). Same
+# variable names as the logger. The logger stores the data of a sensor only if its table "sensors" has a row for it.
+KRAKEN_DATA_DATABASE = {
+    # hostname or hostname:port (the default port is 5432), or a URL postgres://user:password@host:port/dbname,
+    # see service.postgres. The logger itself only accepts hostname or hostname:port.
+    "host": env("DATABASE_HOST", cast=optional_text, default=None),
+    "username": env("DATABASE_USER", cast=optional_text, default=None),
+    "password": env("DATABASE_PASSWORD", cast=optional_text, default=None),
+    "database": env("DATABASE_NAME", cast=text, default="sensors"),
+}
+
 # The web interface itself. Both can be overridden on the admin settings page, unless given in the environment.
 # Lifetime of a login with "keep me signed in". Without it, the session ends when the browser is closed.
 SESSION_DAYS = env.int("DJANGO_SESSION_DAYS", default=14)
