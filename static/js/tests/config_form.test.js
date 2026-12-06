@@ -50,7 +50,9 @@ describe("config form: real collections", () => {
     assert.deepEqual(labels(form.el.querySelector(".config-general")), ["Label", "UID", "Description", "Enabled"]);
     assert.equal(form.el.querySelector(".config-general").children[1].querySelector(".field__hint").textContent, "integer · required · unique · base58 Dm6");
     const [channel] = form.el.querySelectorAll(".config-item");
-    assert.deepEqual(labels(channel), ["Interval", "Topic", "Unit", "Description", "Only on change"]);
+    assert.deepEqual(labels(channel), ["Interval", "Topic", "Unit", "Description", "Publish value only on change"]);
+    assert.equal(channel.querySelector("[name=trigger_only_on_change]").closest("label").title, "Uncheck, if you want evenly spaced data");
+    assert.equal(form.el.querySelector("[name=enabled]").closest("label").hasAttribute("title"), false);
     assert.equal(channel.querySelector("label").textContent, "sid (key)");
     assert.equal(channel.querySelector("[name=interval]").closest(".field").querySelector(".field__hint").textContent, "0 … 4 294 967.295");
     assert.equal(form.el.querySelector(".config-add").textContent, "+ Add channel");
