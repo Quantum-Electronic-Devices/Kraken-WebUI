@@ -335,14 +335,26 @@ function objectFields(desc, value, grid, ctx, owner) {
 /** The section of a channel that is its row in the sensor data database, see configdb.datadb. */
 export const DATA_DB_FIELD = "database";
 
+/** Whether a descriptor (e.g. `collection.form`) has a database section anywhere, i.e. describes a sensor. */
+export function hasDataDbField(desc) {
+  if (desc.name === DATA_DB_FIELD && desc.widget === "fieldset") {
+    return true;
+  }
+  return [...(desc.fields ?? []), desc.values, desc.items].some((child) => child && hasDataDbField(child));
+}
+
 /** The status of the sensor data database while it is available (`_data_db` of a sensor). */
 export const DATA_DB_AVAILABLE = Object.freeze({ available: true, configured: true, reason: null });
 
 /**
  * Shown in the database section of a channel while the sensor data database is unavailable (`status`, see
- * DATA_DB_AVAILABLE). Without a host, admins get a link to the settings page (`settingsUrl`, null for other users).
+ * DATA_DB_AVAILABLE, with an optional `text` that replaces the default, and an optional `tooltip` of the locked section). Without a host, admins get a link to the
+ * settings page (`settingsUrl`, null for other users).
  */
 export function dataDbNote(status, settingsUrl) {
+  if (status.text) {
+    return h("p", { class: "field__hint config-group__note" }, status.text);
+  }
   if (status.configured) {
     const reason = status.reason ? ` (${status.reason})` : "";
     return h("p", { class: "field__hint config-group__note" }, `The sensor data database is unavailable${reason}. The database settings cannot be changed now.`);
@@ -377,11 +389,11 @@ function fieldsetControl(desc, value, ctx) {
   // The database section of a channel is greyed out and left out of the document while the database is unavailable.
   // It is also left out while it is unchanged, so its row is kept as it is (its label may be empty): only an edited
   // section needs a label.
-  const unavailable = desc.name === DATA_DB_FIELD && !ctx.dataDb.available;
+  const unavailable = () => desc.name === DATA_DB_FIELD && !ctx.dataDb.available;
   const control = {
     el,
     read: (errors, path) => {
-      if (unavailable) {
+      if (unavailable()) {
         return undefined;
       }
       if (initial !== null) {
@@ -405,10 +417,24 @@ function fieldsetControl(desc, value, ctx) {
   const object = objectFields(desc, value, grid, ctx, control);
   const isSet = nullToggle(desc, value, head, grid);
   const initial = desc.name === DATA_DB_FIELD ? JSON.stringify(object.read([], [])) : null;
-  if (unavailable) {
-    el.disabled = true;
-    el.classList.add("config-group--unavailable");
-    head.after(dataDbNote(ctx.dataDb, ctx.settingsUrl));
+  if (desc.name === DATA_DB_FIELD) {
+    let note = null;
+    const update = () => {
+      note?.remove();
+      note = unavailable() ? dataDbNote(ctx.dataDb, ctx.settingsUrl) : null;
+      el.disabled = Boolean(note);
+      el.classList.toggle("config-group--unavailable", Boolean(note));
+      if (note && ctx.dataDb.tooltip) {
+        el.title = ctx.dataDb.tooltip;
+      } else {
+        el.removeAttribute("title");
+      }
+      if (note) {
+        head.after(note);
+      }
+    };
+    update();
+    ctx.dataDbSections?.add({ el, update });
   }
   return control;
 }
@@ -587,14 +613,14 @@ function generalRank(field) {
  * `options` the context {readOnly, references: {slug: [documents]}, nodeIds: [uuid], dataDb, settingsUrl, onChange()}.
  * `settingsUrl` is the admin settings page, null if the user is no admin. `dataDb` is the status of the sensor data
  * database (see DATA_DB_AVAILABLE): while it is unavailable, the database sections of the channels are greyed out and
- * left out of the value.
+ * left out of the value. `setDataDb(status)` changes it in place, keeping the values of the sections.
  *
  * Returns {el, read() -> {value, errors}, locate(loc) -> control or null, focus()}. Top level scalars are grouped in a
  * "General" fieldset; nested objects, lists and maps get a fieldset of their own. Keys of the document that are not
  * described by the schema are kept as they are.
  */
 export function buildForm(collection, doc, options = {}) {
-  const ctx = { readOnly: false, references: {}, nodeIds: [], dataDb: DATA_DB_AVAILABLE, settingsUrl: null, onChange: () => {}, ...options, slug: collection.slug, unique: new Set(collection.unique_fields) };
+  const ctx = { readOnly: false, references: {}, nodeIds: [], dataDb: DATA_DB_AVAILABLE, settingsUrl: null, onChange: () => {}, ...options, slug: collection.slug, unique: new Set(collection.unique_fields), dataDbSections: new Set() };
   const fields = editableFields(collection.form);
   const value = doc ?? Object.fromEntries(fields.map((field) => [field.name, initialValue(field)]));
   const general = h("div", { class: "form-grid config-general" });
@@ -619,6 +645,17 @@ export function buildForm(collection, doc, options = {}) {
     el,
     /** The control of a top level field, or undefined. */
     control: (name) => children.get(name),
+    /** Change the status of the sensor data database: lock or unlock the database sections, keeping their values. */
+    setDataDb(status) {
+      ctx.dataDb = status;
+      for (const section of ctx.dataDbSections) {
+        if (el.contains(section.el)) {
+          section.update();
+        } else {
+          ctx.dataDbSections.delete(section); // replaced by a newer version of the document
+        }
+      }
+    },
     /**
      * Replace the value of a top level field by rebuilding its control in place (other controls, and the focus in
      * them, are not touched). If the focus was in the replaced control, it moves to the same input of the new control,

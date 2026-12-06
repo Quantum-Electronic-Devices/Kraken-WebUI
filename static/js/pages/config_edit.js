@@ -17,11 +17,12 @@ import { copyButton, copyText } from "../lib/clipboard.js";
 import { clear, h, icon } from "../lib/dom.js";
 import { formatDateTime } from "../lib/format.js";
 import { onPageRestore } from "../lib/page.js";
+import { sharedSocket } from "../lib/socket.js";
 import { connectionState, reportConnection } from "../lib/connection.js";
 import { errorAlert, loadWithRetry, unavailableMessage } from "../lib/retry.js";
 import { findCollection, hasHint, readOnlyFields, referencedSlugs } from "../config/descriptors.js";
 import { applyClientErrors, applyErrors } from "../config/errors.js";
-import { DATA_DB_AVAILABLE, buildForm, clearMarks, keepDataDb, markControl } from "../config/form.js";
+import { DATA_DB_AVAILABLE, buildForm, clearMarks, hasDataDbField, keepDataDb, markControl } from "../config/form.js";
 import { sameValue, threeWay } from "../config/merge.js";
 import { knownNodeIds, krakenNodeIds, loadKnownNodes } from "../config/nodes.js";
 import { fieldTitle } from "../config/present.js";
@@ -161,6 +162,7 @@ export async function mount(
     setTimeoutFn = globalThis.setTimeout,
     clearTimeoutFn = globalThis.clearTimeout,
     window: win = globalThis.window,
+    socket = sharedSocket(doc),
   } = {},
 ) {
   const { slug, docId, listUrl } = root.dataset;
@@ -218,8 +220,9 @@ export async function mount(
     return null;
   }
 
-  // dataDb: the status of the sensor data database; its sections are greyed out while it is unavailable
-  const state = { collection, doc: documentData, form: null, raw: false, dataDb: dataDbOf(documentData) };
+  // dataDb: whether the database sections were read with the document (`_data_db`); dataDbLive: the status pushed by
+  // the server (service/datapool.py), null until it arrives. The sections are greyed out unless both are available.
+  const state = { collection, doc: documentData, form: null, raw: false, dataDb: dataDbOf(documentData), dataDbLive: null };
   // base: the form value of state.doc (the version the edits started from); conflicts: field name -> {value, name, box};
   // pending: a change that arrived while the raw JSON could not be parsed; queue: events received while saving.
   const live = { base: null, conflicts: new Map(), pending: null, deleted: false, saving: false, queue: [], stream: null };
@@ -255,7 +258,46 @@ export async function mount(
   const updatePreview = () => {
     preview.textContent = JSON.stringify(state.form.read().value, null, 2);
   };
-  const formOptions = () => ({ readOnly: !canEdit, references, nodeIds, dataDb: state.dataDb, settingsUrl });
+  const dbAlert = h("div", { class: "alert alert--warning config-db-alert", role: "alert", hidden: true });
+  /** The status of the database sections, see buildForm(): locked while the database is offline. */
+  const dataDbStatus = () => {
+    const live = state.dataDbLive;
+    if (!state.dataDb.available || !live || live.connected) {
+      return live?.connected && !state.dataDb.available && state.dataDb.configured
+        ? { ...state.dataDb, text: "The sensor data database is online again. Save or reload the page to edit the database settings." }
+        : state.dataDb;
+    }
+    if (!live.configured) {
+      return { available: false, configured: false, reason: live.reason };
+    }
+    return {
+      available: false,
+      configured: true,
+      reason: live.reason,
+      text: "The sensor data database is offline. Updating it is locked until it is back.",
+      tooltip: "Locked until the database comes back online",
+    };
+  };
+  const formOptions = () => ({ readOnly: !canEdit, references, nodeIds, dataDb: dataDbStatus(), settingsUrl });
+  /** Show the alert while the database is offline, but its sections were read with the document. */
+  const showDbAlert = () => {
+    const live = state.dataDbLive;
+    dbAlert.hidden = !(state.dataDb.available && live && !live.connected);
+    dbAlert.replaceChildren(
+      icon("warning"),
+      h("span", {}, "The sensor data database is offline. Updating it is locked until it is back; the other changes can still be saved."),
+    );
+  };
+  /** The status of the sensor data database changed: lock or unlock the database sections, keeping their values. */
+  const onDataDb = (status) => {
+    state.dataDbLive = status;
+    state.form.setDataDb(dataDbStatus());
+    if (state.doc) {
+      live.base = normalize(state.doc);
+    }
+    showDbAlert();
+    updatePreview();
+  };
   /** The form value of a document: compared with the current form value, defaults and normalisation apply alike. */
   const normalize = (value) => buildForm(collection, value, formOptions()).read().value;
   const renderForm = (value) => {
@@ -604,6 +646,7 @@ export async function mount(
     state.doc = saved;
     state.dataDb = dataDbOf(saved);
     renderForm(saved);
+    showDbAlert();
     live.base = state.form.read().value;
     banner.hidden = true;
     showTitle();
@@ -663,6 +706,7 @@ export async function mount(
   clear(root).append(
     h("div", { class: "page-head config-head" }, h("div", { class: "config-head__title" }, heading, liveNote), actions),
     deletedAlert,
+    dbAlert,
     banner,
     alert,
     h("div", { class: "split" }, h("div", { class: "split__main" }, formSlot), h("aside", { class: "split__side", aria: { label: "Document details" } }, panelSlot, summary, jsonPanel)),
@@ -672,12 +716,15 @@ export async function mount(
     const entries = applyErrors(state.form, state.doc._invalid);
     summaryBox(summary, plural(entries.length, "validation error"), entries, "The stored document does not match the current schema. The daemon skips it until it is fixed.");
   }
+  if (socket && hasDataDbField(collection.form)) {
+    socket.subscribe("datadb", onDataDb);
+  }
   if (state.doc) {
     live.stream = openConfigStream(root.dataset.streamUrl, { EventSourceClass, onStatus, onChange, onReset: reload });
     // After the back button the browser may show the document as it was left: load it again and merge the changes
     onPageRestore(reload, win);
   }
-  Object.assign(state, { save, remove, setRaw, copy, summary, alert, preview, rawInput, rawError, rawToggle, copyButton, heading, status, saveButton, live, banner, deletedAlert, liveNote, discard, reload, onChange });
+  Object.assign(state, { dbAlert, save, remove, setRaw, copy, summary, alert, preview, rawInput, rawError, rawToggle, copyButton, heading, status, saveButton, live, banner, deletedAlert, liveNote, discard, reload, onChange });
   return state;
 }
 

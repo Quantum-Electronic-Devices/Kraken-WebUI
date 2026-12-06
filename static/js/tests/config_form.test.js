@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { applyClientErrors, applyErrors, fieldMessage, locText, relevantErrors } from "../config/errors.js";
-import { DATA_DB_AVAILABLE, buildControl, buildForm, clearMarks, keepDataDb, markControl } from "../config/form.js";
+import { DATA_DB_AVAILABLE, buildControl, buildForm, clearMarks, hasDataDbField, keepDataDb, markControl } from "../config/form.js";
 import { fieldTitle } from "../config/present.js";
 import { NODE_ID, collectionOf, data, documentsOf, fakeCollection, field, schema } from "./config_fixtures.js";
 
@@ -551,6 +551,32 @@ describe("config form: database section", () => {
     assert.equal(form.el.querySelector("fieldset.config-group").disabled, false);
     const greyed = buildForm({ slug: "things", unique_fields: [], form: { fields: [DATABASE] } }, { database: { enabled: true, label: "T" }, _data_db: UNREACHABLE }, { dataDb: UNREACHABLE });
     assert.deepEqual(greyed.read().value, {});
+  });
+
+  it("is locked and unlocked in place", () => {
+    const collection = { slug: "things", unique_fields: [], form: { fields: [DATABASE] } };
+    const form = buildForm(collection, { database: { enabled: true, label: "T" } });
+    const section = () => form.el.querySelector("fieldset.config-group");
+    form.setDataDb({ ...UNREACHABLE, text: "Locked." });
+    assert.equal(section().disabled, true);
+    assert.equal(section().querySelector(".config-group__note").textContent, "Locked.");
+    assert.deepEqual(form.read().value, {});
+    form.setDataDb(DATA_DB_AVAILABLE);
+    assert.equal(section().disabled, false);
+    assert.equal(section().querySelector(".config-group__note"), null);
+    assert.equal(section().querySelector("input[type=text]").value, "T", "kept");
+    section().querySelector("input[type=checkbox]").checked = false;
+    assert.deepEqual(form.read().value, { database: { enabled: false, label: "T" } });
+    // A replaced section is forgotten, the new one is updated
+    form.replace("database", { enabled: false, label: "U" });
+    form.setDataDb(UNCONFIGURED);
+    assert.equal(form.el.querySelectorAll("fieldset.config-group").length, 1);
+    assert.equal(section().disabled, true);
+  });
+
+  it("finds the database section in a descriptor", () => {
+    assert.equal(hasDataDbField({ fields: [{ name: "config", widget: "keyed-map", values: { widget: "fieldset", fields: [DATABASE] } }] }), true);
+    assert.equal(hasDataDbField({ fields: [{ name: "list", widget: "list", items: { widget: "fieldset", fields: [] } }, { name: "database", widget: "text" }] }), false);
   });
 
   it("keeps the sections of the current version for a newer one without them", () => {

@@ -11,7 +11,7 @@ from django.urls import reverse
 from service.models import ServiceSettings
 from service.tests.base import PASSWORD, ApiTestCase
 from service.tests.fake_postgres import FakeServer
-from service.tests.helpers import DEFAULT_CONFIG_DATABASE, DEFAULT_MQTT, DEFAULT_WEB
+from service.tests.helpers import DEFAULT_CONFIG_DATABASE, DEFAULT_DATA_DATABASE, DEFAULT_MQTT, DEFAULT_WEB
 from service.tests.test_connection import FakeMongoClient, FakeMqttClient
 
 SETTINGS_URL = reverse("service:settings")
@@ -325,6 +325,21 @@ class ApplyTests(ApiTestCase):
         restart_watcher.assert_awaited_once_with()
         apply_history_size.assert_called_once_with()
         restart_listener.assert_awaited_once_with()
+
+    def test_apply_data_db(self):
+        """A change of the sensor data database closes the pool and restarts the monitor, nothing else."""
+        self.client.force_login(self.admin)
+        with (
+            override_settings(KRAKEN_DATA_DATABASE=DEFAULT_DATA_DATABASE),
+            mock.patch("service.apply.datapool.reset_pool") as reset_pool,
+            mock.patch("service.apply.datapool.restart_monitor") as restart_monitor,
+            mock.patch("service.apply.restart_listener") as restart_listener,
+        ):
+            response = self.send("patch", SETTINGS_URL, {"data_db_host": "pg"})
+        self.assertEqual(response.status_code, 200)
+        reset_pool.assert_called_once_with()
+        restart_monitor.assert_awaited_once_with()
+        restart_listener.assert_not_awaited()
 
     def test_apply_log_level(self):
         """A new log level is set on the root logger and the configured loggers, without touching the connections."""

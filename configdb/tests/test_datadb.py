@@ -4,15 +4,15 @@ from unittest import mock
 from uuid import UUID, uuid4
 
 import mongomock
-import psycopg
 import pymongo.errors
 from bson import Binary
-from django.test import SimpleTestCase, TestCase, override_settings
+from django.test import SimpleTestCase, TestCase
 from pydantic import ValidationError
 
 from configdb.datadb import (
     ChannelState,
     DataDatabase,
+    DataDatabaseNotConfigured,
     channel_keys,
     insert_states,
     requested_states,
@@ -20,11 +20,8 @@ from configdb.datadb import (
 from configdb.repository import ConfigRepository, DatabaseUnavailable, DuplicateKey
 from configdb.schema import DatabaseConfigModel, GenericSensorModel, SensorHostModel, TinkerforgeSensorModel
 from service.tests.fake_postgres import FakeServer
-from service.tests.helpers import DEFAULT_DATA_DATABASE, isolate_settings
 
 from .fixtures import generic_data, host_data, tinkerforge_data
-
-DATA_DATABASE = DEFAULT_DATA_DATABASE | {"host": "pg:5433", "username": "kraken", "password": "secret"}
 
 AVAILABLE = {"available": True, "configured": True, "reason": None}
 DISABLED = {"enabled": False, "label": ""}
@@ -90,12 +87,10 @@ class LabelTests(SimpleTestCase):
         self.assertEqual(DatabaseConfigModel.model_validate({"label": " "}).label, "")
 
 
-@override_settings(KRAKEN_DATA_DATABASE=DATA_DATABASE)
 class RowTests(TestCase):  # pylint: disable=too-many-public-methods
     """Every channel of a sensor has a row; the sections are read from and written to the rows."""
 
     def setUp(self):
-        isolate_settings(self)
         self.server = FakeServer()
         self.client = mongomock.MongoClient()
         self.repository = ConfigRepository(self.client, "sensor_config", DataDatabase(self.server.connect))
@@ -124,19 +119,6 @@ class RowTests(TestCase):  # pylint: disable=too-many-public-methods
         # The sections are not stored in the configuration database
         self.assertNotIn("database", self.stored()["config"]["0"])
         connection = self.server.connections[0]
-        self.assertEqual(
-            connection.options,
-            {
-                "host": "pg",
-                "port": 5433,
-                "dbname": "sensors",
-                "connect_timeout": 5,
-                "options": "-c statement_timeout=5000 -c lock_timeout=5000",
-                "application_name": "kraken-webui",
-                "user": "kraken",
-                "password": "secret",
-            },
-        )
         self.assertTrue(connection.closed)
 
         sensor = self.update(
@@ -235,22 +217,8 @@ class RowTests(TestCase):  # pylint: disable=too-many-public-methods
 
     def test_not_configured(self):
         """Without a host, the sensor data database is not configured."""
-        with override_settings(KRAKEN_DATA_DATABASE=DEFAULT_DATA_DATABASE):
-            self.assert_unavailable("No host of the sensor data database is configured", configured=False)
-
-    def test_invalid_host(self):
-        """An invalid host is reported."""
-        with override_settings(KRAKEN_DATA_DATABASE=DATA_DATABASE | {"host": "pg:99999"}):
-            self.assert_unavailable("ValueError: Must be a hostname")
-
-    def test_url_password_hidden(self):
-        """A password of the URL echoed by an error is hidden."""
-        host = "postgres://kraken:s%40cret@pg/x"
-        factory = mock.Mock(side_effect=psycopg.OperationalError(f"no {host}"))
-        self.repository = ConfigRepository(self.client, "sensor_config", DataDatabase(factory))
-        with override_settings(KRAKEN_DATA_DATABASE=DATA_DATABASE | {"host": host}):
-            self.assert_unavailable(r"^no postgres://kraken:\*{8}@pg/x$")
-        self.assertEqual(factory.call_args.kwargs["password"], "s@cret")
+        self.repository.data_database = DataDatabase(mock.Mock(side_effect=DataDatabaseNotConfigured()))
+        self.assert_unavailable("No host of the sensor data database is configured", configured=False)
 
     def test_connection_failure(self):
         """An unreachable server is reported."""
