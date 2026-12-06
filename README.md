@@ -183,8 +183,7 @@ fields are locked ("Taken from the host URL") as long as the host contains crede
 
 #### The sensor data database
 
-`DATABASE_HOST`, `DATABASE_USER`, `DATABASE_PASSWORD` and `DATABASE_NAME` are the variables of the database logger,
-so both containers can share them. `DATABASE_HOST` takes one of these forms:
+`DATABASE_HOST` takes one of these forms:
 
 | Form                                       | Example                                                          |
 |--------------------------------------------|------------------------------------------------------------------|
@@ -203,7 +202,7 @@ four slashes; `postgres://path/dbname` itself connects to the host `path`.)
 Several hosts are separated by commas, as libpq takes them: each is a hostname, a bracketed IPv6 address or a
 percent-encoded socket directory, with its own optional port (default 5432). libpq tries them in order;
 `target_session_attrs` (e.g. `read-write`) and `load_balance_hosts` choose among them. `hostname[:port]` without a
-scheme is always a single host, like the `DATABASE_HOST` of the database logger.
+scheme is always a single host.
 
 The user, password, port and database name of the URL replace `DATABASE_USER`, `DATABASE_PASSWORD`, the default port
 and `DATABASE_NAME` (also the values stored on the admin settings page, where these fields are then locked); a
@@ -217,22 +216,17 @@ Rejected are the parts of the URL itself (`host`, `port`, `dbname`, `user`, `pas
 `connect_timeout` (set `DATABASE_TIMEOUT` instead) and the Django settings of django-environ such as
 `conn_max_age`.
 
-The database logger itself only accepts `hostname` or `hostname:port` in `DATABASE_HOST` (and its hostname check
-allows only letters, digits, `-` and `.`). If both containers share the variable, keep that form and set the
-credentials with `DATABASE_USER` and `DATABASE_PASSWORD`; use a URL only for the web interface.
-
 ##### Privileges of the database user
 
-The web interface only uses the table `sensors` of the database logger, which lists the channels whose data the logger
-stores: it creates, relabels and disables rows, but never deletes one, and it does not read the data in `sensor_data`.
-The user therefore needs:
+The web interface only uses the table `sensors`, which lists the channels whose data is stored: it creates, relabels
+and disables rows, but never deletes one, and it does not read the data in `sensor_data`. The user therefore needs:
 
 | Privilege                    | On                                       | Used for                               |
 |------------------------------|------------------------------------------|----------------------------------------|
 | `SELECT`, `INSERT`, `UPDATE` | the table `sensors`                      | find, create, relabel and disable rows |
 | `USAGE`                      | the sequence of the column `sensors.id`  | the id of a new row                    |
 
-For example, with the user `kraken-webui` (`DATABASE_USER=kraken-webui`; the database logger keeps its own user). The
+For example, with the user `kraken-webui` (`DATABASE_USER=kraken-webui`). The
 name must be quoted in SQL because of the hyphen:
 
 ```sql

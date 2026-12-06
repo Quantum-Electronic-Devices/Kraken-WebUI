@@ -150,7 +150,7 @@ def _postgres_error(exc: Exception) -> str:
     return f"{message} ({attempts} attempts)" if attempts > 1 else message
 
 
-# The privileges the web interface needs on the table "sensors" of the database logger, see the README.
+# The privileges the web interface needs on the table "sensors", see the README.
 DATA_DATABASE_PRIVILEGES = """
     SELECT version(),
            has_table_privilege('sensors', 'SELECT') AND has_table_privilege('sensors', 'INSERT')

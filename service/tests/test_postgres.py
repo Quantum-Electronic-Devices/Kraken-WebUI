@@ -14,7 +14,7 @@ class ParseTests(SimpleTestCase):
     """The accepted forms of the host."""
 
     def test_hostname(self):
-        """hostname or hostname:port, like the database logger, with the default port 5432."""
+        """hostname or hostname:port, with the default port 5432."""
         self.assertEqual(postgres.parse_host(" db_timescale "), Target("db_timescale", 5432))
         self.assertEqual(postgres.parse_host("192.0.2.1:5433"), Target("192.0.2.1", 5433))
 

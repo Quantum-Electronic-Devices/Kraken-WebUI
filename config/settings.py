@@ -117,16 +117,15 @@ KRAKEN_MQTT = {
     "history_size": env.int("REALTIME_HISTORY_SIZE", default=1000),
 }
 
-# The sensor data database (PostgreSQL) of the database logger (https://github.com/PatrickBaus/database_logger). Same
-# variable names as the logger. The logger stores the data of a sensor only if its table "sensors" has a row for it.
+# The sensor data database (PostgreSQL) of the database logger (https://github.com/PatrickBaus/database_logger).
 KRAKEN_DATA_DATABASE = {
     # hostname or hostname:port (the default port is 5432), or a URL postgres://user:password@host:port/dbname,
-    # see service.postgres. The logger itself only accepts hostname or hostname:port.
+    # see service.postgres.
     "host": env("DATABASE_HOST", cast=optional_text, default=None),
     "username": env("DATABASE_USER", cast=optional_text, default=None),
     "password": env("DATABASE_PASSWORD", cast=optional_text, default=None),
     "database": env("DATABASE_NAME", cast=text, default="sensors"),
-    # Timeout of the connection and of every statement in seconds. Not a variable of the logger.
+    # Timeout of the connection and of every statement in seconds.
     "timeout": env.float("DATABASE_TIMEOUT", default=5.0),
 }
 

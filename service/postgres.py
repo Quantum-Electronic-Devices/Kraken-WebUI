@@ -3,7 +3,7 @@ The connection to the sensor data database (PostgreSQL) of the database logger.
 
 The settings are those of :func:`service.effective.data_database_settings`. The host (``DATABASE_HOST``) is one of:
 
-* ``hostname`` or ``hostname:port``, like ``DATABASE_HOST`` of the database logger, e.g. ``db:5433``.
+* ``hostname`` or ``hostname:port``, e.g. ``db:5433``.
 * A URL as documented by django-environ, which parses it (:meth:`environ.Env.db_url_config`):
   ``scheme://[user[:password]@]host[:port][/dbname][?params]`` with the scheme ``postgres``, ``postgresql``,
   ``psql``, ``pgsql`` or ``postgis``, e.g. ``postgres://kraken:s%40cret@db:5433/sensors?sslmode=require``.
@@ -28,7 +28,7 @@ the settings (default ``sensors``). The query parameters are passed to :func:`ps
 the query: the parts of the URL itself (``host``, ``port``, ``dbname``, ``user``, ``password``), ``sslpassword``
 (it would be shown in clear text), ``connect_timeout`` (set by ``DATABASE_TIMEOUT``) and the Django settings that
 django-environ reads from the query (``conn_max_age`` and the like). ``hostname[:port]`` without a scheme is always a
-single host, like the ``DATABASE_HOST`` of the database logger.
+single host.
 
 The credentials are percent-encoded, masked and redacted like those of the MongoDB connection string, see
 :mod:`service.uri_credentials`.
