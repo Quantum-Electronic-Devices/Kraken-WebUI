@@ -1,8 +1,9 @@
 /**
- * The site header (every page): shows the MQTT listener state and watches the connection to the server.
+ * The site header (every page): shows the MQTT listener state, whether the sensor data database (PostgreSQL) is
+ * online, and watches the connection to the server.
  *
- * Both come from the WebSocket of the page (lib/socket.js): the server pushes the listener state ("status" stream)
- * whenever it changes. While the socket is closed (e.g. the server restarts) a "connection lost" notice is shown and
+ * All come from the WebSocket of the page (lib/socket.js): the server pushes the listener state ("status" stream) and
+ * the state of the sensor data database ("datadb" stream) whenever they change. While the socket is closed (e.g. the server restarts) a "connection lost" notice is shown and
  * the socket reconnects. If the server closes it as unauthorized (4401, the 401 of the JSON API), the session is gone
  * (e.g. a new secret key or a logout in another tab): the notice then asks the user to log in again. Pages report the
  * failures of their own requests with lib/connection.js. The socket reconnects at once when the browser goes online and
@@ -24,6 +25,18 @@ export function renderStatus(el, state) {
   el.textContent = state === "connected" ? "MQTT connected" : `MQTT ${state}`;
 }
 
+/** Show the state of the sensor data database: grey if it is not configured, otherwise like the listener state. */
+export function renderDataDb(el, state, reason = null) {
+  el.classList.toggle("status-dot--ok", state === "connected");
+  el.classList.toggle("status-dot--error", state !== "connected" && state !== "unconfigured");
+  el.textContent = state === "unconfigured" ? "PostgreSQL not configured" : `PostgreSQL ${state}`;
+  if (reason) {
+    el.title = reason;
+  } else {
+    el.removeAttribute("title");
+  }
+}
+
 /** Show the notice for a connection state ("ok" hides it). */
 export function renderNotice(notice, connection, loc) {
   if (notice.dataset.connection === connection) {
@@ -42,8 +55,11 @@ export function renderNotice(notice, connection, loc) {
   }
 }
 
-/** Show the status and watch the connection of `socket` (a LiveSocket). Returns the watcher {notice, connection}. */
-export function mount(el, { socket, doc = globalThis.document, win = globalThis.window, loc = globalThis.location } = {}) {
+/**
+ * Show the status and watch the connection of `socket` (a LiveSocket). `dataDb` is the element of the state of the
+ * sensor data database, if any. Returns the watcher {notice, connection}.
+ */
+export function mount(el, { socket, dataDb = null, doc = globalThis.document, win = globalThis.window, loc = globalThis.location } = {}) {
   const notice = h("div", { class: "alert connection-notice", role: "alert", hidden: true });
   // The dock has no height: the notice floats over the page, right below the header, and sticks to the top of the
   // window when scrolling (see .connection-notice-dock in kraken.css).
@@ -66,10 +82,16 @@ export function mount(el, { socket, doc = globalThis.document, win = globalThis.
       show("ok");
     } else {
       renderStatus(el, state === "expired" ? "unknown" : "unreachable");
+      if (dataDb) {
+        renderDataDb(dataDb, state === "expired" ? "unknown" : "unreachable");
+      }
       show(state);
     }
   });
   socket.subscribe("status", (status) => renderStatus(el, status.connected ? "connected" : status.state));
+  if (dataDb) {
+    socket.subscribe("datadb", (status) => renderDataDb(dataDb, status.state, status.reason));
+  }
 
   doc.addEventListener(CONNECTION_EVENT, (event) => {
     const { state } = event.detail;
@@ -96,7 +118,7 @@ export function mount(el, { socket, doc = globalThis.document, win = globalThis.
 export function autoMount(doc = globalThis.document) {
   const el = doc?.querySelector("[data-status='mqtt']");
   const socket = el ? sharedSocket(doc) : null;
-  return socket ? mount(el, { socket }) : null;
+  return socket ? mount(el, { socket, dataDb: doc.querySelector("[data-status='datadb']") }) : null;
 }
 
 autoMount();

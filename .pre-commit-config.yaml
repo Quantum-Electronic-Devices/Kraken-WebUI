@@ -59,7 +59,7 @@ repos:
           "django-environ",
           "django-stubs[compatible-mypy]",
           "mongomock",
-          "psycopg[binary]",
+          "psycopg[binary,pool]",
           "pydantic",
           "pymongo",
           "servestatic",

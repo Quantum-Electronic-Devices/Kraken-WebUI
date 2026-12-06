@@ -8,7 +8,7 @@ import { clear, h, icon, s, stateBadge, warningIcon } from "../lib/dom.js";
 import { base58, formatDateTime, formatRate, formatValue } from "../lib/format.js";
 import { onPageRestore } from "../lib/page.js";
 import { resetSharedSocket } from "../lib/socket.js";
-import { EXPIRED_TEXT, LOST_TEXT, autoMount, mount, renderNotice, renderStatus } from "../pages/header.js";
+import { EXPIRED_TEXT, LOST_TEXT, autoMount, mount, renderDataDb, renderNotice, renderStatus } from "../pages/header.js";
 import { FakeLiveSocket, FakeWebSocket, fakeFetch, jsonResponse, tick } from "./helpers.js";
 
 describe("api", () => {
@@ -208,6 +208,38 @@ describe("header status", () => {
     assert.ok(!dot.classList.contains("status-dot--ok"));
   });
 
+  it("shows the state of the sensor data database", () => {
+    const dot = h("span");
+    renderDataDb(dot, "connected");
+    assert.equal(dot.textContent, "PostgreSQL connected");
+    assert.ok(dot.classList.contains("status-dot--ok"));
+    assert.equal(dot.title, "");
+    renderDataDb(dot, "disconnected", "connection refused");
+    assert.equal(dot.textContent, "PostgreSQL disconnected");
+    assert.equal(dot.title, "connection refused");
+    assert.ok(dot.classList.contains("status-dot--error"));
+    assert.ok(!dot.classList.contains("status-dot--ok"));
+    renderDataDb(dot, "unconfigured");
+    assert.equal(dot.textContent, "PostgreSQL not configured");
+    assert.ok(!dot.classList.contains("status-dot--error"), "grey");
+    assert.equal(dot.hasAttribute("title"), false);
+  });
+
+  it("pushes the state of the sensor data database and shows the lost connection there too", () => {
+    const header = h("header", { class: "site-header" }, h("div", {}, el()));
+    const dot = header.querySelector("span");
+    const dataDb = h("span");
+    const socket = new FakeLiveSocket();
+    mount(dot, { socket, dataDb, doc: h("div"), win: { addEventListener: () => {} }, loc });
+    assert.deepEqual(socket.streams, ["status", "datadb"]);
+    socket.update("datadb", { state: "connected", connected: true, configured: true, reason: null });
+    assert.equal(dataDb.textContent, "PostgreSQL connected");
+    socket.setState("lost");
+    assert.equal(dataDb.textContent, "PostgreSQL unreachable");
+    socket.setState("expired");
+    assert.equal(dataDb.textContent, "PostgreSQL unknown");
+  });
+
   it("renders the notice", () => {
     const notice = h("div", { hidden: true });
     renderNotice(notice, "lost", loc);
@@ -323,13 +355,15 @@ describe("header status", () => {
     globalThis.WebSocket = FakeWebSocket;
     try {
       const dot = el();
-      h("div", {}, dot);
-      const watcher = autoMount({ querySelector: () => dot });
+      const dataDb = h("span", { dataset: { status: "datadb" } });
+      h("div", {}, dot, dataDb);
+      const watcher = autoMount({ querySelector: (selector) => (selector.includes("datadb") ? dataDb : dot) });
       assert.ok(watcher.notice);
       const socket = FakeWebSocket.instances.at(-1);
       assert.equal(socket.url, "ws://localhost/ws/live/");
       socket.open();
-      assert.deepEqual(socket.messages, [{ type: "subscribe", streams: ["status"] }]);
+      // The subscriptions made before the socket was open are sent together
+      assert.deepEqual(socket.messages, [{ type: "subscribe", streams: ["status", "datadb"] }]);
     } finally {
       resetSharedSocket();
       globalThis.WebSocket = original;

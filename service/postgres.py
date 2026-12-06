@@ -283,9 +283,9 @@ def short_error(exc: Exception) -> str:
     return f"{message} ({attempts} attempts)" if attempts > 1 else message
 
 
-def connect(config: dict[str, Any], connection_factory: Callable[..., Any] | None = None) -> Any:
+def connection_options(config: dict[str, Any]) -> dict[str, Any]:
     """
-    Open a connection to the sensor data database. The caller closes it.
+    Return the connection parameters of the sensor data database for :func:`psycopg.connect`.
 
     The parts of a URL win over the separate settings, see the module docstring.
 
@@ -293,20 +293,16 @@ def connect(config: dict[str, Any], connection_factory: Callable[..., Any] | Non
     ----------
     config: dict
         The settings, see :func:`service.effective.data_database_settings`. The host must be set.
-    connection_factory: callable or None, default=None
-        Opens the connection. Defaults to :func:`psycopg.connect`.
 
     Returns
     -------
-    psycopg.Connection
-        The connection, outside of a transaction.
+    dict
+        The keyword arguments of :func:`psycopg.connect`.
 
     Raises
     ------
     ValueError
         If the host is invalid.
-    psycopg.Error
-        If the connection fails.
     """
     target = parse_host(config["host"])
     # The timeout applies to the connection and to every statement, so that a request never blocks for long.
@@ -336,4 +332,30 @@ def connect(config: dict[str, Any], connection_factory: Callable[..., Any] | Non
         options["user"] = user
     if password:
         options["password"] = password
-    return (connection_factory or psycopg.connect)(**options)
+    return options
+
+
+def connect(config: dict[str, Any], connection_factory: Callable[..., Any] | None = None) -> Any:
+    """
+    Open a connection to the sensor data database. The caller closes it.
+
+    Parameters
+    ----------
+    config: dict
+        The settings, see :func:`service.effective.data_database_settings`. The host must be set.
+    connection_factory: callable or None, default=None
+        Opens the connection. Defaults to :func:`psycopg.connect`.
+
+    Returns
+    -------
+    psycopg.Connection
+        The connection, outside of a transaction.
+
+    Raises
+    ------
+    ValueError
+        If the host is invalid.
+    psycopg.Error
+        If the connection fails.
+    """
+    return (connection_factory or psycopg.connect)(**connection_options(config))

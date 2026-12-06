@@ -79,6 +79,19 @@ class PageTests(TestCase):
         self.assertContains(response, '<span class="status-dot status-dot--ok" data-status="mqtt"')
         self.assertContains(response, ">MQTT connected</span>")
 
+    def test_header_data_db_state(self):
+        """The header is rendered with the state of the sensor data database: grey without a host."""
+        self.client.force_login(self.user)
+        for state, css, text in (
+            ("connected", "status-dot status-dot--ok", "PostgreSQL connected"),
+            ("disconnected", "status-dot status-dot--error", "PostgreSQL disconnected"),
+            ("unconfigured", "status-dot ", "PostgreSQL not configured"),
+        ):
+            with self.subTest(state=state):
+                with mock.patch("service.datapool.get_status", return_value={"state": state}):
+                    response = self.client.get(reverse("web:topology"))
+                self.assertContains(response, f'<span class="{css}" data-status="datadb">{text}</span>')
+
     def test_live(self):
         """The live page passes preselected topics as JSON."""
         self.client.force_login(self.user)

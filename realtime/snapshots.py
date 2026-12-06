@@ -9,6 +9,7 @@ from typing import Any
 from realtime.hub import get_hub
 from realtime.mqtt import get_listener_status, get_presence
 from realtime.presence import LOG_KINDS
+from service import datapool
 
 
 def status() -> dict[str, Any]:
@@ -21,6 +22,16 @@ def status() -> dict[str, Any]:
     """
     hub = get_hub()
     return get_listener_status() | {"channels": hub.channel_count, "subscribers": hub.subscriber_count}
+
+
+def data_db() -> dict[str, Any]:
+    """
+    Returns
+    -------
+    dict
+        The status of the sensor data database, see :func:`service.datapool.make_status`.
+    """
+    return datapool.get_status()
 
 
 def channels(topic_filters: Iterable[str] = ()) -> list[dict[str, Any]]:

@@ -29,6 +29,7 @@ The web interface needs ``SELECT``, ``INSERT`` and ``UPDATE`` on ``sensors`` and
 """
 
 from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager
 from dataclasses import asdict, dataclass
 from typing import Any
 from uuid import UUID
@@ -36,21 +37,23 @@ from uuid import UUID
 import psycopg
 from pydantic import BaseModel
 
-from service import effective, postgres
+from service import datapool
+from service.datapool import DataDatabaseError, DataDatabaseNotConfigured, data_error
 
 # The key of the section of a channel in the documents of the API
 SECTION = "database"
 
 
-class DataDatabaseError(Exception):
-    """The sensor data database cannot be reached or returned an error. The message says why."""
-
-
-class DataDatabaseNotConfigured(DataDatabaseError):
-    """No host of the sensor data database is configured."""
-
-    def __init__(self) -> None:
-        super().__init__("No host of the sensor data database is configured on the settings page.")
+__all__ = [
+    "ChannelState",
+    "DataDatabase",
+    "DataDatabaseError",
+    "DataDatabaseNotConfigured",
+    "channel_keys",
+    "has_channels",
+    "insert_states",
+    "requested_states",
+]
 
 
 @dataclass(frozen=True)
@@ -195,45 +198,36 @@ def write_rows(connection: Any, uuid: UUID, states: Mapping[int, ChannelState | 
     connection.execute(DISABLE_OTHERS, (uuid, list(states)))
 
 
-def _error(exc: Exception) -> DataDatabaseError:
-    """Wrap an exception, shortening a failed connection and hiding the password of a URL in its message."""
-    return DataDatabaseError(postgres.redact(postgres.short_error(exc)))
-
-
 class DataDatabase:
     """
-    The rows of the sensors in the sensor data database, connected with the effective settings for every access.
+    The rows of the sensors in the sensor data database.
 
     Parameters
     ----------
-    connection_factory: callable or None, default=None
-        Opens the connections, see :func:`service.postgres.connect`.
+    connection: callable, default=service.datapool.connection
+        Returns a context manager with a connection in a transaction, which is committed if the block succeeds and
+        rolled back otherwise.
     """
 
-    def __init__(self, connection_factory: Callable[..., Any] | None = None) -> None:
-        self.connection_factory = connection_factory
+    def __init__(self, connection: Callable[[], AbstractContextManager[Any]] = datapool.connection) -> None:
+        self.connection = connection
 
     def _run(self, action: Callable[[Any], Any]) -> Any:
         """
-        Run ``action(connection)`` in a transaction, which is committed if it succeeds and rolled back otherwise.
+        Run ``action(connection)`` in a transaction.
 
         Raises
         ------
         DataDatabaseNotConfigured
             If no host is configured.
         DataDatabaseError
-            If the database cannot be connected or the action or the commit fails.
+            If the database is offline, or the action or the commit fails.
         """
-        config = effective.data_database_settings()
-        if not config["host"]:
-            raise DataDatabaseNotConfigured()
         try:
-            connection = postgres.connect(config, self.connection_factory)
-            # The connection context commits if the block succeeds, rolls back on an exception, and closes it.
-            with connection:
+            with self.connection() as connection:
                 return action(connection)
-        except (psycopg.Error, ValueError) as exc:
-            raise _error(exc) from exc
+        except psycopg.Error as exc:
+            raise data_error(exc) from exc
 
     def read(self, uuid: UUID) -> dict[int, ChannelState]:
         """

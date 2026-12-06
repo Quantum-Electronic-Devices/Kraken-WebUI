@@ -5,7 +5,7 @@ Every page opens one connection and subscribes to the streams it shows. Messages
 
 From the browser::
 
-    {"type": "subscribe", "streams": ["status", "devices", "channels", "logs:<node_id>"]}
+    {"type": "subscribe", "streams": ["status", "datadb", "devices", "channels", "logs:<node_id>"]}
     {"type": "unsubscribe", "streams": ["logs:<node_id>"]}
 
 From the server::
@@ -14,6 +14,7 @@ From the server::
     {"type": "error", "message": "...", "stream": "..."}
 
 The ``data`` of an update is the document the JSON API returns for the stream: ``status`` as ``GET /api/live/status/``,
+``datadb`` the status of the sensor data database (see :func:`service.datapool.make_status`),
 ``devices`` as ``GET /api/live/devices/``, ``channels`` as ``GET /api/live/channels/`` and ``logs:<node_id>`` as
 ``GET /api/live/nodes/<node_id>/logs/``. On subscribe, the current state is sent at once; after that, an update
 follows whenever the state changes (see :mod:`realtime.events`). Nothing is sent without a change. The channels change
@@ -53,6 +54,7 @@ from django.utils import timezone
 
 from realtime import events, snapshots
 from realtime.mqtt import ensure_listener_started
+from service.datapool import ensure_monitor_started
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +71,7 @@ SESSION_CHECK_DELAY = 1.0
 
 FIXED_STREAMS: dict[str, Callable[[], Any]] = {
     events.STATUS: snapshots.status,
+    events.DATA_DB: snapshots.data_db,
     events.DEVICES: snapshots.devices,
     events.CHANNELS: snapshots.channels,
 }
@@ -204,6 +207,7 @@ class LiveConsumer(AsyncWebsocketConsumer):
         self.session_key = self.scope["session"].session_key
         self._loop = asyncio.get_running_loop()
         ensure_listener_started()
+        ensure_monitor_started()
         events.add_listener(self.on_change)
         with _connections_lock:
             _connections.add(self)
