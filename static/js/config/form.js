@@ -290,6 +290,9 @@ function nullToggle(desc, value, head, body) {
   return () => input.checked;
 }
 
+/** Widgets of nested groups, which span the whole row and come after the other fields of an object. */
+const BLOCK_WIDGETS = new Set(["fieldset", "list", "keyed-map"]);
+
 /**
  * The fields of an object descriptor, appended to `grid`. Returns {read, locate}; errors that do not match a field are
  * located at `owner`.
@@ -297,8 +300,10 @@ function nullToggle(desc, value, head, body) {
 function objectFields(desc, value, grid, ctx, owner) {
   const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
   const children = new Map();
-  // Required values first, checkboxes last, otherwise in the order of the schema
-  const rank = (field) => (field.widget === "checkbox" ? 2 : field.required && !field.nullable ? 0 : 1);
+  // Required values first, then the other values, checkboxes and the nested groups (spanning the whole row), each in the
+  // order of the schema
+  const rank = (field) =>
+    BLOCK_WIDGETS.has(field.widget) ? 3 : field.widget === "checkbox" ? 2 : field.required && !field.nullable ? 0 : 1;
   for (const field of editableFields(desc).sort((a, b) => rank(a) - rank(b))) {
     const control = buildControl(field, Object.hasOwn(source, field.name) ? source[field.name] : initialValue(field), ctx);
     children.set(field.name, control);

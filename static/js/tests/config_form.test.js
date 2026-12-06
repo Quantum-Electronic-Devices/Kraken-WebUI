@@ -494,6 +494,15 @@ describe("config form: error mapping", () => {
 describe("config form: database section", () => {
   const note = (control) => control.el.querySelector(".config-group__note");
 
+  it("comes after the checkboxes of its channel", () => {
+    const flag = { ...DATABASE.fields[0], name: "flag", title: "Flag" };
+    const name = { ...DATABASE.fields[1], name: "name", title: "Name" };
+    const channel = { ...DATABASE, name: "channel", title: "Channel", fields: [DATABASE, flag, name] };
+    const control = buildControl(channel, undefined, ctx({ dataDb: DATA_DB_AVAILABLE }));
+    const names = [...control.el.querySelectorAll("input")].map((input) => input.name);
+    assert.deepEqual(names, ["name", "flag", "label", "enabled"]);
+  });
+
   it("is always set, and only sent if it was edited, then with a label", () => {
     const control = buildControl(DATABASE, undefined, ctx({ dataDb: DATA_DB_AVAILABLE }));
     assert.equal(control.el.disabled, false);
