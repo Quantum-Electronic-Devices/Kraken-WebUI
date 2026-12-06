@@ -22,6 +22,7 @@ import {
   channelValueTitle,
   isLiveEdge,
   LOG_LEVELS,
+  onlineState,
   renderChannelValue,
   renderColumnLabels,
   renderEdges,
@@ -153,9 +154,10 @@ export async function mount(
   }
 
   // The devices the hosts see, the status of the Kraken nodes (their labels, hostnames, addresses and online state) and
-  // whether they are connected to their hosts
+  // whether they are connected to their hosts. If they cannot be loaded, no node is found: all are offline.
   const fetchDevices = () => getJSON(urls.devicesUrl, { fetchFn }).then((data) => ({ devices: data.devices, nodes: data.nodes, hosts: data.hosts ?? [] }));
-  ({ devices: state.devices, nodes: state.krakens, hosts: state.hosts } = await fetchDevices().catch(() => ({ devices: [], nodes: [], hosts: [] })));
+  const current = () => ({ devices: state.devices, nodes: state.krakens, hosts: state.hosts });
+  ({ devices: state.devices, nodes: state.krakens, hosts: state.hosts } = await fetchDevices().catch(current));
   const devicesKey = ({ devices, nodes, hosts }) =>
     JSON.stringify([
       devices.map((device) => [device.host_uuid, device.device_uuid]).sort(),
@@ -261,7 +263,7 @@ export async function mount(
     let content;
     try {
       const logs = await getJSON(urls.nodeLogsUrl.replace(ZERO_UUID, node.data.node_id.toLowerCase()), { fetchFn });
-      const online = node.status?.online ?? null;
+      const online = onlineState(node);
       const key = JSON.stringify([LOG_LEVELS.map(([kind]) => logs[kind]), online]);
       if (key === state.logsKey || !panel.contains(section)) {
         return;
@@ -393,7 +395,7 @@ export async function mount(
     let devices;
     try {
       // A failing devices request keeps the current runtime links; the channels request reports the connection.
-      [state.live, devices] = await Promise.all([getJSON(urls.channelsUrl, { fetchFn }).then(liveMap), fetchDevices().catch(() => ({ devices: state.devices, nodes: state.krakens, hosts: state.hosts }))]);
+      [state.live, devices] = await Promise.all([getJSON(urls.channelsUrl, { fetchFn }).then(liveMap), fetchDevices().catch(current)]);
     } catch (error) {
       // The header shows the "connection lost" / "session expired" notice; no redirect while the user reads the page.
       const connection = connectionState(error);
@@ -404,7 +406,7 @@ export async function mount(
       return;
     }
     report("ok");
-    if (devicesKey(devices) !== devicesKey({ devices: state.devices, nodes: state.krakens, hosts: state.hosts })) {
+    if (devicesKey(devices) !== devicesKey(current())) {
       // A host found or lost a device (the runtime links change), a node changed its label or state, a node connected
       // to or disconnected from a host, or a node that is only seen on MQTT came or went
       ({ devices: state.devices, nodes: state.krakens, hosts: state.hosts } = devices);

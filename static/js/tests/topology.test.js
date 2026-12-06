@@ -46,6 +46,7 @@ import {
 import { POLL_INTERVAL, RELOAD_DELAY, autoMount, graphErrorMessage, isRetryable, mount } from "../pages/topology.js";
 import { ApiError } from "../lib/api.js";
 import { h } from "../lib/dom.js";
+import { setKnownNodes } from "../config/nodes.js";
 import { FakeEventSource, fakeFetch, jsonResponse, tick } from "./helpers.js";
 
 // Generated with topology.graph.build_graph from sample documents: two Kraken nodes, four hosts (one disabled, one
@@ -139,6 +140,17 @@ describe("topology model", () => {
     const enabledOnly = filterGraph(prepared, { disabled: false });
     assert.equal(enabledOnly.nodes.some((node) => node.id === "kraken:any"), false);
     assert.equal(enabledOnly.edges.some((edge) => edge.source === "kraken:any"), false);
+  });
+
+  it("marks the Kraken nodes of the configuration database that did not publish their status", () => {
+    const krakens = (...args) => prepareGraph(graph(), ...args).nodes.filter((node) => node.kind === "kraken");
+    assert.deepEqual(krakens().map((node) => [node.id, node.unseen]), [["kraken:any", false], [KRAKEN, true]]);
+    setKnownNodes([{ node_id: NODE.toUpperCase(), online: false, label: "Lab 1" }]);
+    try {
+      assert.deepEqual(krakens().map((node) => node.unseen), [false, false]);
+    } finally {
+      setKnownNodes([]);
+    }
   });
 
   it("adds the Kraken nodes only seen on MQTT after the other Kraken nodes", () => {
@@ -359,6 +371,10 @@ describe("topology rendering", () => {
     assert.equal(nodeSubtitle({ ...node("host:h-gpib"), online: true }), "192.168.1.40:1234 · pad 22");
     assert.equal(nodeSubtitle(node("host:h-null")), "generic_ethernet");
     assert.equal(onlineState(node("kraken:any")), null);
+    // A Kraken node that never published its status is offline, one with an unknown state has no state
+    assert.equal(onlineState(node(KRAKEN)), false);
+    assert.equal(onlineState({ ...node(KRAKEN), unseen: false }), null);
+    assert.equal(onlineState({ ...node(KRAKEN), status: { label: "Lab 1" } }), null);
     assert.equal(onlineState({ ...node(KRAKEN), status: { online: true } }), true);
     assert.equal(onlineState({ ...node(KRAKEN), status: { online: false } }), false);
     assert.equal(onlineState(node("host:h-tf")), null);
@@ -501,7 +517,9 @@ describe("topology rendering", () => {
 
   it("lists the key fields", () => {
     const fields = (id, parents = []) => Object.fromEntries(panelFields(node(id), parents).map((el) => [el.querySelector("dt").textContent, el.querySelector("dd").textContent]));
-    assert.deepEqual(fields(KRAKEN), { UUID: "a4777632-3de5-4682-a0a7-3f86d879c74d", Hosts: "2" });
+    assert.deepEqual(fields(KRAKEN), { UUID: "a4777632-3de5-4682-a0a7-3f86d879c74d", State: "Offline: never seen on MQTT", Hosts: "2" });
+    const unknown = panelFields({ ...node(KRAKEN), unseen: false }, []).map((el) => el.querySelector("dt").textContent);
+    assert.deepEqual(unknown, ["UUID", "Hosts"]);
     assert.deepEqual(fields("kraken:any"), { UUID: "Any (unassigned)", Hosts: "2" });
     assert.deepEqual(fields("host:h-gpib"), { Address: "192.168.1.40:1234", Driver: "prologix_gpib", "PAD / SAD": "22 / 0", "Kraken node": "a4777632-3de5-4682-a0a7-3f86d879c74d", Enabled: "Yes", Modified: "…", UUID: "h-gpib" });
     assert.deepEqual(fields("host:h-off"), { Address: "10.0.0.5:5025", Driver: "generic_ethernet", "Kraken node": "Any (unassigned)", Enabled: "No", Modified: "…", UUID: "h-off" });
@@ -953,11 +971,21 @@ describe("topology page", () => {
     assert.equal(dot(host()), null);
     await controller.select(KRAKEN);
     assert.match(panel(), /StateOffline.*Address–/);
-    // A node that never published its info keeps its id
+    // A node that never published its info keeps its id and is offline
     nodes = [];
     await controller.poll();
     assert.equal(kraken().querySelector(".topo-node__label").textContent, `Kraken ${NODE}`);
-    assert.match(panel(), /UUID/);
+    assert.ok(kraken().classList.contains("topo-node--offline"));
+    assert.equal(dot(kraken()), "topo-node__dot topo-node__dot--offline");
+    assert.equal(kraken().title, `Kraken ${NODE}\nOffline: never seen on MQTT\n${NODE}`);
+    assert.match(panel(), new RegExp(`UUID${NODE}StateOffline: never seen on MQTTHosts2`));
+    controller.stop();
+  });
+
+  it("shows the Kraken nodes as offline if their status cannot be loaded", async () => {
+    const { root, controller } = await setup({ "/dev": () => jsonResponse({ error: "down" }, 503) });
+    assert.equal(nodeEl(root, KRAKEN).querySelector(".topo-node__dot").className, "topo-node__dot topo-node__dot--offline");
+    assert.ok(nodeEl(root, KRAKEN).classList.contains("topo-node--offline"));
     controller.stop();
   });
 
