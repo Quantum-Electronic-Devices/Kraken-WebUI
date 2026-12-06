@@ -19,7 +19,7 @@ import { listColumns } from "../config/columns.js";
 import { loadKnownNodes, setKnownNodes } from "../config/nodes.js";
 import { collectionUrl } from "../config/urls.js";
 import { hostSensors, withSensorsColumn } from "../config/sensors.js";
-import { applyChange, debounce, openConfigStream, relativeTime } from "../config/stream.js";
+import { applyChange, debounce, openConfigStream } from "../config/stream.js";
 
 /** "config.0.interval: Input should be ..." of the first validation error of an invalid document. */
 export function firstProblem(doc) {
@@ -163,25 +163,8 @@ async function fetchGraph(root, fetchFn) {
 
 /** How long a changed row is highlighted (ms). */
 export const FLASH_TIME = 1500;
-/** How often "updated … ago" is refreshed (ms). */
-export const LIVE_REFRESH = 30000;
 /** The delay before the topology graph (sensors column) is reloaded after changes (ms). */
 export const GRAPH_DELAY = 500;
-
-/** The hint on the live indicator while it is green. */
-export const LIVE_HINT = "Changes are written to MongoDB. The running Kraken nodes pick them up immediately.";
-
-/** The text of the live indicator under the title. `last` is {user, at} of the last change or null. */
-export function liveText(status, last, nowMs) {
-  if (!status.live) {
-    return "Live updates unavailable";
-  }
-  if (!last) {
-    return "Live";
-  }
-  const who = last.user ? `by ${last.user}` : "outside the web UI";
-  return `Live · updated ${who} ${relativeTime(nowMs - last.at)}`;
-}
 
 /**
  * Load and render the page. Then follow the change stream (data-stream-url): changes of any loaded collection update
@@ -199,17 +182,13 @@ export async function mount(
     EventSourceClass = globalThis.EventSource,
     setTimeoutFn = globalThis.setTimeout,
     clearTimeoutFn = globalThis.clearTimeout,
-    setIntervalFn = globalThis.setInterval,
-    now = () => Date.now(),
     window: win = globalThis.window,
     socket = sharedSocket(doc),
   } = {},
 ) {
   const { slug } = root.dataset;
   // store: slug -> documents of every loaded collection; flashing: ids of highlighted rows
-  const page = { collection: null, store: {}, graph: null, flashing: new Set(), status: { live: true }, last: null };
-  const liveEl = h("p", { class: "config-live status-dot", role: "status", hidden: true });
-  doc.querySelector(".page-head h1")?.after(liveEl);
+  const page = { collection: null, store: {}, graph: null, flashing: new Set() };
 
   const load = async () => {
     const graph = fetchGraph(root, fetchFn);
@@ -250,12 +229,6 @@ export async function mount(
     );
     applyFlash();
     setTabCounts(doc, Object.fromEntries(Object.entries(page.store).map(([key, documents]) => [key, documents.length])));
-  };
-  const updateLive = () => {
-    liveEl.hidden = false;
-    liveEl.textContent = liveText(page.status, page.last, now());
-    liveEl.classList.toggle("status-dot--ok", Boolean(page.status.live));
-    liveEl.title = page.status.live ? LIVE_HINT : (page.status.reason ?? "");
   };
 
   // While the configuration database or the server is unavailable, the load is retried (lib/retry.js)
@@ -301,19 +274,13 @@ export async function mount(
       return;
     }
     page.store[change.slug] = applyChange(page.store[change.slug], change);
-    page.last = { user: change.user ?? null, at: now() };
     if (change.slug === slug && change.op !== "delete") {
       flash(change.id);
     }
     render();
-    updateLive();
     if (slug === "hosts") {
       reloadGraph(); // the sensors column
     }
-  };
-  const onStatus = (status) => {
-    page.status = status;
-    updateLive();
   };
   const reload = async () => {
     try {
@@ -331,9 +298,7 @@ export async function mount(
       render();
     });
   }
-  if (openConfigStream(root.dataset.streamUrl, { EventSourceClass, onStatus, onChange, onReset: reload })) {
-    setIntervalFn(updateLive, LIVE_REFRESH);
-  }
+  openConfigStream(root.dataset.streamUrl, { EventSourceClass, onChange, onReset: reload });
   return page.collection;
 }
 
