@@ -305,7 +305,8 @@ function plainControl(field, id) {
     name: field.name,
     field,
     control,
-    el: h("div", { class: "field admin-field", dataset: { field: field.name } }, label.el, control, hint, note, errors.el),
+    // A host or URL spans the whole line of its section
+    el: h("div", { class: ["field", "admin-field", isHostField(field.name) ? "admin-field--wide" : null], dataset: { field: field.name } }, label.el, control, hint, note, errors.el),
     changed: () => !field.locked && !overridden && control.value !== initial,
     value: () => parseValue(field, control.value),
     showErrors: (messages) => errors.show(control, messages),

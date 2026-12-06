@@ -533,7 +533,8 @@ describe("admin settings sections", () => {
     const section = buildSection(configDb, { onTest: (value) => tested.push(value) });
     assert.equal(section.el.querySelector("h2").textContent, "Kraken configMongoDB of the sensor daemon");
     assert.equal(section.controls.length, 5);
-    assert.ok(section.el.querySelector(".admin-fields--lead"));
+    // The host spans the whole line, the other fields share it
+    assert.deepEqual([...section.el.querySelectorAll(".admin-field--wide")].map((el) => el.dataset.field), ["config_db_host"]);
     const button = section.el.querySelector(".admin-test");
     click(button);
     assert.equal(tested[0], section);
@@ -563,7 +564,7 @@ describe("admin settings sections", () => {
     const web = sectionsOf(settings().fields)[2];
     const section = buildSection(web, { onTest: () => assert.fail("no test") });
     assert.equal(section.el.querySelector(".admin-test"), null);
-    assert.equal(section.el.querySelector(".admin-fields--lead"), null);
+    assert.equal(section.el.querySelector(".admin-field--wide"), null);
     const bare = buildSection({ ...web, subtitle: null }, { onTest: () => {} });
     assert.equal(bare.el.querySelector(".admin-section__sub"), null);
   });
