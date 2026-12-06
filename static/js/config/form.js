@@ -329,8 +329,15 @@ function objectFields(desc, value, grid, ctx, owner) {
 /** The section of a channel that is synced to the sensor data database, see configdb.datadb. */
 export const DATA_DB_FIELD = "database";
 
-/** Shown in the database section of a channel while no sensor data database is configured. */
-export const NO_DATA_DB_TEXT = "No sensor data database is configured. Set its host on the admin settings page.";
+/**
+ * Shown in the database section of a channel while no sensor data database is configured, with a link to the settings
+ * page for admins (`settingsUrl`, null for other users).
+ */
+export function noDataDbNote(settingsUrl) {
+  const page = settingsUrl ? h("a", { href: settingsUrl }, "admin settings page") : "admin settings page";
+  const action = settingsUrl ? "Set its host on the " : "An admin can set its host on the ";
+  return h("p", { class: "field__hint config-group__note" }, "No sensor data database is configured. ", action, page, ".");
+}
 
 function fieldsetControl(desc, value, ctx) {
   const grid = h("div", { class: "form-grid" });
@@ -351,7 +358,7 @@ function fieldsetControl(desc, value, ctx) {
     el.disabled = true;
     el.classList.add("config-group--unavailable");
     head.querySelector("input")?.setAttribute("disabled", "");
-    head.after(h("p", { class: "field__hint config-group__note" }, NO_DATA_DB_TEXT));
+    head.after(noDataDbNote(ctx.settingsUrl));
   }
   return control;
 }
@@ -527,7 +534,8 @@ function generalRank(field) {
  * Build the form of a document.
  *
  * `collection` is an entry of `GET schema/`, `doc` the document (null for a new one, then the defaults are used) and
- * `options` the context {readOnly, references: {slug: [documents]}, nodeIds: [uuid], dataDb, onChange()}. `dataDb` is false
+ * `options` the context {readOnly, references: {slug: [documents]}, nodeIds: [uuid], dataDb, settingsUrl, onChange()}.
+ * `settingsUrl` is the admin settings page, null if the user is no admin. `dataDb` is false
  * if no sensor data database is configured: the database sections of the channels are greyed out.
  *
  * Returns {el, read() -> {value, errors}, locate(loc) -> control or null, focus()}. Top level scalars are grouped in a
@@ -535,7 +543,7 @@ function generalRank(field) {
  * described by the schema are kept as they are.
  */
 export function buildForm(collection, doc, options = {}) {
-  const ctx = { readOnly: false, references: {}, nodeIds: [], dataDb: true, onChange: () => {}, ...options, slug: collection.slug, unique: new Set(collection.unique_fields) };
+  const ctx = { readOnly: false, references: {}, nodeIds: [], dataDb: true, settingsUrl: null, onChange: () => {}, ...options, slug: collection.slug, unique: new Set(collection.unique_fields) };
   const fields = editableFields(collection.form);
   const value = doc ?? Object.fromEntries(fields.map((field) => [field.name, initialValue(field)]));
   const general = h("div", { class: "form-grid config-general" });
