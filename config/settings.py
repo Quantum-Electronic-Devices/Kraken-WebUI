@@ -64,6 +64,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 "service.context_processors.user_role",
+                "realtime.context_processors.mqtt_status",
             ],
         },
     },

@@ -11,8 +11,8 @@
         {% if user_role == "admin" %}<a class="site-nav__link" href="{% url 'web:admin' %}"{% if nav == "admin" %} aria-current="page"{% endif %}>Admin</a>{% endif %}
     </nav>
     <div class="site-header__status">
-        {# The WebSocket of the page (realtime/consumers.py, static/js/lib/socket.js) #}
-        <span class="status-dot" data-status="mqtt" data-socket-url="/ws/live/">MQTT</span>
+        {# Rendered with the current state (realtime/context_processors.py), then updated by the WebSocket of the page (realtime/consumers.py, static/js/pages/header.js) #}
+        <span class="status-dot {% if mqtt_state == "connected" %}status-dot--ok{% else %}status-dot--error{% endif %}" data-status="mqtt" data-socket-url="/ws/live/">MQTT {{ mqtt_state }}</span>
         <span>{{ user.get_username }}{% if user_role == "admin" or user_role == "editor" %} · {{ user_role }}{% endif %}</span>
         <form class="site-header__logout" method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="link-button" type="submit">Sign out</button></form>
     </div>
