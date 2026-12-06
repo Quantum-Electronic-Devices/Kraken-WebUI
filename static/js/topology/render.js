@@ -30,10 +30,16 @@ export function nodeWarnings(node) {
   return warnings;
 }
 
+/** The state of a Kraken node of the configuration database that never published its status. */
+export const UNSEEN_TEXT = "Offline: never seen on MQTT";
+
 /** The hover text of a node: disabled state, runtime matching and missing host. Falls back to the label. */
 export function nodeTitle(node) {
   if (node.status) {
     return nodeDisplay(node.data.node_id).title; // name, hostname (address), state and id
+  }
+  if (node.unseen) {
+    return [node.label, UNSEEN_TEXT, node.data.node_id].join("\n"); // like a node that published its status
   }
   const parts = [];
   if (node.kind === "orphans") {
@@ -120,9 +126,15 @@ export function renderChannelValue(node, live, now = null) {
   return h("span", { class: "topo-node__value", title: channelValueTitle(node, live, now) }, formatValue(entry.value, entry.unit ?? node.data.unit ?? ""));
 }
 
-/** The published online state of a Kraken node or host: true, false, or null if it is unknown. */
+/**
+ * The published online state of a Kraken node or host: true, false, or null if it is unknown. A Kraken node that never
+ * published its status is offline.
+ */
 export function onlineState(node) {
-  const online = node.kind === "kraken" ? node.status?.online : node.online;
+  if (node.kind === "kraken" && !node.status) {
+    return node.unseen ? false : null;
+  }
+  const online = node.kind === "kraken" ? node.status.online : node.online;
   return typeof online === "boolean" ? online : null;
 }
 
@@ -297,6 +309,9 @@ export function panelFields(node, parents) {
   switch (node.kind) {
     case "kraken":
       if (!node.status) {
+        if (node.unseen) {
+          return [uuidField(data.node_id), field("State", UNSEEN_TEXT), field("Hosts", String(node.hostCount))];
+        }
         return [data.node_id ? uuidField(data.node_id) : field("UUID", "Any (unassigned)", { mono: true }), field("Hosts", String(node.hostCount))];
       }
       // The UUID first, like hosts and sensors
