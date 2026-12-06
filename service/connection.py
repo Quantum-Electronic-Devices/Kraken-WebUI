@@ -13,7 +13,6 @@ from typing import Any
 from uuid import uuid4
 
 import aiomqtt
-import psycopg
 import pymongo
 
 from realtime.hosts import format_host, parse_hosts
@@ -148,8 +147,8 @@ MONGO_SERVER_ERROR = re.compile(
 def _mongo_error(exc: Exception) -> str:
     """
     Shorten the error of a failed MongoDB server selection to the error of the first server, like
-    :func:`service.postgres.short_error`. pymongo adds the configured timeouts to each and the description of the topology, which
-    repeats them; these are left out, the number of servers tried is given instead.
+    :func:`service.postgres.short_error`. pymongo adds the configured timeouts to each and the description of the
+    topology, which repeats them; these are left out, the number of servers tried is given instead.
     """
     if not isinstance(exc, pymongo.errors.ServerSelectionTimeoutError):
         return f"{type(exc).__name__}: {exc}"
