@@ -49,7 +49,7 @@ class DatabaseConfigModel(BaseModel):
     )
     label: str = Field(
         title="Database label",
-        description="The name of the channel in the database, e.g. shown by Grafana.",
+        description="The name of the channel in the database.",
     )
 
     @field_validator("label", mode="before")
