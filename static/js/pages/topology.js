@@ -85,7 +85,7 @@ export async function mount(
   } = {},
 ) {
   const urls = { ...root.dataset };
-  const state = { prepared: null, stats: null, live: new Map(), byId: new Map(), selected: null, logs: null, logsKey: null, devices: [], krakens: [], hosts: [], presenceLoaded: false, query: "", channels: true, disabled: true, hideInactive: true, nodes: new Map(), edges: [], timer: null };
+  const state = { prepared: null, stats: null, live: new Map(), byId: new Map(), selected: null, logs: null, logsKey: null, devices: [], krakens: [], hosts: [], query: "", channels: true, disabled: true, hideInactive: true, nodes: new Map(), edges: [], timer: null };
 
   const search = h("input", { class: "topo-search__input", type: "search", placeholder: "Search label, topic, UID…" });
   const toggle = (name, label, title = null) => {
@@ -154,21 +154,19 @@ export async function mount(
   }
 
   // The devices the hosts see, the status of the Kraken nodes (their labels, hostnames, addresses and online state) and
-  // whether they are connected to their hosts. `loaded` is false until it could be loaded once: the state of the Kraken
-  // nodes is unknown until then.
-  const fetchDevices = () => getJSON(urls.devicesUrl, { fetchFn }).then((data) => ({ devices: data.devices, nodes: data.nodes, hosts: data.hosts ?? [], loaded: true }));
-  const current = () => ({ devices: state.devices, nodes: state.krakens, hosts: state.hosts, loaded: state.presenceLoaded });
-  ({ devices: state.devices, nodes: state.krakens, hosts: state.hosts, loaded: state.presenceLoaded } = await fetchDevices().catch(current));
-  const devicesKey = ({ devices, nodes, hosts, loaded }) =>
+  // whether they are connected to their hosts. If they cannot be loaded, no node is found: all are offline.
+  const fetchDevices = () => getJSON(urls.devicesUrl, { fetchFn }).then((data) => ({ devices: data.devices, nodes: data.nodes, hosts: data.hosts ?? [] }));
+  const current = () => ({ devices: state.devices, nodes: state.krakens, hosts: state.hosts });
+  ({ devices: state.devices, nodes: state.krakens, hosts: state.hosts } = await fetchDevices().catch(current));
+  const devicesKey = ({ devices, nodes, hosts }) =>
     JSON.stringify([
-      loaded,
       devices.map((device) => [device.host_uuid, device.device_uuid]).sort(),
       nodes.map((node) => [node.node_id, node.online, node.label, node.hostname, node.address, node.version]),
       hosts.map((host) => [host.node_id, host.host_uuid, host.online]),
     ]);
   const prepare = () => {
     setKnownNodes(state.krakens);
-    state.prepared = prepareGraph(graph, state.devices, knownNodeIds(), state.hosts, state.presenceLoaded);
+    state.prepared = prepareGraph(graph, state.devices, knownNodeIds(), state.hosts);
     state.stats = graph.stats;
     state.byId = new Map(state.prepared.nodes.map((node) => [node.id, node]));
   };
@@ -411,7 +409,7 @@ export async function mount(
     if (devicesKey(devices) !== devicesKey(current())) {
       // A host found or lost a device (the runtime links change), a node changed its label or state, a node connected
       // to or disconnected from a host, or a node that is only seen on MQTT came or went
-      ({ devices: state.devices, nodes: state.krakens, hosts: state.hosts, loaded: state.presenceLoaded } = devices);
+      ({ devices: state.devices, nodes: state.krakens, hosts: state.hosts } = devices);
       prepare();
       renderStage();
       if (state.byId.has(state.selected)) {

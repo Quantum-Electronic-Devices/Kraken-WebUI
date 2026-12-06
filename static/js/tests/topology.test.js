@@ -145,8 +145,6 @@ describe("topology model", () => {
   it("marks the Kraken nodes of the configuration database that did not publish their status", () => {
     const krakens = (...args) => prepareGraph(graph(), ...args).nodes.filter((node) => node.kind === "kraken");
     assert.deepEqual(krakens().map((node) => [node.id, node.unseen]), [["kraken:any", false], [KRAKEN, true]]);
-    // Unknown if the status of the nodes could not be loaded
-    assert.deepEqual(krakens([], [], [], false).map((node) => node.unseen), [false, false]);
     setKnownNodes([{ node_id: NODE.toUpperCase(), online: false, label: "Lab 1" }]);
     try {
       assert.deepEqual(krakens().map((node) => node.unseen), [false, false]);
@@ -984,23 +982,10 @@ describe("topology page", () => {
     controller.stop();
   });
 
-  it("shows the state of the Kraken nodes as unknown until their status could be loaded", async () => {
-    let fail = true;
-    const { root, controller } = await setup({ "/dev": () => (fail ? jsonResponse({ error: "down" }, 503) : jsonResponse({ nodes: [], hosts: [], devices: [] })) });
-    const dot = () => nodeEl(root, KRAKEN).querySelector(".topo-node__dot")?.className ?? null;
-    assert.equal(dot(), null);
-    assert.equal(nodeEl(root, KRAKEN).classList.contains("topo-node--offline"), false);
-    assert.equal(controller.state.byId.get(KRAKEN).unseen, false);
-    // Another failure changes nothing
-    await controller.poll();
-    assert.equal(dot(), null);
-    fail = false;
-    await controller.poll();
-    assert.equal(dot(), "topo-node__dot topo-node__dot--offline");
-    // A failure after a successful load keeps the state
-    fail = true;
-    await controller.poll();
-    assert.equal(dot(), "topo-node__dot topo-node__dot--offline");
+  it("shows the Kraken nodes as offline if their status cannot be loaded", async () => {
+    const { root, controller } = await setup({ "/dev": () => jsonResponse({ error: "down" }, 503) });
+    assert.equal(nodeEl(root, KRAKEN).querySelector(".topo-node__dot").className, "topo-node__dot topo-node__dot--offline");
+    assert.ok(nodeEl(root, KRAKEN).classList.contains("topo-node--offline"));
     controller.stop();
   });
 

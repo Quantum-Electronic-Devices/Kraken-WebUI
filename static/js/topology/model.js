@@ -62,10 +62,9 @@ export function hostConnections(hosts) {
  *
  * `mqttNodeIds` are the ids of the Kraken nodes seen on MQTT (see `knownNodeIds()` of config/nodes.js). Those missing
  * from the graph are added after the other Kraken nodes, sorted by id, as `kraken:<node id>` without hosts. `hosts` is the
- * `hosts` list of GET /api/live/devices/. `presenceLoaded` is false if GET /api/live/devices/ could not be loaded: the
- * state of the Kraken nodes is unknown then, none is `unseen`.
+ * `hosts` list of GET /api/live/devices/.
  */
-export function prepareGraph(graph, devices = [], mqttNodeIds = [], hosts = [], presenceLoaded = true) {
+export function prepareGraph(graph, devices = [], mqttNodeIds = [], hosts = []) {
   const connections = hostConnections(hosts);
   // A device is published by the id of its sensor config, not by its UID, which can be changed in the device.
   const seen = new Set(devices.map((device) => deviceKey(`host:${device.host_uuid}`, device.device_uuid)));
@@ -120,7 +119,7 @@ export function prepareGraph(graph, devices = [], mqttNodeIds = [], hosts = [], 
         notFound: group ? !edges.some((edge) => edge.target === node.id && edge.kind === "runtime") : false,
         hostCount: node.kind === "kraken" ? (served.get(node.id) ?? 0) : null,
         mqttOnly: Boolean(node.mqttOnly),
-        unseen: Boolean(published && status === null && presenceLoaded),
+        unseen: Boolean(published && status === null),
         online: node.kind === "host" ? (connections.get(node.id.toLowerCase()) ?? null) : null,
         publisherNames: node.kind === "channel" ? node.data.publishers.map(publisherName) : null,
       };
