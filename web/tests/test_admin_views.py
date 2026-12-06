@@ -52,7 +52,7 @@ class AdminPageTests(TestCase):
         self.assertContains(response, "css/pages/admin.css")
         self.assertContains(response, '<a class="breadcrumbs__item" href="/admin/">Admin</a>')
         self.assertContains(response, 'aria-current="page">Service settings')
-        self.assertContains(response, 'aria-current="page">Admin</a>')
+        self.assertContains(response, 'href="/admin/" aria-current="page" data-label="Admin">Admin</a>')
         self.assertContains(response, "carol · admin")
 
     def test_users_page(self):
@@ -77,7 +77,7 @@ class AdminPageTests(TestCase):
         self.assertNotContains(response, "alice ·")
         self.client.force_login(self.admin)
         response = self.client.get(reverse("web:topology"))
-        self.assertContains(response, '<a class="site-nav__link" href="/admin/">Admin</a>')
+        self.assertContains(response, '<a class="site-nav__link" href="/admin/" data-label="Admin">Admin</a>')
 
     def test_decorator_keeps_the_view_name(self):
         """The wrapped views keep their names (for debugging and URL listings)."""
