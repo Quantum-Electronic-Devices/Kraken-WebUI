@@ -157,7 +157,9 @@ def _mongo_error(exc: Exception) -> str:
     errors = list(MONGO_SERVER_ERROR.finditer(text))
     if not errors:
         return text.removesuffix(",")
-    message = f"connection to server at {errors[0]['server']} failed: {errors[0]['error']}"
+    # The address as libpq writes it: "host", port 27017. pymongo writes host:port, IPv6 addresses in brackets.
+    host, _, port = errors[0]["server"].rpartition(":")
+    message = f'connection to server at "{host.strip("[]")}", port {port} failed: {errors[0]["error"]}'
     return f"{message} ({len(errors)} attempts)" if len(errors) > 1 else message
 
 

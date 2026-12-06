@@ -269,10 +269,10 @@ class ConfigDatabaseTests(SimpleTestCase):
         topology = ", Timeout: 2.0s, Topology Description: <TopologyDescription servers: [error=AutoReconnect('a, b')]>"
         cases = {
             f"db:27017: [Errno 111] Connection refused {timeouts}{topology}": (
-                "connection to server at db:27017 failed: Connection refused"
+                'connection to server at "db", port 27017 failed: Connection refused'
             ),
-            f"db1:1: [Errno -2] Name or service not known {timeouts},db2:2: timed out {timeouts}{topology}": (
-                "connection to server at db1:1 failed: Name or service not known (2 attempts)"
+            f"[::1]:1: [Errno -2] Name or service not known {timeouts},db2:2: timed out {timeouts}{topology}": (
+                'connection to server at "::1", port 1 failed: Name or service not known (2 attempts)'
             ),
             f'No replica set members match selector "Primary()"{topology}': (
                 'No replica set members match selector "Primary()"'
