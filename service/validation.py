@@ -255,7 +255,7 @@ def _check_host_credentials(cleaned: dict[str, Any], errors: dict[str, list[str]
     given = [name for name in CREDENTIAL_FIELDS if cleaned.get(name) is not None]
     if given and mongo_uri.credentials(effective.resolve(FIELDS_BY_NAME[HOST_FIELD], cleaned)[0]) is not None:
         for name in given:
-            errors[name] = ["Taken from the host URL. Remove the credentials from the host to set it here."]
+            errors[name] = ["Taken from the host URL. Remove the credentials from the host URL to set it here."]
 
 
 def _check_data_host_parts(cleaned: dict[str, Any], errors: dict[str, list[str]]) -> None:
@@ -263,4 +263,4 @@ def _check_data_host_parts(cleaned: dict[str, Any], errors: dict[str, list[str]]
     parts = postgres.url_parts(effective.resolve(FIELDS_BY_NAME[DATA_HOST_FIELD], cleaned)[0])
     for key, name in DATA_URL_FIELDS.items():
         if key in parts and cleaned.get(name) is not None:
-            errors[name] = [f"Taken from the host URL. Remove the {PART_LABELS[key]} from the host to set it here."]
+            errors[name] = [f"Taken from the host URL. Remove the {PART_LABELS[key]} from the host URL to set it here."]

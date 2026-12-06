@@ -67,7 +67,7 @@ const OVERRIDE_PARTS = {
 
 /** The note shown under a field, while the host overrides it. */
 export function overrideNoteText(name) {
-  return `Taken from the host URL. Remove ${OVERRIDE_PARTS[name] ?? "it"} from the host to set it here.`;
+  return `Taken from the host URL. Remove ${OVERRIDE_PARTS[name] ?? "it"} from the host URL to set it here.`;
 }
 
 const SOURCES = {

@@ -34,6 +34,7 @@ MATRIX = {
     "data_db_username": ("env-user", "env-user", "ui-user", "ui-user", None),
     "data_db_password": ("env-pw", "env-pw", "ui-pw", "ui-pw", None),
     "data_db_name": ("env_db", "env_db", "ui_db", "ui_db", None),
+    "data_db_timeout": ("7.5", 7.5, 8.5, 8.5, None),
     "mqtt_hosts": ("env-broker:1884", "env-broker:1884", "ui-broker", "ui-broker", None),
     "mqtt_username": ("env-user", "env-user", "ui-user", "ui-user", None),
     "mqtt_password": ("env-pw", "env-pw", "ui-pw", "ui-pw", None),
@@ -53,6 +54,7 @@ DEFAULTS = {
     "data_db_username": None,
     "data_db_password": None,
     "data_db_name": "sensors",
+    "data_db_timeout": 5.0,
     "mqtt_hosts": "default-broker",
     "mqtt_username": None,
     "mqtt_password": None,
@@ -189,7 +191,7 @@ class PrecedenceTests(TestCase):
         )
         self.assertEqual(
             effective.data_database_settings(),
-            {"host": None, "username": None, "password": None, "database": "sensors"},
+            {"host": None, "username": None, "password": None, "database": "sensors", "timeout": 5.0},
         )
         self.assertEqual(
             effective.mqtt_settings(),
@@ -760,9 +762,9 @@ class DataHostUrlTests(TestCase):
             )
         errors = context.exception.errors
         self.assertEqual(set(errors), {"data_db_username", "data_db_password", "data_db_name"})
-        self.assertIn("Remove the user name from the host", errors["data_db_username"][0])
-        self.assertIn("Remove the password from the host", errors["data_db_password"][0])
-        self.assertIn("Remove the database name from the host", errors["data_db_name"][0])
+        self.assertIn("Remove the user name from the host URL", errors["data_db_username"][0])
+        self.assertIn("Remove the password from the host URL", errors["data_db_password"][0])
+        self.assertIn("Remove the database name from the host URL", errors["data_db_name"][0])
         # The stored URL counts, too; parts it leaves out and clearing are allowed.
         self.store(data_db_host="postgres://kraken@pg")
         self.assertEqual(

@@ -365,7 +365,7 @@ describe("admin settings fields", () => {
       ["mqtt_hosts", "it"],
     ];
     for (const [name, part] of cases) {
-      assert.equal(overrideNoteText(name), `Taken from the host URL. Remove ${part} from the host to set it here.`, name);
+      assert.equal(overrideNoteText(name), `Taken from the host URL. Remove ${part} from the host URL to set it here.`, name);
     }
   });
 
@@ -387,7 +387,7 @@ describe("admin settings fields", () => {
     assert.equal(control.control.classList.contains("input--changed"), false);
     assert.equal(control.changed(), false);
     assert.equal(hint.hidden, false);
-    assert.equal(hint.textContent, "Taken from the host URL. Remove it from the host to set it here.");
+    assert.equal(hint.textContent, "Taken from the host URL. Remove it from the host URL to set it here.");
     // The note names what has to be removed from the host to set the field here
     // The fixture predates the data_db group, so its fields are built from those of the config database.
     const dataName = fieldControl({ ...field("config_db_name"), name: "data_db_name" });
