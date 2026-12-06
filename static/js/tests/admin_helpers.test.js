@@ -350,8 +350,10 @@ describe("admin settings fields", () => {
     assert.equal(stepWhole("2.5", -1, 0.1, 60), 2);
     assert.equal(stepWhole("1", -1, 0.1, 60), 0.1);
     assert.equal(stepWhole("60", 1, 0.1, 60), 60);
-    assert.equal(stepWhole("", 1, 0.1, 60), 0.1);
-    assert.equal(stepWhole("", -1, null, null), 0);
+    assert.equal(stepWhole("", 1, 0.1, 60, 2), 3);
+    assert.equal(stepWhole("", -1, 0.1, 60, 2), 1);
+    assert.equal(stepWhole("abc", 1, 0.1, 60, 2), 3);
+    assert.equal(stepWhole("", -1, null, null), -1);
     assert.equal(stepWhole("-1.5", -1, null, null), -2);
     const timeout = fieldControl(field("config_db_timeout"));
     assert.equal(timeout.control.step, "any");
@@ -362,6 +364,9 @@ describe("admin settings fields", () => {
     key(timeout.control, "ArrowDown");
     key(timeout.control, "ArrowDown");
     assert.equal(timeout.control.value, "1");
+    timeout.control.value = "";
+    key(timeout.control, "ArrowUp");
+    assert.equal(timeout.control.value, String(field("config_db_timeout").default + 1));
     assert.equal(key(timeout.control, "Enter").defaultPrevented, false);
     // Integer fields step from a whole minimum anyway: the browser handles them.
     assert.equal(key(fieldControl(field("session_days")).control, "ArrowUp").defaultPrevented, false);
