@@ -41,6 +41,7 @@ from pydantic_core import to_jsonable_python
 
 from service import effective
 
+from . import status
 from .changes import lookup_writer, publish_local_change, remember_writer
 from .datadb import (
     ChannelState,
@@ -734,7 +735,8 @@ def get_repository() -> ConfigRepository:
     :func:`service.effective.config_database_settings`.
 
     The instance, and with it the connection pool of the client, is created once and then shared. After the settings
-    have been changed, :func:`reset_repository` makes the next call connect with the new settings.
+    have been changed, :func:`reset_repository` makes the next call connect with the new settings. The client reports
+    whether the database is online to :mod:`configdb.status`.
 
     Returns
     -------
@@ -745,9 +747,15 @@ def get_repository() -> ConfigRepository:
     with _repository_lock:
         if _repository is None:
             config = effective.config_database_settings()
-            _repository = ConfigRepository(
-                pymongo.MongoClient(config["host"], **client_options(config)), config["database"]
-            )
+            monitor = status.new_monitor()
+            try:
+                client: pymongo.MongoClient[Any] = pymongo.MongoClient(
+                    config["host"], event_listeners=[monitor], **client_options(config)
+                )
+            except pymongo.errors.PyMongoError as exc:
+                status.report_error(monitor, str(exc))
+                raise
+            _repository = ConfigRepository(client, config["database"])
         return _repository
 
 
@@ -758,3 +766,16 @@ def reset_repository() -> None:
         if _repository is not None:
             _repository.client.close()
         _repository = None
+
+
+def reconnect_repository() -> None:
+    """
+    Close the client of the shared repository and connect with the current settings. A client that cannot be created
+    (e.g. an invalid host) is reported as the status of the database (see :mod:`configdb.status`), and the next call of
+    :func:`get_repository` tries again.
+    """
+    reset_repository()
+    try:
+        get_repository()
+    except pymongo.errors.PyMongoError:
+        pass

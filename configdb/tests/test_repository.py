@@ -11,6 +11,7 @@ from django.test import SimpleTestCase, override_settings
 
 from configdb import changes
 from configdb import repository as repository_module
+from configdb import status as config_status
 from configdb.repository import (
     REVISION_LENGTH,
     ConfigRepository,
@@ -26,6 +27,7 @@ from configdb.repository import (
     from_bson,
     get_repository,
     parse_revision,
+    reconnect_repository,
     reset_repository,
     to_bson,
     version_filter,
@@ -536,6 +538,7 @@ class GetRepositoryTests(SimpleTestCase):
             self.assertIs(get_repository(), repository)
         client_class.assert_called_once_with(
             "mongodb://db:27017",
+            event_listeners=[mock.ANY],
             uuidRepresentation="standard",
             tz_aware=True,
             serverSelectionTimeoutMS=2500,
@@ -563,10 +566,36 @@ class GetRepositoryTests(SimpleTestCase):
             get_repository()
         client_class.assert_called_once_with(
             "mongodb://kraken:s%40cret@db:27017",
+            event_listeners=[mock.ANY],
             uuidRepresentation="standard",
             tz_aware=True,
             serverSelectionTimeoutMS=2500,
         )
+
+    @override_settings(
+        KRAKEN_CONFIG_DATABASE={"host": "nope://db", "username": None, "password": None, "database": "x", "timeout": 1}
+    )
+    def test_invalid_host(self):
+        """A client that cannot be created is reported as the status of the database, and tried again."""
+        with self.assertRaises(pymongo.errors.InvalidURI):
+            get_repository()
+        self.assertEqual(config_status.get_status()["state"], config_status.DISCONNECTED)
+        self.assertIn("Invalid URI scheme", config_status.get_status()["reason"])
+        reconnect_repository()  # The error is reported, not raised
+        self.assertEqual(config_status.get_status()["state"], config_status.DISCONNECTED)
+
+    def test_reconnect(self):
+        """The client is replaced by one with the current settings, which reports the status from now on."""
+        with mock.patch.object(repository_module.pymongo, "MongoClient") as client_class:
+            first = get_repository()
+            reconnect_repository()
+            self.assertIsNot(get_repository(), first)
+        first.client.close.assert_called_once_with()
+        first_monitor = client_class.call_args_list[0].kwargs["event_listeners"][0]
+        second_monitor = client_class.call_args_list[1].kwargs["event_listeners"][0]
+        self.assertIsInstance(second_monitor, config_status.TopologyMonitor)
+        self.assertIsNot(first_monitor, second_monitor)
+        self.assertEqual(config_status.get_status()["state"], config_status.CONNECTING)
 
     @override_settings(
         KRAKEN_CONFIG_DATABASE={

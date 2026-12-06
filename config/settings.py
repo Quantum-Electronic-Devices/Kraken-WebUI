@@ -66,6 +66,7 @@ TEMPLATES = [
                 "service.context_processors.user_role",
                 "realtime.context_processors.mqtt_status",
                 "realtime.context_processors.data_db_status",
+                "realtime.context_processors.config_db_status",
             ],
         },
     },

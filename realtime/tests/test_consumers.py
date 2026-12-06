@@ -9,6 +9,7 @@ from datetime import timedelta
 from importlib import import_module
 from unittest import mock
 
+import pymongo.errors
 from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -44,6 +45,9 @@ class SocketTestCase(TestCase):
         self.addCleanup(patcher.stop)
         patcher = mock.patch.object(consumers, "ensure_monitor_started")
         self.ensure_monitor_started = patcher.start()
+        self.addCleanup(patcher.stop)
+        patcher = mock.patch.object(consumers, "get_repository")
+        self.get_repository = patcher.start()
         self.addCleanup(patcher.stop)
         patcher = mock.patch.object(snapshots, "get_presence", return_value=self.registry)
         patcher.start()
@@ -226,9 +230,11 @@ class StreamTests(SocketTestCase):
         self.registry.handle(f"nodes/{NODE}/online", b"true")
         self.registry.handle(f"nodes/{NODE}/info", info())
         self.registry.handle(f"nodes/{NODE}/logs/error", logs(log_entry()))
-        await self.subscribe(communicator, "status", "datadb", "devices", "channels", f"logs:{NODE.upper()}")
+        await self.subscribe(
+            communicator, "status", "datadb", "configdb", "devices", "channels", f"logs:{NODE.upper()}"
+        )
         received = {}
-        for _ in range(5):
+        for _ in range(6):
             message = await self.receive(communicator)
             self.assertEqual(message["type"], "update")
             received[message["stream"]] = message["data"]
@@ -237,6 +243,8 @@ class StreamTests(SocketTestCase):
         self.ensure_monitor_started.assert_called_once()
         self.assertEqual(received["datadb"], snapshots.data_db())
         self.assertEqual(received["datadb"]["state"], "connecting")
+        self.get_repository.assert_called_once_with()  # The client reports the status of the configuration database
+        self.assertEqual(received["configdb"], snapshots.config_db())
         self.assertEqual(received["devices"], self.registry.as_dict())
         self.assertEqual(received["devices"]["nodes"][0]["label"], "Lab 1")
         self.assertEqual(received["channels"], snapshots.channels())
@@ -246,6 +254,13 @@ class StreamTests(SocketTestCase):
         await self.subscribe(communicator, "devices")
         self.assertEqual((await self.receive(communicator))["stream"], "devices")
         self.assertTrue(await communicator.receive_nothing(0.2))
+
+    async def test_invalid_config_database(self):
+        """A client of the configuration database that cannot be created does not stop the connection."""
+        self.get_repository.side_effect = pymongo.errors.InvalidURI("Bad host")
+        communicator = await self.login_and_connect()
+        await self.subscribe(communicator, "configdb")
+        self.assertEqual((await self.receive(communicator))["stream"], "configdb")
 
     async def test_updates(self):
         """A change is pushed; a change that does not change the document is not."""

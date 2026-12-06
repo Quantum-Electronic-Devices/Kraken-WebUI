@@ -4,6 +4,7 @@ from importlib.metadata import PackageNotFoundError
 from unittest import mock
 from uuid import uuid4
 
+import pymongo.errors
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.urls import reverse
@@ -91,6 +92,22 @@ class PageTests(TestCase):
                 with mock.patch("service.datapool.get_status", return_value={"state": state}):
                     response = self.client.get(reverse("web:topology"))
                 self.assertContains(response, f'<span class="{css}" data-status="datadb">{text}</span>')
+
+    def test_header_config_db_state(self):
+        """The header is rendered with the state of the configuration database."""
+        self.client.force_login(self.user)
+        for state, css in (
+            ("connected", "status-dot status-dot--ok"),
+            ("disconnected", "status-dot status-dot--error"),
+        ):
+            with self.subTest(state=state):
+                with mock.patch("configdb.status.get_status", return_value={"state": state}):
+                    response = self.client.get(reverse("web:topology"))
+                self.assertContains(response, f'<span class="{css}" data-status="configdb">MongoDB {state}</span>')
+        # A client that cannot be created is shown as its state
+        with mock.patch("realtime.context_processors.get_repository", side_effect=pymongo.errors.InvalidURI("Bad")):
+            response = self.client.get(reverse("web:topology"))
+        self.assertContains(response, 'data-status="configdb">MongoDB ')
 
     def test_live(self):
         """The live page passes preselected topics as JSON."""

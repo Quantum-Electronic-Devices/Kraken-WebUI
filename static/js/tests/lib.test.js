@@ -8,7 +8,7 @@ import { clear, h, icon, s, stateBadge, warningIcon } from "../lib/dom.js";
 import { base58, formatDateTime, formatRate, formatValue } from "../lib/format.js";
 import { onPageRestore } from "../lib/page.js";
 import { resetSharedSocket } from "../lib/socket.js";
-import { EXPIRED_TEXT, LOST_TEXT, autoMount, mount, renderDataDb, renderNotice, renderStatus } from "../pages/header.js";
+import { EXPIRED_TEXT, LOST_TEXT, autoMount, mount, renderConfigDb, renderDataDb, renderNotice, renderStatus } from "../pages/header.js";
 import { FakeLiveSocket, FakeWebSocket, fakeFetch, jsonResponse, tick } from "./helpers.js";
 
 describe("api", () => {
@@ -225,6 +225,38 @@ describe("header status", () => {
     assert.equal(dot.hasAttribute("title"), false);
   });
 
+  it("shows the state of the configuration database", () => {
+    const dot = h("span");
+    renderConfigDb(dot, "connected");
+    assert.equal(dot.textContent, "MongoDB connected");
+    assert.ok(dot.classList.contains("status-dot--ok"));
+    assert.equal(dot.hasAttribute("title"), false);
+    renderConfigDb(dot, "disconnected", "db:27017: [Errno 111] Connection refused");
+    assert.equal(dot.textContent, "MongoDB disconnected");
+    assert.equal(dot.title, "db:27017: [Errno 111] Connection refused");
+    assert.ok(dot.classList.contains("status-dot--error"));
+    assert.ok(!dot.classList.contains("status-dot--ok"));
+    renderConfigDb(dot, "connecting");
+    assert.equal(dot.textContent, "MongoDB connecting");
+    assert.ok(dot.classList.contains("status-dot--error"));
+    assert.equal(dot.hasAttribute("title"), false);
+  });
+
+  it("pushes the state of the configuration database and shows the lost connection there too", () => {
+    const header = h("header", { class: "site-header" }, h("div", {}, el()));
+    const dot = header.querySelector("span");
+    const configDb = h("span");
+    const socket = new FakeLiveSocket();
+    mount(dot, { socket, configDb, doc: h("div"), win: { addEventListener: () => {} }, loc });
+    assert.deepEqual(socket.streams, ["status", "configdb"]);
+    socket.update("configdb", { state: "connected", connected: true, reason: null });
+    assert.equal(configDb.textContent, "MongoDB connected");
+    socket.setState("lost");
+    assert.equal(configDb.textContent, "MongoDB unreachable");
+    socket.setState("expired");
+    assert.equal(configDb.textContent, "MongoDB unknown");
+  });
+
   it("pushes the state of the sensor data database and shows the lost connection there too", () => {
     const header = h("header", { class: "site-header" }, h("div", {}, el()));
     const dot = header.querySelector("span");
@@ -355,15 +387,17 @@ describe("header status", () => {
     globalThis.WebSocket = FakeWebSocket;
     try {
       const dot = el();
+      const configDb = h("span", { dataset: { status: "configdb" } });
       const dataDb = h("span", { dataset: { status: "datadb" } });
-      h("div", {}, dot, dataDb);
-      const watcher = autoMount({ querySelector: (selector) => (selector.includes("datadb") ? dataDb : dot) });
+      h("div", {}, dot, configDb, dataDb);
+      const dots = { mqtt: dot, configdb: configDb, datadb: dataDb };
+      const watcher = autoMount({ querySelector: (selector) => Object.entries(dots).find(([key]) => selector.includes(`'${key}'`))?.[1] ?? dot });
       assert.ok(watcher.notice);
       const socket = FakeWebSocket.instances.at(-1);
       assert.equal(socket.url, "ws://localhost/ws/live/");
       socket.open();
       // The subscriptions made before the socket was open are sent together
-      assert.deepEqual(socket.messages, [{ type: "subscribe", streams: ["status", "datadb"] }]);
+      assert.deepEqual(socket.messages, [{ type: "subscribe", streams: ["status", "configdb", "datadb"] }]);
     } finally {
       resetSharedSocket();
       globalThis.WebSocket = original;
