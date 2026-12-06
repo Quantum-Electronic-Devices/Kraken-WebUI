@@ -188,6 +188,7 @@ CLEANERS: dict[str, Callable[[Any], Any]] = {
     "data_db_username": lambda value: _string(value, 255),
     "data_db_password": _secret,
     "data_db_name": lambda value: _string(value, 63),
+    "data_db_timeout": _number(FIELDS_BY_NAME["data_db_timeout"]),
     "mqtt_hosts": _mqtt_hosts,
     "mqtt_username": lambda value: _string(value, 255),
     "mqtt_password": _secret,
