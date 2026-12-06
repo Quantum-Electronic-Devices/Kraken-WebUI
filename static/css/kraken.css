@@ -99,7 +99,14 @@ h2 { margin: 0; font-size: 1rem; }
 .site-header__logo { display: block; height: 2rem; width: auto; }
 .site-header__product { padding-left: 14px; border-left: 1px solid var(--accent-soft); line-height: 2rem; }
 .site-nav { display: flex; flex-wrap: wrap; gap: 4px; flex: 1 1 auto; }
-.site-nav__link { color: var(--muted); padding: 12px 14px; text-decoration: none; font-size: 0.95rem; }
+.site-nav__link {
+    display: inline-flex; flex-direction: column; align-items: center;
+    color: var(--muted); padding: 12px 14px; text-decoration: none; font-size: 0.95rem;
+}
+/* An invisible bold copy of the label keeps every link as wide as the bold current one, so the links do not move */
+.site-nav__link::after {
+    content: attr(data-label) / ""; font-weight: 600; height: 0; overflow: hidden; visibility: hidden; user-select: none;
+}
 .site-nav__link[aria-current="page"] {
     color: var(--text); font-weight: 600; padding-bottom: 10px; border-bottom: 2px solid var(--accent);
 }
