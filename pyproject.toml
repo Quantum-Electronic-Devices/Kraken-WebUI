@@ -1,5 +1,5 @@
 [build-system]
-requires = [ "setuptools>=82.0.1", "setuptools-scm>=10" ]
+requires = [ "setuptools~=84.2.1", "setuptools-scm~=10.3.4" ]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -9,15 +9,15 @@ description = "Web interface for the LabKraken sensor daemon: configuration, top
 license = "GPL-3.0-or-later"
 requires-python = ">=3.13"
 dependencies = [
-    "aiomqtt>=2.4,<3",
+    "aiomqtt~=2.5.1",
     # The WebSocket endpoint that pushes the live state to the browsers (realtime.consumers)
-    "channels>=4.3,<5",
-    "Django>=6.0.4,<6.2",
-    "django-environ>=0.14,<0.15",
-    "pydantic>=2.12,<3",
-    "psycopg[binary,pool]>=3.2,<4",
-    "pymongo>=4.13,<5",
-    "servestatic[brotli]>=4.5.1,<5",
+    "channels~=4.3.2",
+    "Django~=6.1.4",
+    "django-environ~=0.14.0",
+    "pydantic~=2.14.4",
+    "psycopg[binary,pool]~=3.3.9",
+    "pymongo~=4.20.2",
+    "servestatic[brotli]~=4.5.1",
 ]
 
 [project.scripts]
@@ -25,9 +25,9 @@ sync-git-assets = "core.git_assets:main"
 
 [project.optional-dependencies]
 prod = [
-    "uvicorn>=0.35,<1",
+    "uvicorn~=0.55.0",
     # The WebSocket protocol implementation of uvicorn (pure Python, uses h11 like uvicorn's HTTP/1.1 server)
-    "wsproto>=1.2,<2",
+    "wsproto~=1.3.2",
 ]
 
 # The version is the git tag of the release (e.g. 0.2.0), commits after it get a development version like
@@ -88,25 +88,25 @@ exclude_also = [
 
 [dependency-groups]
 lock = [
-    "uv>=0.13,<0.14",
+    "uv~=0.13.13",
 ]
 dev = [
-    "pre_commit>=4.5.1,<4.8.0",
+    "pre_commit~=4.7.0",
     # `manage.py serve --reload` waits for file change notifications instead of polling every file.
-    "watchfiles>=1.0,<2",
+    "watchfiles~=1.3.0",
     {include-group = "test"},
 ]
 lint = [
-    "django-stubs[compatible-mypy]>=6.0.2,<6.2.0",
-    "mypy>=1.20.1,<2.5.0",
-    "pylint>=4.0.5,<4.2.0",
-    "pylint-django>=2.7,<2.9",
+    "django-stubs[compatible-mypy]~=6.1.3",
+    "mypy~=2.4.1",
+    "pylint~=4.1.5",
+    "pylint-django~=2.8.0",
 ]
 test = [
-    "black>=26.3.1,<26.11.0",
-    "coverage[toml]>=7.10,<8",
-    "isort>=8.0.1,<9.1.0",
-    "mongomock>=4.3,<5",
+    "black~=26.10.1",
+    "coverage[toml]~=7.18.0",
+    "isort~=9.0.2",
+    "mongomock~=4.3.0",
     {include-group = "lint"},
 ]
 
