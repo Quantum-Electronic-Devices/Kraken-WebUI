@@ -1,9 +1,11 @@
 """Tests of the status of the configuration database (configdb.status)."""
 
 import asyncio
+import threading
 from types import SimpleNamespace
 from unittest import mock
 
+import pymongo.errors
 from django.test import SimpleTestCase
 
 from configdb import status
@@ -72,7 +74,7 @@ class StatusTests(SimpleTestCase):
         with self.assertLogs("configdb.status", "WARNING") as logs:
             monitor.description_changed(changed(topology(writable=True, servers=[server(known=True)])))
         self.assertEqual(status.get_status(), status.make_status(status.READ_ONLY, status.READ_ONLY_REASON))
-        self.assertIn("The configuration database is read-only: The configuration database cannot save", logs.output[0])
+        self.assertIn("The configuration database is read-only: Connected to a secondary member", logs.output[0])
         with self.assertLogs("configdb.status", "INFO") as logs:
             monitor.description_changed(changed(topology(writable=True, servers=[server(writable=True)])))
         self.assertEqual(status.get_status()["state"], status.CONNECTED)
@@ -103,3 +105,69 @@ class StatusTests(SimpleTestCase):
         status.report_error(monitor, "Bad host")
         self.assertEqual(status.get_status(), status.make_status(status.DISCONNECTED, "Bad host"))
         loop.call_soon_threadsafe.assert_called_once_with(events.notify, events.CONFIG_DB)
+
+    def test_write_check(self):
+        """After every (re)connection the check tells whether the configuration can be saved."""
+        status._loop = None  # pylint: disable=protected-access
+        monitor = status.new_monitor()
+        up = changed(topology(writable=True, servers=[server(writable=True)]))
+        down = changed(topology(servers=[server(error="refused")]))
+        # Not connected yet: nothing to check
+        monitor.set_check(lambda: "never")
+        self.assertIsNone(monitor.checking)
+        # Connected before the client was given to the monitor: checked at once
+        monitor = status.new_monitor()
+        monitor.description_changed(up)
+        self.assertEqual(status.get_status()["state"], status.CONNECTED)
+        with self.assertLogs("configdb.status", "WARNING") as logs:
+            monitor.set_check(lambda: "The user may not change the database.")
+            monitor.checking.join()
+        self.assertEqual(
+            status.get_status(), status.make_status(status.READ_ONLY, "The user may not change the database.")
+        )
+        self.assertIn("read-only: The user may not change the database.", logs.output[0])
+        # Another report of the connected client keeps the result without checking again
+        checking = monitor.checking
+        monitor.description_changed(up)
+        self.assertIs(monitor.checking, checking)
+        self.assertEqual(status.get_status()["state"], status.READ_ONLY)
+        # After a reconnection the privileges are checked again; the status stays as it is meanwhile
+        with self.assertLogs("configdb.status", "WARNING"):
+            monitor.description_changed(down)
+        monitor.check = lambda: None
+        monitor.description_changed(up)
+        monitor.checking.join()
+        self.assertEqual(status.get_status(), status.make_status(status.CONNECTED))
+
+    def test_write_check_fails_or_is_outdated(self):
+        """A failing check counts as writable; the result of a check is dropped after a newer report."""
+        status._loop = None  # pylint: disable=protected-access
+        monitor = status.new_monitor()
+        up = changed(topology(writable=True, servers=[server(writable=True)]))
+
+        def fail():
+            raise pymongo.errors.AutoReconnect("reset")
+
+        monitor.set_check(fail)
+        with self.assertLogs("configdb.status", "WARNING") as logs:
+            monitor.description_changed(up)
+            monitor.checking.join()
+        self.assertIn("Cannot check whether the configuration database can be changed: reset", logs.output[0])
+        self.assertEqual(status.get_status()["state"], status.CONNECTED)
+        # A slow check of the previous connection
+        started, release = threading.Event(), threading.Event()
+
+        def slow():
+            started.set()
+            release.wait(5)
+            return "outdated"
+
+        with self.assertLogs("configdb.status", "WARNING"):
+            monitor.description_changed(changed(topology(servers=[server(error="refused")])))
+        monitor.check = slow
+        monitor.description_changed(up)
+        started.wait(5)
+        monitor.description_changed(changed(topology()))  # Connecting again, without a result yet
+        release.set()
+        monitor.checking.join()
+        self.assertEqual(status.get_status()["state"], status.CONNECTING)

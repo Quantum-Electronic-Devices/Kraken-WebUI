@@ -40,6 +40,7 @@ from pydantic import ValidationError
 from pydantic_core import to_jsonable_python
 
 from service import effective
+from service.connection import missing_actions
 
 from . import status
 from .changes import lookup_writer, publish_local_change, remember_writer
@@ -91,6 +92,14 @@ COMMAND_DUMP = re.compile(r"command \{ (\w+): .*\}", re.DOTALL)
 # pymongo appends the whole answer of the server to some messages
 FULL_ERROR = re.compile(r", full error: .*$", re.DOTALL)
 
+# Writes to a secondary member of a replica set, e.g. with directConnection=true in the host
+NOT_PRIMARY_MESSAGE = (
+    "The configuration database cannot save changes: the web interface is connected to a secondary member of a "
+    "replica set, which is read-only. Connect to the replica set instead: remove directConnection=true from the host "
+    "on the settings page, or list its members, e.g. mongodb://host1,host2/?replicaSet=rs0. If the replica set is "
+    "electing a new primary, try again in a few seconds."
+)
+
 # MongoDB error codes with a hint for the administrator
 UNAUTHORIZED = 13
 AUTHENTICATION_FAILED = 18
@@ -116,7 +125,7 @@ def database_error(exc: pymongo.errors.PyMongoError, database_name: str) -> Repo
         reached; the answer of the server that pymongo appends is left out.
     """
     if isinstance(exc, pymongo.errors.NotPrimaryError):
-        return DatabaseRefused(status.READ_ONLY_REASON)
+        return DatabaseRefused(NOT_PRIMARY_MESSAGE)
     if not isinstance(exc, pymongo.errors.OperationFailure):
         return DatabaseUnavailable(FULL_ERROR.sub("", str(exc)))
     details = exc.details or {}
@@ -694,6 +703,29 @@ class ConfigRepository:
                 logger.warning("The rows of the deleted sensor %s were not disabled: %s", uuid, exc)
 
 
+def write_problem(client: pymongo.MongoClient[Any], database: str) -> str | None:
+    """
+    Return why the user of `client` may not change `database`, or None if it may (or the server does not check access).
+
+    Parameters
+    ----------
+    client: pymongo.MongoClient
+        A connected client.
+    database: str
+        The name of the configuration database.
+
+    Returns
+    -------
+    str or None
+        A short hint for the administrator, shown as the status of the database (see :mod:`configdb.status`).
+    """
+    privileges = client[database].command({"connectionStatus": 1, "showPrivileges": True})
+    missing = missing_actions(privileges, database)
+    if not missing:
+        return None
+    return f"The user may not change the database {database} (missing: {', '.join(missing)}). Grant it readWrite."
+
+
 def client_options(config: Mapping[str, Any]) -> dict[str, Any]:
     """
     Return the options of the MongoDB client, configured like the client of the daemon.
@@ -747,6 +779,8 @@ def get_repository() -> ConfigRepository:
             except pymongo.errors.PyMongoError as exc:
                 status.report_error(monitor, str(exc))
                 raise
+            database = config["database"]
+            monitor.set_check(lambda: write_problem(client, database))
             _repository = ConfigRepository(client, config["database"])
         return _repository
 

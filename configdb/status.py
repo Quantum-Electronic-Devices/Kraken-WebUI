@@ -10,8 +10,12 @@ registered with that client and turns these reports into a status (see :func:`ma
 ``connected``
     A server accepts writes (a standalone server or the primary of a replica set).
 ``read-only``
-    The client is connected directly to a member of a replica set that does not accept writes, e.g. a secondary with
-    ``directConnection=true`` in the host: the configuration can be read, but not saved. The reason tells how to fix it.
+    The configuration can be read, but not saved: the client is connected directly to a member of a replica set that
+    does not accept writes (e.g. a secondary with ``directConnection=true`` in the host), or the user may not change
+    the database. The reason tells why.
+
+The privileges of the user are checked after every (re)connection with the check of the monitor (see
+:func:`new_monitor`), in a thread of its own: the driver must not wait for the server in its reports.
 ``disconnected``
     No server accepts writes, with the error of the driver as the reason, e.g. the server is down.
 
@@ -25,8 +29,10 @@ from __future__ import annotations
 import asyncio
 import logging
 import threading
+from collections.abc import Callable
 from typing import Any
 
+import pymongo.errors
 from pymongo import monitoring
 
 from realtime import events
@@ -41,14 +47,8 @@ READ_ONLY = "read-only"
 # The reason if no server accepts writes, but the driver reported no error, e.g. a replica set without a primary.
 NO_PRIMARY_REASON = "No server of the configuration database accepts writes."
 
-# The reason if connected directly to a secondary member of a replica set, e.g. with directConnection=true in the host.
-# Also the message of a refused write, see configdb.repository.
-READ_ONLY_REASON = (
-    "The configuration database cannot save changes: the web interface is connected to a secondary member of a "
-    "replica set, which is read-only. Connect to the replica set instead: remove directConnection=true from the host "
-    "on the settings page, or list its members, e.g. mongodb://host1,host2/?replicaSet=rs0. If the replica set is "
-    "electing a new primary, try again in a few seconds."
-)
+# The reason if connected directly to a secondary member of a replica set, e.g. with directConnection=true in the host
+READ_ONLY_REASON = "Connected to a secondary member of a replica set. Remove directConnection=true from the host."
 
 
 def make_status(state: str, reason: str | None = None) -> dict[str, Any]:
@@ -137,7 +137,8 @@ def report_error(monitor: TopologyMonitor, reason: str) -> None:
 def new_monitor() -> TopologyMonitor:
     """
     Return the monitor for a new client of the shared repository. The status is :data:`CONNECTING` until the client
-    reports, and the monitors of the previous clients are ignored from now on.
+    reports, and the monitors of the previous clients are ignored from now on. The client, once created, is given to
+    the monitor with :meth:`TopologyMonitor.set_check`.
     """
     global _current  # pylint: disable=global-statement
     monitor = TopologyMonitor()
@@ -178,12 +179,66 @@ def status_of(description: Any) -> tuple[str, str | None]:
 class TopologyMonitor(monitoring.TopologyListener):
     """Turns the topology reports of one client into the status, see the module docstring."""
 
+    def __init__(self) -> None:
+        self.check: Callable[[], str | None] | None = None
+        self.checking: threading.Thread | None = None  # the last check, for the tests
+        self._lock = threading.Lock()
+        self._report = 0  # counts the reports: the result of a check is dropped if a newer report came in meanwhile
+        self._connected = False
+        self._problem: str | None = None  # the result of the last check
+
+    def set_check(self, check: Callable[[], str | None]) -> None:
+        """
+        Check after every (re)connection whether the configuration can be saved: `check` returns why not (the status is
+        then :data:`READ_ONLY`), or None. Runs at once if the client is connected already.
+        """
+        with self._lock:
+            self.check = check
+            if self._connected:
+                self._start_check(check)
+
+    def _start_check(self, check: Callable[[], str | None]) -> None:
+        """Run `check` in a thread of its own; the status stays as it is until it is done. Call with the lock."""
+        self.checking = threading.Thread(
+            target=self._run_check, args=(check, self._report), name="configdb-write-check", daemon=True
+        )
+        self.checking.start()
+
     def opened(self, event: monitoring.TopologyOpenedEvent) -> None:
         """The client started monitoring: nothing is known yet."""
 
     def description_changed(self, event: monitoring.TopologyDescriptionChangedEvent) -> None:
-        """The driver learned something new about the servers."""
-        _set(self, *status_of(event.new_description))
+        """The driver learned something new about the servers: after a (re)connection, check the privileges."""
+        state, reason = status_of(event.new_description)
+        with self._lock:
+            self._report += 1
+            reconnected = state == CONNECTED and not self._connected
+            self._connected = state == CONNECTED
+            problem = self._problem
+            if reconnected and self.check is not None:
+                self._start_check(self.check)
+                return
+        if state == CONNECTED and problem:
+            _set(self, READ_ONLY, problem)
+        else:
+            _set(self, state, reason)
+
+    def _run_check(self, check: Callable[[], str | None], report: int) -> None:
+        """Check whether the configuration can be saved and set the status, unless a newer report came in."""
+        try:
+            problem = check()
+        except pymongo.errors.PyMongoError as exc:
+            # The driver reports a lost connection itself; the privileges are checked again after the reconnection
+            logger.warning("Cannot check whether the configuration database can be changed: %s", exc)
+            problem = None
+        with self._lock:
+            if report != self._report:
+                return
+            self._problem = problem
+            if problem:
+                _set(self, READ_ONLY, problem)
+            else:
+                _set(self, CONNECTED)
 
     def closed(self, event: monitoring.TopologyClosedEvent) -> None:
         """The client was closed, e.g. because the settings were changed: a new client takes over."""
