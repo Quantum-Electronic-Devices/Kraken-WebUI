@@ -1,5 +1,6 @@
 /**
- * Three-way merge of a document that changed on the server while it was edited (pages/config_edit.js).
+ * Three-way merge of a document that changed on the server while it was edited (pages/config_edit.js), also used for
+ * the service settings (pages/admin_settings.js).
  *
  * The values compared are form values (buildForm().read().value), so that the defaults and normalisations of the form
  * apply to all three versions alike. The comparison is per top level field.
@@ -53,4 +54,34 @@ export function threeWay(base, theirs, mine) {
     }
   }
   return result;
+}
+
+function plural(count, word) {
+  return `${count} ${word}${count === 1 ? "" : "s"}`;
+}
+
+/** A value of the other version as shown in a conflict box. */
+export function displayValue(value) {
+  if (value === null || value === undefined) {
+    return "none";
+  }
+  return typeof value === "string" ? value : JSON.stringify(value);
+}
+
+/** The second sentence of the "changed while you were editing" banner. */
+export function bannerSummary(name, { conflicts = 0, taken = 0, raw = false } = {}) {
+  if (raw) {
+    return "Your raw JSON could not be parsed, so your changes could not be compared. Fix it and go back to the form, or discard your changes.";
+  }
+  const parts = [];
+  if (conflicts) {
+    parts.push(`${plural(conflicts, "field")} you changed ${conflicts === 1 ? "was" : "were"} also changed by ${name}. Pick a value for each before saving.`);
+  }
+  if (taken) {
+    parts.push(`${plural(taken, "field")} you did not touch ${taken === 1 ? "was" : "were"} updated to the new value.`);
+  }
+  if (!conflicts) {
+    parts.push("Your changes are kept and will be saved on top of the new version.");
+  }
+  return parts.join(" ");
 }

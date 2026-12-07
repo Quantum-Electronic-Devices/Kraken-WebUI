@@ -1,7 +1,10 @@
 /**
  * The fields of the service settings page, generated from `GET /api/service/settings/` (service.effective.describe).
  *
- * Every field returns a controller {name, field, el, changed(), value(), showErrors(messages), setOverride(text)}.
+ * Every field returns a controller {name, field, el, changed(), value(), showErrors(messages), setOverride(text),
+ * snapshot(), restore(snapshot), reset(), markUpdated(user)}. `snapshot()` is the state of the input (the edits), which
+ * `restore()` puts back, e.g. into the control of a newer version of the settings (pages/admin_settings.js); `reset()`
+ * shows the stored value again, `markUpdated(user)` tags a field another admin changed.
  * `value()` is the value sent with `PATCH settings/`: a string or number sets the field, null clears it (the default
  * is used again). `setOverride(text)` locks the field while another field replaces its value (the credentials in the
  * host URI replace the username and password, the parts of a PostgreSQL URL also the database name, see
@@ -128,7 +131,8 @@ export function parseValue(field, text) {
   return trimmed;
 }
 
-function displayText(value) {
+/** The text of a value in an input: empty for none. */
+export function displayText(value) {
   return value === null || value === undefined ? "" : String(value);
 }
 
@@ -230,6 +234,12 @@ function overrideNote(name) {
   return h("span", { class: "field__hint admin-override", hidden: true }, overrideNoteText(name));
 }
 
+/** Tag the label of a field another admin changed. */
+function markUpdated(el, user) {
+  el.classList.add("admin-updated");
+  el.querySelector(".admin-field__label label").after(h("span", { class: "admin-updated-tag" }, user ? `updated by ${user}` : "updated"));
+}
+
 function errorsSlot() {
   const el = h("span", { class: "field__error", hidden: true });
   const show = (control, messages) => {
@@ -315,16 +325,26 @@ function plainControl(field, id) {
     note.hidden = !overridden;
     markChanged();
   };
+  // The input event updates the fields linked to a host (linkHostCredentials) and the changed mark.
+  const restore = (text) => {
+    control.value = text;
+    control.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  // A host or URL spans the whole line of its section
+  const el = h("div", { class: ["field", "admin-field", isHostField(field.name) ? "admin-field--wide" : null], dataset: { field: field.name } }, label.el, control, hint, note, errors.el);
   return {
     name: field.name,
     field,
     control,
-    // A host or URL spans the whole line of its section
-    el: h("div", { class: ["field", "admin-field", isHostField(field.name) ? "admin-field--wide" : null], dataset: { field: field.name } }, label.el, control, hint, note, errors.el),
+    el,
     changed: () => !field.locked && !overridden && control.value !== initial,
     value: () => parseValue(field, control.value),
     showErrors: (messages) => errors.show(control, messages),
     setOverride,
+    snapshot: () => control.value,
+    restore,
+    reset: () => restore(initial),
+    markUpdated: (user) => markUpdated(el, user),
   };
 }
 
@@ -342,17 +362,26 @@ function secretControl(field, id) {
     aria: { label: field.locked ? `${field.label}, set by the environment` : field.label },
   });
   const note = h("span", { class: "admin-applied", role: "status", hidden: true });
-  const apply = () => {
-    if (!input.value) {
-      return;
-    }
-    staged = input.value;
+  // Show a staged password (a string), a staged removal (null) or nothing staged (undefined).
+  const stage = (value) => {
+    staged = value;
     input.value = "";
-    input.placeholder = MASK;
+    if (value === undefined) {
+      input.placeholder = field.is_set ? MASK : "Not set";
+      clearButton.hidden = !field.locked && field.source !== "ui";
+      note.hidden = true;
+    } else {
+      input.placeholder = value === null ? "Not set" : MASK;
+      clearButton.hidden = value === null;
+      note.hidden = false;
+      note.textContent = value === null ? "Password cleared. It is removed with Save changes." : "New password applied. It is stored with Save changes.";
+    }
     applyButton.hidden = true;
-    clearButton.hidden = false;
-    note.hidden = false;
-    note.textContent = "New password applied. It is stored with Save changes.";
+  };
+  const apply = () => {
+    if (input.value) {
+      stage(input.value);
+    }
   };
   const applyButton = h(
     "button",
@@ -368,17 +397,7 @@ function secretControl(field, id) {
       title: field.locked ? `Set by ${field.env_var}, cannot be cleared here` : "Remove the stored password",
       aria: field.locked ? { disabled: "true" } : null,
       hidden: !field.locked && field.source !== "ui",
-      on: {
-        click: () => {
-          staged = null;
-          input.value = "";
-          input.placeholder = "Not set";
-          applyButton.hidden = true;
-          clearButton.hidden = true;
-          note.hidden = false;
-          note.textContent = "Password cleared. It is removed with Save changes.";
-        },
-      },
+      on: { click: () => stage(null) },
     },
     "Clear",
   );
@@ -414,25 +433,35 @@ function secretControl(field, id) {
     }
     override.hidden = !overridden;
   };
+  const el = h(
+    "div",
+    { class: "field admin-field", dataset: { field: field.name } },
+    label.el,
+    h("div", { class: "admin-secret" }, h("div", { class: "admin-secret__wrap" }, input, applyButton), clearButton),
+    locked,
+    override,
+    note,
+    errors.el,
+  );
+  const restore = ({ typed, staged: value }) => {
+    stage(value);
+    input.value = typed;
+    applyButton.hidden = typed === "";
+  };
   return {
     name: field.name,
     field,
     control: input,
-    el: h(
-      "div",
-      { class: "field admin-field", dataset: { field: field.name } },
-      label.el,
-      h("div", { class: "admin-secret" }, h("div", { class: "admin-secret__wrap" }, input, applyButton), clearButton),
-      locked,
-      override,
-      note,
-      errors.el,
-    ),
+    el,
     // A typed but not yet applied password counts, too: it is applied with Save changes.
     changed: () => !field.locked && !overridden && (input.value !== "" || staged !== undefined),
     value: () => (input.value !== "" ? input.value : staged),
     showErrors: (messages) => errors.show(input, messages),
     setOverride,
+    snapshot: () => ({ typed: input.value, staged }),
+    restore,
+    reset: () => restore({ typed: "", staged: undefined }),
+    markUpdated: (user) => markUpdated(el, user),
   };
 }
 

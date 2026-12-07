@@ -23,7 +23,7 @@ import { errorAlert, loadWithRetry, unavailableMessage } from "../lib/retry.js";
 import { findCollection, hasHint, readOnlyFields, referencedSlugs } from "../config/descriptors.js";
 import { applyClientErrors, applyErrors } from "../config/errors.js";
 import { DATA_DB_AVAILABLE, buildForm, clearMarks, copyDataDb, hasDataDbField, keepDataDb, markControl, withoutDataDb } from "../config/form.js";
-import { sameValue, threeWay } from "../config/merge.js";
+import { bannerSummary, displayValue, sameValue, threeWay } from "../config/merge.js";
 import { knownNodeIds, krakenNodeIds, loadKnownNodes, setKnownNodes } from "../config/nodes.js";
 import { fieldTitle } from "../config/present.js";
 import { clockTime, openConfigStream } from "../config/stream.js";
@@ -87,31 +87,8 @@ export function capitalize(text) {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** A value of the other version as shown in a conflict box. */
-export function displayValue(value) {
-  if (value === null || value === undefined) {
-    return "none";
-  }
-  return typeof value === "string" ? value : JSON.stringify(value);
-}
-
-/** The second sentence of the "changed while you were editing" banner. */
-export function bannerSummary(name, { conflicts = 0, taken = 0, raw = false } = {}) {
-  if (raw) {
-    return "Your raw JSON could not be parsed, so your changes could not be compared. Fix it and go back to the form, or discard your changes.";
-  }
-  const parts = [];
-  if (conflicts) {
-    parts.push(`${plural(conflicts, "field")} you changed ${conflicts === 1 ? "was" : "were"} also changed by ${name}. Pick a value for each before saving.`);
-  }
-  if (taken) {
-    parts.push(`${plural(taken, "field")} you did not touch ${taken === 1 ? "was" : "were"} updated to the new value.`);
-  }
-  if (!conflicts) {
-    parts.push("Your changes are kept and will be saved on top of the new version.");
-  }
-  return parts.join(" ");
-}
+// The texts of the merge, shared with the service settings (config/merge.js)
+export { bannerSummary, displayValue };
 
 async function loadReferences(collection, root, fetchFn) {
   const references = {};
@@ -353,14 +330,19 @@ export async function mount(
   const attachConflict = (key) => {
     const conflict = live.conflicts.get(key);
     const control = state.form.control(key);
+    // The banner was about the conflicts: it goes with the last one
+    const resolved = () => {
+      banner.hidden ||= live.conflicts.size === 0;
+      refresh();
+    };
     const useTheirs = () => {
       live.conflicts.delete(key);
       state.form.replace(key, conflict.value);
-      refresh();
+      resolved();
     };
     const keepMine = () => {
       detachConflict(key);
-      refresh();
+      resolved();
     };
     conflict.box?.remove();
     conflict.box = h(

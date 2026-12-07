@@ -158,6 +158,36 @@ describe("admin settings fields", () => {
     assert.equal(parseValue(field("mqtt_topics"), " a/# "), "a/#");
   });
 
+  it("puts edits back into a new control, resets it and tags it as updated", () => {
+    const name = fieldControl(field("config_db_name"));
+    type(name.control, "other");
+    const copy = fieldControl(field("config_db_name"));
+    copy.restore(name.snapshot());
+    assert.equal(copy.changed(), true);
+    copy.reset();
+    assert.equal(copy.control.value, "sensor_config");
+    copy.markUpdated(null);
+    assert.equal(copy.el.querySelector(".admin-updated-tag").textContent, "updated");
+    assert.equal(copy.el.querySelector(".admin-updated-tag").previousElementSibling.tagName, "LABEL");
+    // A password: typed, applied or cleared
+    const password = fieldControl(field("mqtt_password"));
+    for (const snapshot of [{ typed: "typed", staged: undefined }, { typed: "", staged: "applied" }, { typed: "", staged: null }]) {
+      password.restore(snapshot);
+      assert.deepEqual(password.snapshot(), snapshot);
+      assert.equal(password.changed(), true);
+    }
+    assert.equal(password.el.querySelector(".admin-applied").textContent, "Password cleared. It is removed with Save changes.");
+    password.reset();
+    assert.equal(password.changed(), false);
+    assert.equal(password.el.querySelector(".admin-applied").hidden, true);
+    const stored = fieldControl({ ...field("mqtt_password"), is_set: false });
+    stored.restore({ typed: "", staged: null });
+    stored.reset();
+    assert.equal(stored.control.placeholder, "Not set");
+    password.markUpdated("bob");
+    assert.equal(password.el.querySelector(".admin-updated-tag").textContent, "updated by bob");
+  });
+
   it("renders a field set on the page and tracks changes", () => {
     const control = fieldControl(field("config_db_name"));
     assert.equal(control.control.value, "sensor_config");
