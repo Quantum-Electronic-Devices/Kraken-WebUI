@@ -53,9 +53,9 @@ def data_db_status(request: HttpRequest) -> dict[str, Any]:  # pylint: disable=u
 
 def config_db_status(request: HttpRequest) -> dict[str, Any]:  # pylint: disable=unused-argument
     """
-    Expose the state of the configuration database as ``config_db_state``, so that the site header is rendered with
-    it, like :func:`mqtt_status`. Creates the client of the shared repository, which reports the state, if no request
-    has done so yet.
+    Expose the state of the configuration database as ``config_db_state`` and why it is disconnected or read-only as
+    ``config_db_reason``, so that the site header is rendered with them, like :func:`mqtt_status`. Creates the client
+    of the shared repository, which reports the state, if no request has done so yet.
 
     Parameters
     ----------
@@ -65,10 +65,12 @@ def config_db_status(request: HttpRequest) -> dict[str, Any]:  # pylint: disable
     Returns
     -------
     dict
-        ``{"config_db_state": "connected" | "connecting" | "disconnected"}``, see :mod:`configdb.status`.
+        ``{"config_db_state": "connected" | "connecting" | "read-only" | "disconnected", "config_db_reason": str or
+        None}``, see :mod:`configdb.status`.
     """
     try:
         get_repository()
     except pymongo.errors.PyMongoError:
         pass  # reported as the state
-    return {"config_db_state": config_status.get_status()["state"]}
+    status = config_status.get_status()
+    return {"config_db_state": status["state"], "config_db_reason": status["reason"]}

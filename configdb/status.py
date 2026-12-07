@@ -9,6 +9,9 @@ registered with that client and turns these reports into a status (see :func:`ma
     The client has not reached a server yet, e.g. right after the start or after the settings were changed.
 ``connected``
     A server accepts writes (a standalone server or the primary of a replica set).
+``read-only``
+    The client is connected directly to a member of a replica set that does not accept writes, e.g. a secondary with
+    ``directConnection=true`` in the host: the configuration can be read, but not saved. The reason tells how to fix it.
 ``disconnected``
     No server accepts writes, with the error of the driver as the reason, e.g. the server is down.
 
@@ -33,9 +36,19 @@ logger = logging.getLogger(__name__)
 CONNECTING = "connecting"
 CONNECTED = "connected"
 DISCONNECTED = "disconnected"
+READ_ONLY = "read-only"
 
 # The reason if no server accepts writes, but the driver reported no error, e.g. a replica set without a primary.
 NO_PRIMARY_REASON = "No server of the configuration database accepts writes."
+
+# The reason if connected directly to a secondary member of a replica set, e.g. with directConnection=true in the host.
+# Also the message of a refused write, see configdb.repository.
+READ_ONLY_REASON = (
+    "The configuration database cannot save changes: the web interface is connected to a secondary member of a "
+    "replica set, which is read-only. Connect to the replica set instead: remove directConnection=true from the host "
+    "on the settings page, or list its members, e.g. mongodb://host1,host2/?replicaSet=rs0. If the replica set is "
+    "electing a new primary, try again in a few seconds."
+)
 
 
 def make_status(state: str, reason: str | None = None) -> dict[str, Any]:
@@ -45,9 +58,9 @@ def make_status(state: str, reason: str | None = None) -> dict[str, Any]:
     Parameters
     ----------
     state: str
-        :data:`CONNECTING`, :data:`CONNECTED` or :data:`DISCONNECTED`.
+        :data:`CONNECTING`, :data:`CONNECTED`, :data:`READ_ONLY` or :data:`DISCONNECTED`.
     reason: str or None, default=None
-        Why it is disconnected.
+        Why it is disconnected or read-only.
 
     Returns
     -------
@@ -96,6 +109,8 @@ def _set(monitor: TopologyMonitor | None, state: str, reason: str | None = None)
         return
     if state == DISCONNECTED:
         logger.warning("The configuration database is offline: %s", reason)
+    elif state == READ_ONLY:
+        logger.warning("The configuration database is read-only: %s", reason)
     else:
         logger.info("The configuration database is %s.", state)
     if loop is not None:
@@ -146,12 +161,16 @@ def status_of(description: Any) -> tuple[str, str | None]:
     tuple
         ``(state, reason)``, see :func:`make_status`.
     """
+    servers = description.server_descriptions().values()
     if description.has_writable_server():
-        return CONNECTED, None
-    errors = [str(server.error) for server in description.server_descriptions().values() if server.error]
+        # A direct connection to a single server always counts as writable for the driver, even to a secondary
+        if any(server.is_writable for server in servers):
+            return CONNECTED, None
+        return READ_ONLY, READ_ONLY_REASON
+    errors = [str(server.error) for server in servers if server.error]
     if errors:
         return DISCONNECTED, errors[0]
-    if any(server.is_server_type_known for server in description.server_descriptions().values()):
+    if any(server.is_server_type_known for server in servers):
         return DISCONNECTED, NO_PRIMARY_REASON
     return CONNECTING, None
 

@@ -240,9 +240,14 @@ describe("header status", () => {
     assert.equal(dot.title, "MongoDB disconnected\ndb:27017: [Errno 111] Connection refused");
     assert.ok(dot.classList.contains("status-dot--error"));
     assert.ok(!dot.classList.contains("status-dot--ok"));
+    renderConfigDb(dot, "read-only", "Connected to a secondary.");
+    assert.equal(dot.getAttribute("aria-label"), "MongoDB read-only");
+    assert.equal(dot.title, "MongoDB read-only\nConnected to a secondary.");
+    assert.deepEqual([...dot.classList], ["status-dot--warning"], "yellow");
     renderConfigDb(dot, "connecting");
     assert.equal(dot.getAttribute("aria-label"), "MongoDB connecting");
     assert.ok(dot.classList.contains("status-dot--error"));
+    assert.ok(!dot.classList.contains("status-dot--warning"));
     assert.equal(dot.title, "MongoDB connecting");
   });
 

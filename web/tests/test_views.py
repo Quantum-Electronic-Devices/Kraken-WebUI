@@ -99,16 +99,18 @@ class PageTests(TestCase):
     def test_header_config_db_state(self):
         """The header is rendered with the state of the configuration database."""
         self.client.force_login(self.user)
-        for state, css in (
-            ("connected", "status-dot status-dot--ok"),
-            ("disconnected", "status-dot status-dot--error"),
+        for state, reason, css, title in (
+            ("connected", None, "status-dot status-dot--ok", "MongoDB connected"),
+            ("disconnected", "refused", "status-dot status-dot--error", "MongoDB disconnected&#10;refused"),
+            ("read-only", "secondary", "status-dot status-dot--warning", "MongoDB read-only&#10;secondary"),
         ):
             with self.subTest(state=state):
-                with mock.patch("configdb.status.get_status", return_value={"state": state}):
+                status = {"state": state, "reason": reason}
+                with mock.patch("configdb.status.get_status", return_value=status):
                     response = self.client.get(reverse("web:topology"))
                 self.assertContains(
                     response,
-                    f'<span class="{css}" data-status="configdb" title="MongoDB {state}" aria-label="MongoDB {state}">'
+                    f'<span class="{css}" data-status="configdb" title="{title}" aria-label="MongoDB {state}">'
                     "MongoDB</span>",
                 )
         # A client that cannot be created is shown as its state

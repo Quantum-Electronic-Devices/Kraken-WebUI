@@ -91,14 +91,6 @@ COMMAND_DUMP = re.compile(r"command \{ (\w+): .*\}", re.DOTALL)
 # pymongo appends the whole answer of the server to some messages
 FULL_ERROR = re.compile(r", full error: .*$", re.DOTALL)
 
-# Writes to a secondary member of a replica set, e.g. with directConnection=true in the host
-NOT_PRIMARY_MESSAGE = (
-    "The configuration database cannot save changes: the web interface is connected to a secondary member of a "
-    "replica set, which is read-only. Connect to the replica set instead: remove directConnection=true from the host "
-    "on the settings page, or list its members, e.g. mongodb://host1,host2/?replicaSet=rs0. If the replica set is "
-    "electing a new primary, try again in a few seconds."
-)
-
 # MongoDB error codes with a hint for the administrator
 UNAUTHORIZED = 13
 AUTHENTICATION_FAILED = 18
@@ -124,7 +116,7 @@ def database_error(exc: pymongo.errors.PyMongoError, database_name: str) -> Repo
         reached; the answer of the server that pymongo appends is left out.
     """
     if isinstance(exc, pymongo.errors.NotPrimaryError):
-        return DatabaseRefused(NOT_PRIMARY_MESSAGE)
+        return DatabaseRefused(status.READ_ONLY_REASON)
     if not isinstance(exc, pymongo.errors.OperationFailure):
         return DatabaseUnavailable(FULL_ERROR.sub("", str(exc)))
     details = exc.details or {}

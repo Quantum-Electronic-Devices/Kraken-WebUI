@@ -10,9 +10,9 @@ from configdb import status
 from realtime import events
 
 
-def server(error=None, known=False):
+def server(error=None, known=False, writable=False):
     """A server description of the driver."""
-    return SimpleNamespace(error=error, is_server_type_known=known)
+    return SimpleNamespace(error=error, is_server_type_known=known, is_writable=writable)
 
 
 def topology(writable=False, servers=()):
@@ -42,7 +42,11 @@ class StatusTests(SimpleTestCase):
 
     def test_states(self):
         """Writable: connected. Errors: disconnected with the first one. Known servers, none writable: no primary."""
-        self.assertEqual(status.status_of(topology(writable=True)), (status.CONNECTED, None))
+        primary = topology(writable=True, servers=[server(known=True), server(known=True, writable=True)])
+        self.assertEqual(status.status_of(primary), (status.CONNECTED, None))
+        # The driver counts a direct connection to a secondary as writable
+        secondary = topology(writable=True, servers=[server(known=True)])
+        self.assertEqual(status.status_of(secondary), (status.READ_ONLY, status.READ_ONLY_REASON))
         refused = topology(servers=[server(), server(error=ConnectionRefusedError("refused")), server(error="later")])
         self.assertEqual(status.status_of(refused), (status.DISCONNECTED, "refused"))
         no_primary = topology(servers=[server(known=True)])
@@ -65,20 +69,24 @@ class StatusTests(SimpleTestCase):
         self.assertEqual(status.get_status(), status.make_status(status.DISCONNECTED, "refused"))
         self.assertIn("The configuration database is offline: refused", logs.output[0])
         monitor.description_changed(changed(topology(servers=[server(error="refused")])))  # No change
+        with self.assertLogs("configdb.status", "WARNING") as logs:
+            monitor.description_changed(changed(topology(writable=True, servers=[server(known=True)])))
+        self.assertEqual(status.get_status(), status.make_status(status.READ_ONLY, status.READ_ONLY_REASON))
+        self.assertIn("The configuration database is read-only: The configuration database cannot save", logs.output[0])
         with self.assertLogs("configdb.status", "INFO") as logs:
-            monitor.description_changed(changed(topology(writable=True)))
+            monitor.description_changed(changed(topology(writable=True, servers=[server(writable=True)])))
         self.assertEqual(status.get_status()["state"], status.CONNECTED)
         self.assertIn("The configuration database is connected.", logs.output[0])
         monitor.closed(None)
         self.assertEqual(self.notified, [])
         loop.run_until_complete(asyncio.sleep(0))  # The changes are handed over to the loop
-        self.assertEqual(self.notified, [events.CONFIG_DB, events.CONFIG_DB])
+        self.assertEqual(self.notified, [events.CONFIG_DB] * 3)
 
     def test_replaced_monitor(self):
         """The reports of the monitor of a replaced client are ignored."""
         old = status.new_monitor()
         status.new_monitor()
-        old.description_changed(changed(topology(writable=True)))
+        old.description_changed(changed(topology(writable=True, servers=[server(writable=True)])))
         self.assertEqual(status.get_status()["state"], status.CONNECTING)
         status.report_error(old, "Bad host")
         self.assertEqual(status.get_status()["state"], status.CONNECTING)
@@ -87,7 +95,7 @@ class StatusTests(SimpleTestCase):
         """Without a bound loop, or with a closed one, the status changes without being pushed."""
         status._loop = None  # pylint: disable=protected-access
         monitor = status.new_monitor()
-        monitor.description_changed(changed(topology(writable=True)))
+        monitor.description_changed(changed(topology(writable=True, servers=[server(writable=True)])))
         self.assertTrue(status.get_status()["connected"])
         loop = mock.Mock()
         loop.call_soon_threadsafe.side_effect = RuntimeError("Event loop is closed")
