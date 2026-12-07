@@ -81,6 +81,8 @@ jobs:
               # Files that neither end up in the image nor are checked by the jobs below. The code blocks in the
               # documentation are checked by the pre-commit hooks (blacken-docs).
               *.md|*.rst|.gitignore|.pre-commit-config.yaml|.github/*|scripts/*) ;;
+              # Formatting tooling, checked by the format job.
+              .prettierrc.json|.prettierignore) ;;
               # The local development stack (docker-compose.yml) is not part of the image either.
               docker-compose.yml|docker/mongo/*|docker/mosquitto/*|docker/fake_publisher.py) ;;
               *) code=true ;;
@@ -166,6 +168,32 @@ jobs:
         # shellcheck disable=SC2086 # PACKAGES is a space-separated list and must split
         mypy ${PACKAGES}
 
+  # Cheap and relevant for almost every file (code, styles, documentation), so it always runs.
+  format:
+    name: Check formatting (Prettier)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+    - name: Checkout source repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Set up Node.js
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: lts/*
+        cache: npm
+
+    - name: Install Prettier
+      run: |
+        npm ci
+
+    - name: Run Prettier
+      run: |
+        npx --no-install prettier --check .
+
   js-tests:
     name: Run JavaScript tests
     needs: changes
@@ -192,10 +220,6 @@ jobs:
     - name: Run tests
       # package.json enforces 100 % line, branch and function coverage
       run: npm test
-
-    - name: Check formatting
-      # Prettier, configured in .prettierrc.json and .prettierignore. Run `npm run format` to fix.
-      run: npm run format:check
 
   smoke-test:
     name: Run smoke test
@@ -278,6 +302,7 @@ jobs:
     name: CI passed
     needs:
       - changes
+      - format
       - tests
       - js-tests
       - smoke-test
