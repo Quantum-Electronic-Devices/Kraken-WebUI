@@ -67,6 +67,9 @@ class PageTests(TestCase):
         self.assertContains(response, 'aria-current="page">Topology')
         self.assertContains(response, "js/pages/topology.js")
         self.assertContains(response, "js/pages/header.js")
+        # The modules of the header and of the page are preloaded once each
+        self.assertContains(response, '<link rel="modulepreload" href="/static/js/lib/api.js">', count=1)
+        self.assertContains(response, '<link rel="modulepreload" href="/static/js/topology/render.js">', count=1)
         self.assertContains(response, 'src="/static/logo_small_dark.svg" alt="QED"')
         self.assertContains(response, 'breadcrumbs__item--current" aria-current="page">Topology</span>')
         self.assertContains(response, "<title>Topology | Kraken</title>")

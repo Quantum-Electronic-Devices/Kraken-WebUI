@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% load static %}
+{% extends "base.html" %}{% load modules static %}
 {% block page_class %} page--wide{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'css/pages/config.css' %}">{% endblock %}
 {% block content %}
@@ -16,4 +16,4 @@
      data-data-db="{{ data_db|yesno:'true,false' }}"
      data-can-edit="{{ user.is_staff|yesno:'true,false' }}"></div>
 {% endblock %}
-{% block scripts %}{{ block.super }}<script type="module" src="{% static 'js/pages/config_edit.js' %}"></script>{% endblock %}
+{% block scripts %}{{ block.super }}{% module_script 'js/pages/config_edit.js' %}{% endblock %}
