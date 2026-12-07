@@ -44,7 +44,12 @@ export function fieldMessage(error) {
  * [{path, message, control}] in the order of the errors; `control` is null if no field matches.
  */
 export function applyErrors(form, details) {
-  const entries = relevantErrors(details).map((error) => ({ path: locText(error.loc), message: error.msg, short: fieldMessage(error), control: form.locate(error.loc) }));
+  const entries = relevantErrors(details).map((error) => ({
+    path: locText(error.loc),
+    message: error.msg,
+    short: fieldMessage(error),
+    control: form.locate(error.loc),
+  }));
   const byControl = new Map();
   for (const entry of entries.filter((item) => item.control)) {
     const messages = byControl.get(entry.control) ?? [];

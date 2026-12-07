@@ -187,7 +187,9 @@ describe("config list: live updates", () => {
 
   it("reloads everything on reset", async () => {
     let hosts = data().documents.hosts;
-    const { root, source, fetchFn } = await list("hosts", { routes: { "/api/config/hosts/": () => (hosts ? jsonResponse(hosts) : jsonResponse({ error: "Down" }, 503)) } });
+    const { root, source, fetchFn } = await list("hosts", {
+      routes: { "/api/config/hosts/": () => (hosts ? jsonResponse(hosts) : jsonResponse({ error: "Down" }, 503)) },
+    });
     hosts = { documents: [host(2)] };
     source.emit("reset", {});
     await tick();
@@ -220,14 +222,21 @@ describe("config list: live updates", () => {
     document.querySelector(".page-head").remove();
     const root = page("hosts");
     document.querySelector(".page-head").remove();
-    await mount(root, { fetchFn: fakeFetch({ "/api/config/schema/": schema(), "/api/config/hosts/": data().documents.hosts }), document, EventSourceClass: undefined });
+    await mount(root, {
+      fetchFn: fakeFetch({ "/api/config/schema/": schema(), "/api/config/hosts/": data().documents.hosts }),
+      document,
+      EventSourceClass: undefined,
+    });
     assert.equal(document.getElementById("live-line"), null);
   });
 
   it("takes the time of the browser for a change without time, and uses no interval timer", async () => {
     const root = page("tinkerforge-sensors");
     const fixture = data();
-    const fetchFn = fakeFetch({ "/api/config/schema/": schema(), ...Object.fromEntries(SLUGS.map((item) => [`/api/config/${item}/`, fixture.documents[item]])) });
+    const fetchFn = fakeFetch({
+      "/api/config/schema/": schema(),
+      ...Object.fromEntries(SLUGS.map((item) => [`/api/config/${item}/`, fixture.documents[item]])),
+    });
     const original = globalThis.setInterval;
     globalThis.setInterval = () => assert.fail("no interval timer");
     try {

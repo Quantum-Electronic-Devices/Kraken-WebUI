@@ -2,7 +2,21 @@ import assert from "node:assert/strict";
 import { setKnownNodes } from "../config/nodes.js";
 import { afterEach, describe, it } from "node:test";
 
-import { DEFAULT_SORT, autoMount, firstProblem, linkRows, listQuery, matchesSearch, mount, parseSearch, parseSort, renderTable, setTabCounts, sortDocuments, sortQuery } from "../pages/config_list.js";
+import {
+  DEFAULT_SORT,
+  autoMount,
+  firstProblem,
+  linkRows,
+  listQuery,
+  matchesSearch,
+  mount,
+  parseSearch,
+  parseSort,
+  renderTable,
+  setTabCounts,
+  sortDocuments,
+  sortQuery,
+} from "../pages/config_list.js";
 import { NODE_ID, collectionOf, data, documentsOf, schema } from "./config_fixtures.js";
 import { h } from "../lib/dom.js";
 import { FakeLiveSocket, fakeFetch, jsonResponse } from "./helpers.js";
@@ -60,7 +74,10 @@ describe("config list page", () => {
     const root = page("hosts");
     const fetchFn = fakeFetch(routes());
     await mount(root, { fetchFn, document });
-    assert.deepEqual([...root.querySelectorAll("th")].map((th) => th.textContent), ["Label", "Driver", "Address", "Kraken node", "Reconnect interval", "Sensors", "Enabled", "Modified", "Actions"]);
+    assert.deepEqual(
+      [...root.querySelectorAll("th")].map((th) => th.textContent),
+      ["Label", "Driver", "Address", "Kraken node", "Reconnect interval", "Sensors", "Enabled", "Modified", "Actions"],
+    );
     const labels = rows(root).map((row) => row.querySelector(".table__title").textContent);
     assert.deepEqual(labels, ["DMM lab 101", "LabNode bus", "Prologix GPIB", "Tinkerforge lab 101"]);
     const [dmm, bus, gpib] = rows(root);
@@ -76,12 +93,18 @@ describe("config list page", () => {
     assert.equal(bus.cells[6].textContent, "No");
     // Sensors: a generic host counts its sensors, Tinkerforge and LabNode hosts match them by UID
     const tinkerforge = rows(root)[3];
-    assert.deepEqual(rows(root).map((row) => row.cells[5].textContent), ["1", "by UID", "0", "by UID"]);
+    assert.deepEqual(
+      rows(root).map((row) => row.cells[5].textContent),
+      ["1", "by UID", "0", "by UID"],
+    );
     assert.equal(bus.cells[5].querySelector(".muted").title, "Sensors are matched by UID at runtime");
     assert.equal(tinkerforge.cells[5].className, "config-sensors");
     assert.equal(dmm.querySelector(".tag").className, "tag");
     const actions = [...dmm.querySelectorAll(".table__actions a")];
-    assert.deepEqual(actions.map((a) => a.textContent), ["Show in graph"]);
+    assert.deepEqual(
+      actions.map((a) => a.textContent),
+      ["Show in graph"],
+    );
     assert.equal(dmm.dataset.href, `/config/hosts/${documentsOf("hosts")[0].id}/`);
     assert.equal(dmm.querySelector(".table__title").getAttribute("href"), dmm.dataset.href);
     assert.equal(actions[0].getAttribute("href"), `/?collection=hosts&id=${documentsOf("hosts")[0].id}`);
@@ -96,7 +119,10 @@ describe("config list page", () => {
     const root = page("labnode-sensors");
     await mount(root, { fetchFn: fakeFetch(routes()), document });
     const banner = root.querySelector(".alert--warning");
-    assert.match(banner.textContent, /^1 document of LabNode sensors in the database does not match the current schema \(LabNode lab 102: config\.0\.interval: Input should be greater than or equal to 0\)\. It is listed, but the daemon skips it until fixed\.$/);
+    assert.match(
+      banner.textContent,
+      /^1 document of LabNode sensors in the database does not match the current schema \(LabNode lab 102: config\.0\.interval: Input should be greater than or equal to 0\)\. It is listed, but the daemon skips it until fixed\.$/,
+    );
     const invalid = rows(root).find((row) => row.classList.contains("config-row--invalid"));
     assert.match(invalid.querySelector(".warning-icon").title, /^Does not match the schema: config\.0\.interval/);
   });
@@ -107,7 +133,10 @@ describe("config list page", () => {
     fixture.documents[0]._invalid = [];
     fixture.documents[0].label = null;
     await mount(root, { fetchFn: fakeFetch(routes({ "/api/config/labnode-sensors/": fixture })), document });
-    assert.match(root.querySelector(".alert--warning").textContent, /^2 documents .* do not match the current schema \(5a8c3e1f-7b2d-4c9a-9e0f-3b6d8a2c1e55: does not match the schema; LabNode lab 102: .*They are listed, but the daemon skips them until fixed\.$/);
+    assert.match(
+      root.querySelector(".alert--warning").textContent,
+      /^2 documents .* do not match the current schema \(5a8c3e1f-7b2d-4c9a-9e0f-3b6d8a2c1e55: does not match the schema; LabNode lab 102: .*They are listed, but the daemon skips them until fixed\.$/,
+    );
   });
 
   it("shows references by label and Tinkerforge UIDs in base58", async () => {
@@ -127,7 +156,10 @@ describe("config list page", () => {
   it("links the rows for non-staff users too (the page shows the document read-only)", async () => {
     const root = page("hosts", "false");
     await mount(root, { fetchFn: fakeFetch(routes()), document });
-    assert.deepEqual([...rows(root)[0].querySelectorAll(".table__actions a")].map((a) => a.textContent), ["Show in graph"]);
+    assert.deepEqual(
+      [...rows(root)[0].querySelectorAll(".table__actions a")].map((a) => a.textContent),
+      ["Show in graph"],
+    );
     assert.match(rows(root)[0].dataset.href, /^\/config\/hosts\/.+\/$/);
   });
 
@@ -158,13 +190,22 @@ describe("config list page", () => {
     header("Label").querySelector("button").click();
     header("Label").querySelector("button").click();
     assert.deepEqual(labels(), ["Tinkerforge lab 101", "Prologix GPIB", "LabNode bus", "DMM lab 101"]);
-    assert.deepEqual(urls, ["/config/hosts/?sort=address", "/config/hosts/?sort=-address", "/config/hosts/?sort=reconnect_interval", "/config/hosts/", "/config/hosts/?sort=-label"]);
+    assert.deepEqual(urls, [
+      "/config/hosts/?sort=address",
+      "/config/hosts/?sort=-address",
+      "/config/hosts/?sort=reconnect_interval",
+      "/config/hosts/",
+      "/config/hosts/?sort=-label",
+    ]);
   });
 
   it("starts with the order in the URL", async () => {
     const root = page("hosts");
     await mount(root, { fetchFn: fakeFetch(routes()), document, location: { pathname: "/config/hosts/", search: "?sort=-reconnect_interval" } });
-    assert.deepEqual(rows(root).map((row) => row.querySelector(".table__title").textContent), ["DMM lab 101", "LabNode bus", "Prologix GPIB", "Tinkerforge lab 101"]);
+    assert.deepEqual(
+      rows(root).map((row) => row.querySelector(".table__title").textContent),
+      ["DMM lab 101", "LabNode bus", "Prologix GPIB", "Tinkerforge lab 101"],
+    );
     assert.equal(root.querySelector("th[aria-sort]").textContent, "Reconnect interval");
     // Clicking without a browser window (history) still sorts
     root.querySelector("th[aria-sort] button").click();
@@ -200,11 +241,19 @@ describe("config list page", () => {
     search.value = "";
     search.dispatchEvent(new Event("input"));
     assert.equal(rows(root).length, 4);
-    assert.deepEqual(urls, ["/config/hosts/?q=%20%20192.168.1.6%20", "/config/hosts/?sort=-label&q=%20%20192.168.1.6%20", "/config/hosts/?sort=-label&q=nothing%20like%20this", "/config/hosts/?sort=-label"]);
+    assert.deepEqual(urls, [
+      "/config/hosts/?q=%20%20192.168.1.6%20",
+      "/config/hosts/?sort=-label&q=%20%20192.168.1.6%20",
+      "/config/hosts/?sort=-label&q=nothing%20like%20this",
+      "/config/hosts/?sort=-label",
+    ]);
   });
 
   it("matches the search against the label, the description and the cells", () => {
-    const columns = [{ key: "v", cell: (doc) => doc.v }, { key: "n", cell: (doc) => h("span", {}, doc.n) }];
+    const columns = [
+      { key: "v", cell: (doc) => doc.v },
+      { key: "n", cell: (doc) => h("span", {}, doc.n) },
+    ];
     const doc = { label: null, description: "Next to the Window", v: 42, n: "Bench" };
     assert.equal(matchesSearch(doc, columns, "", {}), true);
     assert.equal(matchesSearch(doc, columns, "window", {}), true);
@@ -225,8 +274,17 @@ describe("config list page", () => {
     assert.equal(sortQuery(DEFAULT_SORT), "");
     assert.equal(sortQuery({ key: "label", descending: true }), "?sort=-label");
     assert.equal(sortQuery({ key: "a b", descending: false }), "?sort=a%20b");
-    const docs = [{ label: "b", v: "–" }, { label: "a", v: null }, { label: "c", v: "9" }, { label: "d", v: "10" }, { label: null, v: "1" }];
-    const columns = [{ key: "v", cell: (doc) => doc.v }, { key: "n", cell: (doc) => h("span", {}, doc.v ?? "") }];
+    const docs = [
+      { label: "b", v: "–" },
+      { label: "a", v: null },
+      { label: "c", v: "9" },
+      { label: "d", v: "10" },
+      { label: null, v: "1" },
+    ];
+    const columns = [
+      { key: "v", cell: (doc) => doc.v },
+      { key: "n", cell: (doc) => h("span", {}, doc.v ?? "") },
+    ];
     const order = (sort) => sortDocuments(docs, columns, sort, {}).map((doc) => doc.label);
     assert.deepEqual(order({ key: "v", descending: false }), [null, "c", "d", "a", "b"]);
     assert.deepEqual(order({ key: "v", descending: true }), ["d", "c", null, "a", "b"]);
@@ -235,9 +293,15 @@ describe("config list page", () => {
     assert.deepEqual(order({ key: "gone", descending: false }), ["a", "b", "c", "d", null]);
     // A column with a sort value (e.g. the full time of "Modified") is sorted by it, not by its text
     const byValue = [{ key: "s", sortValue: (doc) => doc.v, cell: () => "same" }];
-    assert.deepEqual(sortDocuments(docs, byValue, { key: "s", descending: true }, {}).map((doc) => doc.label), ["d", "c", null, "a", "b"]);
+    assert.deepEqual(
+      sortDocuments(docs, byValue, { key: "s", descending: true }, {}).map((doc) => doc.label),
+      ["d", "c", null, "a", "b"],
+    );
     // Ties between documents without label
-    const unlabeled = [{ label: null, v: "1" }, { label: null, v: "1" }];
+    const unlabeled = [
+      { label: null, v: "1" },
+      { label: null, v: "1" },
+    ];
     assert.equal(sortDocuments(unlabeled, columns, { key: "v", descending: false }, {}).length, 2);
   });
 
@@ -268,7 +332,10 @@ describe("config list page", () => {
     root.dataset.devicesUrl = "/api/live/devices/";
     fetchFn = fakeFetch(routes());
     await mount(root, { fetchFn, document });
-    assert.equal(fetchFn.calls.some((call) => call.url.startsWith("/api/live/")), false);
+    assert.equal(
+      fetchFn.calls.some((call) => call.url.startsWith("/api/live/")),
+      false,
+    );
   });
 
   it("updates the Kraken nodes of the hosts live, and only watches them for hosts", async () => {
@@ -278,9 +345,17 @@ describe("config list page", () => {
     assert.deepEqual(socket.streams, ["devices"]);
     const cell = () => root.querySelector(".config-node-id");
     assert.equal(cell().textContent, NODE_ID.slice(0, 8));
-    await socket.update("devices", { nodes: [{ node_id: NODE_ID, online: true, label: "Lab 1", hostname: "lab1-pi", address: "192.168.1.23" }], hosts: [], devices: [] });
+    await socket.update("devices", {
+      nodes: [{ node_id: NODE_ID, online: true, label: "Lab 1", hostname: "lab1-pi", address: "192.168.1.23" }],
+      hosts: [],
+      devices: [],
+    });
     assert.equal(cell().textContent, "Lab 1");
-    await socket.update("devices", { nodes: [{ node_id: NODE_ID, online: false, label: "Lab 1 (spare)", hostname: "lab1-pi", address: "192.168.1.23" }], hosts: [], devices: [] });
+    await socket.update("devices", {
+      nodes: [{ node_id: NODE_ID, online: false, label: "Lab 1 (spare)", hostname: "lab1-pi", address: "192.168.1.23" }],
+      hosts: [],
+      devices: [],
+    });
     assert.equal(cell().textContent, "Lab 1 (spare)");
     assert.match(cell().title, /Offline/);
     setKnownNodes([]);
@@ -292,18 +367,27 @@ describe("config list page", () => {
   it("shows a dash for the sensors if the topology graph fails, and only fetches it for hosts", async () => {
     let root = page("hosts");
     await mount(root, { fetchFn: fakeFetch(routes({ "/api/topology/graph/": () => jsonResponse({ error: "Down" }, 503) })), document });
-    assert.deepEqual(rows(root).map((row) => row.cells[5].textContent), ["–", "–", "–", "–"]);
+    assert.deepEqual(
+      rows(root).map((row) => row.cells[5].textContent),
+      ["–", "–", "–", "–"],
+    );
     assert.equal(rows(root).length, 4);
     root = page("hosts");
     delete root.dataset.graphUrl;
     let fetchFn = fakeFetch(routes());
     await mount(root, { fetchFn, document });
     assert.equal(rows(root)[0].cells[5].textContent, "–");
-    assert.equal(fetchFn.calls.some((call) => call.url.startsWith("/api/topology/")), false);
+    assert.equal(
+      fetchFn.calls.some((call) => call.url.startsWith("/api/topology/")),
+      false,
+    );
     root = page("generic-sensors");
     fetchFn = fakeFetch(routes());
     await mount(root, { fetchFn, document });
-    assert.equal(fetchFn.calls.some((call) => call.url.startsWith("/api/topology/")), false);
+    assert.equal(
+      fetchFn.calls.some((call) => call.url.startsWith("/api/topology/")),
+      false,
+    );
     assert.ok(![...root.querySelectorAll("th")].some((th) => th.textContent === "Sensors"));
   });
 
@@ -327,13 +411,26 @@ describe("config list page", () => {
       ],
     };
     const sensors = hostSensors(graph);
-    assert.deepEqual([...sensors], [["a", { count: 2, runtime: false }], ["b", { count: 0, runtime: true }], ["c", { count: 0, runtime: true }]]);
+    assert.deepEqual(
+      [...sensors],
+      [
+        ["a", { count: 2, runtime: false }],
+        ["b", { count: 0, runtime: true }],
+        ["c", { count: 0, runtime: true }],
+      ],
+    );
     assert.equal(sensorsCell({ id: "a" }, sensors), "2");
     assert.equal(sensorsCell({ id: "b" }, sensors).textContent, "by UID");
     assert.equal(sensorsCell({ id: "zzz" }, sensors), "–");
     assert.equal(sensorsCell({ id: "a" }, null), "–");
-    assert.deepEqual(withSensorsColumn([{ key: "x" }]).map((column) => column.key), ["x", "sensors"]);
-    assert.deepEqual(withSensorsColumn([{ key: "x" }, { key: "enabled" }]).map((column) => column.key), ["x", "sensors", "enabled"]);
+    assert.deepEqual(
+      withSensorsColumn([{ key: "x" }]).map((column) => column.key),
+      ["x", "sensors"],
+    );
+    assert.deepEqual(
+      withSensorsColumn([{ key: "x" }, { key: "enabled" }]).map((column) => column.key),
+      ["x", "sensors", "enabled"],
+    );
   });
 
   it("retries while the database or the server is unavailable", async () => {
@@ -342,9 +439,16 @@ describe("config list page", () => {
     const timers = [];
     const setTimeoutFn = (callback, delay) => timers.push({ callback, delay });
     const flush = () => new Promise((resolve) => setImmediate(resolve));
-    const mounted = mount(root, { fetchFn: fakeFetch(routes({ "/api/config/hosts/": () => (failure ? failure() : jsonResponse(data().documents.hosts)) })), document, setTimeoutFn });
+    const mounted = mount(root, {
+      fetchFn: fakeFetch(routes({ "/api/config/hosts/": () => (failure ? failure() : jsonResponse(data().documents.hosts)) })),
+      document,
+      setTimeoutFn,
+    });
     await flush();
-    assert.equal(root.querySelector(".alert--error").textContent, "The configuration database is unavailable. The configuration is shown again as soon as the database is reachable.");
+    assert.equal(
+      root.querySelector(".alert--error").textContent,
+      "The configuration database is unavailable. The configuration is shown again as soon as the database is reachable.",
+    );
     assert.ok(root.querySelector(".alert--error .icon--cross"));
     assert.equal(timers.at(-1).delay, 5000);
     failure = () => {
@@ -352,7 +456,10 @@ describe("config list page", () => {
     };
     timers.at(-1).callback();
     await flush();
-    assert.equal(root.querySelector(".alert--error").textContent, "The connection to the server is lost. The configuration is shown again as soon as the server is reachable.");
+    assert.equal(
+      root.querySelector(".alert--error").textContent,
+      "The connection to the server is lost. The configuration is shown again as soon as the server is reachable.",
+    );
     failure = null;
     timers.at(-1).callback();
     assert.equal((await mounted).slug, "hosts");
@@ -374,7 +481,12 @@ describe("config list page", () => {
     let status = 503;
     let target = null;
     const location = { pathname: "/config/hosts/", search: "", assign: (url) => (target = url) };
-    mounted = mount(root, { fetchFn: fakeFetch(routes({ "/api/config/hosts/": () => jsonResponse({ error: "Down" }, status) })), document, setTimeoutFn, location });
+    mounted = mount(root, {
+      fetchFn: fakeFetch(routes({ "/api/config/hosts/": () => jsonResponse({ error: "Down" }, status) })),
+      document,
+      setTimeoutFn,
+      location,
+    });
     await flush();
     status = 401;
     timers.pop()();
@@ -404,7 +516,12 @@ describe("config list page", () => {
   });
 
   it("renders a table without references and replaces tab counts", () => {
-    const table = renderTable(collectionOf("tinkerforge-sensors"), documentsOf("tinkerforge-sensors"), { canEdit: true, configUrl: "/config/", topologyUrl: "/", references: {} });
+    const table = renderTable(collectionOf("tinkerforge-sensors"), documentsOf("tinkerforge-sensors"), {
+      canEdit: true,
+      configUrl: "/config/",
+      topologyUrl: "/",
+      references: {},
+    });
     assert.equal(table.querySelectorAll("tbody tr").length, 1);
     page("hosts");
     setTabCounts(document, { hosts: 1 });
@@ -433,7 +550,8 @@ describe("clickable rows", () => {
   function table(selection = "") {
     const calls = [];
     const tbody = document.createElement("tbody");
-    tbody.innerHTML = '<tr data-href="/config/hosts/1/"><td><a href="/config/hosts/1/">Label</a></td><td><span>cell</span></td><td><a href="/?id=1">Show in graph</a></td></tr><tr><td>empty</td></tr>';
+    tbody.innerHTML =
+      '<tr data-href="/config/hosts/1/"><td><a href="/config/hosts/1/">Label</a></td><td><span>cell</span></td><td><a href="/?id=1">Show in graph</a></td></tr><tr><td>empty</td></tr>';
     document.body.append(tbody);
     linkRows(tbody, {
       location: { assign: (url) => calls.push(["navigate", url]) },

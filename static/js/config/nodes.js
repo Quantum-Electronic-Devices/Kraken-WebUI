@@ -89,7 +89,5 @@ export function nodeDisplay(nodeId) {
 
 /** The ids of the (non-virtual) Kraken nodes of a topology graph (`GET /api/topology/graph/`). */
 export function krakenNodeIds(graph) {
-  return graph.nodes
-    .filter((node) => node.kind === "kraken" && node.data && node.data.node_id && !node.data.virtual)
-    .map((node) => node.data.node_id);
+  return graph.nodes.filter((node) => node.kind === "kraken" && node.data && node.data.node_id && !node.data.virtual).map((node) => node.data.node_id);
 }

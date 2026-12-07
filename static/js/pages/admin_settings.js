@@ -44,7 +44,13 @@ export function mergeableValues(fields) {
 /** Load and render the page. Returns the page state (for tests) or null if loading failed. */
 export async function mount(
   root,
-  { fetchFn = globalThis.fetch, location = globalThis.location, document: doc = globalThis.document, window: win = globalThis.window, socket = sharedSocket(root.ownerDocument) } = {},
+  {
+    fetchFn = globalThis.fetch,
+    location = globalThis.location,
+    document: doc = globalThis.document,
+    window: win = globalThis.window,
+    socket = sharedSocket(root.ownerDocument),
+  } = {},
 ) {
   const { settingsUrl, testUrl } = root.dataset;
   // The "Live" line under the title, rendered by the server with the current state (components/live_line.html)
@@ -66,7 +72,12 @@ export async function mount(
     return null;
   }
 
-  const tabs = adminTabs({ active: "settings", settingsUrl: root.dataset.settingsPageUrl, usersUrl: root.dataset.usersPageUrl, userCount: root.dataset.userCount });
+  const tabs = adminTabs({
+    active: "settings",
+    settingsUrl: root.dataset.settingsPageUrl,
+    usersUrl: root.dataset.usersPageUrl,
+    userCount: root.dataset.userCount,
+  });
   const status = h("span", { class: "admin-status", role: "status" });
   const saveButton = h("button", { type: "button", class: "button button--primary admin-save" }, "Save changes");
   tabs.actions.append(status, saveButton);
@@ -189,7 +200,11 @@ export async function mount(
     { type: "button", class: "button button--small admin-review", on: { click: () => controlOf(state.conflicts.keys().next().value).control.focus() } },
     "Review conflicts",
   );
-  const discardButton = h("button", { type: "button", class: "button button--small admin-discard", on: { click: () => render(state.body) } }, "Discard mine, load theirs");
+  const discardButton = h(
+    "button",
+    { type: "button", class: "button button--small admin-discard", on: { click: () => render(state.body) } },
+    "Discard mine, load theirs",
+  );
   const dismissButton = h("button", { type: "button", class: "button button--small admin-dismiss", on: { click: () => (banner.hidden = true) } }, "Dismiss");
   const resetMessages = () => {
     setAlert(alert, null);

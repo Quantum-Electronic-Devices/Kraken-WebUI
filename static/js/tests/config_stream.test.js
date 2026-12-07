@@ -74,8 +74,14 @@ describe("config stream client", () => {
 
 describe("config stream helpers", () => {
   it("applies changes to a list of documents", () => {
-    const docs = [{ id: "a", v: 1 }, { id: "b", v: 1 }];
-    assert.deepEqual(applyChange(docs, { op: "update", id: "a", document: { id: "a", v: 2 } }), [{ id: "a", v: 2 }, { id: "b", v: 1 }]);
+    const docs = [
+      { id: "a", v: 1 },
+      { id: "b", v: 1 },
+    ];
+    assert.deepEqual(applyChange(docs, { op: "update", id: "a", document: { id: "a", v: 2 } }), [
+      { id: "a", v: 2 },
+      { id: "b", v: 1 },
+    ]);
     assert.deepEqual(applyChange(docs, { op: "insert", id: "c", document: { id: "c" } }), [...docs, { id: "c" }]);
     assert.deepEqual(applyChange(docs, { op: "delete", id: "a", document: null }), [{ id: "b", v: 1 }]);
     assert.deepEqual(applyChange(docs, { op: "update", id: "a", document: null }), [{ id: "b", v: 1 }]);
@@ -94,7 +100,10 @@ describe("config stream helpers", () => {
     const timers = [];
     const cleared = [];
     let calls = 0;
-    const run = debounce(() => (calls += 1), 500, { setTimeoutFn: (fn, delay) => timers.push({ fn, delay }) && timers.length, clearTimeoutFn: (id) => cleared.push(id) });
+    const run = debounce(() => (calls += 1), 500, {
+      setTimeoutFn: (fn, delay) => timers.push({ fn, delay }) && timers.length,
+      clearTimeoutFn: (id) => cleared.push(id),
+    });
     run();
     run();
     assert.deepEqual(cleared, [1]);

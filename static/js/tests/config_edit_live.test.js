@@ -59,7 +59,16 @@ function type(el, value) {
   el.dispatchEvent(new Event("input", { bubbles: true }));
 }
 const click = (el) => el.dispatchEvent(new Event("click", { bubbles: true }));
-const change = (document, extra = {}) => ({ op: "update", slug: "hosts", id: HOST_ID, document, revision: document._revision, user: "alice", time: TIME, ...extra });
+const change = (document, extra = {}) => ({
+  op: "update",
+  slug: "hosts",
+  id: HOST_ID,
+  document,
+  revision: document._revision,
+  user: "alice",
+  time: TIME,
+  ...extra,
+});
 const tags = (root) => [...root.querySelectorAll(".config-updated-tag")].map((tag) => tag.closest(".field").querySelector("[name]").name);
 
 afterEach(() => {
@@ -121,7 +130,9 @@ describe("config editor: live updates", () => {
 
   it("merges a change into an edited form and shows the conflicts", async () => {
     let body = null;
-    const { root, source, state, fetchFn } = await editor({ put: (url, init) => jsonResponse((body = { ...host(), ...JSON.parse(init.body), _revision: "r3" })) });
+    const { root, source, state, fetchFn } = await editor({
+      put: (url, init) => jsonResponse((body = { ...host(), ...JSON.parse(init.body), _revision: "r3" })),
+    });
     type(input(root, "label"), "DMM lab 101 (bench 2)");
     type(input(root, "port"), "5026");
     type(input(root, "description"), "Mine");
@@ -134,8 +145,14 @@ describe("config editor: live updates", () => {
     assert.deepEqual(tags(root), ["reconnect_interval"]);
     assert.equal(input(root, "description").value, "Mine");
     const conflicts = [...root.querySelectorAll(".config-conflict")];
-    assert.deepEqual(conflicts.map((el) => el.querySelector("[name]").name), ["label", "port"]);
-    assert.deepEqual(conflicts.map((el) => el.querySelector(".config-theirs").textContent), ["alice setDMM lab 101 – recalibratedUse theirsKeep mine", "alice set5030Use theirsKeep mine"]);
+    assert.deepEqual(
+      conflicts.map((el) => el.querySelector("[name]").name),
+      ["label", "port"],
+    );
+    assert.deepEqual(
+      conflicts.map((el) => el.querySelector(".config-theirs").textContent),
+      ["alice setDMM lab 101 – recalibratedUse theirsKeep mine", "alice set5030Use theirsKeep mine"],
+    );
     assert.equal(input(root, "label").value, "DMM lab 101 (bench 2)");
 
     // Banner and save state
@@ -221,7 +238,10 @@ describe("config editor: live updates", () => {
     assert.equal(displayValue("x"), "x");
     assert.equal(capitalize("someone"), "Someone");
     assert.equal(bannerSummary("x"), "Your changes are kept and will be saved on top of the new version.");
-    assert.equal(bannerSummary("x", { conflicts: 1, taken: 2 }), "1 field you changed was also changed by x. Pick a value for each before saving. 2 fields you did not touch were updated to the new value.");
+    assert.equal(
+      bannerSummary("x", { conflicts: 1, taken: 2 }),
+      "1 field you changed was also changed by x. Pick a value for each before saving. 2 fields you did not touch were updated to the new value.",
+    );
   });
 
   it("discards the edits and loads theirs", async () => {
@@ -287,13 +307,20 @@ describe("config editor: conditional writes", () => {
     let changedBy = "alice";
     let port = 5030;
     const { root, state, fetchFn } = await editor({
-      put: () => jsonResponse({ error: "The document was changed by someone else.", details: { document: host({ _revision: "r2", port }), changed_by: changedBy } }, 412),
+      put: () =>
+        jsonResponse(
+          { error: "The document was changed by someone else.", details: { document: host({ _revision: "r2", port }), changed_by: changedBy } },
+          412,
+        ),
     });
     type(input(root, "port"), "5026");
     assert.equal(await state.save(), null);
     assert.equal(fetchFn.calls.find((call) => call.init.method === "PUT").init.headers["If-Match"], '"r1"');
     assert.equal(state.alert.hidden, true);
-    assert.match(state.banner.textContent, new RegExp(`^Alice changed this sensor host at 15:00:01 while you were editing\\. 1 field you changed was also changed by alice\\.`));
+    assert.match(
+      state.banner.textContent,
+      new RegExp(`^Alice changed this sensor host at 15:00:01 while you were editing\\. 1 field you changed was also changed by alice\\.`),
+    );
     assert.equal(state.saveButton.disabled, true);
     assert.equal(state.doc._revision, "r2");
     click(root.querySelector(".config-keep-mine"));
@@ -312,7 +339,10 @@ describe("config editor: conditional writes", () => {
   });
 
   it("sends no If-Match for documents without revision", async () => {
-    const { state, fetchFn } = await editor({ doc: () => jsonResponse(host({ _revision: undefined })), put: (url, init) => jsonResponse({ ...host(), ...JSON.parse(init.body) }) });
+    const { state, fetchFn } = await editor({
+      doc: () => jsonResponse(host({ _revision: undefined })),
+      put: (url, init) => jsonResponse({ ...host(), ...JSON.parse(init.body) }),
+    });
     await state.save();
     assert.equal("If-Match" in fetchFn.calls.find((call) => call.init.method === "PUT").init.headers, false);
   });
@@ -320,7 +350,10 @@ describe("config editor: conditional writes", () => {
   it("deletes with If-Match and shows a 412 like a change", async () => {
     let status = 412;
     const { state, fetchFn, location } = await editor({
-      put: () => (status === 412 ? jsonResponse({ error: "Changed.", details: { document: host({ _revision: "r2", label: "New" }), changed_by: "alice" } }, 412) : jsonResponse(undefined, 204)),
+      put: () =>
+        status === 412
+          ? jsonResponse({ error: "Changed.", details: { document: host({ _revision: "r2", label: "New" }), changed_by: "alice" } }, 412)
+          : jsonResponse(undefined, 204),
     });
     assert.equal(await state.remove(), false);
     assert.equal(fetchFn.calls.find((call) => call.init.method === "DELETE").init.headers["If-Match"], '"r1"');
@@ -383,7 +416,11 @@ describe("config editor: conditional writes", () => {
     let release;
     const { source, state, fetchFn } = await editor({
       doc: () => jsonResponse(host({ _revision: "r3", port: 7 })),
-      put: () => new Promise((resolve) => (release = () => resolve(jsonResponse({ error: "Changed.", details: { document: host({ _revision: "r2", port: 6 }), changed_by: "alice" } }, 412)))),
+      put: () =>
+        new Promise(
+          (resolve) =>
+            (release = () => resolve(jsonResponse({ error: "Changed.", details: { document: host({ _revision: "r2", port: 6 }), changed_by: "alice" } }, 412))),
+        ),
     });
     state.doc._revision = "r1";
     const removing = state.remove();
@@ -401,7 +438,11 @@ describe("config editor: conditional writes", () => {
     let current = host({ _revision: "r3", port: 7 });
     const { root, source, state } = await editor({
       doc: () => jsonResponse(current),
-      put: () => new Promise((resolve) => (release = () => resolve(jsonResponse({ error: "Changed.", details: { document: host({ _revision: "r2", port: 6 }), changed_by: "alice" } }, 412)))),
+      put: () =>
+        new Promise(
+          (resolve) =>
+            (release = () => resolve(jsonResponse({ error: "Changed.", details: { document: host({ _revision: "r2", port: 6 }), changed_by: "alice" } }, 412))),
+        ),
     });
     // The editor loaded r3 (current); reset to r1 for the race
     state.doc._revision = "r1";

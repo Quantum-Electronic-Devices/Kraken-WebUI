@@ -315,7 +315,11 @@ describe("live page sidebar", () => {
   it("follows the pushed channels and adds new topics", async () => {
     const { root, socket, flush, intervals, fetchFn } = await setup();
     assert.deepEqual(socket.streams, ["channels"]);
-    assert.deepEqual(intervals.map((entry) => entry.ms), [TICK_INTERVAL], "nothing is polled");
+    assert.deepEqual(
+      intervals.map((entry) => entry.ms),
+      [TICK_INTERVAL],
+      "nothing is polled",
+    );
     let channels = [...CHANNELS.slice(0, 4), channel("lab2/pressure", "hPa", 1000.5, NOW, 3)];
     socket.update("channels", channels);
     flush();
@@ -393,10 +397,7 @@ describe("live page data flow", () => {
     pressure.dispatchEvent(new Event("change"));
     await settle();
     const urls = fetchFn.calls.slice(before).map((call) => call.url);
-    assert.deepEqual(urls, [
-      "/api/live/history/?topic=lab9%2Fnone&topic=lab2%2Fpressure",
-      `/api/live/history/?topic=lab1%2Ftemperature&since=${NOW - 2}`,
-    ]);
+    assert.deepEqual(urls, ["/api/live/history/?topic=lab9%2Fnone&topic=lab2%2Fpressure", `/api/live/history/?topic=lab1%2Ftemperature&since=${NOW - 2}`]);
     assert.equal(page.unitOf("lab2/pressure"), "hPa");
     assert.equal(page.unitOf("lab9/none"), null);
   });
@@ -474,7 +475,9 @@ describe("live page data flow", () => {
 
   it("reports an expired session on 401 and stops", async () => {
     const unauthorizedRoute = () => jsonResponse({ error: "Authentication required." }, 401);
-    const { unauthorized, intervals, socket } = await setup({ routes: { "/api/live/channels/": unauthorizedRoute, "/api/topology/graph/": unauthorizedRoute } });
+    const { unauthorized, intervals, socket } = await setup({
+      routes: { "/api/live/channels/": unauthorizedRoute, "/api/topology/graph/": unauthorizedRoute },
+    });
     assert.equal(unauthorized.length, 1);
     assert.equal(intervals.length, 0);
     assert.deepEqual(socket.streams, []);
@@ -497,11 +500,15 @@ describe("live page data flow", () => {
   });
 
   it("shows the details of a rejected request", async () => {
-    const invalid = () => jsonResponse({ error: "Invalid query parameter.", details: "'lab/V+' is not a valid topic filter. '+' must occupy an entire level." }, 400);
+    const invalid = () =>
+      jsonResponse({ error: "Invalid query parameter.", details: "'lab/V+' is not a valid topic filter. '+' must occupy an entire level." }, 400);
     const { root } = await setup({ routes: { "/api/live/history/": invalid } });
     const error = root.querySelectorAll(".live-main .alert")[3];
     assert.equal(error.hidden, false);
-    assert.equal(error.textContent, "Could not load the history: Invalid query parameter. 'lab/V+' is not a valid topic filter. '+' must occupy an entire level.");
+    assert.equal(
+      error.textContent,
+      "Could not load the history: Invalid query parameter. 'lab/V+' is not a valid topic filter. '+' must occupy an entire level.",
+    );
   });
 
   it("starts with an empty list if the channels cannot be loaded", async () => {
@@ -818,13 +825,16 @@ describe("live page without the MQTT broker", () => {
   it("is disabled until the broker is connected, then loads the data", async () => {
     const { root, page, fetchFn, socket } = await setup({ status: statusRoute });
     assert.equal(notice(root).hidden, false);
-    assert.equal(
-      notice(root).textContent,
-      "Live dataThe MQTT broker is disconnected. The live data is shown again as soon as the broker is connected.",
+    assert.equal(notice(root).textContent, "Live dataThe MQTT broker is disconnected. The live data is shown again as soon as the broker is connected.");
+    assert.deepEqual(
+      content(root).map((el) => el.hidden),
+      [true, true],
     );
-    assert.deepEqual(content(root).map((el) => el.hidden), [true, true]);
     // Nothing else is loaded: no errors of the configuration or the channels
-    assert.deepEqual(fetchFn.calls.map((call) => call.url), ["/api/live/status/"]);
+    assert.deepEqual(
+      fetchFn.calls.map((call) => call.url),
+      ["/api/live/status/"],
+    );
     assert.equal(page.started, false);
     // The server pushes the state of the listener
     assert.deepEqual(socket.streams, ["status"]);
@@ -835,13 +845,19 @@ describe("live page without the MQTT broker", () => {
     await settle();
     assert.equal(page.started, true);
     assert.equal(notice(root).hidden, true);
-    assert.deepEqual(content(root).map((el) => el.hidden), [false, false]);
+    assert.deepEqual(
+      content(root).map((el) => el.hidden),
+      [false, false],
+    );
     assert.ok(fetchFn.calls.some((call) => call.url === "/api/live/channels/"));
     // A lost broker disables the page again; when it is back, the page continues without loading everything again
     const calls = fetchFn.calls.length;
     await push("disconnected");
     assert.equal(notice(root).hidden, false);
-    assert.deepEqual(content(root).map((el) => el.hidden), [true, true]);
+    assert.deepEqual(
+      content(root).map((el) => el.hidden),
+      [true, true],
+    );
     await push("connected");
     assert.equal(notice(root).hidden, true);
     assert.equal(fetchFn.calls.filter((call) => call.url === "/api/topology/graph/").length, 1);

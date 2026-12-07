@@ -29,7 +29,10 @@ export function constraintText(constraints = {}) {
   if (constraints.multipleOf !== undefined) {
     parts.push(`multiple of ${formatNumber(constraints.multipleOf)}`);
   }
-  for (const [min, max, what] of [["minLength", "maxLength", "length"], ["minItems", "maxItems", "items"]]) {
+  for (const [min, max, what] of [
+    ["minLength", "maxLength", "length"],
+    ["minItems", "maxItems", "items"],
+  ]) {
     if (constraints[min] !== undefined && constraints[max] !== undefined) {
       parts.push(`${what} ${constraints[min]} … ${constraints[max]}`);
     } else if (constraints[min] !== undefined) {

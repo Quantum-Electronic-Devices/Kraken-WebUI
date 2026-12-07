@@ -21,7 +21,18 @@ import { sharedSocket } from "../lib/socket.js";
 import { ZERO_UUID, knownNodeIds, setKnownNodes } from "../config/nodes.js";
 import { debounce, openConfigStream } from "../config/stream.js";
 import { layoutForest } from "../topology/layout.js";
-import { buildForest, filterGraph, isEmptyGraph, liveMap, krakenCounts, neighbours, prepareGraph, receivingCount, searchGraph, topicsOf } from "../topology/model.js";
+import {
+  buildForest,
+  filterGraph,
+  isEmptyGraph,
+  liveMap,
+  krakenCounts,
+  neighbours,
+  prepareGraph,
+  receivingCount,
+  searchGraph,
+  topicsOf,
+} from "../topology/model.js";
 import {
   channelValueText,
   channelValueTitle,
@@ -89,7 +100,25 @@ export async function mount(
   } = {},
 ) {
   const urls = { ...root.dataset };
-  const state = { prepared: null, stats: null, live: new Map(), byId: new Map(), selected: null, logs: null, logsKey: null, devices: [], krakens: [], hosts: [], query: "", channels: true, disabled: true, hideInactive: true, nodes: new Map(), edges: [], unwatchLogs: null };
+  const state = {
+    prepared: null,
+    stats: null,
+    live: new Map(),
+    byId: new Map(),
+    selected: null,
+    logs: null,
+    logsKey: null,
+    devices: [],
+    krakens: [],
+    hosts: [],
+    query: "",
+    channels: true,
+    disabled: true,
+    hideInactive: true,
+    nodes: new Map(),
+    edges: [],
+    unwatchLogs: null,
+  };
 
   const search = h("input", { class: "search-box__input", type: "search", placeholder: "Search label, topic, UID…" });
   const toggle = (name, label, title = null) => {
@@ -389,7 +418,9 @@ export async function mount(
     stage.style.height = `${layout.height}px`;
     const svg = renderEdges(visible.edges, layout.positions, layout, { byId: state.byId, live: state.live });
     state.edges = visible.edges.map((edge, index) => ({ edge, el: svg.children[index] }));
-    state.nodes = new Map(visible.nodes.map((node) => [node.id, renderNode(node, layout.positions[node.id], { live: state.live, onSelect: select, now: seconds() })]));
+    state.nodes = new Map(
+      visible.nodes.map((node) => [node.id, renderNode(node, layout.positions[node.id], { live: state.live, onSelect: select, now: seconds() })]),
+    );
     stage.replaceChildren(svg, ...renderColumnLabels(layout.columns), ...state.nodes.values());
     applySelection();
     applySearch(matched);

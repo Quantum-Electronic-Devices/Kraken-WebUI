@@ -55,7 +55,12 @@ export function renderConfigDb(el, state, reason = null) {
 export function renderDataDb(el, state, reason = null) {
   const configured = state !== "unconfigured";
   const warning = state === "read-only";
-  showDot(el, "PostgreSQL", configured ? state : "not configured", { ok: state === "connected", warning, error: state !== "connected" && configured && !warning, reason });
+  showDot(el, "PostgreSQL", configured ? state : "not configured", {
+    ok: state === "connected",
+    warning,
+    error: state !== "connected" && configured && !warning,
+    reason,
+  });
 }
 
 /** Show the notice for a connection state ("ok" hides it). */

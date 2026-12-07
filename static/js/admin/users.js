@@ -96,7 +96,13 @@ export function userRow(user, { staged, isSelf, onRole, onPassword, onActive, on
   return h(
     "tr",
     { class: user.is_active ? null : "is-disabled", dataset: { userId: String(user.id) } },
-    h("td", {}, h("span", { class: "table__title" }, user.username), isSelf ? h("span", { class: "admin-you" }, "you") : null, name ? h("div", { class: "table__sub" }, name) : null),
+    h(
+      "td",
+      {},
+      h("span", { class: "table__title" }, user.username),
+      isSelf ? h("span", { class: "admin-you" }, "you") : null,
+      name ? h("div", { class: "table__sub" }, name) : null,
+    ),
     h("td", {}, h("label", { class: "visually-hidden", for: select.id }, `Role of ${user.username}`), select),
     h("td", {}, stateBadge(user.is_active)),
     h("td", { class: "admin-date" }, user.last_login ? formatDateTime(user.last_login) : "Never"),
@@ -133,7 +139,14 @@ export function passwordForm(user, { onSubmit, onCancel }) {
         },
       },
     },
-    h("label", { class: "field admin-password__field", for: id }, `New password for ${user.username}`, h("span", { class: "field__hint" }, PASSWORD_HINT), input, error),
+    h(
+      "label",
+      { class: "field admin-password__field", for: id },
+      `New password for ${user.username}`,
+      h("span", { class: "field__hint" }, PASSWORD_HINT),
+      input,
+      error,
+    ),
     h("button", { type: "submit", class: "button button--primary button--small" }, "Set password"),
     h("button", { type: "button", class: "button button--small", on: { click: onCancel } }, "Cancel"),
   );
@@ -161,7 +174,13 @@ export function createPanel({ onCreate }) {
   const roleError = h("span", { class: "field__error", hidden: true });
   const alert = h("div", { class: "alert alert--error", role: "alert", hidden: true });
   const status = h("p", { class: "admin-created", role: "status" });
-  const errorTargets = { username: fields.username.error, password: fields.password.error, first_name: fields.name.error, last_name: fields.name.error, role: roleError };
+  const errorTargets = {
+    username: fields.username.error,
+    password: fields.password.error,
+    first_name: fields.name.error,
+    last_name: fields.name.error,
+    role: roleError,
+  };
 
   const showErrors = (errors) => {
     for (const el of [...Object.values(errorTargets), alert]) {

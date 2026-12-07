@@ -221,7 +221,11 @@ function jsonInput(desc, value, opts) {
 function checkboxControl(desc, value, opts) {
   const input = h("input", { type: "checkbox", id: opts.id, name: opts.path });
   input.checked = Boolean(value);
-  const el = h("div", { class: "config-field config-field--checkbox" }, h("label", { class: "checkbox", for: opts.id, title: FIELD_TOOLTIPS[desc.name] }, input, fieldTitle(desc)));
+  const el = h(
+    "div",
+    { class: "config-field config-field--checkbox" },
+    h("label", { class: "checkbox", for: opts.id, title: FIELD_TOOLTIPS[desc.name] }, input, fieldTitle(desc)),
+  );
   const control = {
     el,
     read: () => input.checked,
@@ -325,8 +329,7 @@ function objectFields(desc, value, grid, ctx, owner) {
   const children = new Map();
   // Required values first, then the other values, checkboxes and the nested groups (spanning the whole row), each in the
   // order of the schema
-  const rank = (field) =>
-    BLOCK_WIDGETS.has(field.widget) ? 3 : field.widget === "checkbox" ? 2 : field.required && !field.nullable ? 0 : 1;
+  const rank = (field) => (BLOCK_WIDGETS.has(field.widget) ? 3 : field.widget === "checkbox" ? 2 : field.required && !field.nullable ? 0 : 1);
   for (const field of editableFields(desc).sort((a, b) => rank(a) - rank(b))) {
     const control = buildControl(field, Object.hasOwn(source, field.name) ? source[field.name] : initialValue(field), ctx);
     children.set(field.name, control);
@@ -380,7 +383,11 @@ export function dataDbNote(status, settingsUrl) {
   }
   if (status.configured) {
     const reason = status.reason ? ` (${status.reason})` : "";
-    return h("p", { class: "field__hint config-group__note" }, `The sensor data database is unavailable${reason}. The database settings cannot be changed now.`);
+    return h(
+      "p",
+      { class: "field__hint config-group__note" },
+      `The sensor data database is unavailable${reason}. The database settings cannot be changed now.`,
+    );
   }
   const page = settingsUrl ? h("a", { href: settingsUrl }, "admin settings page") : "admin settings page";
   const action = settingsUrl ? "Set its host on the " : "An admin can set its host on the ";
@@ -396,7 +403,9 @@ const isPlainObject = (value) => value !== null && typeof value === "object" && 
 function eachSection(target, fn) {
   const out = fn(target, (other) => other);
   if (isPlainObject(target.config)) {
-    out.config = Object.fromEntries(Object.entries(target.config).map(([key, channel]) => [key, isPlainObject(channel) ? fn(channel, (other) => other?.config?.[key]) : channel]));
+    out.config = Object.fromEntries(
+      Object.entries(target.config).map(([key, channel]) => [key, isPlainObject(channel) ? fn(channel, (other) => other?.config?.[key]) : channel]),
+    );
   }
   return out;
 }
@@ -685,7 +694,19 @@ function generalRank(field) {
  * described by the schema are kept as they are.
  */
 export function buildForm(collection, doc, options = {}) {
-  const ctx = { readOnly: false, references: {}, nodeIds: [], dataDb: DATA_DB_AVAILABLE, settingsUrl: null, onChange: () => {}, ...options, slug: collection.slug, unique: new Set(collection.unique_fields), dataDbSections: new Set(), nodeSelects: new Set() };
+  const ctx = {
+    readOnly: false,
+    references: {},
+    nodeIds: [],
+    dataDb: DATA_DB_AVAILABLE,
+    settingsUrl: null,
+    onChange: () => {},
+    ...options,
+    slug: collection.slug,
+    unique: new Set(collection.unique_fields),
+    dataDbSections: new Set(),
+    nodeSelects: new Set(),
+  };
   const fields = editableFields(collection.form);
   const value = doc ?? Object.fromEntries(fields.map((field) => [field.name, initialValue(field)]));
   const general = h("div", { class: "form-grid config-general" });

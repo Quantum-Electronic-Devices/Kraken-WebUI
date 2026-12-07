@@ -185,7 +185,7 @@ export function filterGraph({ nodes, edges }, { channels = true, disabled = true
   for (const edge of kept) {
     parents.set(edge.target, [...(parents.get(edge.target) ?? []), edge.source]);
   }
-  for (let changed = dropped.size > 0; changed; ) {
+  for (let changed = dropped.size > 0; changed;) {
     changed = false;
     for (const [id, sources] of parents) {
       if (!dropped.has(id) && sources.every((source) => dropped.has(source))) {
@@ -311,8 +311,14 @@ export function neighbours(nodeId, { nodes, edges }) {
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const order = (a, b) => a.order - b.order;
   return {
-    parents: edges.filter((edge) => edge.target === nodeId).map((edge) => byId.get(edge.source)).sort(order),
-    children: edges.filter((edge) => edge.source === nodeId).map((edge) => byId.get(edge.target)).sort(order),
+    parents: edges
+      .filter((edge) => edge.target === nodeId)
+      .map((edge) => byId.get(edge.source))
+      .sort(order),
+    children: edges
+      .filter((edge) => edge.source === nodeId)
+      .map((edge) => byId.get(edge.target))
+      .sort(order),
   };
 }
 

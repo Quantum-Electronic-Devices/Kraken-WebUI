@@ -52,7 +52,12 @@ export function adminTabs({ active, settingsUrl, usersUrl, userCount }) {
   const el = h(
     "div",
     { class: "tabbar" },
-    h("nav", { class: "tabs tabbar__tabs", aria: { label: "Admin sections" } }, tab("settings", settingsUrl, "Service settings"), tab("users", usersUrl, "Users and roles ", count)),
+    h(
+      "nav",
+      { class: "tabs tabbar__tabs", aria: { label: "Admin sections" } },
+      tab("settings", settingsUrl, "Service settings"),
+      tab("users", usersUrl, "Users and roles ", count),
+    ),
     actions,
   );
   return {

@@ -13,7 +13,13 @@ function page() {
   document.body.replaceChildren();
   const root = document.createElement("div");
   root.id = "admin-users";
-  Object.assign(root.dataset, { usersUrl: USERS_URL, settingsPageUrl: "/admin/settings/", usersPageUrl: "/admin/users/", userCount: "4", currentUserId: String(ADMIN_ID) });
+  Object.assign(root.dataset, {
+    usersUrl: USERS_URL,
+    settingsPageUrl: "/admin/settings/",
+    usersPageUrl: "/admin/users/",
+    userCount: "4",
+    currentUserId: String(ADMIN_ID),
+  });
   document.body.append(root);
   return root;
 }
@@ -56,7 +62,14 @@ function fakeLocation() {
   return location;
 }
 
-const deps = (fetchFn, extra = {}) => ({ fetchFn, location: fakeLocation(), confirm: () => true, document: { cookie: "kraken_csrftoken=t" }, window: { addEventListener: () => {} }, ...extra });
+const deps = (fetchFn, extra = {}) => ({
+  fetchFn,
+  location: fakeLocation(),
+  confirm: () => true,
+  document: { cookie: "kraken_csrftoken=t" },
+  window: { addEventListener: () => {} },
+  ...extra,
+});
 const row = (root, id) => root.querySelector(`tr[data-user-id="${id}"]`);
 const detail = (root, id) => root.querySelector(`tr[data-detail-of="${id}"]`);
 const select = (root, id) => row(root, id).querySelector("select");
@@ -73,7 +86,10 @@ describe("admin users page", () => {
     const root = page();
     const state = await mount(root, deps(api()));
     assert.equal(root.querySelectorAll(".admin-role").length, 3);
-    assert.deepEqual([...root.querySelectorAll("tbody tr .table__title")].map((el) => el.textContent), ["mlab", "olduser", "pbaus", "student1"]);
+    assert.deepEqual(
+      [...root.querySelectorAll("tbody tr .table__title")].map((el) => el.textContent),
+      ["mlab", "olduser", "pbaus", "student1"],
+    );
     assert.equal(row(root, ADMIN_ID).querySelector(".admin-you").textContent, "you");
     assert.equal(select(root, ADMIN_ID).disabled, true);
     assert.equal(row(root, OLD_ID).className, "is-disabled");
@@ -133,7 +149,10 @@ describe("admin users page", () => {
     assert.equal(row(root, EDITOR_ID).querySelector(".admin-action--active").textContent, "Reactivate");
     assert.equal(state.status.textContent, "mlab deactivated");
     assert.equal(select(root, STUDENT_ID).value, "admin");
-    await state.setActive(data().users.find((user) => user.id === OLD_ID), true);
+    await state.setActive(
+      data().users.find((user) => user.id === OLD_ID),
+      true,
+    );
     assert.equal(row(root, OLD_ID).className, "");
     assert.equal(state.status.textContent, "olduser reactivated");
   });
@@ -237,17 +256,32 @@ describe("admin users page", () => {
     assert.equal(location.assigned.length, 1);
     assert.equal(await state.create(user), null);
     assert.deepEqual(fetchFn.calls.at(-1).body, user);
-    assert.deepEqual([...root.querySelectorAll("tbody tr .table__title")].map((el) => el.textContent), ["mlab", "newbie", "olduser", "pbaus", "student1"]);
+    assert.deepEqual(
+      [...root.querySelectorAll("tbody tr .table__title")].map((el) => el.textContent),
+      ["mlab", "newbie", "olduser", "pbaus", "student1"],
+    );
     assert.equal(root.querySelector(".tabs__tab[aria-current=page] .count").textContent, "5");
     assert.ok(state.panel.el.isConnected);
   });
 
   it("handles loading errors", async () => {
     const root = page();
-    assert.equal(await mount(root, deps(async () => jsonResponse({ error: "Only administrators may use the admin settings." }, 403))), null);
+    assert.equal(
+      await mount(
+        root,
+        deps(async () => jsonResponse({ error: "Only administrators may use the admin settings." }, 403)),
+      ),
+      null,
+    );
     assert.equal(root.querySelector(".alert--error").textContent, "Only administrators may use the admin settings.");
     const location = fakeLocation();
-    assert.equal(await mount(page(), deps(async () => jsonResponse({ error: "Authentication required." }, 401), { location })), null);
+    assert.equal(
+      await mount(
+        page(),
+        deps(async () => jsonResponse({ error: "Authentication required." }, 401), { location }),
+      ),
+      null,
+    );
     assert.equal(location.assigned.length, 1);
   });
 

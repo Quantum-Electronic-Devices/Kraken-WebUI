@@ -76,7 +76,12 @@ const SOURCES = {
 /** The tag showing where the effective value comes from. */
 export function sourceTag(source) {
   const info = SOURCES[source] ?? { label: source, title: source };
-  return h("span", { class: ["source-tag", `source-tag--${SOURCES[source] ? source : "default"}`], title: info.title }, source === "environment" || source === "host" ? lockIcon() : null, info.label);
+  return h(
+    "span",
+    { class: ["source-tag", `source-tag--${SOURCES[source] ? source : "default"}`], title: info.title },
+    source === "environment" || source === "host" ? lockIcon() : null,
+    info.label,
+  );
 }
 
 /** The legend of the source tags above the sections. */
@@ -137,7 +142,14 @@ export function displayText(value) {
 }
 
 function lockedNote(field) {
-  return h("span", { class: "field__hint" }, "Set by ", h("span", { class: "mono" }, field.env_var), field.is_secret ? " (or its _FILE secret)" : "", ". Remove the variable to manage it here.");
+  return h(
+    "span",
+    { class: "field__hint" },
+    "Set by ",
+    h("span", { class: "mono" }, field.env_var),
+    field.is_secret ? " (or its _FILE secret)" : "",
+    ". Remove the variable to manage it here.",
+  );
 }
 
 /**
@@ -274,7 +286,11 @@ function plainControl(field, id) {
   const common = { id, class: ["input", field.name.endsWith("username") ? null : "input--mono"], name: field.name, disabled: field.locked };
   let control;
   if (choices.length) {
-    control = h("select", common, choices.map((choice) => h("option", { value: choice, selected: choice === initial }, choice)));
+    control = h(
+      "select",
+      common,
+      choices.map((choice) => h("option", { value: choice, selected: choice === initial }, choice)),
+    );
   } else {
     control = h("input", {
       ...common,
@@ -331,7 +347,15 @@ function plainControl(field, id) {
     control.dispatchEvent(new Event("input", { bubbles: true }));
   };
   // A host or URL spans the whole line of its section
-  const el = h("div", { class: ["field", "admin-field", isHostField(field.name) ? "admin-field--wide" : null], dataset: { field: field.name } }, label.el, control, hint, note, errors.el);
+  const el = h(
+    "div",
+    { class: ["field", "admin-field", isHostField(field.name) ? "admin-field--wide" : null], dataset: { field: field.name } },
+    label.el,
+    control,
+    hint,
+    note,
+    errors.el,
+  );
   return {
     name: field.name,
     field,
@@ -385,7 +409,14 @@ function secretControl(field, id) {
   };
   const applyButton = h(
     "button",
-    { type: "button", class: "admin-secret__apply", title: "Apply new password (Enter)", aria: { label: "Apply new password" }, hidden: true, on: { click: apply } },
+    {
+      type: "button",
+      class: "admin-secret__apply",
+      title: "Apply new password (Enter)",
+      aria: { label: "Apply new password" },
+      hidden: true,
+      on: { click: apply },
+    },
     icon("check"),
   );
   const clearButton = h(

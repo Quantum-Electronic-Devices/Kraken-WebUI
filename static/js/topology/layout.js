@@ -100,7 +100,5 @@ export function sparklinePoints(values, width = 300, height = 34, inset = 3) {
   const span = Math.max(...points) - min || 1;
   const step = width / (points.length - 1);
   const round = (number) => Math.round(number * 100) / 100;
-  return points
-    .map((value, index) => `${round(index * step)},${round(height - inset - ((value - min) / span) * (height - 2 * inset))}`)
-    .join(" ");
+  return points.map((value, index) => `${round(index * step)},${round(height - inset - ((value - min) / span) * (height - 2 * inset))}`).join(" ");
 }

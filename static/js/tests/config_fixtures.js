@@ -32,7 +32,9 @@ export function field(name, widget, extra = {}) {
   const types = { integer: "integer", number: "number", checkbox: "boolean", fieldset: "object", "keyed-map": "object", list: "array" };
   return {
     name,
-    title: String(name ?? "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()),
+    title: String(name ?? "")
+      .replace(/_/g, " ")
+      .replace(/\b\w/g, (c) => c.toUpperCase()),
     description: null,
     required: true,
     nullable: false,

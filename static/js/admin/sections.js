@@ -36,11 +36,20 @@ export function buildSection(section, { onTest }) {
     },
   };
   testButton?.addEventListener("click", () => onTest(result));
-  const grid = h("div", { class: "admin-fields" }, controls.map((control) => control.el));
+  const grid = h(
+    "div",
+    { class: "admin-fields" },
+    controls.map((control) => control.el),
+  );
   result.el = h(
     "section",
     { class: "card admin-section", aria: { labelledby: titleId }, dataset: { group: section.group } },
-    h("div", { class: "admin-section__head" }, h("h2", { id: titleId }, section.title, section.subtitle ? h("span", { class: "admin-section__sub" }, section.subtitle) : null), testButton),
+    h(
+      "div",
+      { class: "admin-section__head" },
+      h("h2", { id: titleId }, section.title, section.subtitle ? h("span", { class: "admin-section__sub" }, section.subtitle) : null),
+      testButton,
+    ),
     resultSlot,
     grid,
   );
