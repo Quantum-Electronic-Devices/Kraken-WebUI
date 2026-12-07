@@ -64,6 +64,7 @@ class PageTests(TestCase):
         self.assertContains(response, "js/pages/header.js")
         self.assertContains(response, 'src="/static/logo_small_dark.svg" alt="QED"')
         self.assertContains(response, 'breadcrumbs__item--current" aria-current="page">Topology</span>')
+        self.assertContains(response, "<title>Topology | Kraken</title>")
         self.assertNotContains(response, "· editor")
 
     def test_header_mqtt_state(self):
@@ -178,6 +179,7 @@ class PageTests(TestCase):
         self.assertContains(response, f'data-doc-id="{doc_id}"')
         self.assertContains(response, 'data-stream-url="/api/config/stream/"')
         self.assertContains(response, 'class="breadcrumbs__item breadcrumbs__item--current" aria-current="page">Edit')
+        self.assertContains(response, "<title>Edit | Sensor hosts | Configuration | Kraken</title>")
         response = self.client.get(reverse("web:config-new", args=["hosts"]))
         self.assertContains(response, 'data-doc-id=""')
         self.assertContains(response, 'aria-current="page">New')
@@ -210,6 +212,7 @@ class LoginTests(TestCase):
         """The login page renders without the site header."""
         response = self.client.get(reverse("login"))
         self.assertContains(response, "Keep me signed in")
+        self.assertContains(response, "<title>Sign in | Kraken</title>")
         self.assertNotContains(response, "site-header")
         self.assertContains(response, 'class="login__logo" src="/static/logo_small_dark.svg" alt="QED"')
         self.assertNotContains(response, "alert--error")

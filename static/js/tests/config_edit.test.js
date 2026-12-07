@@ -13,6 +13,12 @@ const strip = (doc) => Object.fromEntries(Object.entries(doc).filter(([key]) => 
 /** The server-rendered page: breadcrumbs and the mount element. */
 function page(slug, docId = "", { canEdit = "true", graph = true } = {}) {
   document.body.replaceChildren();
+  const parents = ["Configuration", "Tinkerforge sensors"].map((label) => {
+    const item = document.createElement("a");
+    item.className = "breadcrumbs__item";
+    item.textContent = label;
+    return item;
+  });
   const crumb = document.createElement("span");
   crumb.className = "breadcrumbs__item breadcrumbs__item--current";
   crumb.textContent = docId ? "Edit" : "New";
@@ -30,7 +36,7 @@ function page(slug, docId = "", { canEdit = "true", graph = true } = {}) {
   if (graph) {
     root.dataset.graphUrl = "/api/topology/graph/";
   }
-  document.body.append(crumb, root);
+  document.body.append(...parents, crumb, root);
   return root;
 }
 
@@ -70,6 +76,7 @@ describe("config editor: loading", () => {
     const doc = documentsOf("tinkerforge-sensors")[0];
     assert.equal(root.querySelector("h1").textContent, doc.label);
     assert.equal(crumb(), doc.label);
+    assert.equal(document.title, `${doc.label} | Tinkerforge sensors | Configuration | Kraken`);
     assert.deepEqual([...root.querySelectorAll(".config-actions .button")].map((node) => node.textContent), ["Delete", "Cancel", "Save"]);
     assert.equal(root.querySelector(".config-cancel").getAttribute("href"), "/config/tinkerforge-sensors/");
     const panel = [...root.querySelectorAll(".config-dl dt, .config-dl dd")].map((node) => node.textContent);
@@ -164,6 +171,7 @@ describe("config editor: loading", () => {
     const state = await mount(root, { fetchFn: fakeFetch(routes()), document });
     assert.equal(state.heading.textContent, "New tinkerforge sensor");
     assert.equal(crumb(), "New");
+    assert.equal(document.title, "New | Tinkerforge sensors | Configuration | Kraken");
     assert.equal(root.querySelector(".config-delete"), null);
     assert.deepEqual(preview(root), { enabled: true, label: null, description: "", uid: "", config: {}, on_connect: [] });
     assert.equal(root.querySelectorAll(".config-dl dd")[0].textContent, "Set when saved");
