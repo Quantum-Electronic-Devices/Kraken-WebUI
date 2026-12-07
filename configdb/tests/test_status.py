@@ -12,9 +12,9 @@ from configdb import status
 from realtime import events
 
 
-def server(error=None, known=False, writable=False):
+def server(error=None, known=False, writable=False, primary=None):
     """A server description of the driver."""
-    return SimpleNamespace(error=error, is_server_type_known=known, is_writable=writable)
+    return SimpleNamespace(error=error, is_server_type_known=known, is_writable=writable, primary=primary)
 
 
 def topology(writable=False, servers=()):
@@ -49,6 +49,16 @@ class StatusTests(SimpleTestCase):
         # The driver counts a direct connection to a secondary as writable
         secondary = topology(writable=True, servers=[server(known=True)])
         self.assertEqual(status.status_of(secondary), (status.READ_ONLY, status.READ_ONLY_REASON))
+        # The secondary names the primary
+        for primary, shown in ((("db1", 27017), "db1:27017"), (("::1", 27018), "[::1]:27018")):
+            secondary = topology(writable=True, servers=[server(known=True, primary=primary)])
+            self.assertEqual(
+                status.status_of(secondary),
+                (
+                    status.READ_ONLY,
+                    f"Connected to a secondary member of a replica set. Connect to primary {shown} instead.",
+                ),
+            )
         refused = topology(servers=[server(), server(error=ConnectionRefusedError("refused")), server(error="later")])
         self.assertEqual(status.status_of(refused), (status.DISCONNECTED, "refused"))
         no_primary = topology(servers=[server(known=True)])

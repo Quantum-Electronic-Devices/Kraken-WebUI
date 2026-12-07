@@ -47,8 +47,10 @@ READ_ONLY = "read-only"
 # The reason if no server accepts writes, but the driver reported no error, e.g. a replica set without a primary.
 NO_PRIMARY_REASON = "No server of the configuration database accepts writes."
 
-# The reason if connected directly to a secondary member of a replica set, e.g. with directConnection=true in the host
+# The reason if connected directly to a secondary member of a replica set, e.g. with directConnection=true in the host,
+# while the primary is not known (e.g. during an election), and if it is (the secondary names it)
 READ_ONLY_REASON = "Connected to a secondary member of a replica set. Remove directConnection=true from the host."
+PRIMARY_REASON = "Connected to a secondary member of a replica set. Connect to primary {primary} instead."
 
 
 def make_status(state: str, reason: str | None = None) -> dict[str, Any]:
@@ -167,6 +169,10 @@ def status_of(description: Any) -> tuple[str, str | None]:
         # A direct connection to a single server always counts as writable for the driver, even to a secondary
         if any(server.is_writable for server in servers):
             return CONNECTED, None
+        primaries = [server.primary for server in servers if server.primary]
+        if primaries:
+            host, port = primaries[0]
+            return READ_ONLY, PRIMARY_REASON.format(primary=f"[{host}]:{port}" if ":" in host else f"{host}:{port}")
         return READ_ONLY, READ_ONLY_REASON
     errors = [str(server.error) for server in servers if server.error]
     if errors:
