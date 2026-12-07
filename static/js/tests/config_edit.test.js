@@ -653,6 +653,14 @@ describe("config editor: sensor data database", () => {
     assert.ok(sections(root).every((el) => el.querySelector("input[type=text]").value === "T"), "values kept");
     assert.ok(sections(root).every((el) => !el.hasAttribute("title")));
 
+    // Read-only (e.g. a standby server, or the user may not write): locked with the reason
+    socket.update("datadb", { state: "read-only", connected: false, configured: true, reason: "Connected to a standby server." });
+    assert.equal(state.dbAlert.hidden, false);
+    assert.equal(state.dbAlert.textContent, "The sensor data database is read-only: Connected to a standby server. Updating it is locked; the other changes can still be saved.");
+    assert.ok(sections(root).every((el) => el.disabled));
+    assert.ok(notes(root).every((text) => text === "The sensor data database is read-only. Updating it is locked."));
+    assert.ok(sections(root).every((el) => el.title === "Locked while the database is read-only"));
+
     // The database is no longer configured
     socket.update("datadb", { state: "unconfigured", connected: false, configured: false, reason: null });
     assert.ok(notes(root).every((text) => text.startsWith("No sensor data database is configured.")));

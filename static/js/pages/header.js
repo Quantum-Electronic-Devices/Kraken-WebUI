@@ -48,10 +48,14 @@ export function renderConfigDb(el, state, reason = null) {
   showDot(el, "MongoDB", state, { ok: state === "connected", warning, error: state !== "connected" && !warning, reason });
 }
 
-/** Show the state of the sensor data database: grey if it is not configured, otherwise like the listener state. */
+/**
+ * Show the state of the sensor data database: grey if it is not configured, yellow if it is "read-only" (the rows can be
+ * read, but not saved, see service/datapool.py), otherwise like the listener state.
+ */
 export function renderDataDb(el, state, reason = null) {
   const configured = state !== "unconfigured";
-  showDot(el, "PostgreSQL", configured ? state : "not configured", { ok: state === "connected", error: state !== "connected" && configured, reason });
+  const warning = state === "read-only";
+  showDot(el, "PostgreSQL", configured ? state : "not configured", { ok: state === "connected", warning, error: state !== "connected" && configured && !warning, reason });
 }
 
 /** Show the notice for a connection state ("ok" hides it). */

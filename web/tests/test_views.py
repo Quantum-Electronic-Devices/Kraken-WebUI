@@ -83,17 +83,20 @@ class PageTests(TestCase):
     def test_header_data_db_state(self):
         """The header is rendered with the state of the sensor data database: grey without a host."""
         self.client.force_login(self.user)
-        for state, css, text in (
-            ("connected", "status-dot status-dot--ok", "PostgreSQL connected"),
-            ("disconnected", "status-dot status-dot--error", "PostgreSQL disconnected"),
-            ("unconfigured", "status-dot ", "PostgreSQL not configured"),
+        for state, reason, css, text, title in (
+            ("connected", None, "status-dot status-dot--ok", "PostgreSQL connected", ""),
+            ("disconnected", "refused", "status-dot status-dot--error", "PostgreSQL disconnected", "&#10;refused"),
+            ("read-only", "standby", "status-dot status-dot--warning", "PostgreSQL read-only", "&#10;standby"),
+            ("unconfigured", None, "status-dot ", "PostgreSQL not configured", ""),
         ):
             with self.subTest(state=state):
-                with mock.patch("service.datapool.get_status", return_value={"state": state}):
+                status = {"state": state, "reason": reason}
+                with mock.patch("service.datapool.get_status", return_value=status):
                     response = self.client.get(reverse("web:topology"))
                 self.assertContains(
                     response,
-                    f'<span class="{css}" data-status="datadb" title="{text}" aria-label="{text}">PostgreSQL</span>',
+                    f'<span class="{css}" data-status="datadb" title="{text}{title}" aria-label="{text}">'
+                    "PostgreSQL</span>",
                 )
 
     def test_header_config_db_state(self):

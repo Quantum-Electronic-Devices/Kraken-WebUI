@@ -222,6 +222,9 @@ describe("header status", () => {
     assert.equal(dot.title, "PostgreSQL disconnected\nconnection refused");
     assert.ok(dot.classList.contains("status-dot--error"));
     assert.ok(!dot.classList.contains("status-dot--ok"));
+    renderDataDb(dot, "read-only", "No privileges.");
+    assert.deepEqual([...dot.classList], ["status-dot--warning"], "yellow");
+    assert.equal(dot.title, "PostgreSQL read-only\nNo privileges.");
     renderDataDb(dot, "unconfigured");
     assert.equal(dot.getAttribute("aria-label"), "PostgreSQL not configured");
     assert.ok(!dot.classList.contains("status-dot--error"), "grey");

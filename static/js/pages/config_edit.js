@@ -254,6 +254,9 @@ export async function mount(
     if (!live.configured) {
       return { available: false, configured: false, reason: live.reason };
     }
+    if (live.state === "read-only") {
+      return { available: false, configured: true, reason: live.reason, text: "The sensor data database is read-only. Updating it is locked.", tooltip: "Locked while the database is read-only" };
+    }
     return {
       available: false,
       configured: true,
@@ -263,14 +266,15 @@ export async function mount(
     };
   };
   const formOptions = () => ({ readOnly: !canEdit, references, nodeIds: nodeChoices(graphNodeIds), dataDb: dataDbStatus(), settingsUrl });
-  /** Show the alert while the database is offline, but its sections were read with the document. */
+  /** Show the alert while the database is offline or read-only, but its sections were read with the document. */
   const showDbAlert = () => {
     const live = state.dataDbLive;
     dbAlert.hidden = !(state.dataDb.available && live && !live.connected);
-    dbAlert.replaceChildren(
-      icon("warning"),
-      h("span", {}, "The sensor data database is offline. Updating it is locked until it is back; the other changes can still be saved."),
-    );
+    const text =
+      live?.state === "read-only"
+        ? `The sensor data database is read-only: ${live.reason} Updating it is locked; the other changes can still be saved.`
+        : "The sensor data database is offline. Updating it is locked until it is back; the other changes can still be saved.";
+    dbAlert.replaceChildren(icon("warning"), h("span", {}, text));
   };
   /** The status of the sensor data database changed: lock or unlock the database sections, keeping their values. */
   const onDataDb = (status) => {

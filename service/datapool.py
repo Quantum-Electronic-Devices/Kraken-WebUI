@@ -17,6 +17,10 @@ Monitor
     finds the database offline makes it try again at once. Every change of its state is pushed to the pages (the stream
     ``datadb``, see :mod:`realtime.events`). :func:`restart_monitor` restarts it after a change of the settings.
 
+    After every (re)connection the monitor checks whether the web interface can change the table ``sensors`` (see
+    :func:`write_problem`). If not, e.g. on a standby server or without the privileges, the database is ``read-only``:
+    the rows can be read, but not saved.
+
 With several processes (not supported), every process has its own pool and monitor.
 """
 
@@ -40,6 +44,7 @@ logger = logging.getLogger(__name__)
 CONNECTING = "connecting"
 CONNECTED = "connected"
 DISCONNECTED = "disconnected"
+READ_ONLY = "read-only"
 UNCONFIGURED = "unconfigured"
 
 # The delay in seconds before the monitor connects again; it doubles with every failed attempt up to MAX_DELAY.
@@ -52,6 +57,28 @@ KEEPALIVES = {"keepalives": 1, "keepalives_idle": 10, "keepalives_interval": 5, 
 # The size of the pool: the web interface only reads and writes a few rows per request.
 POOL_MIN_SIZE = 1
 POOL_MAX_SIZE = 4
+
+# Whether the server accepts writes and has the table "sensors", see write_problem()
+WRITE_CHECK = (
+    "SELECT pg_is_in_recovery(), current_setting('transaction_read_only') = 'on', to_regclass('sensors') IS NOT NULL"
+)
+# The privileges the web interface needs on the table "sensors", see configdb.datadb. Only if the table exists: the
+# functions fail otherwise.
+PRIVILEGES_CHECK = (
+    "SELECT has_table_privilege('sensors', 'SELECT') AND has_table_privilege('sensors', 'INSERT') "
+    "AND has_table_privilege('sensors', 'UPDATE') "
+    "AND has_sequence_privilege(pg_get_serial_sequence('sensors', 'id'), 'USAGE')"
+)
+# The server a standby replicates from; only visible with the role pg_read_all_stats (otherwise NULL)
+PRIMARY_QUERY = "SELECT sender_host, sender_port FROM pg_stat_wal_receiver"
+# Why the sensor data database cannot be changed
+STANDBY_REASON = "Connected to a standby server, which is read-only. Connect to the primary instead."
+PRIMARY_REASON = "Connected to a standby server, which is read-only. Connect to primary {primary} instead."
+READ_ONLY_REASON = "The server only allows reading (default_transaction_read_only is on)."
+NO_TABLE_REASON = "The database has no table sensors."
+PRIVILEGES_REASON = (
+    "The user may not change the table sensors. Grant it SELECT, INSERT and UPDATE, and USAGE on its id sequence."
+)
 
 
 class DataDatabaseError(Exception):
@@ -77,9 +104,9 @@ def make_status(state: str, reason: str | None = None) -> dict[str, Any]:
     Parameters
     ----------
     state: str
-        :data:`CONNECTING`, :data:`CONNECTED`, :data:`DISCONNECTED` or :data:`UNCONFIGURED`.
+        :data:`CONNECTING`, :data:`CONNECTED`, :data:`READ_ONLY`, :data:`DISCONNECTED` or :data:`UNCONFIGURED`.
     reason: str or None, default=None
-        Why it is disconnected.
+        Why it is disconnected or read-only.
 
     Returns
     -------
@@ -87,6 +114,35 @@ def make_status(state: str, reason: str | None = None) -> dict[str, Any]:
         ``{"state": str, "connected": bool, "configured": bool, "reason": str or None}``.
     """
     return {"state": state, "connected": state == CONNECTED, "configured": state != UNCONFIGURED, "reason": reason}
+
+
+async def write_problem(conn: Any) -> str | None:
+    """
+    Return why the web interface cannot change the table ``sensors``, or None if it can.
+
+    Parameters
+    ----------
+    conn: psycopg.AsyncConnection
+        A connection in autocommit mode.
+
+    Returns
+    -------
+    str or None
+        A short hint for the administrator, shown as the status of the database.
+    """
+    standby, read_only, has_table = await (await conn.execute(WRITE_CHECK)).fetchone()
+    if standby:
+        row = await (await conn.execute(PRIMARY_QUERY)).fetchone()
+        if not row or not row[0]:
+            return STANDBY_REASON
+        host, port = row
+        return PRIMARY_REASON.format(primary=f"[{host}]:{port}" if ":" in host else f"{host}:{port}")
+    if read_only:
+        return READ_ONLY_REASON
+    if not has_table:
+        return NO_TABLE_REASON
+    (privileged,) = await (await conn.execute(PRIVILEGES_CHECK)).fetchone()
+    return None if privileged else PRIVILEGES_REASON
 
 
 class Monitor:
@@ -127,6 +183,8 @@ class Monitor:
         if changed:
             if state == DISCONNECTED:
                 logger.warning("The sensor data database is offline: %s", reason)
+            elif state == READ_ONLY:
+                logger.warning("The sensor data database is read-only: %s", reason)
             else:
                 logger.info("The sensor data database is %s.", state)
             events.notify(events.DATA_DB)
@@ -180,10 +238,14 @@ class Monitor:
         conn = await self.connect(autocommit=True, **options)
         async with conn:
             await conn.execute(f"LISTEN {CHANNEL}")
+            problem = await write_problem(conn)
             self._delay = MIN_DELAY
             assert self._wake is not None
             self._wake.clear()
-            self._set(CONNECTED)
+            if problem:
+                self._set(READ_ONLY, problem)
+            else:
+                self._set(CONNECTED)
             async for _ in conn.notifies():
                 pass
 

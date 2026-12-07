@@ -41,8 +41,8 @@ logger = logging.getLogger(__name__)
 
 CONNECTING = "connecting"
 CONNECTED = "connected"
-DISCONNECTED = "disconnected"
 READ_ONLY = "read-only"
+DISCONNECTED = "disconnected"
 
 # The reason if no server accepts writes, but the driver reported no error, e.g. a replica set without a primary.
 NO_PRIMARY_REASON = "No server of the configuration database accepts writes."

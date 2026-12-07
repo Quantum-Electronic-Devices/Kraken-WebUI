@@ -34,8 +34,8 @@ def mqtt_status(request: HttpRequest) -> dict[str, Any]:  # pylint: disable=unus
 
 def data_db_status(request: HttpRequest) -> dict[str, Any]:  # pylint: disable=unused-argument
     """
-    Expose the state of the sensor data database as ``data_db_state``, so that the site header is rendered with it,
-    like :func:`mqtt_status`.
+    Expose the state of the sensor data database as ``data_db_state`` and why it is disconnected or read-only as
+    ``data_db_reason``, so that the site header is rendered with them, like :func:`mqtt_status`.
 
     Parameters
     ----------
@@ -45,10 +45,11 @@ def data_db_status(request: HttpRequest) -> dict[str, Any]:  # pylint: disable=u
     Returns
     -------
     dict
-        ``{"data_db_state": "connected" | "connecting" | "disconnected" | "unconfigured"}``, see
-        :mod:`service.datapool`.
+        ``{"data_db_state": "connected" | "connecting" | "read-only" | "disconnected" | "unconfigured",
+        "data_db_reason": str or None}``, see :mod:`service.datapool`.
     """
-    return {"data_db_state": datapool.get_status()["state"]}
+    status = datapool.get_status()
+    return {"data_db_state": status["state"], "data_db_reason": status["reason"]}
 
 
 def config_db_status(request: HttpRequest) -> dict[str, Any]:  # pylint: disable=unused-argument
