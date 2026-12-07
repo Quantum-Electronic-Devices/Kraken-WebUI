@@ -158,7 +158,7 @@ STORAGES = {
             "django.contrib.staticfiles.storage.StaticFilesStorage"
             # The test runner must not depend on a prior collectstatic run (hashed manifest).
             if DEBUG or sys.argv[1:2] == ["test"]
-            else "servestatic.storage.CompressedManifestStaticFilesStorage"
+            else "core.storage.StaticFilesStorage"
         ),
     },
 }
