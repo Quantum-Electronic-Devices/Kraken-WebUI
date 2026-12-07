@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { LIVE_HINT, LOST_REASON, autoMount, changedMeanwhile, lastChange, mount } from "../pages/admin_settings.js";
+import { LIVE_HINT, LOST_REASON, SOMEONE, autoMount, lastChange, mergeableValues, mount } from "../pages/admin_settings.js";
 import { formatDateTime } from "../lib/format.js";
+import { changedValues } from "../admin/fields.js";
 import { SETTINGS_URL, TEST_OK, TEST_URL, data } from "./admin_fixtures.js";
 import { FakeLiveSocket, fakeFetch, jsonResponse, tick } from "./helpers.js";
 
@@ -49,14 +50,18 @@ const click = (el) => el.dispatchEvent(new Event("click", { bubbles: true }));
 const control = (root, name) => root.querySelector(`[data-field="${name}"] .input`);
 const errorOf = (root, name) => root.querySelector(`[data-field="${name}"] .field__error`);
 const section = (root, group) => root.querySelector(`[data-group="${group}"]`);
+const changedValuesOf = (state) => changedValues(state.sections.flatMap((item) => item.controls));
 
 describe("admin settings page", () => {
   it("describes the last change", () => {
     assert.equal(lastChange({ updated_at: null, updated_by: null }), null);
     assert.deepEqual(lastChange({ updated_at: "2026-12-02T13:50:00Z", updated_by: "pbaus" }), { at: "2026-12-02T13:50:00Z", user: "pbaus", outside: false });
     assert.deepEqual(lastChange({ updated_at: "2026-12-02T13:50:00Z" }), { at: "2026-12-02T13:50:00Z", user: null, outside: false });
-    assert.match(changedMeanwhile({ updated_by: "bob" }), /^The settings were changed by bob meanwhile\./);
-    assert.match(changedMeanwhile({ updated_by: null }), /^The settings were changed meanwhile\./);
+    // Passwords and locked fields are not merged
+    const values = mergeableValues(data().settings.fields);
+    assert.equal(values.config_db_timeout, "2");
+    assert.equal(values.mqtt_username, "");
+    assert.equal("config_db_password" in values || "mqtt_password" in values || "mqtt_hosts" in values, false);
   });
 
   it("renders the sections generically from the groups", async () => {
@@ -271,14 +276,121 @@ describe("admin settings page", () => {
       assert.equal(root.querySelector(".alert--error").hidden, true);
     });
 
-    it("keeps unsaved changes and says who changed the settings meanwhile", async () => {
-      const { root, socket, fetchFn, state, el } = await live();
-      type(control(root, "config_db_timeout"), "5");
+    /** The settings saved by bob: `values` replace those of the fixture. */
+    const saved = (values, change = BOB) => ({
+      ...data().settings,
+      ...change,
+      fields: data().settings.fields.map((field) => (field.name in values ? { ...field, value: values[field.name], source: "ui" } : field)),
+    });
+    const tags = (root) => [...root.querySelectorAll(".admin-updated-tag")].map((tag) => [tag.closest("[data-field]").dataset.field, tag.textContent]);
+
+    it("merges the settings of another admin into the edits, with conflicts", async () => {
+      let body = data().settings;
+      const { root, socket, state, el } = await live({ routes: { [SETTINGS_URL]: () => jsonResponse(body) } });
+      type(control(root, "config_db_timeout"), "5"); // bob changes it, too: conflict
+      type(control(root, "session_days"), "30"); // only mine
+      type(control(root, "realtime_history_size"), "6000"); // bob sets the same
+      const password = control(root, "mqtt_password");
+      type(password, "secret"); // a password is kept, as it cannot be compared
+      body = saved({ config_db_timeout: 3, realtime_history_size: 6000, config_db_name: "other" });
       await socket.update("settings", BOB);
-      assert.equal(fetchFn.calls.length, 1);
-      assert.equal(state.hasChanges(), true);
-      assert.equal(state.status.textContent, changedMeanwhile(BOB));
       assert.match(el.textContent, / by bob$/);
+      assert.equal(control(root, "config_db_name").value, "other");
+      assert.deepEqual(tags(root), [["config_db_name", "updated by bob"]]);
+      assert.equal(control(root, "session_days").value, "30");
+      assert.equal(control(root, "config_db_timeout").value, "5");
+      assert.equal(control(root, "realtime_history_size").value, "6000");
+      assert.equal(control(root, "mqtt_password").value, "secret");
+      assert.deepEqual(Object.keys(state.hasChanges() && changedValuesOf(state)), ["config_db_timeout", "mqtt_password", "session_days"]);
+      // The conflict: bob's value, and Save is blocked until it is resolved
+      const box = section(root, "config_db").querySelector('[data-field="config_db_timeout"] .admin-theirs');
+      assert.equal(box.querySelector(".admin-theirs__who").textContent, "bob set");
+      assert.equal(box.querySelector(".admin-theirs__value").textContent, "3");
+      assert.equal(state.saveButton.disabled, true);
+      assert.equal(state.status.textContent, "Resolve 1 conflict to save");
+      assert.equal(state.status.className, "admin-status admin-status--warning");
+      const banner = root.querySelector(".admin-banner");
+      assert.equal(banner.hidden, false);
+      assert.match(banner.textContent, /^Bob changed the settings at \d\d:\d\d:\d\d while you were editing\. 1 field you changed was also changed by bob\. Pick a value for each before saving\. 1 field you did not touch was updated to the new value\./);
+      assert.equal(root.querySelector(".admin-dismiss").hidden, true);
+      root.querySelector(".admin-review").dispatchEvent(new Event("click"));
+      assert.equal(document.activeElement, control(root, "config_db_timeout"));
+      click(box.querySelector(".admin-use-theirs"));
+      assert.equal(control(root, "config_db_timeout").value, "3");
+      assert.equal(root.querySelector(".admin-theirs"), null);
+      assert.equal(state.saveButton.disabled, false);
+      assert.equal(state.status.textContent, "");
+      assert.equal(root.querySelector(".admin-dismiss").hidden, false);
+      click(root.querySelector(".admin-dismiss"));
+      assert.equal(banner.hidden, true);
+    });
+
+    it("keeps mine on request, keeps open conflicts, and discards mine", async () => {
+      let body = data().settings;
+      const { root, socket, state } = await live({ routes: { [SETTINGS_URL]: () => jsonResponse(body) } });
+      type(control(root, "config_db_timeout"), "5");
+      type(control(root, "log_level"), "DEBUG");
+      body = saved({ config_db_timeout: 3, log_level: "ERROR" }, { updated_at: "2026-12-07T09:00:00+00:00", updated_by: null });
+      await socket.update("settings", { updated_at: body.updated_at });
+      assert.equal(root.querySelectorAll(".admin-theirs").length, 2);
+      assert.equal(root.querySelector(".admin-theirs__who").textContent, `${SOMEONE} set`);
+      // A later change of another field: the open conflicts stay
+      body = saved({ config_db_timeout: 3, log_level: "ERROR", mqtt_username: "carol" }, BOB);
+      await socket.update("settings", BOB);
+      assert.equal(root.querySelectorAll(".admin-theirs").length, 2);
+      assert.deepEqual(tags(root), [["mqtt_username", "updated by bob"]]);
+      click(root.querySelector('[data-field="config_db_timeout"] .admin-keep-mine'));
+      assert.equal(control(root, "config_db_timeout").value, "5");
+      assert.equal(state.status.textContent, "Resolve 1 conflict to save");
+      click(root.querySelector(".admin-discard"));
+      assert.equal(control(root, "config_db_timeout").value, "3");
+      assert.equal(control(root, "log_level").value, "ERROR");
+      assert.equal(state.hasChanges(), false);
+      assert.equal(root.querySelector(".admin-banner").hidden, true);
+      assert.equal(state.saveButton.disabled, false);
+    });
+
+    it("takes the settings of another admin without edits, and shows a cleared value", async () => {
+      let body = data().settings;
+      const { root, socket, state } = await live({ routes: { [SETTINGS_URL]: () => jsonResponse(body) } });
+      body = saved({ config_db_name: "other" });
+      await socket.update("settings", BOB);
+      assert.equal(control(root, "config_db_name").value, "other");
+      assert.match(state.status.textContent, /^Updated by bob at \d\d:\d\d:\d\d$/);
+      assert.equal(state.status.className, "admin-status admin-status--muted");
+      assert.equal(root.querySelector(".admin-banner").hidden, true);
+      // A conflict with a value cleared by the other admin, and an update that brings nothing new
+      type(control(root, "config_db_username"), "me");
+      body = saved({ config_db_name: "other", config_db_username: null }, { updated_at: "2026-12-07T10:00:00+00:00", updated_by: "bob" });
+      await socket.update("settings", { updated_at: body.updated_at });
+      assert.equal(root.querySelector(".admin-theirs__value").textContent, "none (the default)");
+      await socket.update("settings", { updated_at: "2026-12-07T11:00:00+00:00" });
+      assert.equal(root.querySelectorAll(".admin-theirs").length, 1);
+    });
+
+    it("ignores changes while saving, and saves the merged values", async () => {
+      let body = data().settings;
+      const patches = [];
+      const fetchFn = fakeFetch({
+        [SETTINGS_URL]: (url, init) => {
+          if (init?.method === "PATCH") {
+            patches.push(JSON.parse(init.body));
+            return jsonResponse(saved({ config_db_timeout: 5 }, { updated_at: "2026-12-07T12:00:00+00:00", updated_by: "pbaus" }));
+          }
+          return jsonResponse(body);
+        },
+      });
+      const root = page();
+      const socket = new FakeLiveSocket();
+      const state = await mount(root, deps(fetchFn, { socket }));
+      type(control(root, "config_db_timeout"), "5");
+      const saving = state.save();
+      assert.equal(state.saveButton.disabled, true);
+      await socket.update("settings", BOB);
+      await saving;
+      assert.deepEqual(patches, [{ config_db_timeout: 5 }]);
+      assert.equal(fetchFn.calls.filter((call) => !call.init?.method).length, 1);
+      assert.equal(state.status.textContent, "Saved");
     });
 
     it("shows when the reload fails", async () => {
