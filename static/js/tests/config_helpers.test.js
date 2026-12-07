@@ -279,5 +279,7 @@ describe("config list columns", () => {
     assert.deepEqual(columns.map((column) => text(column.cell(row, ctx))), ["Yes", "2026-01-02 03:04", '{"b":1}', "3", "–"]);
     assert.deepEqual(columns.map((column) => text(column.cell({}, ctx))), ["–", "–", "–", "–", "–"]);
     assert.equal(columns[3].className, "mono");
+    // "Modified" shows only the date, but sorts by the full time
+    assert.equal(columns[4].sortValue({ date_modified: "2026-01-02T03:04:00Z" }), "2026-01-02T03:04:00Z");
   });
 });

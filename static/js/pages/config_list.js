@@ -80,17 +80,82 @@ export function linkRows(tbody, win = globalThis) {
   return tbody;
 }
 
-export function renderTable(collection, documents, { configUrl, topologyUrl, references, sensors = null, win = globalThis }) {
+/** The order of the table: the key of a column (or "label") and the direction. */
+export const DEFAULT_SORT = Object.freeze({ key: "label", descending: false });
+
+/** The order of `?sort=<key>` or `?sort=-<key>` (descending), or the default. */
+export function parseSort(search) {
+  const value = new URLSearchParams(search).get("sort");
+  if (!value || value === "-") {
+    return DEFAULT_SORT;
+  }
+  return value.startsWith("-") ? { key: value.slice(1), descending: true } : { key: value, descending: false };
+}
+
+/** The query of an order: "" for the default, else "?sort=<key>" or "?sort=-<key>". */
+export function sortQuery(sort) {
+  if (sort.key === DEFAULT_SORT.key && sort.descending === DEFAULT_SORT.descending) {
+    return "";
+  }
+  return `?sort=${sort.descending ? "-" : ""}${encodeURIComponent(sort.key)}`;
+}
+
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
+/** The text a cell shows, which the column is sorted by: "–" (no value) counts as empty. */
+function cellText(value) {
+  const text = (typeof value === "object" && value !== null ? value.textContent : String(value ?? "")).trim();
+  return text === "–" ? "" : text;
+}
+
+/**
+ * Sort the documents by a column: by the text its cells show, numbers by their value ("9" before "10"), case
+ * insensitive. Empty cells come last in both directions; ties keep the order of the labels.
+ */
+export function sortDocuments(documents, columns, sort, ctx) {
+  const column = columns.find((item) => item.key === sort.key);
+  const key = column ? (doc) => cellText(column.sortValue ? column.sortValue(doc) : column.cell(doc, ctx)) : (doc) => String(doc.label ?? "");
+  const byLabel = (a, b) => collator.compare(String(a.doc.label ?? ""), String(b.doc.label ?? ""));
+  return documents
+    .map((doc) => ({ doc, text: key(doc) }))
+    .sort((a, b) => {
+      if (!a.text || !b.text) {
+        return Number(!a.text) - Number(!b.text) || byLabel(a, b);
+      }
+      return (sort.descending ? -1 : 1) * collator.compare(a.text, b.text) || byLabel(a, b);
+    })
+    .map((item) => item.doc);
+}
+
+/** A column header that sorts the table by its column, see renderTable(). */
+function sortHeader(key, title, sort, onSort) {
+  const active = sort.key === key;
+  const direction = active ? (sort.descending ? "descending" : "ascending") : null;
+  const button = h(
+    "button",
+    { type: "button", class: "table__sort", dataset: { sort: key }, on: { click: () => onSort(key) } },
+    title,
+    active ? icon(sort.descending ? "chevron-down" : "chevron-up") : null,
+  );
+  return h("th", { scope: "col", ...(direction ? { aria: { sort: direction } } : {}) }, button);
+}
+
+/**
+ * The table of the documents. Every column header sorts the table by its column (`sort`, see DEFAULT_SORT); a click
+ * calls `onSort(key)` (without it, the headers are plain text).
+ */
+export function renderTable(collection, documents, { configUrl, topologyUrl, references, sensors = null, sort = DEFAULT_SORT, onSort = null, win = globalThis }) {
   const generated = listColumns(collection);
   const columns = collection.slug === "hosts" ? withSensorsColumn(generated) : generated;
+  const header = (key, title) => (onSort ? sortHeader(key, title, sort, onSort) : h("th", { scope: "col" }, title));
   const head = h(
     "tr",
     {},
-    h("th", { scope: "col" }, "Label"),
-    columns.map((column) => h("th", { scope: "col" }, column.title)),
+    header("label", "Label"),
+    columns.map((column) => header(column.key, column.title)),
     h("th", { scope: "col" }, h("span", { class: "visually-hidden" }, "Actions")),
   );
-  const sorted = [...documents].sort((a, b) => String(a.label ?? "").localeCompare(String(b.label ?? "")));
+  const sorted = sortDocuments(documents, columns, sort, { references, sensors });
   const rows = sorted.map((doc) => {
     const editUrl = `${configUrl}${collection.slug}/${doc.id}/`;
     const graphUrl = `${topologyUrl}?collection=${encodeURIComponent(collection.slug)}&id=${encodeURIComponent(doc.id)}`;
@@ -206,6 +271,14 @@ export async function mount(
   } = {},
 ) {
   const { slug } = root.dataset;
+  // The order of the table, kept in the URL (?sort=), so that it survives the back button and can be shared
+  let sort = parseSort(location.search);
+  const onSort = (key) => {
+    sort = { key, descending: sort.key === key && !sort.descending };
+    win?.history?.replaceState(null, "", `${location.pathname}${sortQuery(sort)}`);
+    render();
+    [...root.querySelectorAll(".table__sort")].find((button) => button.dataset.sort === key)?.focus();
+  };
   // store: slug -> documents of every loaded collection; flashing: ids of highlighted rows
   const page = { collection: null, store: {}, graph: null, flashing: new Set(), status: { live: true }, last: null };
   const liveEl = h("p", { class: "config-live status-dot", role: "status", hidden: true });
@@ -245,7 +318,7 @@ export async function mount(
     const invalid = documents.filter((item) => item._invalid);
     root.replaceChildren(
       ...(invalid.length ? [invalidBanner(invalid, page.collection)] : []),
-      renderTable(page.collection, documents, { configUrl: root.dataset.configUrl, topologyUrl: root.dataset.topologyUrl, references: page.store, sensors: hostSensors(page.graph) }),
+      renderTable(page.collection, documents, { configUrl: root.dataset.configUrl, topologyUrl: root.dataset.topologyUrl, references: page.store, sensors: hostSensors(page.graph), sort, onSort }),
       h("p", { class: "config-note" }, page.collection.description, " Columns and forms are generated from the daemon's schema."),
     );
     applyFlash();
