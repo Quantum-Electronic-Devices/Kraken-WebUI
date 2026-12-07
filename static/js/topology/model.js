@@ -252,6 +252,39 @@ export function matchesQuery(node, query) {
   return fields.some((field) => typeof field === "string" && field.toLowerCase().includes(needle));
 }
 
+/**
+ * Keep only the branches with a hit of the search `query` (see matchesQuery): the matching nodes, everything above them
+ * (the path up to the Kraken node) and everything below them (e.g. the channels of a matching sensor). Every branch
+ * without a hit is dropped, with the edges touching it. Returns {nodes, edges, matched}: `matched` is the set of the ids
+ * of the matching nodes, null for an empty query (then the graph is returned as it is).
+ */
+export function searchGraph({ nodes, edges }, query) {
+  if (!query.trim()) {
+    return { nodes, edges, matched: null };
+  }
+  const matched = new Set(nodes.filter((node) => matchesQuery(node, query)).map((node) => node.id));
+  const parents = new Map();
+  const children = new Map();
+  for (const edge of edges) {
+    parents.set(edge.target, [...(parents.get(edge.target) ?? []), edge.source]);
+    children.set(edge.source, [...(children.get(edge.source) ?? []), edge.target]);
+  }
+  // All nodes reachable from the hits upwards, then downwards
+  const reach = (next) => {
+    const seen = new Set(matched);
+    const pending = [...matched];
+    while (pending.length) {
+      for (const id of (next.get(pending.pop()) ?? []).filter((id) => !seen.has(id))) {
+        seen.add(id);
+        pending.push(id);
+      }
+    }
+    return seen;
+  };
+  const kept = new Set([...reach(parents), ...reach(children)]);
+  return { nodes: nodes.filter((node) => kept.has(node.id)), edges: edges.filter((edge) => kept.has(edge.source) && kept.has(edge.target)), matched };
+}
+
 /** The MQTT topics of a node: its own (channel) or those of all channels below it. */
 export function topicsOf(nodeId, { nodes, edges }) {
   const byId = new Map(nodes.map((node) => [node.id, node]));

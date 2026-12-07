@@ -10,6 +10,7 @@ import {
   isEmptyGraph,
   liveMap,
   matchesQuery,
+  searchGraph,
   MQTT_ONLY_TEXT,
   krakenCounts,
   neighbours,
@@ -238,6 +239,25 @@ describe("topology model", () => {
     assert.equal(matchesQuery(byId.get("host:h-gpib"), "192.168.1.40"), true);
     assert.equal(matchesQuery(byId.get(DMM), "dm6"), false);
     assert.equal(matchesQuery(byId.get(LN), "3"), true);
+  });
+
+  it("keeps only the branches with a hit of the search", () => {
+    const prepared = prepareGraph(graph(), DEVICES);
+    const ids = (result) => result.nodes.map((node) => node.id).sort();
+    // A sensor: the path up to its Kraken node and its channels
+    const humid = searchGraph(prepared, " HUMID ");
+    assert.deepEqual([...humid.matched].sort(), ["channel:lab/humidity", TF]);
+    assert.deepEqual(ids(humid), ["channel:lab/humidity", "channel:lab/temp", "host:h-tf", KRAKEN, TF].sort());
+    assert.ok(humid.edges.every((edge) => humid.matched.has(edge.source) || ids(humid).includes(edge.source)));
+    // A channel: the other channel of the sensor is hidden
+    assert.deepEqual(ids(searchGraph(prepared, "lab/temp")), ["channel:lab/temp", "host:h-tf", KRAKEN, TF].sort());
+    // A host: its sensors and their channels, but not the other publisher of a channel
+    const gpib = searchGraph(prepared, "192.168.1.40");
+    assert.deepEqual(ids(gpib), ["channel:lab/dmm", "host:h-gpib", KRAKEN, DMM].sort());
+    assert.deepEqual(gpib.edges.map((edge) => `${edge.source}>${edge.target}`).sort(), [`${DMM}>channel:lab/dmm`, `${KRAKEN}>host:h-gpib`, `host:h-gpib>${DMM}`].sort());
+    // No hit: nothing; no query: everything
+    assert.deepEqual(searchGraph(prepared, "no such node"), { nodes: [], edges: [], matched: new Set() });
+    assert.deepEqual(searchGraph(prepared, "  "), { nodes: prepared.nodes, edges: prepared.edges, matched: null });
   });
 
   it("collects the topics below a node and its neighbours", () => {
@@ -785,16 +805,30 @@ describe("topology page", () => {
     assert.equal(other.controller.state.selected, null);
   });
 
-  it("dims nodes that do not match the search", async () => {
+  it("shows only the branches with a hit of the search, and dims the nodes around the hits", async () => {
     const { root } = await setup();
     const search = root.querySelector(".topo-search__input");
+    const noMatch = root.querySelector(".topo-no-match");
+    const drawn = () => [...root.querySelectorAll(".topo-node")].length;
+    const all = drawn();
     search.value = "dm6";
     search.dispatchEvent(new Event("input"));
     assert.equal(nodeEl(root, TF).classList.contains("topo-node--dim"), false);
-    assert.equal(nodeEl(root, DMM).classList.contains("topo-node--dim"), true);
+    assert.equal(nodeEl(root, DMM), null, "a branch without a hit is hidden");
+    assert.equal(nodeEl(root, KRAKEN).classList.contains("topo-node--dim"), true, "the path to the hit");
+    assert.equal(nodeEl(root, "channel:lab/temp").classList.contains("topo-node--dim"), true, "below the hit");
     assert.ok(root.querySelectorAll(".topo-edge--dim").length > 0);
+    assert.ok(drawn() < all);
+    assert.equal(noMatch.hidden, true);
+    search.value = "no such node";
+    search.dispatchEvent(new Event("input"));
+    assert.equal(drawn(), 0);
+    assert.equal(noMatch.hidden, false);
+    assert.equal(noMatch.textContent, "Nothing matches “no such node”.");
     search.value = "";
     search.dispatchEvent(new Event("input"));
+    assert.equal(drawn(), all);
+    assert.equal(noMatch.hidden, true);
     assert.equal(root.querySelectorAll(".topo-node--dim, .topo-edge--dim").length, 0);
   });
 
@@ -1333,6 +1367,32 @@ describe("topology page", () => {
     assert.ok(nodeEl(root, DMM));
     controller.stop();
     assert.equal(source.closed, true);
+    FakeEventSource.instances = [];
+  });
+
+  it("keeps the search when the graph is drawn again after a change", async () => {
+    const delays = [];
+    const next = graph();
+    const root = h("div", { id: "topology", dataset: { ...URLS, streamUrl: "/stream/" } });
+    const fetchFn = fakeFetch({ "/g": () => jsonResponse(next), "/c": LIVE });
+    const controller = await mount(root, { fetchFn, EventSourceClass: FakeEventSource, socket: null, setTimeoutFn: (fn) => delays.push(fn), clearTimeoutFn: () => {} });
+    const search = root.querySelector(".topo-search__input");
+    search.value = "bricklet";
+    search.dispatchEvent(new Event("input"));
+    assert.ok(nodeEl(root, TF));
+    assert.equal(nodeEl(root, DMM), null);
+    // The DMM becomes a hit, the humidity bricklet no longer is one
+    next.nodes.find((node) => node.id === DMM).label = "DMM bricklet";
+    next.nodes.find((node) => node.id === TF).label = "Humidity sensor";
+    FakeEventSource.instances.at(-1).emit("change", { op: "update", slug: "generic-sensors", id: "s-dmm", document: {} });
+    delays.at(-1)();
+    await tick();
+    await tick();
+    assert.equal(controller.state.query, "bricklet");
+    assert.ok(nodeEl(root, DMM));
+    assert.equal(nodeEl(root, DMM).classList.contains("topo-node--dim"), false);
+    assert.equal(nodeEl(root, TF), null);
+    controller.stop();
     FakeEventSource.instances = [];
   });
 
