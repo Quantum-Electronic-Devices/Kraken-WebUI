@@ -75,7 +75,9 @@ export function bannerSummary(name, { conflicts = 0, taken = 0, raw = false } = 
   }
   const parts = [];
   if (conflicts) {
-    parts.push(`${plural(conflicts, "field")} you changed ${conflicts === 1 ? "was" : "were"} also changed by ${name}. Pick a value for each before saving.`);
+    parts.push(
+      `${plural(conflicts, "field")} you changed ${conflicts === 1 ? "was" : "were"} also changed by ${name}. Pick a value for each before saving.`,
+    );
   }
   if (taken) {
     parts.push(`${plural(taken, "field")} you did not touch ${taken === 1 ? "was" : "were"} updated to the new value.`);

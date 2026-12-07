@@ -45,7 +45,10 @@ async function parse(response) {
 
 /** GET a JSON document. `headers` are added to the request. */
 export async function getJSON(url, { fetchFn = globalThis.fetch, headers = {} } = {}) {
-  const response = await fetchFn(url, { headers: { Accept: "application/json", ...headers }, credentials: "same-origin" });
+  const response = await fetchFn(url, {
+    headers: { Accept: "application/json", ...headers },
+    credentials: "same-origin",
+  });
   return parse(response);
 }
 
@@ -53,7 +56,12 @@ export async function getJSON(url, { fetchFn = globalThis.fetch, headers = {} } 
  * Send a JSON body with POST, PUT, PATCH or DELETE. The CSRF token is added automatically; `headers` (e.g.
  * {"If-Match": '"<revision>"'}) are added to the request.
  */
-export async function sendJSON(url, method, body = undefined, { fetchFn = globalThis.fetch, doc = globalThis.document, headers: extra = {} } = {}) {
+export async function sendJSON(
+  url,
+  method,
+  body = undefined,
+  { fetchFn = globalThis.fetch, doc = globalThis.document, headers: extra = {} } = {},
+) {
   const headers = { Accept: "application/json", ...extra, "X-CSRFToken": csrfToken(doc) };
   const init = { method, headers, credentials: "same-origin" };
   if (body !== undefined) {

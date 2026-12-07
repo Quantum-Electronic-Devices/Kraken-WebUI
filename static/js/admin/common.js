@@ -47,7 +47,8 @@ export function handleAuthError(error, location) {
  */
 export function adminTabs({ active, settingsUrl, usersUrl, userCount }) {
   const count = h("span", { class: ["count", active === "users" ? "count--current" : null] }, String(userCount));
-  const tab = (name, href, ...label) => h("a", { class: "tabs__tab", href, aria: active === name ? { current: "page" } : null }, ...label);
+  const tab = (name, href, ...label) =>
+    h("a", { class: "tabs__tab", href, aria: active === name ? { current: "page" } : null }, ...label);
   const actions = h("div", { class: "tabbar__actions" });
   const el = h(
     "div",

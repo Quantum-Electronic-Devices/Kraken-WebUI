@@ -213,7 +213,10 @@ describe("admin users page", () => {
     form.dispatchEvent(new Event("submit", { cancelable: true }));
     await tick();
     await tick();
-    assert.equal(form.querySelector(".field__error").textContent, "This password is too short. It must contain at least 8 characters.");
+    assert.equal(
+      form.querySelector(".field__error").textContent,
+      "This password is too short. It must contain at least 8 characters.",
+    );
     const editor = state.users[0];
     next = jsonResponse({ error: "The user is invalid.", details: { email: ["Bad."] } }, 422);
     assert.deepEqual(await state.setPassword(editor, "x"), ["The user is invalid."]);

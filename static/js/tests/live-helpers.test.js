@@ -105,7 +105,15 @@ describe("computeStats", () => {
   });
 
   it("handles empty, single and NaN-terminated windows", () => {
-    assert.deepEqual(computeStats([]), { points: 0, valid: 0, last: null, mean: null, std: null, min: null, max: null });
+    assert.deepEqual(computeStats([]), {
+      points: 0,
+      valid: 0,
+      last: null,
+      mean: null,
+      std: null,
+      min: null,
+      max: null,
+    });
     assert.deepEqual(computeStats([3]), { points: 1, valid: 1, last: 3, mean: 3, std: null, min: 3, max: 3 });
     const stats = computeStats([1, 3, null]);
     assert.equal(stats.last, null);
@@ -362,7 +370,10 @@ describe("channel grouping", () => {
       ["t1", "v"],
     );
     // Deterministic
-    assert.deepEqual(defaultSelection(groups("h", "t1", "h2", "t2"), all, all, unitOf), defaultSelection(groups("h", "t1", "h2", "t2"), all, all, unitOf));
+    assert.deepEqual(
+      defaultSelection(groups("h", "t1", "h2", "t2"), all, all, unitOf),
+      defaultSelection(groups("h", "t1", "h2", "t2"), all, all, unitOf),
+    );
     assert.deepEqual(defaultSelection(groups("h", "t1", "h2", "t2"), all, all, unitOf), ["h", "h2", "t1"]);
   });
 

@@ -25,7 +25,9 @@ export function buildSection(section, { onTest }) {
   linkHostCredentials(controls);
   const titleId = `admin-section-${section.group}`;
   const resultSlot = h("div", { class: "admin-section__result" });
-  const testButton = section.testable ? h("button", { type: "button", class: "button button--small admin-test" }, "Test connection") : null;
+  const testButton = section.testable
+    ? h("button", { type: "button", class: "button button--small admin-test" }, "Test connection")
+    : null;
   const result = {
     group: section.group,
     controls,
@@ -47,7 +49,12 @@ export function buildSection(section, { onTest }) {
     h(
       "div",
       { class: "admin-section__head" },
-      h("h2", { id: titleId }, section.title, section.subtitle ? h("span", { class: "admin-section__sub" }, section.subtitle) : null),
+      h(
+        "h2",
+        { id: titleId },
+        section.title,
+        section.subtitle ? h("span", { class: "admin-section__sub" }, section.subtitle) : null,
+      ),
       testButton,
     ),
     resultSlot,
@@ -77,11 +84,21 @@ export function startupLabel(key) {
 
 function startupValue(key, value) {
   if (key === "debug" && value === true) {
-    return h("dd", { class: "admin-startup__flag admin-startup__flag--warning" }, icon("warning"), "On, do not use in production");
+    return h(
+      "dd",
+      { class: "admin-startup__flag admin-startup__flag--warning" },
+      icon("warning"),
+      "On, do not use in production",
+    );
   }
   if (typeof value === "boolean") {
     const [on, off] = BOOLEAN_TEXT[key] ?? ["On", "Off"];
-    return h("dd", { class: ["admin-startup__flag", value ? "admin-startup__flag--on" : null] }, icon(value ? "check" : "cross"), value ? on : off);
+    return h(
+      "dd",
+      { class: ["admin-startup__flag", value ? "admin-startup__flag--on" : null] },
+      icon(value ? "check" : "cross"),
+      value ? on : off,
+    );
   }
   const text = Array.isArray(value) ? value.join(", ") : value;
   return h("dd", { class: "mono" }, text === null || text === undefined || text === "" ? "–" : String(text));
@@ -99,11 +116,18 @@ export function startupPanel(environment) {
   return h(
     "section",
     { class: "admin-startup", aria: { labelledby: "admin-startup-title" } },
-    h("h2", { id: "admin-startup-title" }, "Startup settings", h("span", { class: "admin-section__sub" }, "read-only · environment variables, need a restart")),
+    h(
+      "h2",
+      { id: "admin-startup-title" },
+      "Startup settings",
+      h("span", { class: "admin-section__sub" }, "read-only · environment variables, need a restart"),
+    ),
     h(
       "dl",
       { class: "admin-startup__list" },
-      startupEntries(environment).map(([key, value]) => h("div", { dataset: { key } }, h("dt", {}, startupLabel(key)), startupValue(key, value))),
+      startupEntries(environment).map(([key, value]) =>
+        h("div", { dataset: { key } }, h("dt", {}, startupLabel(key)), startupValue(key, value)),
+      ),
     ),
   );
 }

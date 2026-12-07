@@ -81,7 +81,10 @@ describe("config list page", () => {
     const labels = rows(root).map((row) => row.querySelector(".table__title").textContent);
     assert.deepEqual(labels, ["DMM lab 101", "LabNode bus", "Prologix GPIB", "Tinkerforge lab 101"]);
     const [dmm, bus, gpib] = rows(root);
-    assert.equal(dmm.querySelector(".table__title").getAttribute("href"), `/config/hosts/${documentsOf("hosts")[0].id}/`);
+    assert.equal(
+      dmm.querySelector(".table__title").getAttribute("href"),
+      `/config/hosts/${documentsOf("hosts")[0].id}/`,
+    );
     assert.equal(dmm.querySelector(".table__sub").textContent, documentsOf("hosts")[0].description);
     assert.equal(gpib.cells[2].textContent, "192.168.1.40:1234 · pad 22");
     assert.equal(dmm.cells[3].querySelector("[title]").title, NODE_ID);
@@ -144,7 +147,10 @@ describe("config list page", () => {
     await mount(root, { fetchFn: fakeFetch(routes()), document });
     assert.equal(rows(root)[0].cells[2].textContent, "DMM lab 101");
     root = page("generic-sensors");
-    await mount(root, { fetchFn: fakeFetch(routes({ "/api/config/hosts/": () => jsonResponse({ error: "Down" }, 503) })), document });
+    await mount(root, {
+      fetchFn: fakeFetch(routes({ "/api/config/hosts/": () => jsonResponse({ error: "Down" }, 503) })),
+      document,
+    });
     assert.equal(rows(root)[0].cells[2].textContent, "6b1f2f0e");
     assert.deepEqual(counts(), ["1", "1", "2"]);
     root = page("tinkerforge-sensors");
@@ -166,11 +172,21 @@ describe("config list page", () => {
   it("sorts by a column on a click of its header, and keeps the order in the URL", async () => {
     const root = page("hosts");
     const urls = [];
-    const win = { history: { replaceState: (state, title, url) => urls.push(url) }, location: globalThis.location, addEventListener: () => {} };
-    await mount(root, { fetchFn: fakeFetch(routes()), document, window: win, location: { pathname: "/config/hosts/", search: "" } });
+    const win = {
+      history: { replaceState: (state, title, url) => urls.push(url) },
+      location: globalThis.location,
+      addEventListener: () => {},
+    };
+    await mount(root, {
+      fetchFn: fakeFetch(routes()),
+      document,
+      window: win,
+      location: { pathname: "/config/hosts/", search: "" },
+    });
     const labels = () => rows(root).map((row) => row.querySelector(".table__title").textContent);
     const header = (title) => [...root.querySelectorAll("th")].find((th) => th.textContent === title);
-    const sorted = () => [...root.querySelectorAll("th[aria-sort]")].map((th) => [th.textContent, th.getAttribute("aria-sort")]);
+    const sorted = () =>
+      [...root.querySelectorAll("th[aria-sort]")].map((th) => [th.textContent, th.getAttribute("aria-sort")]);
     // By label by default
     assert.deepEqual(sorted(), [["Label", "ascending"]]);
     assert.ok(header("Label").querySelector(".icon--chevron-up"));
@@ -201,7 +217,11 @@ describe("config list page", () => {
 
   it("starts with the order in the URL", async () => {
     const root = page("hosts");
-    await mount(root, { fetchFn: fakeFetch(routes()), document, location: { pathname: "/config/hosts/", search: "?sort=-reconnect_interval" } });
+    await mount(root, {
+      fetchFn: fakeFetch(routes()),
+      document,
+      location: { pathname: "/config/hosts/", search: "?sort=-reconnect_interval" },
+    });
     assert.deepEqual(
       rows(root).map((row) => row.querySelector(".table__title").textContent),
       ["DMM lab 101", "LabNode bus", "Prologix GPIB", "Tinkerforge lab 101"],
@@ -218,13 +238,24 @@ describe("config list page", () => {
     search.id = "config-search";
     document.body.prepend(search);
     const urls = [];
-    const win = { history: { replaceState: (state, title, url) => urls.push(url) }, location: globalThis.location, addEventListener: () => {} };
-    await mount(root, { fetchFn: fakeFetch(routes()), document, window: win, location: { pathname: "/config/hosts/", search: "?q=lab" } });
+    const win = {
+      history: { replaceState: (state, title, url) => urls.push(url) },
+      location: globalThis.location,
+      addEventListener: () => {},
+    };
+    await mount(root, {
+      fetchFn: fakeFetch(routes()),
+      document,
+      window: win,
+      location: { pathname: "/config/hosts/", search: "?q=lab" },
+    });
     const labels = () => rows(root).map((row) => row.querySelector(".table__title")?.textContent ?? row.textContent);
     // Started with the search of the URL
     assert.equal(search.value, "lab");
     // Ctrl+F goes to the search field first
-    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true, cancelable: true }));
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true, cancelable: true }),
+    );
     assert.equal(document.activeElement, search);
     assert.deepEqual(labels(), ["DMM lab 101", "LabNode bus", "Tinkerforge lab 101"]);
     // Any column: the address, case insensitive
@@ -311,7 +342,11 @@ describe("config list page", () => {
     assert.equal(root.querySelector(".config-empty").textContent, "No sensor hosts yet.");
     assert.equal(root.querySelector(".config-empty").getAttribute("colspan"), "9");
     root = page("hosts");
-    const hosts = documentsOf("hosts").map((host, index) => ({ ...host, label: index > 1 ? host.label : null, description: "" }));
+    const hosts = documentsOf("hosts").map((host, index) => ({
+      ...host,
+      label: index > 1 ? host.label : null,
+      description: "",
+    }));
     await mount(root, { fetchFn: fakeFetch(routes({ "/api/config/hosts/": { documents: hosts } })), document });
     // Documents without label come last
     assert.equal(rows(root).at(-1).querySelector(".table__title").textContent, "(no label)");
@@ -321,7 +356,16 @@ describe("config list page", () => {
   it("names the Kraken nodes of the hosts, and only loads them for hosts", async () => {
     let root = page("hosts");
     root.dataset.devicesUrl = "/api/live/devices/";
-    const nodes = [{ node_id: NODE_ID, online: true, label: "Lab 1", hostname: "lab1-pi", address: "192.168.1.23", version: "5.1.0" }];
+    const nodes = [
+      {
+        node_id: NODE_ID,
+        online: true,
+        label: "Lab 1",
+        hostname: "lab1-pi",
+        address: "192.168.1.23",
+        version: "5.1.0",
+      },
+    ];
     let fetchFn = fakeFetch(routes({ "/api/live/devices/": { nodes, devices: [] } }));
     await mount(root, { fetchFn, document });
     const cell = root.querySelector(".config-node-id");
@@ -352,7 +396,9 @@ describe("config list page", () => {
     });
     assert.equal(cell().textContent, "Lab 1");
     await socket.update("devices", {
-      nodes: [{ node_id: NODE_ID, online: false, label: "Lab 1 (spare)", hostname: "lab1-pi", address: "192.168.1.23" }],
+      nodes: [
+        { node_id: NODE_ID, online: false, label: "Lab 1 (spare)", hostname: "lab1-pi", address: "192.168.1.23" },
+      ],
       hosts: [],
       devices: [],
     });
@@ -366,7 +412,10 @@ describe("config list page", () => {
 
   it("shows a dash for the sensors if the topology graph fails, and only fetches it for hosts", async () => {
     let root = page("hosts");
-    await mount(root, { fetchFn: fakeFetch(routes({ "/api/topology/graph/": () => jsonResponse({ error: "Down" }, 503) })), document });
+    await mount(root, {
+      fetchFn: fakeFetch(routes({ "/api/topology/graph/": () => jsonResponse({ error: "Down" }, 503) })),
+      document,
+    });
     assert.deepEqual(
       rows(root).map((row) => row.cells[5].textContent),
       ["–", "–", "–", "–"],
@@ -440,7 +489,9 @@ describe("config list page", () => {
     const setTimeoutFn = (callback, delay) => timers.push({ callback, delay });
     const flush = () => new Promise((resolve) => setImmediate(resolve));
     const mounted = mount(root, {
-      fetchFn: fakeFetch(routes({ "/api/config/hosts/": () => (failure ? failure() : jsonResponse(data().documents.hosts)) })),
+      fetchFn: fakeFetch(
+        routes({ "/api/config/hosts/": () => (failure ? failure() : jsonResponse(data().documents.hosts)) }),
+      ),
       document,
       setTimeoutFn,
     });
@@ -471,7 +522,11 @@ describe("config list page", () => {
     const timers = [];
     const setTimeoutFn = (callback) => timers.push(callback);
     const flush = () => new Promise((resolve) => setImmediate(resolve));
-    let mounted = mount(root, { fetchFn: fakeFetch(routes({ "/api/config/hosts/": () => jsonResponse({ error: "Down" }, 503) })), document, setTimeoutFn });
+    let mounted = mount(root, {
+      fetchFn: fakeFetch(routes({ "/api/config/hosts/": () => jsonResponse({ error: "Down" }, 503) })),
+      document,
+      setTimeoutFn,
+    });
     await flush();
     root.remove();
     timers.pop()(); // the page is gone
@@ -497,15 +552,25 @@ describe("config list page", () => {
 
   it("shows other errors", async () => {
     const root = page("nope");
-    assert.equal(await mount(root, { fetchFn: fakeFetch(routes({ "/api/config/nope/": { documents: [] } })), document }), null);
-    assert.equal(root.querySelector(".alert--error").textContent, "Could not load the configuration: Unknown collection nope");
+    assert.equal(
+      await mount(root, { fetchFn: fakeFetch(routes({ "/api/config/nope/": { documents: [] } })), document }),
+      null,
+    );
+    assert.equal(
+      root.querySelector(".alert--error").textContent,
+      "Could not load the configuration: Unknown collection nope",
+    );
   });
 
   it("redirects to the login page on 401", async () => {
     const root = page("hosts");
     let target = null;
     const location = { pathname: "/config/hosts/", search: "", assign: (url) => (target = url) };
-    await mount(root, { fetchFn: async () => jsonResponse({ error: "Authentication required." }, 401), location, document });
+    await mount(root, {
+      fetchFn: async () => jsonResponse({ error: "Authentication required." }, 401),
+      location,
+      document,
+    });
     assert.equal(target, "/accounts/login/?next=%2Fconfig%2Fhosts%2F");
   });
 
@@ -560,7 +625,8 @@ describe("clickable rows", () => {
     });
     return { tbody, calls, cell: tbody.querySelector("span"), plain: tbody.rows[1].cells[0] };
   }
-  const click = (el, init = {}) => el.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, ...init }));
+  const click = (el, init = {}) =>
+    el.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, ...init }));
   const aux = (el, button) => el.dispatchEvent(new window.MouseEvent("auxclick", { bubbles: true, button }));
   const TAB = ["tab", "/config/hosts/1/", "_blank", "noopener"];
 

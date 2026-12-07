@@ -4,7 +4,11 @@ import { h, icon, stateBadge } from "../lib/dom.js";
 import { formatDateTime } from "../lib/format.js";
 
 export const ROLES = [
-  { value: "viewer", label: "Viewer", description: "Sees topology, live data and configuration. Cannot change anything." },
+  {
+    value: "viewer",
+    label: "Viewer",
+    description: "Sees topology, live data and configuration. Cannot change anything.",
+  },
   { value: "editor", label: "Editor", description: "Also creates, edits and deletes hosts and sensors." },
   { value: "admin", label: "Admin", description: "Also manages service settings and users." },
 ];
@@ -26,7 +30,9 @@ export function roleCards() {
   return h(
     "div",
     { class: "admin-roles" },
-    ROLES.map((role) => h("div", { class: "admin-role" }, roleTag(role.value), h("div", { class: "admin-role__text" }, role.description))),
+    ROLES.map((role) =>
+      h("div", { class: "admin-role" }, roleTag(role.value), h("div", { class: "admin-role__text" }, role.description)),
+    ),
   );
 }
 
@@ -78,7 +84,11 @@ export function userRow(user, { staged, isSelf, onRole, onPassword, onActive, on
       id: `role-${user.id}`,
       class: ["admin-select", staged !== undefined ? "admin-select--changed" : null],
       disabled: isSelf,
-      title: isSelf ? "You cannot change your own role" : staged !== undefined ? `Changed from ${roleLabel(user.role)}, not saved yet` : null,
+      title: isSelf
+        ? "You cannot change your own role"
+        : staged !== undefined
+          ? `Changed from ${roleLabel(user.role)}, not saved yet`
+          : null,
       on: { change: (event) => onRole(event.target.value) },
     },
     ROLES.map((item) => h("option", { value: item.value, selected: item.value === role }, item.label)),
@@ -89,7 +99,11 @@ export function userRow(user, { staged, isSelf, onRole, onPassword, onActive, on
     : [
         // A deactivated user cannot sign in, so its password is only reset after reactivating it.
         user.is_active ? [actionButton("Reset password", onPassword, "admin-action--password"), " · "] : null,
-        actionButton(user.is_active ? "Deactivate" : "Reactivate", () => onActive(!user.is_active), "admin-action--active"),
+        actionButton(
+          user.is_active ? "Deactivate" : "Reactivate",
+          () => onActive(!user.is_active),
+          "admin-action--active",
+        ),
         " · ",
         actionButton("Delete", onDelete, "admin-action--delete"),
       ];
@@ -112,7 +126,11 @@ export function userRow(user, { staged, isSelf, onRole, onPassword, onActive, on
 
 /** A full-width row below a user row, e.g. an error or the password form. */
 export function detailRow(user, ...content) {
-  return h("tr", { class: "admin-detail", dataset: { detailOf: String(user.id) } }, h("td", { colspan: "5" }, ...content));
+  return h(
+    "tr",
+    { class: "admin-detail", dataset: { detailOf: String(user.id) } },
+    h("td", { colspan: "5" }, ...content),
+  );
 }
 
 /**
@@ -160,12 +178,30 @@ export function passwordForm(user, { onSubmit, onCancel }) {
 export function createPanel({ onCreate }) {
   const field = (name, label, control, hint = null) => {
     const error = h("span", { class: "field__error", hidden: true, dataset: { errorOf: name } });
-    return { error, el: h("label", { class: "field" }, label, hint ? h("span", { class: "field__hint" }, hint) : null, control, error) };
+    return {
+      error,
+      el: h(
+        "label",
+        { class: "field" },
+        label,
+        hint ? h("span", { class: "field__hint" }, hint) : null,
+        control,
+        error,
+      ),
+    };
   };
-  const username = h("input", { class: "input", type: "text", name: "username", autocomplete: "off", spellcheck: "false" });
+  const username = h("input", {
+    class: "input",
+    type: "text",
+    name: "username",
+    autocomplete: "off",
+    spellcheck: "false",
+  });
   const name = h("input", { class: "input", type: "text", name: "full_name", autocomplete: "off" });
   const password = h("input", { class: "input", type: "password", name: "password", autocomplete: "new-password" });
-  const radios = ROLES.map((role) => h("input", { type: "radio", name: "new-user-role", value: role.value, checked: role.value === "viewer" }));
+  const radios = ROLES.map((role) =>
+    h("input", { type: "radio", name: "new-user-role", value: role.value, checked: role.value === "viewer" }),
+  );
   const fields = {
     username: field("username", "Username", username),
     name: field("name", "Full name", name, "optional"),

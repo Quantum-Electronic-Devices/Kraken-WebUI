@@ -44,7 +44,11 @@ describe("config stream client", () => {
 
   it("reports a lost connection and treats the reconnect as a reset", () => {
     const seen = [];
-    openConfigStream("/s/", { EventSourceClass: FakeEventSource, onStatus: (status) => seen.push(status), onReset: () => seen.push("reset") });
+    openConfigStream("/s/", {
+      EventSourceClass: FakeEventSource,
+      onStatus: (status) => seen.push(status),
+      onReset: () => seen.push("reset"),
+    });
     const [source] = FakeEventSource.instances;
     source.emit("error");
     source.emit("open");
@@ -130,7 +134,13 @@ describe("three-way merge", () => {
     const base = { a: 1, b: 1, c: 1, d: 1, e: 1 };
     const theirs = { a: 2, b: 1, c: 2, d: 3, e: 1, f: 1 };
     const mine = { a: 1, b: 2, c: 2, d: 4, e: 1 };
-    assert.deepEqual(threeWay(base, theirs, mine), { take: ["a", "f"], keep: ["b"], same: ["c"], conflicts: ["d"], dirty: true });
+    assert.deepEqual(threeWay(base, theirs, mine), {
+      take: ["a", "f"],
+      keep: ["b"],
+      same: ["c"],
+      conflicts: ["d"],
+      dirty: true,
+    });
     assert.equal(threeWay(base, theirs, base).dirty, false);
   });
 });

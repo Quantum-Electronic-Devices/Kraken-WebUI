@@ -22,7 +22,16 @@ import { connectionState, reportConnection } from "../lib/connection.js";
 import { errorAlert, loadWithRetry, unavailableMessage } from "../lib/retry.js";
 import { findCollection, hasHint, readOnlyFields, referencedSlugs } from "../config/descriptors.js";
 import { applyClientErrors, applyErrors } from "../config/errors.js";
-import { DATA_DB_AVAILABLE, buildForm, clearMarks, copyDataDb, hasDataDbField, keepDataDb, markControl, withoutDataDb } from "../config/form.js";
+import {
+  DATA_DB_AVAILABLE,
+  buildForm,
+  clearMarks,
+  copyDataDb,
+  hasDataDbField,
+  keepDataDb,
+  markControl,
+  withoutDataDb,
+} from "../config/form.js";
 import { bannerSummary, displayValue, sameValue, threeWay } from "../config/merge.js";
 import { knownNodeIds, krakenNodeIds, loadKnownNodes, setKnownNodes } from "../config/nodes.js";
 import { fieldTitle } from "../config/present.js";
@@ -52,7 +61,12 @@ export function documentPanel(collection, doc) {
     return h("div", {}, h("dt", {}, title), h("dd", {}, doc ? String(text) : "Set when saved"));
   });
   rows.push(h("div", {}, h("dt", {}, "Collection"), h("dd", { class: "mono" }, collection.collection)));
-  return h("section", { class: "card config-panel", aria: { label: "Document" } }, h("h2", {}, "Document"), h("dl", { class: "config-dl" }, rows));
+  return h(
+    "section",
+    { class: "card config-panel", aria: { label: "Document" } },
+    h("h2", {}, "Document"),
+    h("dl", { class: "config-dl" }, rows),
+  );
 }
 
 /** The summary box of validation errors. `entries` are {path, message, control}. */
@@ -69,7 +83,11 @@ export function summaryBox(box, title, entries, note = null) {
           "li",
           {},
           entry.control
-            ? h("button", { type: "button", class: "link-button mono", on: { click: () => entry.control.focus() } }, entry.path)
+            ? h(
+                "button",
+                { type: "button", class: "link-button mono", on: { click: () => entry.control.focus() } },
+                entry.path,
+              )
             : h("span", { class: "mono" }, entry.path),
           `: ${entry.message}`,
         ),
@@ -99,7 +117,9 @@ async function loadReferences(collection, root, fetchFn) {
   const references = {};
   for (const slug of referencedSlugs(collection.form)) {
     try {
-      references[slug] = (await getJSON(collectionUrl(root.dataset.collectionUrl, root.dataset.slug, slug), { fetchFn })).documents;
+      references[slug] = (
+        await getJSON(collectionUrl(root.dataset.collectionUrl, root.dataset.slug, slug), { fetchFn })
+      ).documents;
     } catch {
       references[slug] = [];
     }
@@ -183,7 +203,10 @@ export async function mount(
         throw new ApiError(error.message, 404); // not retried
       }
       documentData = docUrl ? await getJSON(docUrl, { fetchFn }) : null;
-      [references, graphNodeIds] = await Promise.all([loadReferences(collection, root, fetchFn), loadGraphNodeIds(collection, root, fetchFn)]);
+      [references, graphNodeIds] = await Promise.all([
+        loadReferences(collection, root, fetchFn),
+        loadGraphNodeIds(collection, root, fetchFn),
+      ]);
       return true;
     },
     {
@@ -196,7 +219,11 @@ export async function mount(
         attempt += 1;
         reportConnection(connection, doc);
         if (connection !== "expired") {
-          clear(root).append(errorAlert(unavailableMessage(error, "configuration") ?? `Could not load the configuration: ${error.message}`));
+          clear(root).append(
+            errorAlert(
+              unavailableMessage(error, "configuration") ?? `Could not load the configuration: ${error.message}`,
+            ),
+          );
         }
       },
       alive: () => root.isConnected,
@@ -209,10 +236,25 @@ export async function mount(
 
   // dataDb: whether the database sections were read with the document (`_data_db`); dataDbLive: the status pushed by
   // the server (service/datapool.py), null until it arrives. The sections are greyed out unless both are available.
-  const state = { collection, doc: documentData, form: null, raw: false, dataDb: dataDbOf(documentData), dataDbLive: null };
+  const state = {
+    collection,
+    doc: documentData,
+    form: null,
+    raw: false,
+    dataDb: dataDbOf(documentData),
+    dataDbLive: null,
+  };
   // base: the form value of state.doc (the version the edits started from); conflicts: field name -> {value, name, box};
   // pending: a change that arrived while the raw JSON could not be parsed; queue: events received while saving.
-  const live = { base: null, conflicts: new Map(), pending: null, deleted: false, saving: false, queue: [], stream: null };
+  const live = {
+    base: null,
+    conflicts: new Map(),
+    pending: null,
+    deleted: false,
+    saving: false,
+    queue: [],
+    stream: null,
+  };
   const thing = singular(collection.label);
   const title = () => (state.doc ? state.doc.label || "(no label)" : `New ${thing}`);
   const heading = h("h1", {}, title());
@@ -264,14 +306,20 @@ export async function mount(
     }
     configDbState = status.state;
     configDbAlert.hidden = status.state !== "read-only";
-    configDbAlert.replaceChildren(icon("warning"), h("span", {}, `The configuration database is read-only: ${status.reason} Changes cannot be saved.`));
+    configDbAlert.replaceChildren(
+      icon("warning"),
+      h("span", {}, `The configuration database is read-only: ${status.reason} Changes cannot be saved.`),
+    );
   };
   /** The status of the database sections, see buildForm(): locked while the database is offline. */
   const dataDbStatus = () => {
     const live = state.dataDbLive;
     if (!state.dataDb.available || !live || live.connected) {
       return live?.connected && !state.dataDb.available && state.dataDb.configured
-        ? { ...state.dataDb, text: "The sensor data database is online again. Save or reload the page to edit the database settings." }
+        ? {
+            ...state.dataDb,
+            text: "The sensor data database is online again. Save or reload the page to edit the database settings.",
+          }
         : state.dataDb;
     }
     if (!live.configured) {
@@ -294,7 +342,13 @@ export async function mount(
       tooltip: "Locked until the database comes back online",
     };
   };
-  const formOptions = () => ({ readOnly: !canEdit, references, nodeIds: nodeChoices(graphNodeIds), dataDb: dataDbStatus(), settingsUrl });
+  const formOptions = () => ({
+    readOnly: !canEdit,
+    references,
+    nodeIds: nodeChoices(graphNodeIds),
+    dataDb: dataDbStatus(),
+    settingsUrl,
+  });
   /** Show the alert while the database is offline or read-only, but its sections were read with the document. */
   const showDbAlert = () => {
     const live = state.dataDbLive;
@@ -389,8 +443,16 @@ export async function mount(
       h(
         "span",
         { class: "config-theirs__actions" },
-        h("button", { type: "button", class: "button button--small config-use-theirs", on: { click: useTheirs } }, "Use theirs"),
-        h("button", { type: "button", class: "button button--small config-keep-mine", on: { click: keepMine } }, "Keep mine"),
+        h(
+          "button",
+          { type: "button", class: "button button--small config-use-theirs", on: { click: useTheirs } },
+          "Use theirs",
+        ),
+        h(
+          "button",
+          { type: "button", class: "button button--small config-keep-mine", on: { click: keepMine } },
+          "Keep mine",
+        ),
       ),
     );
     control.el.classList.add("config-conflict");
@@ -408,7 +470,9 @@ export async function mount(
   };
   const markUpdated = (control, user) => {
     control.el.classList.add("config-updated");
-    control.el.querySelector(":scope > label, :scope > legend").append(h("span", { class: "config-updated-tag" }, user ? `updated by ${user}` : "updated"));
+    control.el
+      .querySelector(":scope > label, :scope > legend")
+      .append(h("span", { class: "config-updated-tag" }, user ? `updated by ${user}` : "updated"));
   };
 
   const showBanner = (name, at, counts) => {
@@ -554,8 +618,16 @@ export async function mount(
     },
     "Review conflicts",
   );
-  const discardButton = h("button", { type: "button", class: "button button--small config-discard", on: { click: discard } }, "Discard mine, load theirs");
-  const dismissButton = h("button", { type: "button", class: "button button--small config-dismiss", on: { click: () => (banner.hidden = true) } }, "Dismiss");
+  const discardButton = h(
+    "button",
+    { type: "button", class: "button button--small config-discard", on: { click: discard } },
+    "Discard mine, load theirs",
+  );
+  const dismissButton = h(
+    "button",
+    { type: "button", class: "button button--small config-dismiss", on: { click: () => (banner.hidden = true) } },
+    "Dismiss",
+  );
 
   /** Switch between the form and raw JSON editing. Returns false if the raw JSON could not be parsed. */
   const setRaw = (raw) => {
@@ -574,7 +646,9 @@ export async function mount(
         return false;
       }
       // The raw JSON has no database sections: keep those of the form (edited, else as loaded)
-      renderForm(copyDataDb(copyDataDb({ ...value, _invalid: undefined }, state.doc), state.form.read().value, state.doc));
+      renderForm(
+        copyDataDb(copyDataDb({ ...value, _invalid: undefined }, state.doc), state.form.read().value, state.doc),
+      );
     }
     state.raw = raw;
     rawError.hidden = true;
@@ -595,7 +669,12 @@ export async function mount(
   };
   const rawToggle = h(
     "button",
-    { type: "button", class: "button button--small config-json__toggle", aria: { pressed: "false" }, on: { click: toggleRaw } },
+    {
+      type: "button",
+      class: "button button--small config-json__toggle",
+      aria: { pressed: "false" },
+      on: { click: toggleRaw },
+    },
     "Edit raw",
   );
 
@@ -610,7 +689,11 @@ export async function mount(
     }, 1500);
     return copied;
   };
-  const copyButton = h("button", { type: "button", class: "button button--small config-json__copy", aria: { live: "polite" }, on: { click: copy } }, "Copy");
+  const copyButton = h(
+    "button",
+    { type: "button", class: "button button--small config-json__copy", aria: { live: "polite" }, on: { click: copy } },
+    "Copy",
+  );
 
   const handleSaveError = (error) => {
     if (failed(error)) {
@@ -635,7 +718,9 @@ export async function mount(
       applyUpdate(error.details.document, error.details.changed_by ?? SOMEONE, error.details.changed_by ?? null, null);
     } else {
       // e.g. the reason pymongo gave for an unavailable database
-      showAlert(typeof error.details === "string" && error.details ? `${error.message} (${error.details})` : error.message);
+      showAlert(
+        typeof error.details === "string" && error.details ? `${error.message} (${error.details})` : error.message,
+      );
     }
   };
   /** If-Match with the revision the edits started from (none for documents without revision). */
@@ -694,7 +779,10 @@ export async function mount(
     live.base = state.form.read().value;
     banner.hidden = true;
     showTitle();
-    setStatus(lost ? "Saved without the database settings: the sensor data database is unavailable" : "Saved", lost ? "warning" : null);
+    setStatus(
+      lost ? "Saved without the database settings: the sensor data database is unavailable" : "Saved",
+      lost ? "warning" : null,
+    );
     flushQueue(false);
     return saved;
   };
@@ -726,8 +814,14 @@ export async function mount(
     return true;
   };
 
-  const saveButton = h("button", { type: "button", class: "button button--primary config-save", on: { click: save } }, "Save");
-  const deleteButton = state.doc ? h("button", { type: "button", class: "button button--danger config-delete", on: { click: remove } }, "Delete") : null;
+  const saveButton = h(
+    "button",
+    { type: "button", class: "button button--primary config-save", on: { click: save } },
+    "Save",
+  );
+  const deleteButton = state.doc
+    ? h("button", { type: "button", class: "button button--danger config-delete", on: { click: remove } }, "Delete")
+    : null;
   const actions = h(
     "div",
     { class: "config-actions" },
@@ -739,7 +833,12 @@ export async function mount(
   const jsonPanel = h(
     "section",
     { class: "config-json", aria: { label: "JSON" } },
-    h("div", { class: "config-json__head" }, h("h2", {}, "JSON"), h("div", { class: "config-json__tools" }, copyButton, canEdit ? rawToggle : null)),
+    h(
+      "div",
+      { class: "config-json__head" },
+      h("h2", {}, "JSON"),
+      h("div", { class: "config-json__tools" }, copyButton, canEdit ? rawToggle : null),
+    ),
     preview,
     rawInput,
     rawError,

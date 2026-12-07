@@ -18,7 +18,11 @@ const now = new Date();
 function insertIfMissing(collection, document) {
   const result = db
     .getCollection(collection)
-    .updateOne({ _id: document._id }, { $setOnInsert: { ...document, date_created: now, date_modified: now } }, { upsert: true });
+    .updateOne(
+      { _id: document._id },
+      { $setOnInsert: { ...document, date_created: now, date_modified: now } },
+      { upsert: true },
+    );
   const state = result.upsertedCount === 1 ? "inserted" : "exists";
   print(`${collection}: ${document.label} (${state})`);
 }

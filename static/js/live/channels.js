@@ -21,7 +21,11 @@ export function indexGraph(graph) {
   for (const node of graph.nodes) {
     if (node.kind === "channel") {
       const sensor = publisher.get(node.id);
-      index.set(node.data.topic, { group: sensor ? sensor.label : NOT_IN_CONFIG, enabled: node.enabled, inConfig: true });
+      index.set(node.data.topic, {
+        group: sensor ? sensor.label : NOT_IN_CONFIG,
+        enabled: node.enabled,
+        inConfig: true,
+      });
     }
   }
   return index;

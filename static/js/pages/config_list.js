@@ -39,7 +39,10 @@ function invalidBanner(invalid, collection) {
       "span",
       {},
       `${count} ${noun} of ${collection.label} in the database ${count === 1 ? "does" : "do"} not match the current schema (`,
-      invalid.map((doc, index) => [index ? "; " : "", h("span", { class: "mono" }, `${doc.label || doc.id}: ${firstProblem(doc)}`)]),
+      invalid.map((doc, index) => [
+        index ? "; " : "",
+        h("span", { class: "mono" }, `${doc.label || doc.id}: ${firstProblem(doc)}`),
+      ]),
       `). ${count === 1 ? "It is" : "They are"} listed, but the daemon skips ${count === 1 ? "it" : "them"} until fixed.`,
     ),
   );
@@ -126,7 +129,9 @@ function cellText(value) {
  */
 export function sortDocuments(documents, columns, sort, ctx) {
   const column = columns.find((item) => item.key === sort.key);
-  const key = column ? (doc) => cellText(column.sortValue ? column.sortValue(doc) : column.cell(doc, ctx)) : (doc) => String(doc.label ?? "");
+  const key = column
+    ? (doc) => cellText(column.sortValue ? column.sortValue(doc) : column.cell(doc, ctx))
+    : (doc) => String(doc.label ?? "");
   const byLabel = (a, b) => collator.compare(String(a.doc.label ?? ""), String(b.doc.label ?? ""));
   return documents
     .map((doc) => ({ doc, text: key(doc) }))
@@ -173,7 +178,16 @@ function sortHeader(key, title, sort, onSort) {
 export function renderTable(
   collection,
   documents,
-  { configUrl, topologyUrl, references, sensors = null, sort = DEFAULT_SORT, onSort = null, query = "", win = globalThis },
+  {
+    configUrl,
+    topologyUrl,
+    references,
+    sensors = null,
+    sort = DEFAULT_SORT,
+    onSort = null,
+    query = "",
+    win = globalThis,
+  },
 ) {
   const generated = listColumns(collection);
   const columns = collection.slug === "hosts" ? withSensorsColumn(generated) : generated;
@@ -185,29 +199,48 @@ export function renderTable(
     columns.map((column) => header(column.key, column.title)),
     h("th", { scope: "col" }, h("span", { class: "visually-hidden" }, "Actions")),
   );
-  const sorted = sortDocuments(documents, columns, sort, { references, sensors }).filter((doc) => matchesSearch(doc, columns, query, { references, sensors }));
+  const sorted = sortDocuments(documents, columns, sort, { references, sensors }).filter((doc) =>
+    matchesSearch(doc, columns, query, { references, sensors }),
+  );
   const rows = sorted.map((doc) => {
     const editUrl = `${configUrl}${collection.slug}/${doc.id}/`;
     const graphUrl = `${topologyUrl}?collection=${encodeURIComponent(collection.slug)}&id=${encodeURIComponent(doc.id)}`;
     const title = h(
       "td",
       {},
-      h("a", { class: "table__title config-link", href: editUrl }, doc.label || h("span", { class: "muted" }, "(no label)")),
+      h(
+        "a",
+        { class: "table__title config-link", href: editUrl },
+        doc.label || h("span", { class: "muted" }, "(no label)"),
+      ),
       doc._invalid ? [" ", warningIcon(`Does not match the schema: ${firstProblem(doc)}`)] : null,
       doc.description ? h("div", { class: "table__sub" }, doc.description) : null,
     );
-    const actions = h("td", { class: "table__actions" }, h("a", { class: "config-link", href: graphUrl }, "Show in graph"));
+    const actions = h(
+      "td",
+      { class: "table__actions" },
+      h("a", { class: "config-link", href: graphUrl }, "Show in graph"),
+    );
     return h(
       "tr",
-      { class: ["config-row", doc.enabled === false && "is-disabled", doc._invalid && "config-row--invalid"], dataset: { id: doc.id, href: editUrl } },
+      {
+        class: ["config-row", doc.enabled === false && "is-disabled", doc._invalid && "config-row--invalid"],
+        dataset: { id: doc.id, href: editUrl },
+      },
       title,
       columns.map((column) => h("td", { class: column.className }, column.cell(doc, { references, sensors }))),
       actions,
     );
   });
   const empty = documents.length ? `Nothing matches “${query.trim()}”.` : `No ${collection.label.toLowerCase()} yet.`;
-  const body = rows.length ? rows : [h("tr", {}, h("td", { class: "config-empty", colspan: columns.length + 2 }, empty))];
-  return h("div", { class: "card card--flush" }, h("table", { class: "table config-table" }, h("thead", {}, head), linkRows(h("tbody", {}, body), win)));
+  const body = rows.length
+    ? rows
+    : [h("tr", {}, h("td", { class: "config-empty", colspan: columns.length + 2 }, empty))];
+  return h(
+    "div",
+    { class: "card card--flush" },
+    h("table", { class: "table config-table" }, h("thead", {}, head), linkRows(h("tbody", {}, body), win)),
+  );
 }
 
 /** Fill the counts of the collection tabs. `counts` maps slug -> number of documents. */
@@ -216,7 +249,10 @@ export function setTabCounts(doc, counts) {
     const count = counts[tab.dataset.collection];
     tab.querySelector(".count")?.remove();
     if (count !== undefined) {
-      tab.append(" ", h("span", { class: ["count", tab.getAttribute("aria-current") === "page" && "count--current"] }, String(count)));
+      tab.append(
+        " ",
+        h("span", { class: ["count", tab.getAttribute("aria-current") === "page" && "count--current"] }, String(count)),
+      );
     }
   }
 }
@@ -226,12 +262,16 @@ export function setTabCounts(doc, counts) {
  * to load are left out (their count is optional; the error of the current collection is shown by the page).
  */
 async function fetchMissing(doc, root, fetchFn, store) {
-  const missing = [...doc.querySelectorAll(".tabs__tab[data-collection]")].filter((tab) => !(tab.dataset.collection in store));
+  const missing = [...doc.querySelectorAll(".tabs__tab[data-collection]")].filter(
+    (tab) => !(tab.dataset.collection in store),
+  );
   await Promise.all(
     missing.map(async (tab) => {
       const slug = tab.dataset.collection;
       try {
-        store[slug] = (await getJSON(collectionUrl(root.dataset.collectionUrl, root.dataset.slug, slug), { fetchFn })).documents;
+        store[slug] = (
+          await getJSON(collectionUrl(root.dataset.collectionUrl, root.dataset.slug, slug), { fetchFn })
+        ).documents;
       } catch {
         // No count for this tab
       }
@@ -320,7 +360,10 @@ export async function mount(
     const graph = fetchGraph(root, fetchFn);
     // The names of the Kraken nodes in the node column of the hosts
     const nodes = slug === "hosts" ? loadKnownNodes(root.dataset.devicesUrl, { fetchFn }) : null;
-    const [schema, list] = await Promise.all([getJSON(root.dataset.schemaUrl, { fetchFn }), getJSON(root.dataset.collectionUrl, { fetchFn })]);
+    const [schema, list] = await Promise.all([
+      getJSON(root.dataset.schemaUrl, { fetchFn }),
+      getJSON(root.dataset.collectionUrl, { fetchFn }),
+    ]);
     let collection;
     try {
       collection = findCollection(schema, slug);
@@ -359,10 +402,18 @@ export async function mount(
         onSort,
         query,
       }),
-      h("p", { class: "config-note" }, page.collection.description, " Columns and forms are generated from the daemon's schema."),
+      h(
+        "p",
+        { class: "config-note" },
+        page.collection.description,
+        " Columns and forms are generated from the daemon's schema.",
+      ),
     );
     applyFlash();
-    setTabCounts(doc, Object.fromEntries(Object.entries(page.store).map(([key, documents]) => [key, documents.length])));
+    setTabCounts(
+      doc,
+      Object.fromEntries(Object.entries(page.store).map(([key, documents]) => [key, documents.length])),
+    );
   };
   const updateLive = () => showLive(liveEl, page.status, page.last, LIVE_HINT);
   // The documents may have been changed while nobody was watching: their newest modification counts, too
@@ -383,7 +434,11 @@ export async function mount(
       attempt += 1;
       reportConnection(connection, doc);
       if (connection !== "expired") {
-        clear(root).append(errorAlert(unavailableMessage(error, "configuration") ?? `Could not load the configuration: ${error.message}`));
+        clear(root).append(
+          errorAlert(
+            unavailableMessage(error, "configuration") ?? `Could not load the configuration: ${error.message}`,
+          ),
+        );
       }
     },
     alive: () => root.isConnected,

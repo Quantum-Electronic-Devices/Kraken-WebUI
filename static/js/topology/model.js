@@ -129,7 +129,9 @@ export function prepareGraph(graph, devices = [], mqttNodeIds = [], hosts = []) 
 
 /** The nodes of the graph with a Kraken node for each MQTT node id that is not in the graph, see prepareGraph(). */
 function withMqttNodes(nodes, mqttNodeIds) {
-  const configured = new Set(nodes.filter((node) => node.kind === "kraken" && node.data?.node_id).map((node) => node.data.node_id.toLowerCase()));
+  const configured = new Set(
+    nodes.filter((node) => node.kind === "kraken" && node.data?.node_id).map((node) => node.data.node_id.toLowerCase()),
+  );
   const extra = [...new Set(mqttNodeIds.map((id) => id.toLowerCase()))]
     .filter((id) => !configured.has(id))
     .sort()
@@ -282,7 +284,11 @@ export function searchGraph({ nodes, edges }, query) {
     return seen;
   };
   const kept = new Set([...reach(parents), ...reach(children)]);
-  return { nodes: nodes.filter((node) => kept.has(node.id)), edges: edges.filter((edge) => kept.has(edge.source) && kept.has(edge.target)), matched };
+  return {
+    nodes: nodes.filter((node) => kept.has(node.id)),
+    edges: edges.filter((edge) => kept.has(edge.source) && kept.has(edge.target)),
+    matched,
+  };
 }
 
 /** The MQTT topics of a node: its own (channel) or those of all channels below it. */

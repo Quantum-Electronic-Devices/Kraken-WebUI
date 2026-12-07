@@ -45,7 +45,12 @@ export function renderStatus(el, state) {
  */
 export function renderConfigDb(el, state, reason = null) {
   const warning = state === "read-only";
-  showDot(el, "MongoDB", state, { ok: state === "connected", warning, error: state !== "connected" && !warning, reason });
+  showDot(el, "MongoDB", state, {
+    ok: state === "connected",
+    warning,
+    error: state !== "connected" && !warning,
+    reason,
+  });
 }
 
 /**
@@ -75,7 +80,10 @@ export function renderNotice(notice, connection, loc) {
   if (connection === "lost") {
     notice.replaceChildren(icon("warning"), h("span", {}, LOST_TEXT));
   } else if (connection === "expired") {
-    notice.replaceChildren(icon("cross"), h("span", {}, `${EXPIRED_TEXT} `, h("a", { class: "connection-notice__login", href: loginUrl(loc) }, "Log in")));
+    notice.replaceChildren(
+      icon("cross"),
+      h("span", {}, `${EXPIRED_TEXT} `, h("a", { class: "connection-notice__login", href: loginUrl(loc) }, "Log in")),
+    );
   } else {
     notice.replaceChildren();
   }
@@ -85,7 +93,17 @@ export function renderNotice(notice, connection, loc) {
  * Show the status and watch the connection of `socket` (a LiveSocket). `configDb` and `dataDb` are the elements of the
  * state of the configuration database and of the sensor data database, if any. Returns the watcher {notice, connection}.
  */
-export function mount(el, { socket, configDb = null, dataDb = null, doc = globalThis.document, win = globalThis.window, loc = globalThis.location } = {}) {
+export function mount(
+  el,
+  {
+    socket,
+    configDb = null,
+    dataDb = null,
+    doc = globalThis.document,
+    win = globalThis.window,
+    loc = globalThis.location,
+  } = {},
+) {
   const notice = h("div", { class: "alert connection-notice", role: "alert", hidden: true });
   // The dock has no height: the notice floats over the page, right below the header, and sticks to the top of the
   // window when scrolling (see .connection-notice-dock in kraken.css).
@@ -150,7 +168,13 @@ export function mount(el, { socket, configDb = null, dataDb = null, doc = global
 export function autoMount(doc = globalThis.document) {
   const el = doc?.querySelector("[data-status='mqtt']");
   const socket = el ? sharedSocket(doc) : null;
-  return socket ? mount(el, { socket, configDb: doc.querySelector("[data-status='configdb']"), dataDb: doc.querySelector("[data-status='datadb']") }) : null;
+  return socket
+    ? mount(el, {
+        socket,
+        configDb: doc.querySelector("[data-status='configdb']"),
+        dataDb: doc.querySelector("[data-status='datadb']"),
+      })
+    : null;
 }
 
 autoMount();

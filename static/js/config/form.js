@@ -21,7 +21,17 @@ import { h, warningIcon } from "../lib/dom.js";
 import { SCALAR_WIDGETS, editableFields, initialValue, isComposite } from "./descriptors.js";
 import { hintParts } from "./hints.js";
 import { UNASSIGNED_WARNING, isUnassigned, nodeDisplay } from "./nodes.js";
-import { FIELD_TOOLTIPS, FIRST_FIELDS, MONO_FIELDS, MULTILINE_FIELDS, WIDE_FIELDS, fieldTitle, listLabels, liveHint, mapLabels } from "./present.js";
+import {
+  FIELD_TOOLTIPS,
+  FIRST_FIELDS,
+  MONO_FIELDS,
+  MULTILINE_FIELDS,
+  WIDE_FIELDS,
+  fieldTitle,
+  listLabels,
+  liveHint,
+  mapLabels,
+} from "./present.js";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
 const OTHER = "__other__";
@@ -106,7 +116,10 @@ function textInput(desc, value, opts) {
 function selectInput(desc, value, opts, entries) {
   const select = h("select", { id: opts.id, class: "input", name: opts.path });
   const empty = value === null || value === undefined || value === "";
-  const all = empty || entries.some((entry) => same(entry[2], value)) ? entries : [...entries, ["unknown", `${JSON.stringify(value)} (unknown)`, value]];
+  const all =
+    empty || entries.some((entry) => same(entry[2], value))
+      ? entries
+      : [...entries, ["unknown", `${JSON.stringify(value)} (unknown)`, value]];
   for (const [optionValue, label] of all) {
     select.append(h("option", { value: optionValue }, label));
   }
@@ -150,7 +163,12 @@ function nodeInput(desc, value, opts, ctx) {
     select.replaceChildren(h("option", { value: "" }, "Any node"), ...options, h("option", { value: OTHER }, "Other…"));
   };
   fill();
-  const other = h("input", { type: "text", class: "input input--mono", placeholder: "UUID of the Kraken node", aria: { label: `${fieldTitle(desc)} UUID` } });
+  const other = h("input", {
+    type: "text",
+    class: "input input--mono",
+    placeholder: "UUID of the Kraken node",
+    aria: { label: `${fieldTitle(desc)} UUID` },
+  });
   const warning = warningIcon(UNASSIGNED_WARNING);
   const selectBox = h("span", { class: "config-node-field" }, select);
   const otherBox = h("span", { class: "config-node-field" }, other);
@@ -275,9 +293,22 @@ function scalarControl(desc, value, opts, ctx) {
   }
   const wide = WIDE_FIELDS.has(desc.name) || (opts.topLevel && desc.widget === "json");
   const wideClass = wide && (opts.topLevel ? "form-grid__wide" : "config-span-2");
-  const label = h("label", { class: "config-field__label", for: opts.id }, h("span", { class: "config-field__title" }, fieldTitle(desc)), " ", hint);
+  const label = h(
+    "label",
+    { class: "config-field__label", for: opts.id },
+    h("span", { class: "config-field__title" }, fieldTitle(desc)),
+    " ",
+    hint,
+  );
   const description = desc.description ? h("span", { class: "field__hint" }, desc.description) : null;
-  const el = h("div", { class: ["field", "config-field", wideClass] }, label, widget.wrapper ?? widget.input, widget.extra, description);
+  const el = h(
+    "div",
+    { class: ["field", "config-field", wideClass] },
+    label,
+    widget.wrapper ?? widget.input,
+    widget.extra,
+    description,
+  );
   const target = widget.target ?? (() => widget.input);
   const control = {
     el,
@@ -329,9 +360,14 @@ function objectFields(desc, value, grid, ctx, owner) {
   const children = new Map();
   // Required values first, then the other values, checkboxes and the nested groups (spanning the whole row), each in the
   // order of the schema
-  const rank = (field) => (BLOCK_WIDGETS.has(field.widget) ? 3 : field.widget === "checkbox" ? 2 : field.required && !field.nullable ? 0 : 1);
+  const rank = (field) =>
+    BLOCK_WIDGETS.has(field.widget) ? 3 : field.widget === "checkbox" ? 2 : field.required && !field.nullable ? 0 : 1;
   for (const field of editableFields(desc).sort((a, b) => rank(a) - rank(b))) {
-    const control = buildControl(field, Object.hasOwn(source, field.name) ? source[field.name] : initialValue(field), ctx);
+    const control = buildControl(
+      field,
+      Object.hasOwn(source, field.name) ? source[field.name] : initialValue(field),
+      ctx,
+    );
     children.set(field.name, control);
     grid.append(control.el);
   }
@@ -391,7 +427,14 @@ export function dataDbNote(status, settingsUrl) {
   }
   const page = settingsUrl ? h("a", { href: settingsUrl }, "admin settings page") : "admin settings page";
   const action = settingsUrl ? "Set its host on the " : "An admin can set its host on the ";
-  return h("p", { class: "field__hint config-group__note" }, "No sensor data database is configured. ", action, page, ".");
+  return h(
+    "p",
+    { class: "field__hint config-group__note" },
+    "No sensor data database is configured. ",
+    action,
+    page,
+    ".",
+  );
 }
 
 const isPlainObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -404,7 +447,10 @@ function eachSection(target, fn) {
   const out = fn(target, (other) => other);
   if (isPlainObject(target.config)) {
     out.config = Object.fromEntries(
-      Object.entries(target.config).map(([key, channel]) => [key, isPlainObject(channel) ? fn(channel, (other) => other?.config?.[key]) : channel]),
+      Object.entries(target.config).map(([key, channel]) => [
+        key,
+        isPlainObject(channel) ? fn(channel, (other) => other?.config?.[key]) : channel,
+      ]),
     );
   }
   return out;
@@ -424,7 +470,11 @@ export function copyDataDb(target, source, loaded = null) {
     if (section === undefined) {
       return { ...part };
     }
-    return { ...part, [DATA_DB_FIELD]: loaded && isPlainObject(section) ? { ...section, [DATA_DB_LOADED]: pick(loaded)?.[DATA_DB_FIELD] } : section };
+    return {
+      ...part,
+      [DATA_DB_FIELD]:
+        loaded && isPlainObject(section) ? { ...section, [DATA_DB_LOADED]: pick(loaded)?.[DATA_DB_FIELD] } : section,
+    };
   });
 }
 
@@ -486,7 +536,10 @@ function fieldsetControl(desc, value, ctx) {
   const object = objectFields(desc, value, grid, ctx, control);
   const isSet = nullToggle(desc, value, head, grid);
   // Compared with the section as loaded: the value of an edited section (see copyDataDb()) is not
-  const loaded = value && Object.hasOwn(value, DATA_DB_LOADED) ? objectFields(desc, value[DATA_DB_LOADED], h("div"), ctx, control) : object;
+  const loaded =
+    value && Object.hasOwn(value, DATA_DB_LOADED)
+      ? objectFields(desc, value[DATA_DB_LOADED], h("div"), ctx, control)
+      : object;
   const initial = desc.name === DATA_DB_FIELD ? JSON.stringify(loaded.read([], [])) : null;
   if (desc.name === DATA_DB_FIELD) {
     // "Store data in database" comes first, left of the label (see config.css)
@@ -514,7 +567,17 @@ function fieldsetControl(desc, value, ctx) {
 }
 
 function toolButton(label, title, onClick) {
-  return h("button", { type: "button", class: "button button--small config-tool", title, aria: { label: title }, on: { click: onClick } }, label);
+  return h(
+    "button",
+    {
+      type: "button",
+      class: "button button--small config-tool",
+      title,
+      aria: { label: title },
+      on: { click: onClick },
+    },
+    label,
+  );
 }
 
 /** The first unused integer key ("0", "1", ...) of a keyed map. */
@@ -577,8 +640,17 @@ function collectionControl(desc, entries, ctx, { labels, childDesc, keyed }) {
       const id = nextId();
       item.keyInput = h("input", { id, type: "text", class: "input input--mono", name: `${desc.name}.key` });
       item.keyInput.value = key;
-      const keyField = h("div", { class: "field config-field" }, h("label", { class: "config-field__label", for: id }, `${labels.key} (key)`), item.keyInput);
-      item.keyControl = { el: keyField, invalid: (message) => markInput(item.keyInput, keyField, message), focus: () => item.keyInput.focus() };
+      const keyField = h(
+        "div",
+        { class: "field config-field" },
+        h("label", { class: "config-field__label", for: id }, `${labels.key} (key)`),
+        item.keyInput,
+      );
+      item.keyControl = {
+        el: keyField,
+        invalid: (message) => markInput(item.keyInput, keyField, message),
+        focus: () => item.keyInput.focus(),
+      };
       grid.append(keyField);
     }
     if (childDesc.widget === "fieldset") {
@@ -608,7 +680,13 @@ function collectionControl(desc, entries, ctx, { labels, childDesc, keyed }) {
       changed();
       item.el.querySelector(FOCUSABLE).focus();
     };
-    body.append(h("button", { type: "button", class: "button button--small config-add", on: { click: add } }, `+ Add ${labels.item}`));
+    body.append(
+      h(
+        "button",
+        { type: "button", class: "button button--small config-add", on: { click: add } },
+        `+ Add ${labels.item}`,
+      ),
+    );
   }
   render();
 
@@ -625,7 +703,11 @@ function collectionControl(desc, entries, ctx, { labels, childDesc, keyed }) {
       for (const item of items) {
         const key = item.keyInput.value.trim();
         if (key === "" || Object.hasOwn(out, key)) {
-          errors.push({ path: [...path, key], message: key === "" ? "The key is required" : "Duplicate key", control: item.keyControl });
+          errors.push({
+            path: [...path, key],
+            message: key === "" ? "The key is required" : "Duplicate key",
+            control: item.keyControl,
+          });
         }
         out[key] = item.body.read(errors, [...path, key]);
       }
@@ -633,7 +715,9 @@ function collectionControl(desc, entries, ctx, { labels, childDesc, keyed }) {
     },
     locate(loc) {
       const [head2, ...rest] = loc;
-      const index = keyed ? items.findIndex((item) => item.keyInput.value.trim() === String(head2)) : items.findIndex((item, i) => i === head2);
+      const index = keyed
+        ? items.findIndex((item) => item.keyInput.value.trim() === String(head2))
+        : items.findIndex((item, i) => i === head2);
       if (index >= 0) {
         return rest.length || childDesc.widget !== "fieldset" ? items[index].body.locate(rest) : items[index].control;
       }
@@ -668,7 +752,12 @@ export function buildControl(desc, value, ctx, { topLevel = false } = {}) {
     return mapControl(desc, value, ctx);
   }
   const known = SCALAR_WIDGETS.has(desc.widget) || desc.widget === "json";
-  return scalarControl(known ? desc : { ...desc, widget: "json" }, value, { topLevel, id: nextId(), path: desc.name ?? "value" }, ctx);
+  return scalarControl(
+    known ? desc : { ...desc, widget: "json" },
+    value,
+    { topLevel, id: nextId(), path: desc.name ?? "value" },
+    ctx,
+  );
 }
 
 /** The order of the top level fields in the "General" fieldset: FIRST_FIELDS, then the schema order, wide fields and checkboxes last. */
@@ -713,7 +802,12 @@ export function buildForm(collection, doc, options = {}) {
   const groups = h("div", { class: "config-groups" });
   const children = new Map();
   for (const field of fields) {
-    const control = buildControl(field, Object.hasOwn(value, field.name) ? value[field.name] : initialValue(field), ctx, { topLevel: true });
+    const control = buildControl(
+      field,
+      Object.hasOwn(value, field.name) ? value[field.name] : initialValue(field),
+      ctx,
+      { topLevel: true },
+    );
     children.set(field.name, control);
     if (isComposite(field)) {
       groups.append(control.el);
@@ -721,12 +815,24 @@ export function buildForm(collection, doc, options = {}) {
   }
   const scalars = fields.filter((field) => !isComposite(field)).sort((a, b) => generalRank(a) - generalRank(b));
   general.append(...scalars.map((field) => children.get(field.name).el));
-  const generalSet = scalars.length ? h("fieldset", { class: "fieldset config-group" }, h("legend", {}, "General"), general) : null;
+  const generalSet = scalars.length
+    ? h("fieldset", { class: "fieldset config-group" }, h("legend", {}, "General"), general)
+    : null;
   const lock = h("fieldset", { class: "config-form__lock", disabled: ctx.readOnly }, generalSet, groups);
   const onChange = () => ctx.onChange();
-  const el = h("form", { class: "config-form", novalidate: true, on: { submit: (event) => event.preventDefault(), input: onChange, change: onChange } }, lock);
+  const el = h(
+    "form",
+    {
+      class: "config-form",
+      novalidate: true,
+      on: { submit: (event) => event.preventDefault(), input: onChange, change: onChange },
+    },
+    lock,
+  );
   const described = new Set(collection.form.fields.map((field) => field.name));
-  const extras = Object.fromEntries(Object.entries(value).filter(([key]) => !described.has(key) && !SERVER_KEYS.has(key)));
+  const extras = Object.fromEntries(
+    Object.entries(value).filter(([key]) => !described.has(key) && !SERVER_KEYS.has(key)),
+  );
   return {
     el,
     /** The control of a top level field, or undefined. */
@@ -771,12 +877,15 @@ export function buildForm(collection, doc, options = {}) {
         return null;
       }
       const field = fields.find((item) => item.name === name);
-      const control = buildControl(field, fieldValue === undefined ? initialValue(field) : fieldValue, ctx, { topLevel: true });
+      const control = buildControl(field, fieldValue === undefined ? initialValue(field) : fieldValue, ctx, {
+        topLevel: true,
+      });
       // The focused input is found again by its name (or label) and position among the inputs of that name.
       const active = old.el.ownerDocument.activeElement;
       const focused = old.el.contains(active) ? inputKey(active) : null;
       const index = focused === null ? -1 : namedInputs(old.el, focused).indexOf(active);
-      const selection = index >= 0 && typeof active.selectionStart === "number" ? [active.selectionStart, active.selectionEnd] : null;
+      const selection =
+        index >= 0 && typeof active.selectionStart === "number" ? [active.selectionStart, active.selectionEnd] : null;
       old.el.replaceWith(control.el);
       children.set(name, control);
       const target = index >= 0 ? namedInputs(control.el, focused)[index] : null;

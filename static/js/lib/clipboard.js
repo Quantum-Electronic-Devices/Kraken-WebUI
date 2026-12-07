@@ -47,7 +47,16 @@ export const COPY_FEEDBACK_MS = 1500;
  * A small icon button that copies `text` to the clipboard. It briefly shows a check mark, or a cross if the browser
  * refused, then the copy icon again. `label` is its tooltip and accessible name.
  */
-export function copyButton(text, { label = "Copy", clipboard, doc, setTimeoutFn = globalThis.setTimeout, clearTimeoutFn = globalThis.clearTimeout } = {}) {
+export function copyButton(
+  text,
+  {
+    label = "Copy",
+    clipboard,
+    doc,
+    setTimeoutFn = globalThis.setTimeout,
+    clearTimeoutFn = globalThis.clearTimeout,
+  } = {},
+) {
   let reset = null;
   const show = (name, title, failed = false) => {
     button.replaceChildren(icon(name));
@@ -61,6 +70,10 @@ export function copyButton(text, { label = "Copy", clipboard, doc, setTimeoutFn 
     clearTimeoutFn(reset);
     reset = setTimeoutFn(() => show("copy", label), COPY_FEEDBACK_MS);
   };
-  const button = h("button", { type: "button", class: "copy-button", title: label, aria: { label }, on: { click: copy } }, icon("copy"));
+  const button = h(
+    "button",
+    { type: "button", class: "copy-button", title: label, aria: { label }, on: { click: copy } },
+    icon("copy"),
+  );
   return button;
 }

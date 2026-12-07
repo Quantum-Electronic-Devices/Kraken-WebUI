@@ -2,13 +2,32 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { applyClientErrors, applyErrors, fieldMessage, locText, relevantErrors } from "../config/errors.js";
-import { DATA_DB_AVAILABLE, buildControl, buildForm, clearMarks, copyDataDb, hasDataDbField, keepDataDb, markControl, withoutDataDb } from "../config/form.js";
+import {
+  DATA_DB_AVAILABLE,
+  buildControl,
+  buildForm,
+  clearMarks,
+  copyDataDb,
+  hasDataDbField,
+  keepDataDb,
+  markControl,
+  withoutDataDb,
+} from "../config/form.js";
 import { fieldTitle } from "../config/present.js";
 import { NODE_ID, collectionOf, data, documentsOf, fakeCollection, field, schema } from "./config_fixtures.js";
 
 const SERVER_FIELDS = ["id", "date_created", "date_modified"];
-const strip = (doc) => Object.fromEntries(Object.entries(doc).filter(([key]) => !SERVER_FIELDS.includes(key) && key !== "_invalid"));
-const ctx = (extra = {}) => ({ readOnly: false, references: {}, nodeIds: [], onChange: () => {}, slug: "things", unique: new Set(), ...extra });
+const strip = (doc) =>
+  Object.fromEntries(Object.entries(doc).filter(([key]) => !SERVER_FIELDS.includes(key) && key !== "_invalid"));
+const ctx = (extra = {}) => ({
+  readOnly: false,
+  references: {},
+  nodeIds: [],
+  onChange: () => {},
+  slug: "things",
+  unique: new Set(),
+  ...extra,
+});
 
 // The database section of a channel, as described by GET /api/config/schema/ (configdb.schema.database_field())
 const DATABASE = {
@@ -50,7 +69,11 @@ const DATABASE = {
     },
   ],
 };
-const UNCONFIGURED = { available: false, configured: false, reason: "No host of the sensor data database is configured on the settings page." };
+const UNCONFIGURED = {
+  available: false,
+  configured: false,
+  reason: "No host of the sensor data database is configured on the settings page.",
+};
 const UNREACHABLE = { available: false, configured: true, reason: "OperationalError: connection refused" };
 
 /** Set the value of an input and fire the input event (like typing). */
@@ -71,7 +94,12 @@ const labels = (el) => [...el.querySelectorAll(".config-field__title, .checkbox"
 function readOne(desc, value, extra) {
   const control = buildControl(desc, value, ctx(extra));
   const errors = [];
-  return { control, value: control.read(errors, [desc.name]), errors, input: control.el.querySelector("input, select, textarea") };
+  return {
+    control,
+    value: control.read(errors, [desc.name]),
+    errors,
+    input: control.el.querySelector("input, select, textarea"),
+  };
 }
 
 describe("config form: real collections", () => {
@@ -91,13 +119,22 @@ describe("config form: real collections", () => {
     const legends = [...form.el.querySelectorAll("legend")].map((node) => node.firstChild.textContent);
     assert.deepEqual(legends, ["General", "Channels", "On connect"]);
     assert.deepEqual(labels(form.el.querySelector(".config-general")), ["Label", "UID", "Description", "Enabled"]);
-    assert.equal(form.el.querySelector(".config-general").children[1].querySelector(".field__hint").textContent, "integer · required · unique · base58 Dm6");
+    assert.equal(
+      form.el.querySelector(".config-general").children[1].querySelector(".field__hint").textContent,
+      "integer · required · unique · base58 Dm6",
+    );
     const [channel] = form.el.querySelectorAll(".config-item");
     assert.deepEqual(labels(channel), ["Interval", "Topic", "Unit", "Description", "Publish value only on change"]);
-    assert.equal(channel.querySelector("[name=trigger_only_on_change]").closest("label").title, "Uncheck, if you want evenly spaced data");
+    assert.equal(
+      channel.querySelector("[name=trigger_only_on_change]").closest("label").title,
+      "Uncheck, if you want evenly spaced data",
+    );
     assert.equal(form.el.querySelector("[name=enabled]").closest("label").hasAttribute("title"), false);
     assert.equal(channel.querySelector("label").textContent, "sid (key)");
-    assert.equal(channel.querySelector("[name=interval]").closest(".field").querySelector(".field__hint").textContent, "0 … 4 294 967.295");
+    assert.equal(
+      channel.querySelector("[name=interval]").closest(".field").querySelector(".field__hint").textContent,
+      "0 … 4 294 967.295",
+    );
     assert.equal(form.el.querySelector(".config-add").textContent, "+ Add channel");
     // Read-only fields are not part of the form
     assert.equal(form.el.querySelector("[name=id], [name=date_created]"), null);
@@ -136,7 +173,11 @@ describe("config form: real collections", () => {
 
   it("calls onChange on input and keeps keys that are not described", () => {
     let changes = 0;
-    const form = buildForm(collectionOf("hosts"), { ...documentsOf("hosts")[0], legacy: 1, _invalid: [] }, { onChange: () => changes++ });
+    const form = buildForm(
+      collectionOf("hosts"),
+      { ...documentsOf("hosts")[0], legacy: 1, _invalid: [] },
+      { onChange: () => changes++ },
+    );
     type(form.el.querySelector("[name=driver]"), "x");
     select(form.el.querySelector("[name=node_id]"), "");
     form.el.dispatchEvent(new Event("submit", { cancelable: true }));
@@ -150,7 +191,9 @@ describe("config form: real collections", () => {
   });
 
   it("is read-only for non-staff users", () => {
-    const form = buildForm(collectionOf("tinkerforge-sensors"), documentsOf("tinkerforge-sensors")[0], { readOnly: true });
+    const form = buildForm(collectionOf("tinkerforge-sensors"), documentsOf("tinkerforge-sensors")[0], {
+      readOnly: true,
+    });
     assert.equal(form.el.querySelector(".config-form__lock").disabled, true);
     assert.equal(form.el.querySelector(".config-add, .config-tool"), null);
   });
@@ -229,7 +272,10 @@ describe("config form: scalar widgets", () => {
     assert.equal(readOne(field("t", "text", { nullable: true, has_default: true, default: "" }), "").value, "");
     assert.equal(readOne(field("t", "text", { required: false }), null).value, undefined);
     assert.equal(readOne(field("description", "text"), "x", {}).input.tagName, "INPUT");
-    assert.equal(buildControl(field("description", "text"), "x", ctx(), { topLevel: true }).el.querySelector("textarea").value, "x");
+    assert.equal(
+      buildControl(field("description", "text"), "x", ctx(), { topLevel: true }).el.querySelector("textarea").value,
+      "x",
+    );
   });
 
   it("parses integers and numbers", () => {
@@ -300,7 +346,10 @@ describe("config form: scalar widgets", () => {
     assert.equal(errors[0].message, "This field is required");
     const missing = readOne(desc, "deadbeef", {});
     assert.match(missing.input.textContent, /"deadbeef" \(unknown\)/);
-    assert.equal(readOne({ ...desc, nullable: true }, null, { references: { hosts: [{ id: "x", label: "" }] } }).input.textContent, "— none —x");
+    assert.equal(
+      readOne({ ...desc, nullable: true }, null, { references: { hosts: [{ id: "x", label: "" }] } }).input.textContent,
+      "— none —x",
+    );
   });
 
   it("parses JSON", () => {
@@ -334,7 +383,9 @@ describe("config form: Kraken node", () => {
   const desc = collectionOf("hosts").form.fields.find((item) => item.name === "node_id");
 
   it("offers any node, the known nodes and other", () => {
-    const { control, input, value } = readOne(desc, null, { nodeIds: [NODE_ID, NODE_ID, "00000000-0000-0000-0000-000000000000"] });
+    const { control, input, value } = readOne(desc, null, {
+      nodeIds: [NODE_ID, NODE_ID, "00000000-0000-0000-0000-000000000000"],
+    });
     assert.deepEqual(
       [...input.options].map((option) => option.value),
       ["", NODE_ID, "__other__"],
@@ -496,7 +547,11 @@ describe("config form: lists and keyed maps", () => {
     }
     assert.deepEqual(form.read().value, { tags: [1, "x"], extra: {}, nested: { a: "" } });
     assert.equal(form.locate(["nested"]).el.tagName, "FIELDSET");
-    assert.deepEqual(buildForm(collection, { tags: "bad", extra: "bad", nested: "bad" }).read().value, { tags: [], extra: {}, nested: { a: "" } });
+    assert.deepEqual(buildForm(collection, { tags: "bad", extra: "bad", nested: "bad" }).read().value, {
+      tags: [],
+      extra: {},
+      nested: { a: "" },
+    });
     assert.deepEqual(buildForm(collection, { tags: null }).read().value, { tags: null, extra: null, nested: null });
   });
 });
@@ -554,8 +609,14 @@ describe("config form: error mapping", () => {
     );
     const hostname = form.el.querySelector("[name=hostname]").closest(".field");
     assert.equal(hostname.querySelectorAll(".field__error").length, 1);
-    assert.match(hostname.querySelector(".field__error").textContent, /valid integer.* or Input should be a valid string/);
-    assert.equal(form.el.querySelector("[name=port]").closest(".field").querySelector(".field__error").textContent, "Must be ≥ 1");
+    assert.match(
+      hostname.querySelector(".field__error").textContent,
+      /valid integer.* or Input should be a valid string/,
+    );
+    assert.equal(
+      form.el.querySelector("[name=port]").closest(".field").querySelector(".field__error").textContent,
+      "Must be ≥ 1",
+    );
   });
 
   it("maps errors of nested objects, list items and unknown locations", () => {
@@ -604,10 +665,15 @@ describe("config form: error mapping", () => {
   });
 
   it("maps errors inside lists of scalars", () => {
-    const collection = fakeCollection([{ ...field("tags", "list"), items: field(null, "integer", { title: "Number" }) }]);
+    const collection = fakeCollection([
+      { ...field("tags", "list"), items: field(null, "integer", { title: "Number" }) },
+    ]);
     const form = buildForm(collection, { tags: [1, 2] });
     applyErrors(form, [{ type: "x", loc: ["tags", 1], msg: "Bad" }]);
-    assert.equal(form.el.querySelectorAll(".config-item")[1].querySelector("input").getAttribute("aria-invalid"), "true");
+    assert.equal(
+      form.el.querySelectorAll(".config-item")[1].querySelector("input").getAttribute("aria-invalid"),
+      "true",
+    );
     assert.equal(form.locate(["tags", 1, "deeper"]), form.locate(["tags", 1]));
   });
 });
@@ -648,7 +714,11 @@ describe("config form: database section", () => {
     const label = control.el.querySelector("input[type=text]");
     label.value = "Lab temperature";
     assert.deepEqual(control.read([], ["database"]), { enabled: true, label: "Lab temperature" });
-    const stored = buildControl(DATABASE, { enabled: true, label: "Lab temperature" }, ctx({ dataDb: DATA_DB_AVAILABLE }));
+    const stored = buildControl(
+      DATABASE,
+      { enabled: true, label: "Lab temperature" },
+      ctx({ dataDb: DATA_DB_AVAILABLE }),
+    );
     assert.equal(stored.read([], ["database"]), undefined);
     stored.el.querySelector("input[type=checkbox]").checked = false;
     assert.deepEqual(stored.read([], ["database"]), { enabled: false, label: "Lab temperature" });
@@ -658,11 +728,16 @@ describe("config form: database section", () => {
     const unset = buildControl(DATABASE, undefined, ctx({ dataDb: UNCONFIGURED }));
     assert.equal(unset.el.disabled, true);
     assert.ok(unset.el.classList.contains("config-group--unavailable"));
-    assert.equal(note(unset).textContent, "No sensor data database is configured. An admin can set its host on the admin settings page.");
+    assert.equal(
+      note(unset).textContent,
+      "No sensor data database is configured. An admin can set its host on the admin settings page.",
+    );
     assert.equal(note(unset).querySelector("a"), null);
     assert.equal(unset.read([], ["database"]), undefined);
     // Admins get a link to the settings page
-    const linked = note(buildControl(DATABASE, undefined, ctx({ dataDb: UNCONFIGURED, settingsUrl: "/admin/settings/" })));
+    const linked = note(
+      buildControl(DATABASE, undefined, ctx({ dataDb: UNCONFIGURED, settingsUrl: "/admin/settings/" })),
+    );
     assert.equal(linked.textContent, "No sensor data database is configured. Set its host on the admin settings page.");
     assert.equal(linked.querySelector("a").getAttribute("href"), "/admin/settings/");
     assert.equal(linked.querySelector("a").textContent, "admin settings page");
@@ -712,7 +787,12 @@ describe("config form: database section", () => {
   });
 
   it("finds the database section in a descriptor", () => {
-    assert.equal(hasDataDbField({ fields: [{ name: "config", widget: "keyed-map", values: { widget: "fieldset", fields: [DATABASE] } }] }), true);
+    assert.equal(
+      hasDataDbField({
+        fields: [{ name: "config", widget: "keyed-map", values: { widget: "fieldset", fields: [DATABASE] } }],
+      }),
+      true,
+    );
     assert.equal(
       hasDataDbField({
         fields: [

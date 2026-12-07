@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 
-import { LiveSocket, RECONNECT_MAX, RECONNECT_MIN, UNAUTHORIZED, resetSharedSocket, sharedSocket, socketUrl } from "../lib/socket.js";
+import {
+  LiveSocket,
+  RECONNECT_MAX,
+  RECONNECT_MIN,
+  UNAUTHORIZED,
+  resetSharedSocket,
+  sharedSocket,
+  socketUrl,
+} from "../lib/socket.js";
 import { FakeWebSocket } from "./helpers.js";
 
 function setup() {
@@ -32,7 +40,10 @@ describe("live socket", () => {
 
   it("builds the ws: or wss: URL of a path", () => {
     assert.equal(socketUrl("/ws/live/", { href: "http://kraken.lab:8000/topology/" }), "ws://kraken.lab:8000/ws/live/");
-    assert.equal(socketUrl("/ws/live/", { href: "https://kraken.example.com/live/" }), "wss://kraken.example.com/ws/live/");
+    assert.equal(
+      socketUrl("/ws/live/", { href: "https://kraken.example.com/live/" }),
+      "wss://kraken.example.com/ws/live/",
+    );
     assert.equal(socketUrl("/ws/live/"), "ws://localhost/ws/live/");
   });
 
@@ -186,7 +197,9 @@ describe("live socket", () => {
   });
 
   it("is shared by the page, from the URL of the header", () => {
-    const doc = { querySelector: (selector) => (selector === "[data-socket-url]" ? { dataset: { socketUrl: "/ws/live/" } } : null) };
+    const doc = {
+      querySelector: (selector) => (selector === "[data-socket-url]" ? { dataset: { socketUrl: "/ws/live/" } } : null),
+    };
     const options = { WebSocketClass: FakeWebSocket, loc: { href: "https://k.example.com/live/" } };
     const live = sharedSocket(doc, options);
     assert.equal(live.url, "wss://k.example.com/ws/live/");

@@ -38,7 +38,12 @@ export async function mount(
 
   // staged: id -> role, errors: id -> message, passwordFor: id of the user whose password form is open
   const state = { users, staged: new Map(), errors: new Map(), passwordFor: null };
-  const tabs = adminTabs({ active: "users", settingsUrl: root.dataset.settingsPageUrl, usersUrl: root.dataset.usersPageUrl, userCount: users.length });
+  const tabs = adminTabs({
+    active: "users",
+    settingsUrl: root.dataset.settingsPageUrl,
+    usersUrl: root.dataset.usersPageUrl,
+    userCount: users.length,
+  });
   const unsaved = h("span", { class: "admin-unsaved", role: "status" });
   const status = h("span", { class: "admin-status", role: "status" });
   const saveButton = h("button", { type: "button", class: "button button--primary admin-save" }, "Save changes");
@@ -79,7 +84,10 @@ export async function mount(
         rows.push(detailRow(user, errorAlert(state.errors.get(user.id))));
       }
       if (state.passwordFor === user.id) {
-        const form = passwordForm(user, { onSubmit: (password) => setPassword(user, password), onCancel: () => openPassword(null) });
+        const form = passwordForm(user, {
+          onSubmit: (password) => setPassword(user, password),
+          onCancel: () => openPassword(null),
+        });
         rows.push(detailRow(user, form.el));
       }
     }

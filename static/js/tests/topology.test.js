@@ -147,7 +147,11 @@ describe("topology model", () => {
   });
 
   it("counts Kraken nodes without hosts as zero", () => {
-    const prepared = prepareGraph({ nodes: [{ id: "kraken:any", kind: "kraken", label: "Any", enabled: true, flags: [], data: {} }], edges: [], stats: {} });
+    const prepared = prepareGraph({
+      nodes: [{ id: "kraken:any", kind: "kraken", label: "Any", enabled: true, flags: [], data: {} }],
+      edges: [],
+      stats: {},
+    });
     assert.equal(prepared.nodes[0].hostCount, 0);
   });
 
@@ -231,7 +235,11 @@ describe("topology model", () => {
 
   it("adds the Kraken nodes only seen on MQTT after the other Kraken nodes", () => {
     const MQTT = "0f2c4b6a-1111-4222-8333-944455556666";
-    const prepared = prepareGraph(graph(), [], [NODE.toUpperCase(), "FFFFFFFF-1111-4222-8333-944455556666", MQTT.toUpperCase(), MQTT]);
+    const prepared = prepareGraph(
+      graph(),
+      [],
+      [NODE.toUpperCase(), "FFFFFFFF-1111-4222-8333-944455556666", MQTT.toUpperCase(), MQTT],
+    );
     const krakens = prepared.nodes.filter((node) => node.kind === "kraken");
     assert.deepEqual(
       krakens.map((node) => node.id),
@@ -251,7 +259,10 @@ describe("topology model", () => {
     assert.equal(krakens[1].mqttOnly, false);
     // Drawn and hidden Kraken nodes, without the virtual "Any node"
     assert.deepEqual(krakenCounts(prepared.nodes, prepared.nodes), { drawn: 3, hidden: 0 });
-    assert.deepEqual(krakenCounts(prepared.nodes, filterGraph(prepared, { inactive: false }).nodes), { drawn: 1, hidden: 2 });
+    assert.deepEqual(krakenCounts(prepared.nodes, filterGraph(prepared, { inactive: false }).nodes), {
+      drawn: 1,
+      hidden: 2,
+    });
     // Without other Kraken nodes, they come first
     const bare = { nodes: graph().nodes.filter((node) => node.kind !== "kraken"), edges: [] };
     assert.equal(prepareGraph(bare, [], [MQTT]).nodes[0].id, `kraken:${MQTT}`);
@@ -397,7 +408,11 @@ describe("topology layout", () => {
   const leaf = (id, column) => ({ id, column, children: [] });
 
   it("centres parents on their children, column by column", () => {
-    const tree = { id: "k", column: 0, children: [{ id: "h", column: 1, children: [{ id: "s", column: 2, children: [leaf("c1", 3), leaf("c2", 3)] }] }] };
+    const tree = {
+      id: "k",
+      column: 0,
+      children: [{ id: "h", column: 1, children: [{ id: "s", column: 2, children: [leaf("c1", 3), leaf("c2", 3)] }] }],
+    };
     const { positions, width, height, columns } = layoutForest([tree]);
     assert.deepEqual(positions.c1, { x: COLUMNS[3].x, y: 44, width: COLUMNS[3].width, height: 40, column: 3 });
     assert.equal(positions.c2.y, 44 + 40 + 20);
@@ -418,11 +433,16 @@ describe("topology layout", () => {
     assert.equal(positions.bc.y + 20, positions.bs.y + 28);
     assert.ok(positions.any.y >= positions.bc.y + 40 + 28);
     // The same input always gives the same layout.
-    assert.deepEqual(layoutForest([{ id: "k", column: 0, children: [host("a"), host("b")] }, leaf("any", 0)]).positions, positions);
+    assert.deepEqual(
+      layoutForest([{ id: "k", column: 0, children: [host("a"), host("b")] }, leaf("any", 0)]).positions,
+      positions,
+    );
   });
 
   it("places leaves below deeper columns and handles an empty forest", () => {
-    const { positions, columns, width } = layoutForest([{ id: "h", column: 1, children: [{ id: "s1", column: 2, children: [leaf("c", 3)] }, leaf("s2", 2)] }]);
+    const { positions, columns, width } = layoutForest([
+      { id: "h", column: 1, children: [{ id: "s1", column: 2, children: [leaf("c", 3)] }, leaf("s2", 2)] },
+    ]);
     // s1 would start above the top, so it and its channel move down by 8 px.
     assert.equal(positions.s1.y, 44);
     assert.equal(positions.c.y, 52);
@@ -434,7 +454,10 @@ describe("topology layout", () => {
   });
 
   it("draws cubic edges from the right to the left side", () => {
-    assert.equal(edgePath({ x: 0, y: 0, width: 100, height: 40 }, { x: 200, y: 100, width: 10, height: 20 }), "M100 20 C 150 20, 150 110, 200 110");
+    assert.equal(
+      edgePath({ x: 0, y: 0, width: 100, height: 40 }, { x: 200, y: 100, width: 10, height: 20 }),
+      "M100 20 C 150 20, 150 110, 200 110",
+    );
   });
 
   it("computes sparkline points", () => {
@@ -496,8 +519,12 @@ describe("topology rendering", () => {
 
   it("collects warnings", () => {
     assert.deepEqual(nodeWarnings(node("kraken:any")), ["Unassigned: every running Kraken node will serve this host"]);
-    assert.deepEqual(nodeWarnings(node("sensor:tinkerforge:s-bad")), ["Invalid: the document failed schema validation"]);
-    assert.deepEqual(nodeWarnings(node("channel:lab/dmm")), ["Conflict: 2 publishers share this topic: HP 3458A DMM, Lost DMM"]);
+    assert.deepEqual(nodeWarnings(node("sensor:tinkerforge:s-bad")), [
+      "Invalid: the document failed schema validation",
+    ]);
+    assert.deepEqual(nodeWarnings(node("channel:lab/dmm")), [
+      "Conflict: 2 publishers share this topic: HP 3458A DMM, Lost DMM",
+    ]);
     assert.deepEqual(nodeWarnings(node(LN)), ["No Labnode host: no host can discover this sensor"]);
     assert.deepEqual(nodeWarnings(node(DMM)), []);
     assert.deepEqual(node("channel:lab/humidity").publisherNames, ["Humidity bricklet (sid 0)"]);
@@ -507,13 +534,25 @@ describe("topology rendering", () => {
   it("builds hover texts", () => {
     assert.equal(nodeTitle(node(TF)), "Tinkerforge · matched by UID at runtime");
     assert.equal(nodeTitle(node(LN)), "Disabled · Labnode, matched by UID at runtime · not found by any host");
-    assert.equal(nodeTitle(node("sensor:tinkerforge:s-bad")), "Tinkerforge · matched by UID at runtime · not found by any host");
+    assert.equal(
+      nodeTitle(node("sensor:tinkerforge:s-bad")),
+      "Tinkerforge · matched by UID at runtime · not found by any host",
+    );
     assert.equal(nodeTitle(node("host:h-off")), "Disabled");
-    assert.equal(nodeTitle({ ...node("host:h-off"), online: false }), "Disabled · Offline: no Kraken node is connected to this host");
-    assert.equal(nodeTitle({ ...node("host:h-tf"), online: false }), "Offline: no Kraken node is connected to this host");
+    assert.equal(
+      nodeTitle({ ...node("host:h-off"), online: false }),
+      "Disabled · Offline: no Kraken node is connected to this host",
+    );
+    assert.equal(
+      nodeTitle({ ...node("host:h-tf"), online: false }),
+      "Offline: no Kraken node is connected to this host",
+    );
     assert.equal(nodeTitle(node("sensor:generic:s-old")), "Disabled: it depends on a disabled entry");
     assert.equal(nodeTitle(node("orphans")), "Missing host: these sensors reference a host that does not exist");
-    assert.equal(nodeTitle(node("sensor:generic:s-orphan")), "Disabled: it depends on a disabled entry · Missing host: the configured host does not exist");
+    assert.equal(
+      nodeTitle(node("sensor:generic:s-orphan")),
+      "Disabled: it depends on a disabled entry · Missing host: the configured host does not exist",
+    );
     assert.equal(nodeTitle(node(DMM)), "HP 3458A DMM");
   });
 
@@ -617,7 +656,10 @@ describe("topology rendering", () => {
 
     const any = renderNode(node("kraken:any"), pos, { live, onSelect: () => {} });
     assert.match(any.className, /topo-node--virtual/);
-    assert.equal(any.querySelector(".warning-icon").title, "Unassigned: every running Kraken node will serve this host");
+    assert.equal(
+      any.querySelector(".warning-icon").title,
+      "Unassigned: every running Kraken node will serve this host",
+    );
     assert.equal(any.querySelector(".topo-node__sub").classList.contains("mono"), false);
     assert.equal(any.querySelector(".topo-node__corner"), null);
     assert.equal(any.textContent.includes("a4777632"), false);
@@ -649,7 +691,9 @@ describe("topology rendering", () => {
     assert.equal(isLiveEdge(edges[1], byId, live), false);
     assert.equal(isLiveEdge(edges[2], byId, live), false);
     assert.equal(isLiveEdge(edges[3], byId, live), false);
-    const positions = Object.fromEntries([TF, LN, "host:h-tf", "channel:lab/temp", "channel:lab/pid", "channel:lab/humidity"].map((id) => [id, pos]));
+    const positions = Object.fromEntries(
+      [TF, LN, "host:h-tf", "channel:lab/temp", "channel:lab/pid", "channel:lab/humidity"].map((id) => [id, pos]),
+    );
     const svg = renderEdges(edges, positions, { width: 300, height: 200 }, { byId, live });
     assert.equal(svg.getAttribute("width"), "300");
     const paths = [...svg.children];
@@ -691,8 +735,17 @@ describe("topology rendering", () => {
 
   it("lists the key fields", () => {
     const fields = (id, parents = []) =>
-      Object.fromEntries(panelFields(node(id), parents).map((el) => [el.querySelector("dt").textContent, el.querySelector("dd").textContent]));
-    assert.deepEqual(fields(KRAKEN), { UUID: "a4777632-3de5-4682-a0a7-3f86d879c74d", State: "Offline: never seen on MQTT", Hosts: "2" });
+      Object.fromEntries(
+        panelFields(node(id), parents).map((el) => [
+          el.querySelector("dt").textContent,
+          el.querySelector("dd").textContent,
+        ]),
+      );
+    assert.deepEqual(fields(KRAKEN), {
+      UUID: "a4777632-3de5-4682-a0a7-3f86d879c74d",
+      State: "Offline: never seen on MQTT",
+      Hosts: "2",
+    });
     const unknown = panelFields({ ...node(KRAKEN), unseen: false }, []).map((el) => el.querySelector("dt").textContent);
     assert.deepEqual(unknown, ["UUID", "Hosts"]);
     assert.deepEqual(fields("kraken:any"), { UUID: "Any (unassigned)", Hosts: "2" });
@@ -723,7 +776,15 @@ describe("topology rendering", () => {
     assert.equal(copyLabel("kraken:any"), null);
     // UUID and Enabled first, then the driver of a host or the host of a sensor and Modified
     const labels = (id) => panelFields(node(id), []).map((el) => el.querySelector("dt").textContent);
-    assert.deepEqual(labels("host:h-gpib"), ["UUID", "Enabled", "Driver", "Modified", "Address", "PAD / SAD", "Kraken node"]);
+    assert.deepEqual(labels("host:h-gpib"), [
+      "UUID",
+      "Enabled",
+      "Driver",
+      "Modified",
+      "Address",
+      "PAD / SAD",
+      "Kraken node",
+    ]);
     // The state of a host only if a Kraken node published it (prepareGraph() sets null, other callers may omit it)
     const state = (online) =>
       panelFields({ ...node("host:h-gpib"), online }, [])
@@ -736,14 +797,36 @@ describe("topology rendering", () => {
     assert.deepEqual(labels(DMM), ["UUID", "Enabled", "Host", "Modified", "Driver"]);
     assert.equal(fields({ ...node("host:h-gpib") }.id).Driver, "prologix_gpib");
     assert.deepEqual(panelFields(node("orphans"), []), []);
-    assert.deepEqual(fields(TF, [node("host:h-tf")]), { UID: "125633 (Dm6)", Enabled: "Yes", Host: "Tinkerforge lab", Modified: "…", UUID: "s-tf" });
-    assert.deepEqual(fields(DMM, [node("host:h-gpib")]), { Driver: "hp3458a", Enabled: "Yes", Host: "Prologix GPIB", Modified: "…", UUID: "s-dmm" });
+    assert.deepEqual(fields(TF, [node("host:h-tf")]), {
+      UID: "125633 (Dm6)",
+      Enabled: "Yes",
+      Host: "Tinkerforge lab",
+      Modified: "…",
+      UUID: "s-tf",
+    });
+    assert.deepEqual(fields(DMM, [node("host:h-gpib")]), {
+      Driver: "hp3458a",
+      Enabled: "Yes",
+      Host: "Prologix GPIB",
+      Modified: "…",
+      UUID: "s-dmm",
+    });
     assert.equal(fields(LN).Enabled, "No");
     assert.equal(fields(LN).Host, "Not found");
     assert.equal(fields("sensor:generic:s-orphan").Host, "–");
     assert.equal(fields("sensor:generic:s-old").Driver, "–");
-    assert.deepEqual(fields("channel:lab/temp", [node(TF)]), { Unit: "°C", Interval: "1 s", Enabled: "Yes", Publishers: "Humidity bricklet" });
-    assert.deepEqual(fields("channel:lab/old", [node("sensor:generic:s-old")]), { Unit: "–", Interval: "–", Enabled: "No", Publishers: "Old sensor" });
+    assert.deepEqual(fields("channel:lab/temp", [node(TF)]), {
+      Unit: "°C",
+      Interval: "1 s",
+      Enabled: "Yes",
+      Publishers: "Humidity bricklet",
+    });
+    assert.deepEqual(fields("channel:lab/old", [node("sensor:generic:s-old")]), {
+      Unit: "–",
+      Interval: "–",
+      Enabled: "No",
+      Publishers: "Old sensor",
+    });
     assert.ok(panelFields(node(TF), [])[1].querySelector(".state-icon--enabled"));
   });
 
@@ -758,7 +841,14 @@ describe("topology rendering", () => {
     const urls = { liveUrl: "/live/", configUrl: "/config/" };
     const live = liveMap([{ topic: "lab/temp", value: 22.41, unit: "°C" }]);
     const channels = [node("channel:lab/humidity"), node("channel:lab/temp")];
-    const parts = renderPanel(node(TF), { parents: [node("host:h-tf")], channels, topics: ["lab/humidity", "lab/temp"], editRef: node(TF).ref, live, urls });
+    const parts = renderPanel(node(TF), {
+      parents: [node("host:h-tf")],
+      channels,
+      topics: ["lab/humidity", "lab/temp"],
+      editRef: node(TF).ref,
+      live,
+      urls,
+    });
     const panel = h("aside", {}, parts);
     assert.equal(panel.querySelector(".topo-panel__kicker").textContent, "Sensor · Tinkerforge");
     assert.equal(panel.querySelector("h2").textContent, "Humidity bricklet");
@@ -777,7 +867,14 @@ describe("topology rendering", () => {
     const generic = h(
       "aside",
       {},
-      renderPanel(node("channel:lab/dmm"), { parents: [], channels: [node("channel:lab/dmm")], topics: ["lab/dmm"], editRef: null, live, urls }),
+      renderPanel(node("channel:lab/dmm"), {
+        parents: [],
+        channels: [node("channel:lab/dmm")],
+        topics: ["lab/dmm"],
+        editRef: null,
+        live,
+        urls,
+      }),
     );
     assert.equal(generic.querySelector(".topo-panel__channel-head .mono").textContent, "lab/dmm");
     assert.equal(generic.querySelectorAll(".topo-panel__actions a").length, 1);
@@ -785,30 +882,68 @@ describe("topology rendering", () => {
 
     // At most 20 channels are plotted: a Kraken node or a host with more cannot be plotted as a whole
     const twenty = Array.from({ length: 20 }, (_, i) => `rack/ch${i}`);
-    const fits = h("aside", {}, renderPanel(node("host:h-tf"), { parents: [], channels: [], topics: twenty, editRef: null, live, urls }));
+    const fits = h(
+      "aside",
+      {},
+      renderPanel(node("host:h-tf"), { parents: [], channels: [], topics: twenty, editRef: null, live, urls }),
+    );
     assert.equal(fits.querySelector(".topo-panel__actions a.button--primary").textContent, "Plot live data");
     assert.equal(fits.querySelector(".topo-panel__actions [aria-disabled]"), null);
-    const many = h("aside", {}, renderPanel(node("host:h-tf"), { parents: [], channels: [], topics: [...twenty, "rack/ch20"], editRef: null, live, urls }));
+    const many = h(
+      "aside",
+      {},
+      renderPanel(node("host:h-tf"), {
+        parents: [],
+        channels: [],
+        topics: [...twenty, "rack/ch20"],
+        editRef: null,
+        live,
+        urls,
+      }),
+    );
     const disabled = many.querySelector(".topo-panel__actions .button--primary");
     assert.equal(disabled.tagName, "BUTTON");
     assert.equal(disabled.getAttribute("aria-disabled"), "true");
     assert.equal(disabled.textContent, "Plot live data");
     // The reason is shown on mouseover
-    assert.equal(disabled.title, "21 channels: too many to plot at once (at most 20). Select a host or sensor with fewer channels.");
+    assert.equal(
+      disabled.title,
+      "21 channels: too many to plot at once (at most 20). Select a host or sensor with fewer channels.",
+    );
 
-    const any = h("aside", {}, renderPanel(node("kraken:any"), { parents: [], channels: [], topics: [], editRef: null, live, urls }));
-    assert.equal(any.querySelector(".topo-panel__description").textContent, "Unassigned: every running Kraken node will serve this host");
+    const any = h(
+      "aside",
+      {},
+      renderPanel(node("kraken:any"), { parents: [], channels: [], topics: [], editRef: null, live, urls }),
+    );
+    assert.equal(
+      any.querySelector(".topo-panel__description").textContent,
+      "Unassigned: every running Kraken node will serve this host",
+    );
     assert.equal(any.querySelector(".topo-panel__actions"), null);
     assert.equal(any.querySelector(".topo-panel__channels"), null);
-    const orphans = h("aside", {}, renderPanel(node("orphans"), { parents: [], channels: [], topics: [], editRef: null, live, urls }));
+    const orphans = h(
+      "aside",
+      {},
+      renderPanel(node("orphans"), { parents: [], channels: [], topics: [], editRef: null, live, urls }),
+    );
     assert.equal(orphans.querySelector("dl"), null);
-    const kraken = h("aside", {}, renderPanel(node(KRAKEN), { parents: [], channels: [], topics: [], editRef: null, live, urls }));
+    const kraken = h(
+      "aside",
+      {},
+      renderPanel(node(KRAKEN), { parents: [], channels: [], topics: [], editRef: null, live, urls }),
+    );
     assert.equal(kraken.querySelector(".topo-panel__description"), null);
   });
 
   it("offers the logs of Kraken nodes only", () => {
     const urls = { liveUrl: "/live/", configUrl: "/config/" };
-    const panelOf = (id) => h("aside", {}, renderPanel(node(id), { parents: [], channels: [], topics: [], editRef: null, live: new Map(), urls }));
+    const panelOf = (id) =>
+      h(
+        "aside",
+        {},
+        renderPanel(node(id), { parents: [], channels: [], topics: [], editRef: null, live: new Map(), urls }),
+      );
     const kraken = panelOf(KRAKEN);
     const button = kraken.querySelector(".topo-panel__actions [data-logs]");
     assert.equal(button.textContent, "Show logs");
@@ -845,7 +980,14 @@ describe("topology rendering", () => {
       assert.ok(ok.querySelector(".topo-logs__note--ok .icon--check"));
       assert.equal(ok.querySelector(".topo-logs__group"), null);
     }
-    const entry = (level, message, extra = {}) => ({ timestamp: 1700000000, level, logger: "kraken", message, exception: null, ...extra });
+    const entry = (level, message, extra = {}) => ({
+      timestamp: 1700000000,
+      level,
+      logger: "kraken",
+      message,
+      exception: null,
+      ...extra,
+    });
     const logs = {
       critical: [entry("CRITICAL", "Crashed")],
       error: [
@@ -960,7 +1102,18 @@ describe("topology page", () => {
       query,
       ...extra,
     });
-    return { root, mounted, fetchFn, socket, push, retries, redirects, reports, setLive: (value) => (live = value), setDevices: (value) => (devices = value) };
+    return {
+      root,
+      mounted,
+      fetchFn,
+      socket,
+      push,
+      retries,
+      redirects,
+      reports,
+      setLive: (value) => (live = value),
+      setDevices: (value) => (devices = value),
+    };
   }
 
   const nodeEl = (root, id) => [...root.querySelectorAll(".topo-node")].find((el) => el.dataset.id === id) ?? null;
@@ -1058,7 +1211,15 @@ describe("topology page", () => {
 
   it("hides the inactive Kraken nodes by default and adds the nodes only seen on MQTT", async () => {
     const MQTT = "0f2c4b6a-1111-4222-8333-944455556666";
-    const bench = { node_id: MQTT, online: true, label: "bench-pi", hostname: "bench", address: null, version: "1.0", started: 1 };
+    const bench = {
+      node_id: MQTT,
+      online: true,
+      label: "bench-pi",
+      hostname: "bench",
+      address: null,
+      version: "1.0",
+      started: 1,
+    };
     let nodes = [bench, { ...bench, node_id: "0f2c4b6a-2222-4222-8333-944455556666", label: "spare-pi" }];
     const { root, controller, push } = await setup({ "/dev": () => jsonResponse({ nodes, devices: DEVICES }) });
     const tile = () => root.querySelector(".stat .stat__value");
@@ -1111,8 +1272,14 @@ describe("topology page", () => {
     assert.match(panel.querySelector("[data-field='modified']").textContent, /^2026-11-2\d \d\d:02$/);
     assert.ok(panel.querySelector("[data-sparkline='lab/humidity'] polyline"));
     assert.equal(panel.querySelector("[data-sparkline='lab/temp']").textContent, "No data");
-    assert.equal(panel.querySelector(".button--primary").getAttribute("href"), "/live/?topic=lab%2Fhumidity&topic=lab%2Ftemp");
-    assert.equal(panel.querySelector(".topo-panel__actions a:last-child").getAttribute("href"), "/config/tinkerforge-sensors/s-tf/");
+    assert.equal(
+      panel.querySelector(".button--primary").getAttribute("href"),
+      "/live/?topic=lab%2Fhumidity&topic=lab%2Ftemp",
+    );
+    assert.equal(
+      panel.querySelector(".topo-panel__actions a:last-child").getAttribute("href"),
+      "/config/tinkerforge-sensors/s-tf/",
+    );
     assert.equal(panel.querySelector("[data-value='lab/temp']").textContent, "22.41 °C");
     setLive([]);
     await push();
@@ -1122,7 +1289,8 @@ describe("topology page", () => {
   it("shows the panel only while a node is selected; the close button and Escape deselect", async () => {
     const { root, controller } = await setup();
     const panel = root.querySelector(".topo-panel");
-    const escape = () => root.ownerDocument.dispatchEvent(new root.ownerDocument.defaultView.KeyboardEvent("keydown", { key: "Escape" }));
+    const escape = () =>
+      root.ownerDocument.dispatchEvent(new root.ownerDocument.defaultView.KeyboardEvent("keydown", { key: "Escape" }));
     assert.equal(panel.hidden, true);
     escape(); // nothing selected: no change
     assert.equal(panel.hidden, true);
@@ -1190,7 +1358,15 @@ describe("topology page", () => {
   });
 
   it("shows the Kraken nodes by the label, hostname and address they published", async () => {
-    const lab1 = { node_id: NODE, online: true, label: "Lab 1", hostname: "lab1-pi", address: "192.168.1.23", version: "5.1.0", started: 1 };
+    const lab1 = {
+      node_id: NODE,
+      online: true,
+      label: "Lab 1",
+      hostname: "lab1-pi",
+      address: "192.168.1.23",
+      version: "5.1.0",
+      started: 1,
+    };
     let nodes = [lab1];
     const gpib = {
       node_id: NODE,
@@ -1212,7 +1388,10 @@ describe("topology page", () => {
     assert.equal(matchesQuery(controller.state.byId.get(KRAKEN), "lab1-pi"), true);
     assert.equal(matchesQuery(controller.state.byId.get(KRAKEN), "192.168.1.23"), true);
     await controller.select(KRAKEN);
-    assert.match(panel(), new RegExp(`UUID${NODE}StateOnlineHostnamelab1-piAddress192\\.168\\.1\\.23Version5\\.1\\.0Hosts2`));
+    assert.match(
+      panel(),
+      new RegExp(`UUID${NODE}StateOnlineHostnamelab1-piAddress192\\.168\\.1\\.23Version5\\.1\\.0Hosts2`),
+    );
     await controller.select("host:h-gpib");
     assert.match(panel(), /Kraken nodeLab 1StateOnline/);
     const host = () => nodeEl(root, "host:h-gpib");
@@ -1251,15 +1430,32 @@ describe("topology page", () => {
 
   it("shows the Kraken nodes as offline if their status cannot be loaded", async () => {
     const { root, controller } = await setup({ "/dev": () => jsonResponse({ error: "down" }, 503) });
-    assert.equal(nodeEl(root, KRAKEN).querySelector(".topo-node__dot").className, "topo-node__dot topo-node__dot--offline");
+    assert.equal(
+      nodeEl(root, KRAKEN).querySelector(".topo-node__dot").className,
+      "topo-node__dot topo-node__dot--offline",
+    );
     assert.ok(nodeEl(root, KRAKEN).classList.contains("topo-node--offline"));
     controller.stop();
   });
 
   it("shows the logs of a Kraken node and follows the pushed changes", async () => {
-    const lab1 = { node_id: NODE, online: true, label: "Lab 1", hostname: "lab1-pi", address: null, version: "5.1.0", started: 1 };
+    const lab1 = {
+      node_id: NODE,
+      online: true,
+      label: "Lab 1",
+      hostname: "lab1-pi",
+      address: null,
+      version: "5.1.0",
+      started: 1,
+    };
     let nodes = [lab1];
-    const entry = (message, exception = null) => ({ timestamp: 1700000000, level: "ERROR", logger: "managers", message, exception });
+    const entry = (message, exception = null) => ({
+      timestamp: 1700000000,
+      level: "ERROR",
+      logger: "managers",
+      message,
+      exception,
+    });
     let logs = { error: [entry("Boom", "Traceback ...")], warning: [] };
     const LOGS = `/nodes/${NODE}/logs/`;
     const { root, controller, socket, push, fetchFn } = await setup({
@@ -1387,9 +1583,13 @@ describe("topology page", () => {
   it("keeps stale values and updates their age", async () => {
     const T = 1_800_000_000;
     const clock = { ms: T * 1000 };
-    const { root, controller, push } = await setup({ "/c": () => jsonResponse([{ topic: "lab/temp", value: 22.41, unit: "°C", timestamp: T - 7200 }]) }, "", {
-      now: () => clock.ms,
-    });
+    const { root, controller, push } = await setup(
+      { "/c": () => jsonResponse([{ topic: "lab/temp", value: 22.41, unit: "°C", timestamp: T - 7200 }]) },
+      "",
+      {
+        now: () => clock.ms,
+      },
+    );
     const pill = () => nodeEl(root, "channel:lab/temp").querySelector(".topo-node__value");
     assert.equal(pill().textContent, "22.41 °C");
     assert.equal(pill().title, "Last value 2 h ago");
@@ -1406,14 +1606,23 @@ describe("topology page", () => {
   });
 
   it("handles failing detail requests and nodes without documents", async () => {
-    const { root, controller } = await setup({ "/hist": () => jsonResponse(undefined, 200), "/doc/hosts/h-tf/": () => jsonResponse({ error: "down" }, 503) });
+    const { root, controller } = await setup({
+      "/hist": () => jsonResponse(undefined, 200),
+      "/doc/hosts/h-tf/": () => jsonResponse({ error: "down" }, 503),
+    });
     await controller.select("host:h-tf");
     const panel = root.querySelector(".topo-panel");
     assert.equal(panel.querySelector("[data-field='modified']").textContent, "–");
-    assert.equal(panel.querySelector(".button--primary").getAttribute("href"), "/live/?topic=lab%2Fhumidity&topic=lab%2Ftemp");
+    assert.equal(
+      panel.querySelector(".button--primary").getAttribute("href"),
+      "/live/?topic=lab%2Fhumidity&topic=lab%2Ftemp",
+    );
     await controller.select("channel:lab/dmm");
     assert.equal(panel.querySelector("[data-sparkline='lab/dmm']").textContent, "No data");
-    assert.equal(panel.querySelector(".topo-panel__actions a:last-child").getAttribute("href"), "/config/generic-sensors/s-dmm/");
+    assert.equal(
+      panel.querySelector(".topo-panel__actions a:last-child").getAttribute("href"),
+      "/config/generic-sensors/s-dmm/",
+    );
     const { root: other, controller: second } = await setup({ "/hist": () => jsonResponse({ error: "x" }, 500) });
     await second.select("channel:lab/temp");
     assert.equal(other.querySelector("[data-sparkline='lab/temp']").textContent, "No data");
@@ -1425,7 +1634,9 @@ describe("topology page", () => {
   it("reports the connection state of the live values without redirecting", async () => {
     let status = 500;
     let failure = null;
-    const { root, controller, redirects, reports } = await setup({ "/c": () => (failure ? Promise.reject(failure) : jsonResponse({ error: "x" }, status)) });
+    const { root, controller, redirects, reports } = await setup({
+      "/c": () => (failure ? Promise.reject(failure) : jsonResponse({ error: "x" }, status)),
+    });
     assert.equal(root.querySelector(".stat--accent .stat__value").textContent, "0 / 5");
     assert.deepEqual(reports, ["ok"]);
     failure = new TypeError("Failed to fetch");
@@ -1452,7 +1663,10 @@ describe("topology page", () => {
 
   it("shows errors and the empty state", async () => {
     const broken = await setup({ "/g": () => jsonResponse("<html>", 500) });
-    assert.match(broken.root.querySelector(".alert--error").textContent, /Could not load the topology: Request failed \(500\)/);
+    assert.match(
+      broken.root.querySelector(".alert--error").textContent,
+      /Could not load the topology: Request failed \(500\)/,
+    );
 
     const expired = await setup({ "/g": () => jsonResponse({ error: "Login required" }, 401) });
     assert.equal(expired.redirects.length, 1);
@@ -1465,7 +1679,10 @@ describe("topology page", () => {
   });
 
   it("formats graph errors", () => {
-    assert.equal(graphErrorMessage(new ApiError("Down.", 503, null, true)), "Down. The topology is shown again as soon as the database is reachable.");
+    assert.equal(
+      graphErrorMessage(new ApiError("Down.", 503, null, true)),
+      "Down. The topology is shown again as soon as the database is reachable.",
+    );
     assert.match(
       graphErrorMessage(new TypeError("Failed to fetch")),
       /connection to the server is lost\. The topology is shown again as soon as the server is reachable/,
@@ -1491,7 +1708,10 @@ describe("topology page", () => {
     try {
       await settle();
       const alert = run.root.querySelector(".alert.alert--error");
-      assert.match(alert.textContent, /database is unavailable\. The topology is shown again as soon as the database is reachable/);
+      assert.match(
+        alert.textContent,
+        /database is unavailable\. The topology is shown again as soon as the database is reachable/,
+      );
       assert.equal(run.root.querySelector(".topo-toolbar").hidden, true);
       assert.deepEqual(run.socket.streams, []);
       assert.equal(run.retries.length, 1);
@@ -1625,7 +1845,9 @@ describe("topology page", () => {
     // The DMM becomes a hit, the humidity bricklet no longer is one
     next.nodes.find((node) => node.id === DMM).label = "DMM bricklet";
     next.nodes.find((node) => node.id === TF).label = "Humidity sensor";
-    FakeEventSource.instances.at(-1).emit("change", { op: "update", slug: "generic-sensors", id: "s-dmm", document: {} });
+    FakeEventSource.instances
+      .at(-1)
+      .emit("change", { op: "update", slug: "generic-sensors", id: "s-dmm", document: {} });
     delays.at(-1)();
     await tick();
     await tick();

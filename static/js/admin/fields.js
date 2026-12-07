@@ -46,7 +46,11 @@ export const HOST_CREDENTIALS = {
     fields: { username: "data_db_username", password: "data_db_password", database: "data_db_name" },
     parse: (host) => {
       const parts = postgresUrlParts(host);
-      return { username: parts?.username ?? null, password: parts?.hasPassword ? MASK : null, database: parts?.database ?? null };
+      return {
+        username: parts?.username ?? null,
+        password: parts?.hasPassword ? MASK : null,
+        database: parts?.database ?? null,
+      };
     },
   },
 };
@@ -181,7 +185,10 @@ function userinfoEnd(uri, start) {
 /** Split user information into the decoded user name and whether a password is given. */
 function splitUserinfo(userinfo) {
   const colon = userinfo.indexOf(":");
-  return { username: decodeUserinfo(colon < 0 ? userinfo : userinfo.slice(0, colon)), hasPassword: colon >= 0 && colon < userinfo.length - 1 };
+  return {
+    username: decodeUserinfo(colon < 0 ? userinfo : userinfo.slice(0, colon)),
+    hasPassword: colon >= 0 && colon < userinfo.length - 1,
+  };
 }
 
 /**
@@ -249,7 +256,9 @@ function overrideNote(name) {
 /** Tag the label of a field another admin changed. */
 function markUpdated(el, user) {
   el.classList.add("admin-updated");
-  el.querySelector(".admin-field__label label").after(h("span", { class: "admin-updated-tag" }, user ? `updated by ${user}` : "updated"));
+  el.querySelector(".admin-field__label label").after(
+    h("span", { class: "admin-updated-tag" }, user ? `updated by ${user}` : "updated"),
+  );
 }
 
 function errorsSlot() {
@@ -283,7 +292,12 @@ function plainControl(field, id) {
   const initial = displayText(field.value);
   const choices = field.choices ?? [];
   // Names are typed like prose; hosts, numbers and topics are shown in the monospace font.
-  const common = { id, class: ["input", field.name.endsWith("username") ? null : "input--mono"], name: field.name, disabled: field.locked };
+  const common = {
+    id,
+    class: ["input", field.name.endsWith("username") ? null : "input--mono"],
+    name: field.name,
+    disabled: field.locked,
+  };
   let control;
   if (choices.length) {
     control = h(
@@ -319,7 +333,9 @@ function plainControl(field, id) {
     control.addEventListener("keydown", (event) => {
       if (event.key === "ArrowUp" || event.key === "ArrowDown") {
         event.preventDefault();
-        control.value = String(stepWhole(control.value, event.key === "ArrowUp" ? 1 : -1, field.min, field.max, field.default));
+        control.value = String(
+          stepWhole(control.value, event.key === "ArrowUp" ? 1 : -1, field.min, field.max, field.default),
+        );
         control.dispatchEvent(new Event("input", { bubbles: true }));
       }
     });
@@ -349,7 +365,10 @@ function plainControl(field, id) {
   // A host or URL spans the whole line of its section
   const el = h(
     "div",
-    { class: ["field", "admin-field", isHostField(field.name) ? "admin-field--wide" : null], dataset: { field: field.name } },
+    {
+      class: ["field", "admin-field", isHostField(field.name) ? "admin-field--wide" : null],
+      dataset: { field: field.name },
+    },
     label.el,
     control,
     hint,
@@ -398,7 +417,10 @@ function secretControl(field, id) {
       input.placeholder = value === null ? "Not set" : MASK;
       clearButton.hidden = value === null;
       note.hidden = false;
-      note.textContent = value === null ? "Password cleared. It is removed with Save changes." : "New password applied. It is stored with Save changes.";
+      note.textContent =
+        value === null
+          ? "Password cleared. It is removed with Save changes."
+          : "New password applied. It is stored with Save changes.";
     }
     applyButton.hidden = true;
   };
@@ -528,5 +550,7 @@ export function linkHostCredentials(controls) {
 
 /** The changed values of some controllers as {name: value}. */
 export function changedValues(controls) {
-  return Object.fromEntries(controls.filter((control) => control.changed()).map((control) => [control.name, control.value()]));
+  return Object.fromEntries(
+    controls.filter((control) => control.changed()).map((control) => [control.name, control.value()]),
+  );
 }

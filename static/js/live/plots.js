@@ -1,7 +1,17 @@
 /** Pure helpers for the uPlot charts: colours, grouping by unit, data alignment and axis labels. */
 
 /** The QED palette: red, white, amber, then colours that differ in lightness. Cycled if exhausted. */
-export const PALETTE = ["#ff2d21", "#ffffff", "#ffbc40", "#ff8a82", "#9a9a9a", "#ffd789", "#b31f17", "#5c5c5c", "#c78a1c"];
+export const PALETTE = [
+  "#ff2d21",
+  "#ffffff",
+  "#ffbc40",
+  "#ff8a82",
+  "#9a9a9a",
+  "#ffd789",
+  "#b31f17",
+  "#5c5c5c",
+  "#c78a1c",
+];
 
 /** Theme colours for the canvas (CSS variables are not available there). */
 export const THEME = {
