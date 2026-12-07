@@ -182,6 +182,9 @@ describe("config list page", () => {
     const labels = () => rows(root).map((row) => row.querySelector(".table__title")?.textContent ?? row.textContent);
     // Started with the search of the URL
     assert.equal(search.value, "lab");
+    // Ctrl+F goes to the search field first
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true, cancelable: true }));
+    assert.equal(document.activeElement, search);
     assert.deepEqual(labels(), ["DMM lab 101", "LabNode bus", "Tinkerforge lab 101"]);
     // Any column: the address, case insensitive
     search.value = "  192.168.1.6 ";

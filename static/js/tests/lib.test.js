@@ -6,7 +6,7 @@ import { CONNECTION_EVENT, connectionState, reportConnection } from "../lib/conn
 import { COPY_FEEDBACK_MS, copyButton } from "../lib/clipboard.js";
 import { clear, h, icon, s, stateBadge, warningIcon } from "../lib/dom.js";
 import { base58, formatDateTime, formatRate, formatValue } from "../lib/format.js";
-import { onPageRestore } from "../lib/page.js";
+import { findInSearchField, onPageRestore } from "../lib/page.js";
 import { resetSharedSocket } from "../lib/socket.js";
 import { EXPIRED_TEXT, LOST_TEXT, autoMount, mount, renderConfigDb, renderDataDb, renderNotice, renderStatus } from "../pages/header.js";
 import { FakeLiveSocket, FakeWebSocket, fakeFetch, jsonResponse, tick } from "./helpers.js";
@@ -504,5 +504,43 @@ describe("page", () => {
     onPageRestore(() => calls++);
     globalThis.window.dispatchEvent(pageshow(true));
     assert.equal(calls, 1);
+  });
+
+  it("points Ctrl+F to the search field once, then to the browser's search", () => {
+    document.body.replaceChildren();
+    const input = h("input", { type: "search", value: "lab" });
+    const other = h("input", {});
+    document.body.append(other, input);
+    const remove = findInSearchField(input);
+    const press = (init) => {
+      const event = new KeyboardEvent("keydown", { key: "f", bubbles: true, cancelable: true, ...init });
+      document.activeElement.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    other.focus();
+    // Not the search shortcut: left alone
+    assert.equal(press({ key: "g", ctrlKey: true }), false);
+    assert.equal(press({}), false);
+    assert.equal(press({ ctrlKey: true, shiftKey: true }), false);
+    assert.equal(press({ ctrlKey: true, altKey: true }), false);
+    assert.equal(document.activeElement, other);
+    // First press: the search field, with its text selected
+    assert.equal(press({ ctrlKey: true }), true);
+    assert.equal(document.activeElement, input);
+    assert.deepEqual([input.selectionStart, input.selectionEnd], [0, 3]);
+    // Second press: the browser's search
+    assert.equal(press({ ctrlKey: true }), false);
+    // Cmd+F on macOS, also with Caps Lock
+    other.focus();
+    assert.equal(press({ metaKey: true, key: "F" }), true);
+    // A field that cannot take the focus leaves the browser's search
+    other.focus();
+    input.disabled = true;
+    assert.equal(press({ ctrlKey: true }), false);
+    assert.equal(document.activeElement, other);
+    input.disabled = false;
+    remove();
+    assert.equal(press({ ctrlKey: true }), false);
+    document.body.replaceChildren();
   });
 });
