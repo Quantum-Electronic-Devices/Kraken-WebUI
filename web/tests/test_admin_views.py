@@ -56,6 +56,7 @@ class AdminPageTests(TestCase):
         self.assertContains(response, "css/pages/admin.css")
         self.assertContains(response, '<a class="breadcrumbs__item" href="/admin/">Admin</a>')
         self.assertContains(response, 'aria-current="page">Service settings')
+        self.assertContains(response, "<title>Service settings | Admin | Kraken</title>")
         self.assertContains(response, 'href="/admin/" aria-current="page" data-label="Admin">Admin</a>')
         self.assertContains(response, "carol · admin")
 

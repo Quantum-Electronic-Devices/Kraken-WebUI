@@ -309,6 +309,9 @@ export async function mount(
     if (crumb && state.doc) {
       crumb.textContent = title();
     }
+    // The tab title follows the breadcrumbs, most specific first, like the server renders it
+    const crumbs = [...doc.querySelectorAll(".breadcrumbs__item")].map((item) => item.textContent);
+    doc.title = [...crumbs.reverse(), "Kraken"].join(" | ");
   };
 
   // ---- Live updates ----
