@@ -84,7 +84,13 @@ const GRAPH = {
     { id: "channel:lab1/humidity", kind: "channel", label: "h", enabled: true, data: { topic: "lab1/humidity" } },
     { id: "channel:lab1/temperature", kind: "channel", label: "t", enabled: true, data: { topic: "lab1/temperature" } },
     { id: "channel:lab1/pid/output", kind: "channel", label: "o", enabled: false, data: { topic: "lab1/pid/output" } },
-    { id: "channel:lab1/pid/setpoint", kind: "channel", label: "s", enabled: false, data: { topic: "lab1/pid/setpoint" } },
+    {
+      id: "channel:lab1/pid/setpoint",
+      kind: "channel",
+      label: "s",
+      enabled: false,
+      data: { topic: "lab1/pid/setpoint" },
+    },
   ],
   edges: [
     { source: "sensor:dmm", target: "channel:lab1/dmm/voltage", kind: "publishes" },
@@ -95,7 +101,16 @@ const GRAPH = {
   ],
 };
 
-const channel = (topic, unit, value, timestamp, rate = 1) => ({ topic, unit, value, timestamp, rate, uuid: "u", sid: 0, message_count: 1 });
+const channel = (topic, unit, value, timestamp, rate = 1) => ({
+  topic,
+  unit,
+  value,
+  timestamp,
+  rate,
+  uuid: "u",
+  sid: 0,
+  message_count: 1,
+});
 
 const CHANNELS = [
   channel("lab1/temperature", "°C", 22.41, NOW - 1),
@@ -200,7 +215,22 @@ async function setup({ preset = [], routes = {}, nowMs = NOW * 1000, status } = 
     }
   };
   flush();
-  return { root, page, frames, flush, intervals, timeouts, urls, listeners, clock, fetchFn, socket, unauthorized, reports, win };
+  return {
+    root,
+    page,
+    frames,
+    flush,
+    intervals,
+    timeouts,
+    urls,
+    listeners,
+    clock,
+    fetchFn,
+    socket,
+    unauthorized,
+    reports,
+    win,
+  };
 }
 
 async function settle() {
@@ -210,8 +240,10 @@ async function settle() {
 }
 
 const lastSource = () => FakeEventSource.instances.at(-1);
-const rowOf = (root, topic) => [...root.querySelectorAll(".live-channel")].find((row) => row.textContent.includes(topic));
-const statsRows = (root) => [...root.querySelectorAll(".live-stats tbody tr")].map((tr) => [...tr.children].map((cell) => cell.textContent));
+const rowOf = (root, topic) =>
+  [...root.querySelectorAll(".live-channel")].find((row) => row.textContent.includes(topic));
+const statsRows = (root) =>
+  [...root.querySelectorAll(".live-stats tbody tr")].map((tr) => [...tr.children].map((cell) => cell.textContent));
 
 beforeEach(() => {
   FakeEventSource.instances = [];
@@ -303,7 +335,9 @@ describe("live page sidebar", () => {
     const input = root.querySelector("input[type=search]");
     input.value = "pid";
     input.dispatchEvent(new Event("input"));
-    const visible = [...root.querySelectorAll(".live-channel")].filter((row) => !row.hidden).map((row) => row.textContent);
+    const visible = [...root.querySelectorAll(".live-channel")]
+      .filter((row) => !row.hidden)
+      .map((row) => row.textContent);
     assert.equal(visible.length, 2);
     const hiddenGroups = [...root.querySelectorAll(".live-group")].filter((group) => group.hidden);
     assert.equal(hiddenGroups.length, 3);
@@ -315,7 +349,11 @@ describe("live page sidebar", () => {
   it("follows the pushed channels and adds new topics", async () => {
     const { root, socket, flush, intervals, fetchFn } = await setup();
     assert.deepEqual(socket.streams, ["channels"]);
-    assert.deepEqual(intervals.map((entry) => entry.ms), [TICK_INTERVAL], "nothing is polled");
+    assert.deepEqual(
+      intervals.map((entry) => entry.ms),
+      [TICK_INTERVAL],
+      "nothing is polled",
+    );
     let channels = [...CHANNELS.slice(0, 4), channel("lab2/pressure", "hPa", 1000.5, NOW, 3)];
     socket.update("channels", channels);
     flush();
@@ -332,7 +370,10 @@ describe("live page data flow", () => {
   it("opens one stream for the selection and pre-fills the buffers from the history", async () => {
     const { page, fetchFn } = await setup();
     assert.equal(FakeEventSource.instances.length, 1);
-    assert.equal(lastSource().url, "/api/live/stream/?topic=lab1%2Fdmm%2Fvoltage&topic=lab1%2Fhumidity&topic=lab1%2Ftemperature");
+    assert.equal(
+      lastSource().url,
+      "/api/live/stream/?topic=lab1%2Fdmm%2Fvoltage&topic=lab1%2Fhumidity&topic=lab1%2Ftemperature",
+    );
     const history = fetchFn.calls.filter((call) => call.url.startsWith("/api/live/history/"));
     assert.equal(history.length, 1);
     assert.doesNotMatch(history[0].url, /since/);
@@ -408,7 +449,10 @@ describe("live page data flow", () => {
     const [, limit] = root.querySelectorAll(".live-main .alert");
     assert.deepEqual(page.selected, many.slice(0, 20));
     assert.equal(limit.hidden, false);
-    assert.equal(limit.textContent, "Plotting the first 20 of 25 channels. At most 20 channels can be plotted at once.");
+    assert.equal(
+      limit.textContent,
+      "Plotting the first 20 of 25 channels. At most 20 channels can be plotted at once.",
+    );
     const history = fetchFn.calls.filter((call) => call.url.startsWith("/api/live/history/"));
     assert.ok(history.every((call) => new URL(call.url, "http://localhost").searchParams.getAll("topic").length <= 20));
 
@@ -474,7 +518,9 @@ describe("live page data flow", () => {
 
   it("reports an expired session on 401 and stops", async () => {
     const unauthorizedRoute = () => jsonResponse({ error: "Authentication required." }, 401);
-    const { unauthorized, intervals, socket } = await setup({ routes: { "/api/live/channels/": unauthorizedRoute, "/api/topology/graph/": unauthorizedRoute } });
+    const { unauthorized, intervals, socket } = await setup({
+      routes: { "/api/live/channels/": unauthorizedRoute, "/api/topology/graph/": unauthorizedRoute },
+    });
     assert.equal(unauthorized.length, 1);
     assert.equal(intervals.length, 0);
     assert.deepEqual(socket.streams, []);
@@ -482,13 +528,20 @@ describe("live page data flow", () => {
   });
 
   it("shows load errors and works without the configuration database", async () => {
-    const down = () => jsonResponse({ error: "MongoDB is not reachable.", details: "localhost:27017: [Errno 111] Connection refused" }, 503);
+    const down = () =>
+      jsonResponse(
+        { error: "MongoDB is not reachable.", details: "localhost:27017: [Errno 111] Connection refused" },
+        503,
+      );
     const { root, page } = await setup({ routes: { "/api/topology/graph/": down, "/api/live/history/": down } });
     const [overflow, limit, config, error] = root.querySelectorAll(".live-main .alert");
     assert.equal(limit.hidden, true);
     assert.equal(overflow.hidden, true);
     assert.equal(config.hidden, false);
-    assert.equal(config.textContent, "Channels are not grouped by sensor, the configuration could not be loaded: MongoDB is not reachable.");
+    assert.equal(
+      config.textContent,
+      "Channels are not grouped by sensor, the configuration could not be loaded: MongoDB is not reachable.",
+    );
     assert.equal(error.textContent, "Could not load the history: MongoDB is not reachable.");
     const groups = [...root.querySelectorAll(".live-group__label")].map((el) => el.textContent);
     assert.deepEqual(groups, ["Not in config database"]);
@@ -497,16 +550,29 @@ describe("live page data flow", () => {
   });
 
   it("shows the details of a rejected request", async () => {
-    const invalid = () => jsonResponse({ error: "Invalid query parameter.", details: "'lab/V+' is not a valid topic filter. '+' must occupy an entire level." }, 400);
+    const invalid = () =>
+      jsonResponse(
+        {
+          error: "Invalid query parameter.",
+          details: "'lab/V+' is not a valid topic filter. '+' must occupy an entire level.",
+        },
+        400,
+      );
     const { root } = await setup({ routes: { "/api/live/history/": invalid } });
     const error = root.querySelectorAll(".live-main .alert")[3];
     assert.equal(error.hidden, false);
-    assert.equal(error.textContent, "Could not load the history: Invalid query parameter. 'lab/V+' is not a valid topic filter. '+' must occupy an entire level.");
+    assert.equal(
+      error.textContent,
+      "Could not load the history: Invalid query parameter. 'lab/V+' is not a valid topic filter. '+' must occupy an entire level.",
+    );
   });
 
   it("starts with an empty list if the channels cannot be loaded", async () => {
     const { root, page } = await setup({ routes: { "/api/live/channels/": () => jsonResponse("", 500) } });
-    assert.equal(root.querySelectorAll(".live-main .alert--error")[0].textContent, "Could not load the channels: Request failed (500)");
+    assert.equal(
+      root.querySelectorAll(".live-main .alert--error")[0].textContent,
+      "Could not load the channels: Request failed (500)",
+    );
     assert.deepEqual(page.selected, []);
     assert.equal(root.querySelectorAll(".live-channel").length, 5);
   });
@@ -625,7 +691,9 @@ describe("live page plots", () => {
   });
 
   it("keeps the chart order when an earlier chart is rebuilt", async () => {
-    const { root, flush } = await setup({ preset: ["lab1/temperature", "lab1/humidity", "lab1/dmm/voltage", "lab2/pressure"] });
+    const { root, flush } = await setup({
+      preset: ["lab1/temperature", "lab1/humidity", "lab1/dmm/voltage", "lab2/pressure"],
+    });
     const later = root.querySelectorAll(".live-chart")[1];
     const setpoint = rowOf(root, "lab1/pid/setpoint").querySelector("input");
     setpoint.checked = true;
@@ -714,8 +782,11 @@ describe("live page plots", () => {
 
   it("shows an overlay and 'no data' for a time window without points", async () => {
     // lab2/pressure has one point 5 s ago, lab1/dmm/voltage one 10 s ago (the other is older than an hour)
-    const { root, flush, clock, intervals } = await setup({ preset: ["lab1/dmm/voltage", "lab2/pressure", "lab1/temperature"] });
-    const overlays = () => [...root.querySelectorAll(".live-chart")].map((card) => card.querySelector(".live-chart__nodata").hidden);
+    const { root, flush, clock, intervals } = await setup({
+      preset: ["lab1/dmm/voltage", "lab2/pressure", "lab1/temperature"],
+    });
+    const overlays = () =>
+      [...root.querySelectorAll(".live-chart")].map((card) => card.querySelector(".live-chart__nodata").hidden);
     const nodata = root.querySelector(".live-chart__nodata");
     assert.equal(nodata.textContent, NO_DATA_TEXT);
     assert.equal(nodata.style.height, `${CHART_HEIGHT}px`);
@@ -809,7 +880,10 @@ const emptyApi = () => fakeFetch({ "/api/live/channels/": [], "/api/topology/gra
 
 describe("live page without the MQTT broker", () => {
   const broker = { state: "disconnected", connected: false, fail: false };
-  const statusRoute = () => (broker.fail ? jsonResponse({ error: "Bad gateway" }, 502) : jsonResponse({ state: broker.state, connected: broker.connected }));
+  const statusRoute = () =>
+    broker.fail
+      ? jsonResponse({ error: "Bad gateway" }, 502)
+      : jsonResponse({ state: broker.state, connected: broker.connected });
   const notice = (root) => root.querySelector(".live-unavailable");
   const content = (root) => [root.querySelector(".live-side"), root.querySelector(".live-main")];
 
@@ -822,9 +896,15 @@ describe("live page without the MQTT broker", () => {
       notice(root).textContent,
       "Live dataThe MQTT broker is disconnected. The live data is shown again as soon as the broker is connected.",
     );
-    assert.deepEqual(content(root).map((el) => el.hidden), [true, true]);
+    assert.deepEqual(
+      content(root).map((el) => el.hidden),
+      [true, true],
+    );
     // Nothing else is loaded: no errors of the configuration or the channels
-    assert.deepEqual(fetchFn.calls.map((call) => call.url), ["/api/live/status/"]);
+    assert.deepEqual(
+      fetchFn.calls.map((call) => call.url),
+      ["/api/live/status/"],
+    );
     assert.equal(page.started, false);
     // The server pushes the state of the listener
     assert.deepEqual(socket.streams, ["status"]);
@@ -835,13 +915,19 @@ describe("live page without the MQTT broker", () => {
     await settle();
     assert.equal(page.started, true);
     assert.equal(notice(root).hidden, true);
-    assert.deepEqual(content(root).map((el) => el.hidden), [false, false]);
+    assert.deepEqual(
+      content(root).map((el) => el.hidden),
+      [false, false],
+    );
     assert.ok(fetchFn.calls.some((call) => call.url === "/api/live/channels/"));
     // A lost broker disables the page again; when it is back, the page continues without loading everything again
     const calls = fetchFn.calls.length;
     await push("disconnected");
     assert.equal(notice(root).hidden, false);
-    assert.deepEqual(content(root).map((el) => el.hidden), [true, true]);
+    assert.deepEqual(
+      content(root).map((el) => el.hidden),
+      [true, true],
+    );
     await push("connected");
     assert.equal(notice(root).hidden, true);
     assert.equal(fetchFn.calls.filter((call) => call.url === "/api/topology/graph/").length, 1);
@@ -880,24 +966,27 @@ describe("live page mounting", () => {
       history: { replaceState: () => {} },
       addEventListener: () => {},
     };
-    await withGlobals({ fetch: emptyApi(), EventSource: FakeEventSource, requestAnimationFrame: (fn) => fn() }, async () => {
-      const page = mount(setupDom([]), { uPlot: FakeUPlot, win, setIntervalFn: () => 0 });
-      await page.ready;
-      assert.equal(page.deps.fetchFn, globalThis.fetch);
-      assert.ok(page.deps.now() > 0);
-      const seen = [];
-      const listener = (event) => seen.push(event.detail.state);
-      document.addEventListener(CONNECTION_EVENT, listener);
-      page.deps.onUnauthorized();
-      page.deps.report("lost");
-      document.removeEventListener(CONNECTION_EVENT, listener);
-      assert.deepEqual(seen, ["expired", "lost"]);
-      assert.equal(win.assigned, undefined, "no redirect: the header asks to log in again");
-      const defaults = mount(setupDom([]), { uPlot: FakeUPlot, setIntervalFn: () => 0 });
-      await defaults.ready;
-      assert.equal(defaults.deps.win, globalThis.window);
-      defaults.destroy();
-    });
+    await withGlobals(
+      { fetch: emptyApi(), EventSource: FakeEventSource, requestAnimationFrame: (fn) => fn() },
+      async () => {
+        const page = mount(setupDom([]), { uPlot: FakeUPlot, win, setIntervalFn: () => 0 });
+        await page.ready;
+        assert.equal(page.deps.fetchFn, globalThis.fetch);
+        assert.ok(page.deps.now() > 0);
+        const seen = [];
+        const listener = (event) => seen.push(event.detail.state);
+        document.addEventListener(CONNECTION_EVENT, listener);
+        page.deps.onUnauthorized();
+        page.deps.report("lost");
+        document.removeEventListener(CONNECTION_EVENT, listener);
+        assert.deepEqual(seen, ["expired", "lost"]);
+        assert.equal(win.assigned, undefined, "no redirect: the header asks to log in again");
+        const defaults = mount(setupDom([]), { uPlot: FakeUPlot, setIntervalFn: () => 0 });
+        await defaults.ready;
+        assert.equal(defaults.deps.win, globalThis.window);
+        defaults.destroy();
+      },
+    );
   });
 
   it("mounts automatically only when the page is present", async () => {
@@ -914,7 +1003,10 @@ describe("live page mounting", () => {
   });
 
   it("loads the vendored uPlot", async () => {
-    const uPlot = await withGlobals({ devicePixelRatio: 1, matchMedia: () => ({ addEventListener() {}, removeEventListener() {} }) }, loadUPlot);
+    const uPlot = await withGlobals(
+      { devicePixelRatio: 1, matchMedia: () => ({ addEventListener() {}, removeEventListener() {} }) },
+      loadUPlot,
+    );
     assert.equal(typeof uPlot, "function");
   });
 });

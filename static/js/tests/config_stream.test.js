@@ -44,7 +44,11 @@ describe("config stream client", () => {
 
   it("reports a lost connection and treats the reconnect as a reset", () => {
     const seen = [];
-    openConfigStream("/s/", { EventSourceClass: FakeEventSource, onStatus: (status) => seen.push(status), onReset: () => seen.push("reset") });
+    openConfigStream("/s/", {
+      EventSourceClass: FakeEventSource,
+      onStatus: (status) => seen.push(status),
+      onReset: () => seen.push("reset"),
+    });
     const [source] = FakeEventSource.instances;
     source.emit("error");
     source.emit("open");
@@ -74,8 +78,14 @@ describe("config stream client", () => {
 
 describe("config stream helpers", () => {
   it("applies changes to a list of documents", () => {
-    const docs = [{ id: "a", v: 1 }, { id: "b", v: 1 }];
-    assert.deepEqual(applyChange(docs, { op: "update", id: "a", document: { id: "a", v: 2 } }), [{ id: "a", v: 2 }, { id: "b", v: 1 }]);
+    const docs = [
+      { id: "a", v: 1 },
+      { id: "b", v: 1 },
+    ];
+    assert.deepEqual(applyChange(docs, { op: "update", id: "a", document: { id: "a", v: 2 } }), [
+      { id: "a", v: 2 },
+      { id: "b", v: 1 },
+    ]);
     assert.deepEqual(applyChange(docs, { op: "insert", id: "c", document: { id: "c" } }), [...docs, { id: "c" }]);
     assert.deepEqual(applyChange(docs, { op: "delete", id: "a", document: null }), [{ id: "b", v: 1 }]);
     assert.deepEqual(applyChange(docs, { op: "update", id: "a", document: null }), [{ id: "b", v: 1 }]);
@@ -94,7 +104,10 @@ describe("config stream helpers", () => {
     const timers = [];
     const cleared = [];
     let calls = 0;
-    const run = debounce(() => (calls += 1), 500, { setTimeoutFn: (fn, delay) => timers.push({ fn, delay }) && timers.length, clearTimeoutFn: (id) => cleared.push(id) });
+    const run = debounce(() => (calls += 1), 500, {
+      setTimeoutFn: (fn, delay) => timers.push({ fn, delay }) && timers.length,
+      clearTimeoutFn: (id) => cleared.push(id),
+    });
     run();
     run();
     assert.deepEqual(cleared, [1]);
@@ -121,7 +134,13 @@ describe("three-way merge", () => {
     const base = { a: 1, b: 1, c: 1, d: 1, e: 1 };
     const theirs = { a: 2, b: 1, c: 2, d: 3, e: 1, f: 1 };
     const mine = { a: 1, b: 2, c: 2, d: 4, e: 1 };
-    assert.deepEqual(threeWay(base, theirs, mine), { take: ["a", "f"], keep: ["b"], same: ["c"], conflicts: ["d"], dirty: true });
+    assert.deepEqual(threeWay(base, theirs, mine), {
+      take: ["a", "f"],
+      keep: ["b"],
+      same: ["c"],
+      conflicts: ["d"],
+      dirty: true,
+    });
     assert.equal(threeWay(base, theirs, base).dirty, false);
   });
 });

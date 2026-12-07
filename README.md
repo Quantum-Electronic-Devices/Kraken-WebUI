@@ -2,6 +2,7 @@
 [![code style](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
 [![License: GPL v3](https://img.shields.io/badge/License-GPL%20v3-blue.svg)](LICENSE)
 [![Docker](https://img.shields.io/badge/docker-%230db7ed.svg?style=flat&logo=docker&logoColor=white)](../../pkgs/container/kraken-webui)
+
 # Kraken-WebUI
 
 A web interface for the [LabKraken sensor daemon](https://github.com/PatrickBaus/sensorDaemon).
@@ -24,8 +25,8 @@ A web interface for the [LabKraken sensor daemon](https://github.com/PatrickBaus
   a freshly opened plot is not empty. The state of the MQTT connection, the latest value of every channel, the
   Kraken nodes, their hosts and the devices the hosts see, and the logs of the nodes are pushed to the pages over a
   WebSocket (`/ws/live/`) whenever they change, so the pages do not poll the JSON API.
-- User accounts with three roles: *viewer* (any active user, read-only), *editor* (staff, may change the sensor
-  configuration) and *admin* (superuser, may additionally use the admin settings: connection settings and user
+- User accounts with three roles: _viewer_ (any active user, read-only), _editor_ (staff, may change the sensor
+  configuration) and _admin_ (superuser, may additionally use the admin settings: connection settings and user
   accounts). Users sign in with their username or their email address.
 
 The web interface is a Django application served via ASGI by [uvicorn](https://www.uvicorn.org/). It runs as a single
@@ -62,9 +63,9 @@ services:
     container_name: kraken-webui
     restart: always
     ports:
-      - "127.0.0.1:8000:8000"  # Put a reverse proxy with TLS in front of it
+      - "127.0.0.1:8000:8000" # Put a reverse proxy with TLS in front of it
     volumes:
-      - kraken-webui-data:/data  # The user database
+      - kraken-webui-data:/data # The user database
     environment:
       - DJANGO_SECRET_KEY_FILE=/run/secrets/django_secret_key
       - DJANGO_ALLOWED_HOSTS=kraken.example.com
@@ -139,35 +140,35 @@ Outside of Docker, e.g. for development, the variables can also be put in a `.en
 file, and settings from the file are locked on the admin settings page like any other environment variable. The file
 is ignored by git and not copied into the Docker image; with Docker Compose use `env_file: .env` instead.
 
-| Variable                      | Default                     | Description                                                                                                                        |
-|-------------------------------|-----------------------------|------------------------------------------------------------------------------------------------------------------------------------|
+| Variable                      | Default                     | Description                                                                                                                                   |
+| ----------------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | `DJANGO_SECRET_KEY`*          | random key at each start    | Signs the sessions. Without a fixed key every restart logs out all users. See [Generating `DJANGO_SECRET_KEY`](#generating-django_secret_key) |
-| `DJANGO_ALLOWED_HOSTS`        | `localhost,127.0.0.1`       | Comma-separated host names the web interface is served under                                                                       |
-| `DJANGO_CSRF_TRUSTED_ORIGINS` | (empty)                     | Comma-separated origins, e.g. `https://kraken.example.com`. Required behind a TLS-terminating reverse proxy                         |
-| `DJANGO_DEBUG`                | `false`                     | Debug mode. Never enable it in production                                                                                          |
-| `DJANGO_SECURE_COOKIES`       | `true` (unless debug)       | Send the session and CSRF cookies only via HTTPS. Set to `false` when testing the image without TLS on another host than localhost |
-| `DJANGO_DATABASE_PATH`*       | `/data/webui.sqlite3`       | The SQLite database with the user accounts and sessions                                                                            |
-| `SENSORS_DATABASE_HOST`*      | `mongodb://localhost:27017` | MongoDB connection string of the daemon configuration database. May contain the credentials, see [below](#credentials-in-the-database-host) |
-| `SENSORS_DATABASE_USERNAME`*  | (none)                      | MongoDB user name. Ignored if the host contains credentials                                                                        |
-| `SENSORS_DATABASE_PASSWORD`*  | (none)                      | MongoDB password. Ignored if the host contains credentials                                                                         |
-| `SENSORS_DATABASE_NAME`*      | `sensor_config`             | Name of the configuration database. The daemon uses `sensor_config`                                                                |
-| `SENSORS_DATABASE_TIMEOUT`*   | `2.0`                       | Server selection timeout of the configuration database in seconds                                                                  |
-| `DATABASE_HOST`*              | (none)                      | PostgreSQL sensor data database: `hostname[:port]` or a URL, see [below](#the-sensor-data-database). Required to store the data of sensors |
-| `DATABASE_USER`*              | (none)                      | PostgreSQL user name. Ignored if the URL in `DATABASE_HOST` contains a user                                                        |
-| `DATABASE_PASSWORD`*          | (none)                      | PostgreSQL password. Ignored if the URL in `DATABASE_HOST` contains a password                                                     |
-| `DATABASE_NAME`*              | `sensors`                   | Name of the sensor data database. Ignored if the URL in `DATABASE_HOST` contains a database name                                    |
-| `DATABASE_TIMEOUT`*           | `5.0`                       | Timeout of the connection and of every statement on the sensor data database in seconds (0.1 to 60) |
-| `MQTT_HOST`*                  | `localhost`                 | The MQTT broker(s) the daemon publishes to, `host[:port]`, comma-separated                                                         |
-| `MQTT_CLIENT_USER`*           | (none)                      | MQTT user name. It must be allowed to publish to `nodes/announce`, which asks the Kraken nodes to publish their status again       |
-| `MQTT_CLIENT_PASSWORD`*       | (none)                      | MQTT password                                                                                                                      |
-| `MQTT_SUBSCRIBE_TOPICS`       | `#`                         | Comma-separated topics (wildcards allowed) the live data view subscribes to                                                        |
-| `REALTIME_HISTORY_SIZE`*      | `1000`                      | Number of data points kept in memory per channel                                                                                   |
-| `LOG_LEVEL`*                  | `INFO`                      | Log level (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`)                                                                        |
-| `DJANGO_SESSION_DAYS`*        | `14`                        | Lifetime in days (1 to 365) of a login with "keep me signed in". Without it, the session ends when the browser is closed          |
-| `TZ`*                         | `UTC`                       | Time zone used to display dates                                                                                                    |
-| `FORWARDED_ALLOW_IPS`         | `127.0.0.1`                 | Read by uvicorn: comma-separated addresses of reverse proxies whose `X-Forwarded-*` headers are trusted                            |
-| `UVICORN_PORT`                | `8000`                      | Read by uvicorn: the port the web interface listens on inside the container. The health check follows it                          |
-| `UVICORN_HOST`                | `0.0.0.0`                   | Read by uvicorn: the address the web interface listens on inside the container                                                    |
+| `DJANGO_ALLOWED_HOSTS`        | `localhost,127.0.0.1`       | Comma-separated host names the web interface is served under                                                                                  |
+| `DJANGO_CSRF_TRUSTED_ORIGINS` | (empty)                     | Comma-separated origins, e.g. `https://kraken.example.com`. Required behind a TLS-terminating reverse proxy                                   |
+| `DJANGO_DEBUG`                | `false`                     | Debug mode. Never enable it in production                                                                                                     |
+| `DJANGO_SECURE_COOKIES`       | `true` (unless debug)       | Send the session and CSRF cookies only via HTTPS. Set to `false` when testing the image without TLS on another host than localhost            |
+| `DJANGO_DATABASE_PATH`*       | `/data/webui.sqlite3`       | The SQLite database with the user accounts and sessions                                                                                       |
+| `SENSORS_DATABASE_HOST`*      | `mongodb://localhost:27017` | MongoDB connection string of the daemon configuration database. May contain the credentials, see [below](#credentials-in-the-database-host)   |
+| `SENSORS_DATABASE_USERNAME`*  | (none)                      | MongoDB user name. Ignored if the host contains credentials                                                                                   |
+| `SENSORS_DATABASE_PASSWORD`*  | (none)                      | MongoDB password. Ignored if the host contains credentials                                                                                    |
+| `SENSORS_DATABASE_NAME`*      | `sensor_config`             | Name of the configuration database. The daemon uses `sensor_config`                                                                           |
+| `SENSORS_DATABASE_TIMEOUT`*   | `2.0`                       | Server selection timeout of the configuration database in seconds                                                                             |
+| `DATABASE_HOST`*              | (none)                      | PostgreSQL sensor data database: `hostname[:port]` or a URL, see [below](#the-sensor-data-database). Required to store the data of sensors    |
+| `DATABASE_USER`*              | (none)                      | PostgreSQL user name. Ignored if the URL in `DATABASE_HOST` contains a user                                                                   |
+| `DATABASE_PASSWORD`*          | (none)                      | PostgreSQL password. Ignored if the URL in `DATABASE_HOST` contains a password                                                                |
+| `DATABASE_NAME`*              | `sensors`                   | Name of the sensor data database. Ignored if the URL in `DATABASE_HOST` contains a database name                                              |
+| `DATABASE_TIMEOUT`*           | `5.0`                       | Timeout of the connection and of every statement on the sensor data database in seconds (0.1 to 60)                                           |
+| `MQTT_HOST`*                  | `localhost`                 | The MQTT broker(s) the daemon publishes to, `host[:port]`, comma-separated                                                                    |
+| `MQTT_CLIENT_USER`*           | (none)                      | MQTT user name. It must be allowed to publish to `nodes/announce`, which asks the Kraken nodes to publish their status again                  |
+| `MQTT_CLIENT_PASSWORD`*       | (none)                      | MQTT password                                                                                                                                 |
+| `MQTT_SUBSCRIBE_TOPICS`       | `#`                         | Comma-separated topics (wildcards allowed) the live data view subscribes to                                                                   |
+| `REALTIME_HISTORY_SIZE`*      | `1000`                      | Number of data points kept in memory per channel                                                                                              |
+| `LOG_LEVEL`*                  | `INFO`                      | Log level (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`)                                                                                   |
+| `DJANGO_SESSION_DAYS`*        | `14`                        | Lifetime in days (1 to 365) of a login with "keep me signed in". Without it, the session ends when the browser is closed                      |
+| `TZ`*                         | `UTC`                       | Time zone used to display dates                                                                                                               |
+| `FORWARDED_ALLOW_IPS`         | `127.0.0.1`                 | Read by uvicorn: comma-separated addresses of reverse proxies whose `X-Forwarded-*` headers are trusted                                       |
+| `UVICORN_PORT`                | `8000`                      | Read by uvicorn: the port the web interface listens on inside the container. The health check follows it                                      |
+| `UVICORN_HOST`                | `0.0.0.0`                   | Read by uvicorn: the address the web interface listens on inside the container                                                                |
 
 #### Credentials in the database host
 
@@ -190,14 +191,14 @@ fields are locked ("Taken from the host URL") as long as the host contains crede
 
 `DATABASE_HOST` takes one of these forms:
 
-| Form                                       | Example                                                          |
-|--------------------------------------------|------------------------------------------------------------------|
-| `hostname` or `hostname:port`              | `timescaledb`, `192.0.2.1:5433` (default port 5432)              |
-| URL                                        | `postgres://kraken:s%40cret@db:5433/sensors?sslmode=require`     |
-| URL with the directory of a UNIX socket    | `postgres:////var/run/postgresql/sensors`, `postgres://kraken@//var/run/postgresql/sensors` |
-| the same, percent-encoded                  | `postgres://%2Fvar%2Frun%2Fpostgresql:5433/sensors`              |
-| URL without a host (default of libpq)      | `postgres:///sensors`                                            |
-| URL with several hosts                     | `postgres://kraken@db1:5433,db2,[::1]/sensors?target_session_attrs=read-write`, `postgres://%2Fvar%2Frun%2Fpostgresql,db2/sensors` |
+| Form                                    | Example                                                                                                                            |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `hostname` or `hostname:port`           | `timescaledb`, `192.0.2.1:5433` (default port 5432)                                                                                |
+| URL                                     | `postgres://kraken:s%40cret@db:5433/sensors?sslmode=require`                                                                       |
+| URL with the directory of a UNIX socket | `postgres:////var/run/postgresql/sensors`, `postgres://kraken@//var/run/postgresql/sensors`                                        |
+| the same, percent-encoded               | `postgres://%2Fvar%2Frun%2Fpostgresql:5433/sensors`                                                                                |
+| URL without a host (default of libpq)   | `postgres:///sensors`                                                                                                              |
+| URL with several hosts                  | `postgres://kraken@db1:5433,db2,[::1]/sensors?target_session_attrs=read-write`, `postgres://%2Fvar%2Frun%2Fpostgresql,db2/sensors` |
 
 The URL is parsed by django-environ: `scheme://[user[:password]@]host[:port][/dbname][?params]` with the scheme
 `postgres`, `postgresql`, `psql`, `pgsql` or `postgis`, every part optional. With a socket, the last path segment is
@@ -228,10 +229,10 @@ stored and its label. The configuration editor reads and writes these rows; savi
 disabled, and disables the rows of removed channels and deleted sensors. Rows are never deleted, and the data in
 `sensor_data` is not read. The user therefore needs:
 
-| Privilege                    | On                                       | Used for                               |
-|------------------------------|------------------------------------------|----------------------------------------|
-| `SELECT`, `INSERT`, `UPDATE` | the table `sensors`                      | find, create, relabel and disable rows |
-| `USAGE`                      | the sequence of the column `sensors.id`  | the id of a new row                    |
+| Privilege                    | On                                      | Used for                               |
+| ---------------------------- | --------------------------------------- | -------------------------------------- |
+| `SELECT`, `INSERT`, `UPDATE` | the table `sensors`                     | find, create, relabel and disable rows |
+| `USAGE`                      | the sequence of the column `sensors.id` | the id of a new row                    |
 
 For example, with the user `kraken-webui` (`DATABASE_USER=kraken-webui`). The
 name must be quoted in SQL because of the hyphen:

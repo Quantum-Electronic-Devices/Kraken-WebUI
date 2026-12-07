@@ -48,7 +48,12 @@ export function sensorsCell(doc, sensors) {
 
 /** The "Sensors" column, placed before "Enabled" (or last). */
 export function withSensorsColumn(columns) {
-  const column = { key: "sensors", title: "Sensors", className: "config-sensors", cell: (doc, ctx) => sensorsCell(doc, ctx.sensors) };
+  const column = {
+    key: "sensors",
+    title: "Sensors",
+    className: "config-sensors",
+    cell: (doc, ctx) => sensorsCell(doc, ctx.sensors),
+  };
   const index = columns.findIndex((item) => item.key === "enabled");
   const result = [...columns];
   result.splice(index === -1 ? result.length : index, 0, column);

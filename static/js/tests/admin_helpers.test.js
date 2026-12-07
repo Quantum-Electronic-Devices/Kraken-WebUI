@@ -101,7 +101,13 @@ describe("admin common", () => {
     const handlers = [];
     const handler = guardUnload({ addEventListener: (name, fn) => handlers.push([name, fn]) }, () => changes);
     assert.equal(handlers[0][0], "beforeunload");
-    const event = { prevented: false, returnValue: undefined, preventDefault() { this.prevented = true; } };
+    const event = {
+      prevented: false,
+      returnValue: undefined,
+      preventDefault() {
+        this.prevented = true;
+      },
+    };
     handler(event);
     assert.equal(event.prevented, false);
     changes = true;
@@ -125,7 +131,11 @@ describe("admin settings fields", () => {
   });
 
   it("groups the fields by their group, keeping unknown groups", () => {
-    const fields = [...settings().fields, { ...field("mqtt_username"), name: "x", group: "extra", group_label: "Extra things" }, { ...field("mqtt_username"), name: "y", group: "bare", group_label: undefined }];
+    const fields = [
+      ...settings().fields,
+      { ...field("mqtt_username"), name: "x", group: "extra", group_label: "Extra things" },
+      { ...field("mqtt_username"), name: "y", group: "bare", group_label: undefined },
+    ];
     const sections = sectionsOf(fields);
     assert.deepEqual(
       sections.map((section) => [section.group, section.title, section.testable, section.fields.length]),
@@ -171,12 +181,19 @@ describe("admin settings fields", () => {
     assert.equal(copy.el.querySelector(".admin-updated-tag").previousElementSibling.tagName, "LABEL");
     // A password: typed, applied or cleared
     const password = fieldControl(field("mqtt_password"));
-    for (const snapshot of [{ typed: "typed", staged: undefined }, { typed: "", staged: "applied" }, { typed: "", staged: null }]) {
+    for (const snapshot of [
+      { typed: "typed", staged: undefined },
+      { typed: "", staged: "applied" },
+      { typed: "", staged: null },
+    ]) {
       password.restore(snapshot);
       assert.deepEqual(password.snapshot(), snapshot);
       assert.equal(password.changed(), true);
     }
-    assert.equal(password.el.querySelector(".admin-applied").textContent, "Password cleared. It is removed with Save changes.");
+    assert.equal(
+      password.el.querySelector(".admin-applied").textContent,
+      "Password cleared. It is removed with Save changes.",
+    );
     password.reset();
     assert.equal(password.changed(), false);
     assert.equal(password.el.querySelector(".admin-applied").hidden, true);
@@ -223,7 +240,13 @@ describe("admin settings fields", () => {
     const timeout = fieldControl(field("config_db_timeout"));
     assert.equal(timeout.control.getAttribute("step"), "any");
     assert.equal(timeout.control.placeholder, "2");
-    const legacy = fieldControl({ ...field("config_db_timeout"), type: undefined, min: undefined, max: undefined, step: undefined });
+    const legacy = fieldControl({
+      ...field("config_db_timeout"),
+      type: undefined,
+      min: undefined,
+      max: undefined,
+      step: undefined,
+    });
     assert.equal(legacy.control.type, "number");
     assert.equal(legacy.control.hasAttribute("min"), false);
     const topics = fieldControl(field("mqtt_topics"));
@@ -241,7 +264,10 @@ describe("admin settings fields", () => {
     const level = fieldControl(field("log_level"));
     assert.equal(level.control.tagName, "SELECT");
     assert.equal(level.control.value, "WARNING");
-    assert.deepEqual([...level.control.options].map((option) => option.value), ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]);
+    assert.deepEqual(
+      [...level.control.options].map((option) => option.value),
+      ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"],
+    );
     level.control.value = "DEBUG";
     level.control.dispatchEvent(new Event("change"));
     assert.ok(level.control.classList.contains("input--changed"));
@@ -258,7 +284,10 @@ describe("admin settings fields", () => {
     assert.equal(hosts.control.disabled, true);
     assert.equal(hosts.control.value, "mosquitto:1883");
     assert.ok(hosts.el.querySelector(".icon--lock"));
-    assert.equal(hosts.el.querySelector(".field__hint").textContent, "Set by MQTT_HOST. Remove the variable to manage it here.");
+    assert.equal(
+      hosts.el.querySelector(".field__hint").textContent,
+      "Set by MQTT_HOST. Remove the variable to manage it here.",
+    );
     hosts.control.value = "changed";
     assert.equal(hosts.changed(), false);
   });
@@ -322,7 +351,10 @@ describe("admin settings fields", () => {
     assert.equal(clearButton.hidden, false);
     assert.equal(clearButton.getAttribute("aria-disabled"), "true");
     assert.equal(clearButton.title, "Set by SENSORS_DATABASE_PASSWORD, cannot be cleared here");
-    assert.match(control.el.textContent, /Set by SENSORS_DATABASE_PASSWORD \(or its _FILE secret\)\. Remove the variable/);
+    assert.match(
+      control.el.textContent,
+      /Set by SENSORS_DATABASE_PASSWORD \(or its _FILE secret\)\. Remove the variable/,
+    );
     assert.equal(control.changed(), false);
   });
 
@@ -360,7 +392,10 @@ describe("admin settings fields", () => {
       ["postgres://u:p@//var/run/postgresql/x?sslmode=disable", parts("u", true, "x")],
       ["postgres://%2Fvar%2Frun%2Fpostgresql:5433/x", parts(null, false, "x")],
       ["psql:///x", parts(null, false, "x")],
-      ["postgres://kraken:pw@db1:5433,db2,[::1]:5434/sensors?target_session_attrs=read-write", parts("kraken", true, "sensors")],
+      [
+        "postgres://kraken:pw@db1:5433,db2,[::1]:5434/sensors?target_session_attrs=read-write",
+        parts("kraken", true, "sensors"),
+      ],
       ["postgres://%2Fvar%2Frun%2Fpostgresql,db2:5433/x", parts(null, false, "x")],
       ["postgresql://db1,db2?load_balance_hosts=random", parts(null, false, null)],
       ["db:5432", null],
@@ -402,11 +437,17 @@ describe("admin settings fields", () => {
   });
 
   it("shows the whole host in the tooltip of a host field", () => {
-    assert.deepEqual(["config_db_host", "data_db_host", "mqtt_hosts", "config_db_username", "mqtt_topics"].map(isHostField), [true, true, true, false, false]);
+    assert.deepEqual(
+      ["config_db_host", "data_db_host", "mqtt_hosts", "config_db_username", "mqtt_topics"].map(isHostField),
+      [true, true, true, false, false],
+    );
     const host = fieldControl(field("config_db_host"));
     assert.equal(host.control.title, host.control.value);
     type(host.control, "mongodb://kraken:********@db1.example.com:27017,db2.example.com:27017/?replicaSet=rs0");
-    assert.equal(host.control.title, "mongodb://kraken:********@db1.example.com:27017,db2.example.com:27017/?replicaSet=rs0");
+    assert.equal(
+      host.control.title,
+      "mongodb://kraken:********@db1.example.com:27017,db2.example.com:27017/?replicaSet=rs0",
+    );
     assert.equal(fieldControl(field("mqtt_hosts")).control.title, fieldControl(field("mqtt_hosts")).control.value);
     // Other fields have no tooltip
     assert.equal(fieldControl(field("config_db_username")).control.title, "");
@@ -423,7 +464,11 @@ describe("admin settings fields", () => {
       ["mqtt_hosts", "it"],
     ];
     for (const [name, part] of cases) {
-      assert.equal(overrideNoteText(name), `Taken from the host URL. Remove ${part} from the host URL to set it here.`, name);
+      assert.equal(
+        overrideNoteText(name),
+        `Taken from the host URL. Remove ${part} from the host URL to set it here.`,
+        name,
+      );
     }
   });
 
@@ -507,7 +552,9 @@ describe("admin settings fields", () => {
   });
 
   it("locks username and password while the host has credentials, also while typing", () => {
-    const controls = ["config_db_host", "config_db_username", "config_db_password"].map((name) => fieldControl(field(name)));
+    const controls = ["config_db_host", "config_db_username", "config_db_password"].map((name) =>
+      fieldControl(field(name)),
+    );
     const [host, username, password] = controls;
     linkHostCredentials(controls);
     assert.equal(username.control.disabled, false);
@@ -531,7 +578,15 @@ describe("admin settings fields", () => {
   });
 
   it("locks the parts given in the PostgreSQL URL, also while typing", () => {
-    const like = (name, base) => ({ ...field(base), name, locked: false, source: "default", is_set: false, value: null, default: null });
+    const like = (name, base) => ({
+      ...field(base),
+      name,
+      locked: false,
+      source: "default",
+      is_set: false,
+      value: null,
+      default: null,
+    });
     const controls = [
       fieldControl(like("data_db_host", "config_db_name")),
       fieldControl(like("data_db_username", "config_db_name")),
@@ -592,7 +647,10 @@ describe("admin settings sections", () => {
     assert.equal(section.el.querySelector("h2").textContent, "Kraken configMongoDB of the sensor daemon");
     assert.equal(section.controls.length, 5);
     // The host spans the whole line, the other fields share it
-    assert.deepEqual([...section.el.querySelectorAll(".admin-field--wide")].map((el) => el.dataset.field), ["config_db_host"]);
+    assert.deepEqual(
+      [...section.el.querySelectorAll(".admin-field--wide")].map((el) => el.dataset.field),
+      ["config_db_host"],
+    );
     const button = section.el.querySelector(".admin-test");
     click(button);
     assert.equal(tested[0], section);
@@ -611,7 +669,10 @@ describe("admin settings sections", () => {
     const [configDb] = sectionsOf(data().settings_host_credentials.fields);
     const section = buildSection(configDb, { onTest: () => {} });
     const byName = (name) => section.controls.find((control) => control.name === name);
-    assert.equal(byName("config_db_host").control.value, "mongodb://kraken:********@db.example.com:27017/sensor_config?authSource=admin");
+    assert.equal(
+      byName("config_db_host").control.value,
+      "mongodb://kraken:********@db.example.com:27017/sensor_config?authSource=admin",
+    );
     assert.equal(byName("config_db_username").control.disabled, true);
     assert.equal(byName("config_db_username").control.value, "kraken");
     assert.equal(byName("config_db_password").control.placeholder, MASK);
@@ -630,7 +691,13 @@ describe("admin settings sections", () => {
   it("renders the startup settings", () => {
     assert.equal(startupLabel("allowed_hosts"), "Allowed hosts");
     assert.equal(startupLabel("time_zone"), "Time zone");
-    const environment = { ...settings().environment_only, csrf_trusted_origins: ["https://kraken.lab", "https://b"], extra: null, empty: "", time_zone: undefined };
+    const environment = {
+      ...settings().environment_only,
+      csrf_trusted_origins: ["https://kraken.lab", "https://b"],
+      extra: null,
+      empty: "",
+      time_zone: undefined,
+    };
     const panel = startupPanel(environment);
     const value = (name) => panel.querySelector(`[data-key="${name}"] dd`);
     assert.equal(value("allowed_hosts").textContent, "localhost, 127.0.0.1");
@@ -645,7 +712,10 @@ describe("admin settings sections", () => {
     assert.equal(value("extra").textContent, "–");
     assert.equal(value("empty").textContent, "–");
     assert.equal(value("time_zone").textContent, "–");
-    assert.equal(startupPanel({ secret_key_configured: true, csrf_trusted_origins: [] }).textContent.includes("Configured"), true);
+    assert.equal(
+      startupPanel({ secret_key_configured: true, csrf_trusted_origins: [] }).textContent.includes("Configured"),
+      true,
+    );
     const debug = startupPanel({ debug: true }).querySelector("dd");
     assert.equal(debug.textContent, "On, do not use in production");
     assert.ok(debug.querySelector(".icon--warning"));
@@ -665,7 +735,10 @@ describe("admin users helpers", () => {
     assert.equal(roleLabel("other"), "other");
     assert.match(roleTag("admin").className, /role-tag--admin/);
     const cards = roleCards();
-    assert.deepEqual([...cards.querySelectorAll(".tag")].map((tag) => tag.textContent), ["viewer", "editor", "admin"]);
+    assert.deepEqual(
+      [...cards.querySelectorAll(".tag")].map((tag) => tag.textContent),
+      ["viewer", "editor", "admin"],
+    );
     assert.match(cards.textContent, /Also manages service settings and users\./);
   });
 
@@ -679,7 +752,10 @@ describe("admin users helpers", () => {
 
   it("warns when only one admin is left", () => {
     assert.equal(activeAdmins(users()).length, 1);
-    assert.match(singleAdminNotice(users(), ADMIN_ID).textContent, /^pbaus is the only admin\. Make another user admin/);
+    assert.match(
+      singleAdminNotice(users(), ADMIN_ID).textContent,
+      /^pbaus is the only admin\. Make another user admin/,
+    );
     assert.match(singleAdminNotice(users(), 99).textContent, /cannot be demoted, deactivated or deleted/);
     const twoAdmins = users().map((user) => (user.username === "mlab" ? { ...user, role: "admin" } : user));
     assert.equal(singleAdminNotice(twoAdmins, ADMIN_ID), null);
@@ -687,7 +763,14 @@ describe("admin users helpers", () => {
 
   it("renders the row of the current user", () => {
     const calls = [];
-    const row = userRow(userBy("pbaus"), { staged: undefined, isSelf: true, onRole: () => {}, onPassword: () => calls.push("password"), onActive: () => {}, onDelete: () => {} });
+    const row = userRow(userBy("pbaus"), {
+      staged: undefined,
+      isSelf: true,
+      onRole: () => {},
+      onPassword: () => calls.push("password"),
+      onActive: () => {},
+      onDelete: () => {},
+    });
     assert.equal(row.querySelector(".admin-you").textContent, "you");
     assert.equal(row.querySelector("select").disabled, true);
     assert.equal(row.querySelector("select").title, "You cannot change your own role");
@@ -700,7 +783,12 @@ describe("admin users helpers", () => {
 
   it("renders staged roles and the actions of other users", () => {
     const calls = [];
-    const callbacks = { onRole: (role) => calls.push(["role", role]), onPassword: () => {}, onActive: (active) => calls.push(["active", active]), onDelete: () => calls.push(["delete"]) };
+    const callbacks = {
+      onRole: (role) => calls.push(["role", role]),
+      onPassword: () => {},
+      onActive: (active) => calls.push(["active", active]),
+      onDelete: () => calls.push(["delete"]),
+    };
     const row = userRow(userBy("student1"), { staged: "editor", isSelf: false, ...callbacks });
     const select = row.querySelector("select");
     assert.equal(select.value, "editor");
@@ -731,7 +819,10 @@ describe("admin users helpers", () => {
     let answer = ["Too short."];
     const submitted = [];
     let cancelled = 0;
-    const form = passwordForm(userBy("mlab"), { onSubmit: async (password) => (submitted.push(password), answer), onCancel: () => cancelled++ });
+    const form = passwordForm(userBy("mlab"), {
+      onSubmit: async (password) => (submitted.push(password), answer),
+      onCancel: () => cancelled++,
+    });
     assert.match(form.el.textContent, new RegExp(PASSWORD_HINT));
     form.input.value = "short";
     form.el.dispatchEvent(new Event("submit", { cancelable: true }));
@@ -749,7 +840,13 @@ describe("admin users helpers", () => {
   });
 
   it("creates users and shows the errors", async () => {
-    let answer = { username: ["A username is required."], password: ["Too short.", "Too common."], first_name: ["Long."], last_name: ["Longer."], other: ["Unknown."] };
+    let answer = {
+      username: ["A username is required."],
+      password: ["Too short.", "Too common."],
+      first_name: ["Long."],
+      last_name: ["Longer."],
+      other: ["Unknown."],
+    };
     const sent = [];
     const panel = createPanel({ onCreate: async (value) => (sent.push(value), answer) });
     const error = (name) => panel.el.querySelector(`[data-error-of="${name}"]`);
@@ -760,7 +857,13 @@ describe("admin users helpers", () => {
     radios[1].checked = true;
     panel.el.querySelector("form").dispatchEvent(new Event("submit", { cancelable: true }));
     await tick();
-    assert.deepEqual(sent[0], { username: "newbie", first_name: "New", last_name: "Bie", role: "editor", password: "pw" });
+    assert.deepEqual(sent[0], {
+      username: "newbie",
+      first_name: "New",
+      last_name: "Bie",
+      role: "editor",
+      password: "pw",
+    });
     assert.equal(error("username").textContent, "A username is required.");
     assert.equal(error("password").textContent, "Too short. Too common.");
     assert.equal(error("name").textContent, "Long. Longer.");

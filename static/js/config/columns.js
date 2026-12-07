@@ -31,7 +31,14 @@ export function nodeCell(nodeId) {
   }
   const display = nodeDisplay(nodeId);
   const named = knownNode(nodeId)?.label;
-  return h("span", { class: [!named && "mono", "config-node-id", display.online === false && "config-node-id--offline"], title: display.title }, display.text);
+  return h(
+    "span",
+    {
+      class: [!named && "mono", "config-node-id", display.online === false && "config-node-id--offline"],
+      title: display.title,
+    },
+    display.text,
+  );
 }
 
 /** "192.168.1.40:1234 · pad 22" */
@@ -52,12 +59,19 @@ function shortId(id) {
 
 /** Cells of well-known fields: (doc, value, context) -> node or text. */
 const CELLS = {
-  driver: (doc, value) => (empty(value) ? DASH : h("span", { class: ["tag", doc.enabled === false && "tag--disabled"] }, value)),
+  driver: (doc, value) =>
+    empty(value) ? DASH : h("span", { class: ["tag", doc.enabled === false && "tag--disabled"] }, value),
 };
 
 /** Fields shown together in one column: [title, fields, cell]. The column appears where the first field would be. */
 const MERGED = [
-  { title: "Address", fields: ["hostname", "port", "pad", "sad"], requires: ["hostname", "port"], className: "mono", cell: (doc) => addressText(doc) },
+  {
+    title: "Address",
+    fields: ["hostname", "port", "pad", "sad"],
+    requires: ["hostname", "port"],
+    className: "mono",
+    cell: (doc) => addressText(doc),
+  },
 ];
 
 /** Keyed maps shown as the number of their entries. */
@@ -104,13 +118,30 @@ export function listColumns(collection) {
   fields.forEach((field, index) => {
     const group = merged.find((item) => item.fields[0] === field.name);
     if (group) {
-      columns.push({ key: group.title.toLowerCase(), title: group.title, className: group.className, order: index, cell: (doc) => group.cell(doc) });
+      columns.push({
+        key: group.title.toLowerCase(),
+        title: group.title,
+        className: group.className,
+        order: index,
+        cell: (doc) => group.cell(doc),
+      });
     } else if (COUNTS[field.name] && field.widget === "keyed-map") {
-      columns.push({ key: field.name, title: COUNTS[field.name], order: index, cell: (doc) => String(Object.keys(doc[field.name] ?? {}).length) });
+      columns.push({
+        key: field.name,
+        title: COUNTS[field.name],
+        order: index,
+        cell: (doc) => String(Object.keys(doc[field.name] ?? {}).length),
+      });
     } else if (SCALAR_WIDGETS.has(field.widget) && !TITLE_FIELDS.has(field.name) && !consumed.has(field.name)) {
       const cell = genericCell(field, collection);
       const mono = MONO_FIELDS.has(field.name) || MONO_WIDGETS.has(field.widget);
-      columns.push({ key: field.name, title: fieldTitle(field), className: mono && !CELLS[field.name] && field.hint !== "kraken-node-id" ? "mono" : null, order: index, cell: (doc, ctx) => cell(doc, doc[field.name], ctx) });
+      columns.push({
+        key: field.name,
+        title: fieldTitle(field),
+        className: mono && !CELLS[field.name] && field.hint !== "kraken-node-id" ? "mono" : null,
+        order: index,
+        cell: (doc, ctx) => cell(doc, doc[field.name], ctx),
+      });
     }
   });
   columns.sort((a, b) => (COLUMN_PRIORITY[a.key] ?? 0) - (COLUMN_PRIORITY[b.key] ?? 0) || a.order - b.order);
@@ -118,7 +149,14 @@ export function listColumns(collection) {
     columns.push({ key: "enabled", title: "Enabled", cell: (doc) => stateBadge(doc.enabled !== false) });
   }
   if (collection.form.fields.some((field) => field.name === "date_modified")) {
-    columns.push({ key: "date_modified", title: "Modified", className: "config-date", sortValue: (doc) => doc.date_modified, cell: (doc) => h("span", { title: formatDateTime(doc.date_modified) }, formatDateTime(doc.date_modified).slice(0, 10)) });
+    columns.push({
+      key: "date_modified",
+      title: "Modified",
+      className: "config-date",
+      sortValue: (doc) => doc.date_modified,
+      cell: (doc) =>
+        h("span", { title: formatDateTime(doc.date_modified) }, formatDateTime(doc.date_modified).slice(0, 10)),
+    });
   }
   return columns;
 }

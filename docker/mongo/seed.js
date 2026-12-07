@@ -16,11 +16,13 @@ const NODE_ID = UUID("a4777632-3de5-4682-a0a7-3f86d879c74d");
 const now = new Date();
 
 function insertIfMissing(collection, document) {
-  const result = db.getCollection(collection).updateOne(
-    { _id: document._id },
-    { $setOnInsert: { ...document, date_created: now, date_modified: now } },
-    { upsert: true },
-  );
+  const result = db
+    .getCollection(collection)
+    .updateOne(
+      { _id: document._id },
+      { $setOnInsert: { ...document, date_created: now, date_modified: now } },
+      { upsert: true },
+    );
   const state = result.upsertedCount === 1 ? "inserted" : "exists";
   print(`${collection}: ${document.label} (${state})`);
 }

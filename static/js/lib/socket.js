@@ -28,7 +28,14 @@ export function socketUrl(path, loc = globalThis.location) {
 }
 
 export class LiveSocket {
-  constructor(url, { WebSocketClass = globalThis.WebSocket, setTimeoutFn = globalThis.setTimeout, clearTimeoutFn = globalThis.clearTimeout } = {}) {
+  constructor(
+    url,
+    {
+      WebSocketClass = globalThis.WebSocket,
+      setTimeoutFn = globalThis.setTimeout,
+      clearTimeoutFn = globalThis.clearTimeout,
+    } = {},
+  ) {
     this.url = url;
     this.deps = { WebSocketClass, setTimeoutFn, clearTimeoutFn };
     this.handlers = new Map(); // stream -> Set of onUpdate

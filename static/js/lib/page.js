@@ -20,7 +20,8 @@ export function onPageRestore(callback, win = globalThis.window) {
  */
 export function findInSearchField(input, doc = input.ownerDocument) {
   const onKeydown = (event) => {
-    const find = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "f";
+    const find =
+      (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "f";
     if (!find || doc.activeElement === input) {
       return;
     }

@@ -18,16 +18,33 @@ describe("live line", () => {
   it("describes the state with the absolute time of the last change", () => {
     assert.equal(liveText({ live: false }, { at: AT, user: "a" }), UNAVAILABLE);
     assert.equal(liveText({ live: true }, null), "Live");
-    assert.equal(liveText({ live: true }, { at: AT, user: "alice", outside: true }), `Live · last change ${formatDateTime(AT)} by alice`);
-    assert.equal(liveText({ live: true }, { at: AT, user: null, outside: true }), `Live · last change ${formatDateTime(AT)} outside the web UI`);
-    assert.equal(liveText({ live: true }, { at: AT, user: null, outside: false }), `Live · last change ${formatDateTime(AT)}`);
+    assert.equal(
+      liveText({ live: true }, { at: AT, user: "alice", outside: true }),
+      `Live · last change ${formatDateTime(AT)} by alice`,
+    );
+    assert.equal(
+      liveText({ live: true }, { at: AT, user: null, outside: true }),
+      `Live · last change ${formatDateTime(AT)} outside the web UI`,
+    );
+    assert.equal(
+      liveText({ live: true }, { at: AT, user: null, outside: false }),
+      `Live · last change ${formatDateTime(AT)}`,
+    );
   });
 
   it("reads the last change the server rendered", () => {
     assert.equal(readLast(null), null);
     assert.equal(readLast(line()), null);
-    assert.deepEqual(readLast(line({ "data-last-at": AT, "data-last-user": "alice" })), { at: AT, user: "alice", outside: false });
-    assert.deepEqual(readLast(line({ "data-last-at": AT, "data-last-outside": "" })), { at: AT, user: null, outside: true });
+    assert.deepEqual(readLast(line({ "data-last-at": AT, "data-last-user": "alice" })), {
+      at: AT,
+      user: "alice",
+      outside: false,
+    });
+    assert.deepEqual(readLast(line({ "data-last-at": AT, "data-last-outside": "" })), {
+      at: AT,
+      user: null,
+      outside: true,
+    });
     assert.deepEqual(readLast(line({ "data-last-at": AT })), { at: AT, user: null, outside: false });
   });
 
@@ -46,7 +63,10 @@ describe("live line", () => {
     showLive(el, { live: true }, null, "hint");
     assert.deepEqual([el.textContent, el.className, el.title], ["Live", "live-line status-dot status-dot--ok", "hint"]);
     showLive(el, { live: false, reason: "down" }, null, "hint");
-    assert.deepEqual([el.textContent, el.className, el.title], [UNAVAILABLE, "live-line status-dot status-dot--error", "down"]);
+    assert.deepEqual(
+      [el.textContent, el.className, el.title],
+      [UNAVAILABLE, "live-line status-dot status-dot--error", "down"],
+    );
     showLive(el, { live: false }, null, "hint");
     assert.equal(el.title, "");
   });

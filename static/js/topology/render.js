@@ -22,7 +22,9 @@ export function nodeWarnings(node) {
     warnings.push("Invalid: the document failed schema validation");
   }
   if (node.flags.includes("conflict")) {
-    warnings.push(`Conflict: ${node.data.publishers.length} publishers share this topic: ${node.publisherNames.join(", ")}`);
+    warnings.push(
+      `Conflict: ${node.data.publishers.length} publishers share this topic: ${node.publisherNames.join(", ")}`,
+    );
   }
   if (node.noHosts) {
     warnings.push(`No ${RUNTIME_DRIVERS[node.runtime]} host: no host can discover this sensor`);
@@ -76,7 +78,8 @@ export function nodeSubtitle(node) {
       return hosts;
     }
     case "host": {
-      const address = data.hostname === null || data.hostname === undefined ? (data.driver ?? "") : `${data.hostname}:${data.port}`;
+      const address =
+        data.hostname === null || data.hostname === undefined ? (data.driver ?? "") : `${data.hostname}:${data.port}`;
       const text = data.pad === null || data.pad === undefined ? address : `${address} · pad ${data.pad}`;
       return text;
     }
@@ -123,7 +126,11 @@ export function renderChannelValue(node, live, now = null) {
   if (!entry) {
     return h("span", { class: "topo-node__value topo-node__value--none" }, "no data");
   }
-  return h("span", { class: "topo-node__value", title: channelValueTitle(node, live, now) }, formatValue(entry.value, entry.unit ?? node.data.unit ?? ""));
+  return h(
+    "span",
+    { class: "topo-node__value", title: channelValueTitle(node, live, now) },
+    formatValue(entry.value, entry.unit ?? node.data.unit ?? ""),
+  );
 }
 
 /**
@@ -144,7 +151,10 @@ function stateDot(node) {
   if (online === null) {
     return null;
   }
-  return h("span", { class: ["topo-node__dot", online ? "topo-node__dot--online" : "topo-node__dot--offline"], aria: { hidden: "true" } });
+  return h("span", {
+    class: ["topo-node__dot", online ? "topo-node__dot--online" : "topo-node__dot--offline"],
+    aria: { hidden: "true" },
+  });
 }
 
 function cornerIcon(node) {
@@ -172,7 +182,10 @@ export function renderNode(node, pos, { live, onSelect, now = null }) {
   ];
   const content =
     node.kind === "channel"
-      ? [h("span", { class: "topo-node__topic" }, warning, h("span", { class: "topo-node__text" }, node.label)), renderChannelValue(node, live, now)]
+      ? [
+          h("span", { class: "topo-node__topic" }, warning, h("span", { class: "topo-node__text" }, node.label)),
+          renderChannelValue(node, live, now),
+        ]
       : [
           corner,
           // A warning sits large to the left of both text lines (label and subtitle).
@@ -180,7 +193,12 @@ export function renderNode(node, pos, { live, onSelect, now = null }) {
           h(
             "span",
             { class: "topo-node__body" },
-            h("span", { class: "topo-node__label" }, stateDot(node), h("span", { class: "topo-node__text" }, node.label)),
+            h(
+              "span",
+              { class: "topo-node__label" },
+              stateDot(node),
+              h("span", { class: "topo-node__text" }, node.label),
+            ),
             h("span", { class: ["topo-node__sub", node.kind !== "kraken" && "mono"] }, nodeSubtitle(node)),
           ),
         ];
@@ -219,14 +237,23 @@ export function renderEdges(edges, positions, size, { byId, live }) {
 
 /** The column captions above the graph. */
 export function renderColumnLabels(columns) {
-  return columns.map((index) => h("div", { class: "topo-column-label", style: { left: `${COLUMNS[index].x}px` } }, COLUMNS[index].label));
+  return columns.map((index) =>
+    h("div", { class: "topo-column-label", style: { left: `${COLUMNS[index].x}px` } }, COLUMNS[index].label),
+  );
 }
 
 /** The magnifier of the search field. */
 export function searchIcon() {
   return s(
     "svg",
-    { class: "icon icon--search", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2", aria: { hidden: "true" } },
+    {
+      class: "icon icon--search",
+      viewBox: "0 0 24 24",
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": "2",
+      aria: { hidden: "true" },
+    },
     s("circle", { cx: "11", cy: "11", r: "7" }),
     s("path", { d: "M21 21l-4.3-4.3" }),
   );
@@ -236,14 +263,27 @@ export function searchIcon() {
 export function closeIcon() {
   return s(
     "svg",
-    { class: "icon icon--close", viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2", aria: { hidden: "true" } },
+    {
+      class: "icon icon--close",
+      viewBox: "0 0 24 24",
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": "2",
+      aria: { hidden: "true" },
+    },
     s("path", { d: "M6 6l12 12M18 6L6 18" }),
   );
 }
 
 /** The legend below the graph. */
 export function renderLegend() {
-  const swatch = (kind, text) => h("span", { class: "topo-legend__item" }, h("span", { class: `topo-legend__swatch topo-legend__swatch--${kind}` }), text);
+  const swatch = (kind, text) =>
+    h(
+      "span",
+      { class: "topo-legend__item" },
+      h("span", { class: `topo-legend__swatch topo-legend__swatch--${kind}` }),
+      text,
+    );
   return h(
     "div",
     { class: "topo-legend" },
@@ -257,7 +297,12 @@ export function renderLegend() {
 
 /** A stat tile. */
 export function statTile(label, value, accent = false) {
-  return h("div", { class: ["stat", accent && "stat--accent"] }, h("div", { class: "stat__label" }, label), h("div", { class: "stat__value" }, value));
+  return h(
+    "div",
+    { class: ["stat", accent && "stat--accent"] },
+    h("div", { class: "stat__label" }, label),
+    h("div", { class: "stat__value" }, value),
+  );
 }
 
 /** The sparkline of a channel's buffered history, or a muted note if there is no or too little data. */
@@ -292,7 +337,12 @@ export function kindLabel(node) {
 }
 
 function field(label, value, { mono = false, id = null } = {}) {
-  return h("div", { class: "topo-panel__field" }, h("dt", {}, label), h("dd", { class: mono && "mono", dataset: id ? { field: id } : undefined }, value));
+  return h(
+    "div",
+    { class: "topo-panel__field" },
+    h("dt", {}, label),
+    h("dd", { class: mono && "mono", dataset: id ? { field: id } : undefined }, value),
+  );
 }
 
 const text = (value) => (value === null || value === undefined || value === "" ? "–" : String(value));
@@ -312,7 +362,10 @@ export function panelFields(node, parents) {
         if (node.unseen) {
           return [uuidField(data.node_id), field("State", UNSEEN_TEXT), field("Hosts", String(node.hostCount))];
         }
-        return [data.node_id ? uuidField(data.node_id) : field("UUID", "Any (unassigned)", { mono: true }), field("Hosts", String(node.hostCount))];
+        return [
+          data.node_id ? uuidField(data.node_id) : field("UUID", "Any (unassigned)", { mono: true }),
+          field("Hosts", String(node.hostCount)),
+        ];
       }
       // The UUID first, like hosts and sensors
       return [
@@ -329,10 +382,18 @@ export function panelFields(node, parents) {
         enabled,
         field("Driver", text(data.driver), { mono: true }),
         modified,
-        field("Address", data.hostname === null || data.hostname === undefined ? "–" : `${data.hostname}:${data.port}`, { mono: true }),
-        ...(data.pad === null || data.pad === undefined ? [] : [field("PAD / SAD", `${data.pad} / ${text(data.sad)}`, { mono: true })]),
+        field(
+          "Address",
+          data.hostname === null || data.hostname === undefined ? "–" : `${data.hostname}:${data.port}`,
+          { mono: true },
+        ),
+        ...(data.pad === null || data.pad === undefined
+          ? []
+          : [field("PAD / SAD", `${data.pad} / ${text(data.sad)}`, { mono: true })]),
         // The label of the node if it published one, otherwise its id
-        knownNode(data.node_id ?? "")?.label ? field("Kraken node", knownNode(data.node_id).label) : field("Kraken node", data.node_id ?? "Any (unassigned)", { mono: true }),
+        knownNode(data.node_id ?? "")?.label
+          ? field("Kraken node", knownNode(data.node_id).label)
+          : field("Kraken node", data.node_id ?? "Any (unassigned)", { mono: true }),
         // Whether a Kraken node is connected to the host, if one published it
         ...(node.online === null || node.online === undefined ? [] : [field("State", onlineText(node))]),
       ];
@@ -342,14 +403,21 @@ export function panelFields(node, parents) {
       return [
         uuid(),
         enabled,
-        field("Host", parents.length ? parents.map((parent) => parent.label).join(", ") : node.notFound ? "Not found" : "–"),
+        field(
+          "Host",
+          parents.length ? parents.map((parent) => parent.label).join(", ") : node.notFound ? "Not found" : "–",
+        ),
         modified,
-        data.subkind === "generic" ? field("Driver", text(data.driver), { mono: true }) : field("UID", formatUid(data.uid, data.subkind), { mono: true }),
+        data.subkind === "generic"
+          ? field("Driver", text(data.driver), { mono: true })
+          : field("UID", formatUid(data.uid, data.subkind), { mono: true }),
       ];
     default:
       return [
         field("Unit", text(data.unit), { mono: true }),
-        field("Interval", data.interval === null || data.interval === undefined ? "–" : `${data.interval} s`, { mono: true }),
+        field("Interval", data.interval === null || data.interval === undefined ? "–" : `${data.interval} s`, {
+          mono: true,
+        }),
         enabled,
         field("Publishers", parents.map((parent) => parent.label).join(", ")),
       ];
@@ -358,9 +426,18 @@ export function panelFields(node, parents) {
 
 /** The problems of a node shown as alerts in the panel. */
 export function panelAlerts(node) {
-  const alerts = nodeWarnings(node).map((warning) => h("div", { class: "alert alert--warning", role: "note" }, icon("warning"), h("span", {}, warning)));
+  const alerts = nodeWarnings(node).map((warning) =>
+    h("div", { class: "alert alert--warning", role: "note" }, icon("warning"), h("span", {}, warning)),
+  );
   if (node.kind === "orphans" || node.flags.includes("orphan")) {
-    alerts.push(h("div", { class: "alert alert--error", role: "note" }, icon("cross"), h("span", {}, "The configured host does not exist. Assign an existing host in the configuration.")));
+    alerts.push(
+      h(
+        "div",
+        { class: "alert alert--error", role: "note" },
+        icon("cross"),
+        h("span", {}, "The configured host does not exist. Assign an existing host in the configuration."),
+      ),
+    );
   }
   return alerts;
 }
@@ -372,7 +449,11 @@ export function panelAlerts(node) {
 function plotButton(count, href) {
   if (count > MAX_PLOTTED) {
     const why = `${count} channels: too many to plot at once (at most ${MAX_PLOTTED}). Select a host or sensor with fewer channels.`;
-    return h("button", { class: "button button--primary", type: "button", "aria-disabled": "true", title: why }, "Plot live data");
+    return h(
+      "button",
+      { class: "button button--primary", type: "button", "aria-disabled": "true", title: why },
+      "Plot live data",
+    );
   }
   return h("a", { class: "button button--primary", href }, "Plot live data");
 }
@@ -399,8 +480,22 @@ export function renderPanel(node, { parents, channels, topics, editRef, live, ur
             h(
               "div",
               { class: "topo-panel__channel-head" },
-              h("span", { class: "topo-panel__topic mono", title: channel.data.topic }, channel.data.sid === null || channel.data.sid === undefined ? channel.data.topic : `sid ${channel.data.sid} · ${channel.data.topic}`),
-              h("span", { class: "topo-panel__value mono", dataset: { value: channel.data.topic }, title: channelValueTitle(channel, live, now) }, channelValueText(channel, live)),
+              h(
+                "span",
+                { class: "topo-panel__topic mono", title: channel.data.topic },
+                channel.data.sid === null || channel.data.sid === undefined
+                  ? channel.data.topic
+                  : `sid ${channel.data.sid} · ${channel.data.topic}`,
+              ),
+              h(
+                "span",
+                {
+                  class: "topo-panel__value mono",
+                  dataset: { value: channel.data.topic },
+                  title: channelValueTitle(channel, live, now),
+                },
+                channelValueText(channel, live),
+              ),
             ),
             h("div", { class: "topo-panel__spark", dataset: { sparkline: channel.data.topic } }),
           ),
@@ -411,8 +506,16 @@ export function renderPanel(node, { parents, channels, topics, editRef, live, ur
   const hasLogs = hasNodeLogs(node);
   const actions = [
     topics.length ? plotButton(topics.length, `${urls.liveUrl}?${query}`) : null,
-    editRef ? h("a", { class: "button", href: `${urls.configUrl}${editRef.collection}/${editRef.id}/` }, "Edit config") : null,
-    hasLogs ? h("button", { type: "button", class: "button", dataset: { logs: "" }, aria: { expanded: "false", controls: LOGS_ID } }, "Show logs") : null,
+    editRef
+      ? h("a", { class: "button", href: `${urls.configUrl}${editRef.collection}/${editRef.id}/` }, "Edit config")
+      : null,
+    hasLogs
+      ? h(
+          "button",
+          { type: "button", class: "button", dataset: { logs: "" }, aria: { expanded: "false", controls: LOGS_ID } },
+          "Show logs",
+        )
+      : null,
   ];
   return [
     h(
@@ -427,7 +530,9 @@ export function renderPanel(node, { parents, channels, topics, editRef, live, ur
     channelList,
     actions.some(Boolean) ? h("div", { class: "topo-panel__actions" }, actions) : null,
     // Filled by the page when the "Show logs" button is clicked
-    hasLogs ? h("section", { class: "topo-logs", id: LOGS_ID, hidden: true, aria: { label: "Logs of the node" } }) : null,
+    hasLogs
+      ? h("section", { class: "topo-logs", id: LOGS_ID, hidden: true, aria: { label: "Logs of the node" } })
+      : null,
   ];
 }
 
@@ -456,11 +561,22 @@ function logEntry(entry, kind) {
       "div",
       { class: "topo-log__meta" },
       h("span", { class: "topo-log__level" }, entry.level || kind.toUpperCase()),
-      h("time", { class: "topo-log__time mono", datetime: new Date(entry.timestamp * 1000).toISOString() }, formatDateTime(entry.timestamp, { seconds: true })),
+      h(
+        "time",
+        { class: "topo-log__time mono", datetime: new Date(entry.timestamp * 1000).toISOString() },
+        formatDateTime(entry.timestamp, { seconds: true }),
+      ),
       entry.logger ? h("span", { class: "topo-log__logger mono", title: "Logger" }, entry.logger) : null,
     ),
     h("p", { class: "topo-log__message" }, entry.message || "–"),
-    entry.exception ? h("details", { class: "topo-log__trace" }, h("summary", {}, "Traceback"), h("pre", { class: "mono" }, entry.exception)) : null,
+    entry.exception
+      ? h(
+          "details",
+          { class: "topo-log__trace" },
+          h("summary", {}, "Traceback"),
+          h("pre", { class: "mono" }, entry.exception),
+        )
+      : null,
   );
 }
 
@@ -470,7 +586,11 @@ function logGroup(kind, title, entries) {
     { class: "topo-logs__group" },
     h("div", { class: "topo-panel__heading" }, `${title} · ${entries.length}`),
     // The newest first
-    h("ol", { class: "topo-logs__list" }, [...entries].reverse().map((entry) => logEntry(entry, kind))),
+    h(
+      "ol",
+      { class: "topo-logs__list" },
+      [...entries].reverse().map((entry) => logEntry(entry, kind)),
+    ),
   );
 }
 
@@ -491,11 +611,15 @@ export function renderLogs(logs, online) {
           : "No logs received from this node.";
     return [heading, h("p", { class: "topo-logs__note" }, reason)];
   }
-  const groups = LOG_LEVELS.map(([kind, title]) => [kind, title, logs[kind] ?? []]).filter(([, , entries]) => entries.length);
+  const groups = LOG_LEVELS.map(([kind, title]) => [kind, title, logs[kind] ?? []]).filter(
+    ([, , entries]) => entries.length,
+  );
   const problems = groups.some(([kind]) => kind === "critical" || kind === "error" || kind === "warning");
   return [
     heading,
-    online === false && groups.length ? h("p", { class: "topo-logs__note" }, "The node is offline. These are the last logs it published.") : null,
+    online === false && groups.length
+      ? h("p", { class: "topo-logs__note" }, "The node is offline. These are the last logs it published.")
+      : null,
     problems ? null : h("p", { class: "topo-logs__note topo-logs__note--ok" }, icon("check"), "No errors or warnings"),
     ...groups.map(([kind, title, entries]) => logGroup(kind, title, entries)),
   ];

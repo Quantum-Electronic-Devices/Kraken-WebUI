@@ -2,7 +2,16 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { addressText, listColumns, nodeCell } from "../config/columns.js";
-import { editableFields, findCollection, hasHint, humanize, initialValue, isComposite, readOnlyFields, referencedSlugs } from "../config/descriptors.js";
+import {
+  editableFields,
+  findCollection,
+  hasHint,
+  humanize,
+  initialValue,
+  isComposite,
+  readOnlyFields,
+  referencedSlugs,
+} from "../config/descriptors.js";
 import { constraintText, formatNumber, hintParts, typeLabel } from "../config/hints.js";
 import {
   UNASSIGNED_WARNING,
@@ -23,7 +32,15 @@ import { HOST_ID, NODE_ID, collectionOf, data, documentsOf, fakeCollection, fiel
 import { fakeFetch, jsonResponse } from "./helpers.js";
 
 // What node a4777632 published about itself (GET /api/live/devices/, nodes)
-const LAB1 = { node_id: NODE_ID, online: true, label: "Lab 1", hostname: "lab1-pi", address: "192.168.1.23", version: "5.1.0", started: 1700000000 };
+const LAB1 = {
+  node_id: NODE_ID,
+  online: true,
+  label: "Lab 1",
+  hostname: "lab1-pi",
+  address: "192.168.1.23",
+  version: "5.1.0",
+  started: 1700000000,
+};
 
 const text = (node) => (typeof node === "string" ? node : node.textContent);
 
@@ -35,7 +52,10 @@ describe("config descriptors", () => {
 
   it("separates editable and read-only fields", () => {
     const form = collectionOf("hosts").form;
-    assert.deepEqual(readOnlyFields(form).map((item) => item.name), ["id", "date_created", "date_modified"]);
+    assert.deepEqual(
+      readOnlyFields(form).map((item) => item.name),
+      ["id", "date_created", "date_modified"],
+    );
     assert.ok(!editableFields(form).some((item) => item.read_only));
     assert.equal(isComposite(field("x", "list")), true);
     assert.equal(isComposite(field("x", "keyed-map")), true);
@@ -52,7 +72,13 @@ describe("config descriptors", () => {
   it("creates initial values", () => {
     assert.deepEqual(initialValue(field("x", "text", { has_default: true, default: [1] })), [1]);
     assert.equal(initialValue(field("x", "text", { nullable: true })), null);
-    assert.deepEqual(initialValue({ ...field("x", "fieldset"), fields: [field("a", "integer"), field("id", "uuid", { read_only: true })] }), { a: "" });
+    assert.deepEqual(
+      initialValue({
+        ...field("x", "fieldset"),
+        fields: [field("a", "integer"), field("id", "uuid", { read_only: true })],
+      }),
+      { a: "" },
+    );
     assert.deepEqual(initialValue(field("x", "list")), []);
     assert.deepEqual(initialValue(field("x", "keyed-map")), {});
     assert.equal(initialValue(field("x", "checkbox")), false);
@@ -130,7 +156,10 @@ describe("config nodes", () => {
 
   it("lists the Kraken nodes of the graph", () => {
     assert.deepEqual(krakenNodeIds(data().graph), [NODE_ID]);
-    assert.deepEqual(krakenNodeIds({ nodes: [{ kind: "kraken" }, { kind: "kraken", data: { node_id: "x", virtual: true } }] }), []);
+    assert.deepEqual(
+      krakenNodeIds({ nodes: [{ kind: "kraken" }, { kind: "kraken", data: { node_id: "x", virtual: true } }] }),
+      [],
+    );
   });
 });
 
@@ -148,7 +177,10 @@ describe("config hints", () => {
     assert.equal(constraintText({ exclusiveMinimum: 0 }), "> 0");
     assert.equal(constraintText({ maximum: 9 }), "≤ 9");
     assert.equal(constraintText({ exclusiveMaximum: 9 }), "< 9");
-    assert.equal(constraintText({ multipleOf: 2, minLength: 1, maxLength: 3, minItems: 1, maxItems: 2, pattern: "^a" }), "multiple of 2 · length 1 … 3 · items 1 … 2 · pattern ^a");
+    assert.equal(
+      constraintText({ multipleOf: 2, minLength: 1, maxLength: 3, minItems: 1, maxItems: 2, pattern: "^a" }),
+      "multiple of 2 · length 1 … 3 · items 1 … 2 · pattern ^a",
+    );
     assert.equal(constraintText({ minLength: 1, maxItems: 4 }), "length ≥ 1 · items ≤ 4");
     assert.equal(constraintText(), "");
   });
@@ -165,7 +197,10 @@ describe("config hints", () => {
     assert.deepEqual(hintParts(field("uid", "integer"), { unique: true }), ["integer", "required", "unique"]);
     assert.deepEqual(hintParts(field("x", "number", { constraints: { minimum: 0 } }), { compact: true }), ["≥ 0"]);
     assert.deepEqual(hintParts(field("x", "number", { nullable: true }), { compact: true }), ["optional"]);
-    assert.deepEqual(hintParts(field("x", "json", { type: "array", required: false }), { compact: true }), ["JSON list", "optional"]);
+    assert.deepEqual(hintParts(field("x", "json", { type: "array", required: false }), { compact: true }), [
+      "JSON list",
+      "optional",
+    ]);
   });
 });
 
@@ -181,7 +216,12 @@ describe("config presentation", () => {
     const tf = collectionOf("tinkerforge-sensors").form.fields;
     assert.equal(mapLabels(tf.find((item) => item.name === "config")).key, "sid");
     const other = { ...field("extra", "keyed-map"), values: field(null, "integer", { title: "" }) };
-    assert.deepEqual(mapLabels(other), { legend: "Extra", sub: "extra · map of key → entry", key: "key", item: "entry" });
+    assert.deepEqual(mapLabels(other), {
+      legend: "Extra",
+      sub: "extra · map of key → entry",
+      key: "key",
+      item: "entry",
+    });
     assert.equal(listLabels(tf.find((item) => item.name === "on_connect")).item, "function call");
     assert.equal(listLabels({ ...field("tags", "list"), items: field(null, "text", { title: "" }) }).item, "item");
   });
@@ -206,13 +246,24 @@ describe("config presentation", () => {
 
 describe("config list columns", () => {
   const ctx = { references: { hosts: documentsOf("hosts") } };
-  const cells = (slug, doc) => Object.fromEntries(listColumns(collectionOf(slug)).map((column) => [column.title, text(column.cell(doc, ctx))]));
+  const cells = (slug, doc) =>
+    Object.fromEntries(listColumns(collectionOf(slug)).map((column) => [column.title, text(column.cell(doc, ctx))]));
 
   it("chooses the host columns", () => {
     const columns = listColumns(collectionOf("hosts"));
-    assert.deepEqual(columns.map((column) => column.title), ["Driver", "Address", "Kraken node", "Reconnect interval", "Enabled", "Modified"]);
+    assert.deepEqual(
+      columns.map((column) => column.title),
+      ["Driver", "Address", "Kraken node", "Reconnect interval", "Enabled", "Modified"],
+    );
     const [dmm, , , unassigned] = documentsOf("hosts");
-    assert.deepEqual(cells("hosts", dmm), { Driver: "generic_ethernet2", Address: "192.168.1.50:5025", "Kraken node": "a4777632", "Reconnect interval": "5", Enabled: "Yes", Modified: "2026-11-28" });
+    assert.deepEqual(cells("hosts", dmm), {
+      Driver: "generic_ethernet2",
+      Address: "192.168.1.50:5025",
+      "Kraken node": "a4777632",
+      "Reconnect interval": "5",
+      Enabled: "Yes",
+      Modified: "2026-11-28",
+    });
     assert.equal(cells("hosts", unassigned)["Kraken node"], "Any node");
     assert.equal(cells("hosts", unassigned).Enabled, "No");
     const driver = columns[0].cell(unassigned, ctx);
@@ -248,13 +299,21 @@ describe("config list columns", () => {
     assert.equal(row.Host, "DMM lab 101");
     const host = listColumns(collectionOf("generic-sensors")).find((column) => column.key === "host");
     assert.equal(text(host.cell({ host: "12345678-0000" }, { references: {} })), "12345678");
-    assert.equal(text(host.cell({ host: HOST_ID }, { references: { hosts: [{ id: HOST_ID, label: "" }] } })), "6b1f2f0e");
+    assert.equal(
+      text(host.cell({ host: HOST_ID }, { references: { hosts: [{ id: HOST_ID, label: "" }] } })),
+      "6b1f2f0e",
+    );
     assert.equal(host.cell({ host: null }, ctx), "–");
   });
 
   it("shows Tinkerforge UIDs in base58 and the number of channels", () => {
     const [sensor] = documentsOf("tinkerforge-sensors");
-    assert.deepEqual(cells("tinkerforge-sensors", sensor), { UID: "125633 (Dm6)", Channels: "2", Enabled: "Yes", Modified: "2026-11-28" });
+    assert.deepEqual(cells("tinkerforge-sensors", sensor), {
+      UID: "125633 (Dm6)",
+      Channels: "2",
+      Enabled: "Yes",
+      Modified: "2026-11-28",
+    });
     const uid = listColumns(collectionOf("tinkerforge-sensors"))[0];
     assert.equal(uid.cell({ uid: "bad" }, ctx), "bad");
     assert.equal(uid.cell({}, ctx), "–");
@@ -274,10 +333,19 @@ describe("config list columns", () => {
       field("nested", "fieldset"),
     ]);
     const columns = listColumns(collection);
-    assert.deepEqual(columns.map((column) => column.key), ["flag", "when", "kind", "count", "date_modified"]);
+    assert.deepEqual(
+      columns.map((column) => column.key),
+      ["flag", "when", "kind", "count", "date_modified"],
+    );
     const row = { flag: true, when: "2026-01-02T03:04:00", kind: { b: 1 }, count: 3, date_modified: null };
-    assert.deepEqual(columns.map((column) => text(column.cell(row, ctx))), ["Yes", "2026-01-02 03:04", '{"b":1}', "3", "–"]);
-    assert.deepEqual(columns.map((column) => text(column.cell({}, ctx))), ["–", "–", "–", "–", "–"]);
+    assert.deepEqual(
+      columns.map((column) => text(column.cell(row, ctx))),
+      ["Yes", "2026-01-02 03:04", '{"b":1}', "3", "–"],
+    );
+    assert.deepEqual(
+      columns.map((column) => text(column.cell({}, ctx))),
+      ["–", "–", "–", "–", "–"],
+    );
     assert.equal(columns[3].className, "mono");
     // "Modified" shows only the date, but sorts by the full time
     assert.equal(columns[4].sortValue({ date_modified: "2026-01-02T03:04:00Z" }), "2026-01-02T03:04:00Z");

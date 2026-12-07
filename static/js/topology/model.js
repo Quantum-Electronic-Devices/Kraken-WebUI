@@ -129,7 +129,9 @@ export function prepareGraph(graph, devices = [], mqttNodeIds = [], hosts = []) 
 
 /** The nodes of the graph with a Kraken node for each MQTT node id that is not in the graph, see prepareGraph(). */
 function withMqttNodes(nodes, mqttNodeIds) {
-  const configured = new Set(nodes.filter((node) => node.kind === "kraken" && node.data?.node_id).map((node) => node.data.node_id.toLowerCase()));
+  const configured = new Set(
+    nodes.filter((node) => node.kind === "kraken" && node.data?.node_id).map((node) => node.data.node_id.toLowerCase()),
+  );
   const extra = [...new Set(mqttNodeIds.map((id) => id.toLowerCase()))]
     .filter((id) => !configured.has(id))
     .sort()
@@ -185,7 +187,7 @@ export function filterGraph({ nodes, edges }, { channels = true, disabled = true
   for (const edge of kept) {
     parents.set(edge.target, [...(parents.get(edge.target) ?? []), edge.source]);
   }
-  for (let changed = dropped.size > 0; changed; ) {
+  for (let changed = dropped.size > 0; changed;) {
     changed = false;
     for (const [id, sources] of parents) {
       if (!dropped.has(id) && sources.every((source) => dropped.has(source))) {
@@ -282,7 +284,11 @@ export function searchGraph({ nodes, edges }, query) {
     return seen;
   };
   const kept = new Set([...reach(parents), ...reach(children)]);
-  return { nodes: nodes.filter((node) => kept.has(node.id)), edges: edges.filter((edge) => kept.has(edge.source) && kept.has(edge.target)), matched };
+  return {
+    nodes: nodes.filter((node) => kept.has(node.id)),
+    edges: edges.filter((edge) => kept.has(edge.source) && kept.has(edge.target)),
+    matched,
+  };
 }
 
 /** The MQTT topics of a node: its own (channel) or those of all channels below it. */
@@ -311,8 +317,14 @@ export function neighbours(nodeId, { nodes, edges }) {
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const order = (a, b) => a.order - b.order;
   return {
-    parents: edges.filter((edge) => edge.target === nodeId).map((edge) => byId.get(edge.source)).sort(order),
-    children: edges.filter((edge) => edge.source === nodeId).map((edge) => byId.get(edge.target)).sort(order),
+    parents: edges
+      .filter((edge) => edge.target === nodeId)
+      .map((edge) => byId.get(edge.source))
+      .sort(order),
+    children: edges
+      .filter((edge) => edge.source === nodeId)
+      .map((edge) => byId.get(edge.target))
+      .sort(order),
   };
 }
 

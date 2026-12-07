@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { LIVE_HINT, LOST_REASON, SOMEONE, autoMount, lastChange, mergeableValues, mount } from "../pages/admin_settings.js";
+import {
+  LIVE_HINT,
+  LOST_REASON,
+  SOMEONE,
+  autoMount,
+  lastChange,
+  mergeableValues,
+  mount,
+} from "../pages/admin_settings.js";
 import { formatDateTime } from "../lib/format.js";
 import { changedValues } from "../admin/fields.js";
 import { SETTINGS_URL, TEST_OK, TEST_URL, data } from "./admin_fixtures.js";
@@ -26,7 +34,14 @@ function page(line = null) {
   document.body.append(head);
   const root = document.createElement("div");
   root.id = "admin-settings";
-  Object.assign(root.dataset, { settingsUrl: SETTINGS_URL, testUrl: TEST_URL, settingsPageUrl: "/admin/settings/", usersPageUrl: "/admin/users/", userCount: "4", currentUserId: "1" });
+  Object.assign(root.dataset, {
+    settingsUrl: SETTINGS_URL,
+    testUrl: TEST_URL,
+    settingsPageUrl: "/admin/settings/",
+    usersPageUrl: "/admin/users/",
+    userCount: "4",
+    currentUserId: "1",
+  });
   document.body.append(root);
   return root;
 }
@@ -38,10 +53,21 @@ function fakeLocation() {
 }
 
 function fakeWindow() {
-  return { handlers: [], addEventListener(name, fn) { this.handlers.push([name, fn]); } };
+  return {
+    handlers: [],
+    addEventListener(name, fn) {
+      this.handlers.push([name, fn]);
+    },
+  };
 }
 
-const deps = (fetchFn, extra = {}) => ({ fetchFn, location: fakeLocation(), document: { cookie: "kraken_csrftoken=t" }, window: fakeWindow(), ...extra });
+const deps = (fetchFn, extra = {}) => ({
+  fetchFn,
+  location: fakeLocation(),
+  document: { cookie: "kraken_csrftoken=t" },
+  window: fakeWindow(),
+  ...extra,
+});
 const type = (input, value) => {
   input.value = value;
   input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -55,8 +81,16 @@ const changedValuesOf = (state) => changedValues(state.sections.flatMap((item) =
 describe("admin settings page", () => {
   it("describes the last change", () => {
     assert.equal(lastChange({ updated_at: null, updated_by: null }), null);
-    assert.deepEqual(lastChange({ updated_at: "2026-12-02T13:50:00Z", updated_by: "pbaus" }), { at: "2026-12-02T13:50:00Z", user: "pbaus", outside: false });
-    assert.deepEqual(lastChange({ updated_at: "2026-12-02T13:50:00Z" }), { at: "2026-12-02T13:50:00Z", user: null, outside: false });
+    assert.deepEqual(lastChange({ updated_at: "2026-12-02T13:50:00Z", updated_by: "pbaus" }), {
+      at: "2026-12-02T13:50:00Z",
+      user: "pbaus",
+      outside: false,
+    });
+    assert.deepEqual(lastChange({ updated_at: "2026-12-02T13:50:00Z" }), {
+      at: "2026-12-02T13:50:00Z",
+      user: null,
+      outside: false,
+    });
     // Passwords and locked fields are not merged
     const values = mergeableValues(data().settings.fields);
     assert.equal(values.config_db_timeout, "2");
@@ -90,7 +124,9 @@ describe("admin settings page", () => {
     const saved = data().settings;
     saved.fields.find((field) => field.name === "config_db_timeout").value = 5;
     saved.fields.find((field) => field.name === "config_db_timeout").source = "ui";
-    const fetchFn = fakeFetch({ [SETTINGS_URL]: (url, init) => jsonResponse(init.method === "PATCH" ? saved : data().settings) });
+    const fetchFn = fakeFetch({
+      [SETTINGS_URL]: (url, init) => jsonResponse(init.method === "PATCH" ? saved : data().settings),
+    });
     const state = await mount(root, deps(fetchFn));
     assert.equal(await state.save(), null);
     assert.equal(state.status.textContent, "No changes to save");
@@ -113,16 +149,30 @@ describe("admin settings page", () => {
     const root = page();
     const { body } = data().settings_422;
     body.details.nope = ["Unknown setting."];
-    const fetchFn = fakeFetch({ [SETTINGS_URL]: (url, init) => (init.method === "PATCH" ? jsonResponse(body, 422) : jsonResponse(data().settings)) });
+    const fetchFn = fakeFetch({
+      [SETTINGS_URL]: (url, init) =>
+        init.method === "PATCH" ? jsonResponse(body, 422) : jsonResponse(data().settings),
+    });
     const state = await mount(root, deps(fetchFn));
     type(control(root, "config_db_host"), "nope");
     assert.equal(await state.save(), null);
-    assert.equal(errorOf(root, "config_db_host").textContent, "Must be a MongoDB connection string starting with mongodb:// or mongodb+srv://.");
+    assert.equal(
+      errorOf(root, "config_db_host").textContent,
+      "Must be a MongoDB connection string starting with mongodb:// or mongodb+srv://.",
+    );
     assert.equal(errorOf(root, "realtime_history_size").hidden, false);
     assert.equal(state.alert.hidden, false);
     assert.equal(state.alert.textContent, "Some settings are invalid. nope: Unknown setting.");
     // A 422 without details only shows the message
-    const second = await mount(page(), deps(fakeFetch({ [SETTINGS_URL]: (url, init) => (init.method === "PATCH" ? jsonResponse({ error: "Invalid." }, 422) : jsonResponse(data().settings)) })));
+    const second = await mount(
+      page(),
+      deps(
+        fakeFetch({
+          [SETTINGS_URL]: (url, init) =>
+            init.method === "PATCH" ? jsonResponse({ error: "Invalid." }, 422) : jsonResponse(data().settings),
+        }),
+      ),
+    );
     type(control(document.body, "config_db_host"), "x");
     await second.save();
     assert.equal(second.alert.textContent, "Invalid.");
@@ -132,7 +182,9 @@ describe("admin settings page", () => {
     const root = page();
     const initial = data().settings_host_credentials;
     const invalid = data().host_credentials_422;
-    const fetchFn = fakeFetch({ [SETTINGS_URL]: (url, init) => (init.method === "PATCH" ? jsonResponse(invalid, 422) : jsonResponse(initial)) });
+    const fetchFn = fakeFetch({
+      [SETTINGS_URL]: (url, init) => (init.method === "PATCH" ? jsonResponse(invalid, 422) : jsonResponse(initial)),
+    });
     const state = await mount(root, deps(fetchFn));
     const host = control(root, "config_db_host");
     assert.equal(host.value, "mongodb://kraken:********@db.example.com:27017/sensor_config?authSource=admin");
@@ -146,14 +198,19 @@ describe("admin settings page", () => {
     await state.save();
     const patch = fetchFn.calls.find((call) => call.init.method === "PATCH");
     // The masked password is sent as shown; the server keeps the stored one only for an otherwise unchanged host
-    assert.deepEqual(JSON.parse(patch.init.body), { config_db_host: "mongodb://admin:********@db.example.com:27017/sensor_config" });
+    assert.deepEqual(JSON.parse(patch.init.body), {
+      config_db_host: "mongodb://admin:********@db.example.com:27017/sensor_config",
+    });
     assert.match(errorOf(root, "config_db_host").textContent, /only kept if nothing else/);
   });
 
   it("shows 409 and other errors in the alert", async () => {
     const root = page();
     const conflict = data().settings_409;
-    const fetchFn = fakeFetch({ [SETTINGS_URL]: (url, init) => (init.method === "PATCH" ? jsonResponse(conflict.body, conflict.status) : jsonResponse(data().settings)) });
+    const fetchFn = fakeFetch({
+      [SETTINGS_URL]: (url, init) =>
+        init.method === "PATCH" ? jsonResponse(conflict.body, conflict.status) : jsonResponse(data().settings),
+    });
     const state = await mount(root, deps(fetchFn));
     type(control(root, "config_db_name"), "other");
     await state.save();
@@ -164,20 +221,34 @@ describe("admin settings page", () => {
   it("redirects to the login page when the session expired", async () => {
     const root = page();
     const location = fakeLocation();
-    const fetchFn = fakeFetch({ [SETTINGS_URL]: (url, init) => (init.method === "PATCH" ? jsonResponse({ error: "Authentication required." }, 401) : jsonResponse(data().settings)) });
+    const fetchFn = fakeFetch({
+      [SETTINGS_URL]: (url, init) =>
+        init.method === "PATCH"
+          ? jsonResponse({ error: "Authentication required." }, 401)
+          : jsonResponse(data().settings),
+    });
     const state = await mount(root, deps(fetchFn, { location }));
     type(control(root, "config_db_name"), "other");
     await state.save();
     assert.equal(location.assigned.length, 1);
     assert.equal(state.alert.hidden, true);
-    const failed = await mount(page(), deps(async () => jsonResponse({ error: "Authentication required." }, 401), { location }));
+    const failed = await mount(
+      page(),
+      deps(async () => jsonResponse({ error: "Authentication required." }, 401), { location }),
+    );
     assert.equal(failed, null);
     assert.equal(location.assigned.length, 2);
   });
 
   it("shows loading errors", async () => {
     const root = page();
-    assert.equal(await mount(root, deps(async () => jsonResponse({ error: "Only administrators may use the admin settings." }, 403))), null);
+    assert.equal(
+      await mount(
+        root,
+        deps(async () => jsonResponse({ error: "Only administrators may use the admin settings." }, 403)),
+      ),
+      null,
+    );
     assert.equal(root.querySelector(".alert--error").textContent, "Only administrators may use the admin settings.");
   });
 
@@ -191,7 +262,10 @@ describe("admin settings page", () => {
     const db = section(root, "config_db");
     db.querySelector(".admin-test").click();
     await new Promise((resolve) => setTimeout(resolve, 0));
-    assert.deepEqual(JSON.parse(fetchFn.calls.at(-1).init.body), { target: "config_db", overrides: { config_db_timeout: 0.2 } });
+    assert.deepEqual(JSON.parse(fetchFn.calls.at(-1).init.body), {
+      target: "config_db",
+      overrides: { config_db_timeout: 0.2 },
+    });
     assert.ok(db.querySelector(".admin-result--error"));
     assert.equal(db.querySelector(".admin-test").textContent, "Test connection");
     const result = await state.test(state.sections[0]);
@@ -203,7 +277,8 @@ describe("admin settings page", () => {
     const root = page();
     const fetchFn = fakeFetch({
       [SETTINGS_URL]: data().settings,
-      [TEST_URL]: () => jsonResponse({ error: "Some settings are invalid.", details: { mqtt_topics: ["Bad filter."] } }, 422),
+      [TEST_URL]: () =>
+        jsonResponse({ error: "Some settings are invalid.", details: { mqtt_topics: ["Bad filter."] } }, 422),
     });
     const state = await mount(root, deps(fetchFn));
     assert.equal(await state.test(state.sections[1]), null);
@@ -239,7 +314,11 @@ describe("admin settings page", () => {
     }
 
     it("keeps the line the server rendered and follows the connection", async () => {
-      const line = { class: "live-line status-dot status-dot--ok", "data-last-at": "2027-01-01T08:00:00Z", "data-last-user": "carol" };
+      const line = {
+        class: "live-line status-dot status-dot--ok",
+        "data-last-at": "2027-01-01T08:00:00Z",
+        "data-last-user": "carol",
+      };
       const { socket, win, el } = await live({ line });
       assert.equal(document.querySelectorAll("#live-line").length, 1);
       // The server knew a newer change than the loaded settings
@@ -252,7 +331,9 @@ describe("admin settings page", () => {
       socket.setState("open");
       assert.equal(el.className, "live-line status-dot status-dot--ok");
       // Leaving the page closes the socket: that is no lost connection
-      win.handlers.filter(([name]) => name === "beforeunload").at(-1)[1]();
+      win.handlers
+        .filter(([name]) => name === "beforeunload")
+        .at(-1)[1]();
       socket.setState("lost");
       assert.equal(el.className, "live-line status-dot status-dot--ok");
       socket.setState("expired");
@@ -280,9 +361,15 @@ describe("admin settings page", () => {
     const saved = (values, change = BOB) => ({
       ...data().settings,
       ...change,
-      fields: data().settings.fields.map((field) => (field.name in values ? { ...field, value: values[field.name], source: "ui" } : field)),
+      fields: data().settings.fields.map((field) =>
+        field.name in values ? { ...field, value: values[field.name], source: "ui" } : field,
+      ),
     });
-    const tags = (root) => [...root.querySelectorAll(".admin-updated-tag")].map((tag) => [tag.closest("[data-field]").dataset.field, tag.textContent]);
+    const tags = (root) =>
+      [...root.querySelectorAll(".admin-updated-tag")].map((tag) => [
+        tag.closest("[data-field]").dataset.field,
+        tag.textContent,
+      ]);
 
     it("merges the settings of another admin into the edits, with conflicts", async () => {
       let body = data().settings;
@@ -301,7 +388,11 @@ describe("admin settings page", () => {
       assert.equal(control(root, "config_db_timeout").value, "5");
       assert.equal(control(root, "realtime_history_size").value, "6000");
       assert.equal(control(root, "mqtt_password").value, "secret");
-      assert.deepEqual(Object.keys(state.hasChanges() && changedValuesOf(state)), ["config_db_timeout", "mqtt_password", "session_days"]);
+      assert.deepEqual(Object.keys(state.hasChanges() && changedValuesOf(state)), [
+        "config_db_timeout",
+        "mqtt_password",
+        "session_days",
+      ]);
       // The conflict: bob's value, and Save is blocked until it is resolved
       const box = section(root, "config_db").querySelector('[data-field="config_db_timeout"] .admin-theirs');
       assert.equal(box.querySelector(".admin-theirs__who").textContent, "bob set");
@@ -311,7 +402,10 @@ describe("admin settings page", () => {
       assert.equal(state.status.className, "admin-status admin-status--warning");
       const banner = root.querySelector(".admin-banner");
       assert.equal(banner.hidden, false);
-      assert.match(banner.textContent, /^Bob changed the settings at \d\d:\d\d:\d\d while you were editing\. 1 field you changed was also changed by bob\. Pick a value for each before saving\. 1 field you did not touch was updated to the new value\./);
+      assert.match(
+        banner.textContent,
+        /^Bob changed the settings at \d\d:\d\d:\d\d while you were editing\. 1 field you changed was also changed by bob\. Pick a value for each before saving\. 1 field you did not touch was updated to the new value\./,
+      );
       assert.equal(root.querySelector(".admin-dismiss").hidden, true);
       root.querySelector(".admin-review").dispatchEvent(new Event("click"));
       assert.equal(document.activeElement, control(root, "config_db_timeout"));
@@ -342,7 +436,10 @@ describe("admin settings page", () => {
       const { root, socket, state } = await live({ routes: { [SETTINGS_URL]: () => jsonResponse(body) } });
       type(control(root, "config_db_timeout"), "5");
       type(control(root, "log_level"), "DEBUG");
-      body = saved({ config_db_timeout: 3, log_level: "ERROR" }, { updated_at: "2026-12-07T09:00:00+00:00", updated_by: null });
+      body = saved(
+        { config_db_timeout: 3, log_level: "ERROR" },
+        { updated_at: "2026-12-07T09:00:00+00:00", updated_by: null },
+      );
       await socket.update("settings", { updated_at: body.updated_at });
       assert.equal(root.querySelectorAll(".admin-theirs").length, 2);
       assert.equal(root.querySelector(".admin-theirs__who").textContent, `${SOMEONE} set`);
@@ -374,7 +471,10 @@ describe("admin settings page", () => {
       assert.equal(root.querySelector(".admin-banner").hidden, true);
       // A conflict with a value cleared by the other admin, and an update that brings nothing new
       type(control(root, "config_db_username"), "me");
-      body = saved({ config_db_name: "other", config_db_username: null }, { updated_at: "2026-12-07T10:00:00+00:00", updated_by: "bob" });
+      body = saved(
+        { config_db_name: "other", config_db_username: null },
+        { updated_at: "2026-12-07T10:00:00+00:00", updated_by: "bob" },
+      );
       await socket.update("settings", { updated_at: body.updated_at });
       assert.equal(root.querySelector(".admin-theirs__value").textContent, "none (the default)");
       await socket.update("settings", { updated_at: "2026-12-07T11:00:00+00:00" });
@@ -388,7 +488,9 @@ describe("admin settings page", () => {
         [SETTINGS_URL]: (url, init) => {
           if (init?.method === "PATCH") {
             patches.push(JSON.parse(init.body));
-            return jsonResponse(saved({ config_db_timeout: 5 }, { updated_at: "2026-12-07T12:00:00+00:00", updated_by: "pbaus" }));
+            return jsonResponse(
+              saved({ config_db_timeout: 5 }, { updated_at: "2026-12-07T12:00:00+00:00", updated_by: "pbaus" }),
+            );
           }
           return jsonResponse(body);
         },
@@ -408,7 +510,9 @@ describe("admin settings page", () => {
 
     it("shows when the reload fails", async () => {
       let fail = false;
-      const { root, socket } = await live({ routes: { [SETTINGS_URL]: () => (fail ? jsonResponse({ error: "Down" }, 503) : jsonResponse(data().settings)) } });
+      const { root, socket } = await live({
+        routes: { [SETTINGS_URL]: () => (fail ? jsonResponse({ error: "Down" }, 503) : jsonResponse(data().settings)) },
+      });
       fail = true;
       await socket.update("settings", BOB);
       await tick();

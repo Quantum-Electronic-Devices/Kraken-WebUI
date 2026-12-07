@@ -8,7 +8,16 @@ import { clear, h, icon, s, stateBadge, warningIcon } from "../lib/dom.js";
 import { base58, formatDateTime, formatRate, formatValue } from "../lib/format.js";
 import { findInSearchField, onPageRestore } from "../lib/page.js";
 import { resetSharedSocket } from "../lib/socket.js";
-import { EXPIRED_TEXT, LOST_TEXT, autoMount, mount, renderConfigDb, renderDataDb, renderNotice, renderStatus } from "../pages/header.js";
+import {
+  EXPIRED_TEXT,
+  LOST_TEXT,
+  autoMount,
+  mount,
+  renderConfigDb,
+  renderDataDb,
+  renderNotice,
+  renderStatus,
+} from "../pages/header.js";
 import { FakeLiveSocket, FakeWebSocket, fakeFetch, jsonResponse, tick } from "./helpers.js";
 
 describe("api", () => {
@@ -26,14 +35,29 @@ describe("api", () => {
 
   it("raises ApiError with message and details", async () => {
     const fetchFn = async () => jsonResponse({ error: "Bad", details: [1] }, 422);
-    await assert.rejects(getJSON("/x", { fetchFn }), (err) => err instanceof ApiError && err.status === 422 && err.message === "Bad" && err.details[0] === 1);
+    await assert.rejects(
+      getJSON("/x", { fetchFn }),
+      (err) => err instanceof ApiError && err.status === 422 && err.message === "Bad" && err.details[0] === 1,
+    );
   });
 
   it("raises a generic error for non-JSON or detail-less errors", async () => {
-    await assert.rejects(getJSON("/x", { fetchFn: async () => jsonResponse("<html>", 500) }), (err) => err.message === "Request failed (500)" && err.details === null);
-    await assert.rejects(getJSON("/x", { fetchFn: async () => jsonResponse({ error: "Nope" }, 403) }), (err) => err.details === null);
-    await assert.rejects(getJSON("/x", { fetchFn: async () => jsonResponse(undefined, 502) }), (err) => err.status === 502 && !err.fromApi);
-    await assert.rejects(getJSON("/x", { fetchFn: async () => jsonResponse({ error: "Down" }, 503) }), (err) => err.fromApi);
+    await assert.rejects(
+      getJSON("/x", { fetchFn: async () => jsonResponse("<html>", 500) }),
+      (err) => err.message === "Request failed (500)" && err.details === null,
+    );
+    await assert.rejects(
+      getJSON("/x", { fetchFn: async () => jsonResponse({ error: "Nope" }, 403) }),
+      (err) => err.details === null,
+    );
+    await assert.rejects(
+      getJSON("/x", { fetchFn: async () => jsonResponse(undefined, 502) }),
+      (err) => err.status === 502 && !err.fromApi,
+    );
+    await assert.rejects(
+      getJSON("/x", { fetchFn: async () => jsonResponse({ error: "Down" }, 503) }),
+      (err) => err.fromApi,
+    );
   });
 
   it("returns null for 204 and empty bodies", async () => {
@@ -58,7 +82,12 @@ describe("api", () => {
     await getJSON("/x", { fetchFn, headers: { "If-None-Match": '"r1"' } });
     assert.equal(fetchFn.calls[0].init.headers["If-None-Match"], '"r1"');
     assert.equal(fetchFn.calls[0].init.headers.Accept, "application/json");
-    await sendJSON("/x", "PUT", {}, { fetchFn, doc: { cookie: "kraken_csrftoken=t" }, headers: { "If-Match": '"r2"', "X-CSRFToken": "forged" } });
+    await sendJSON(
+      "/x",
+      "PUT",
+      {},
+      { fetchFn, doc: { cookie: "kraken_csrftoken=t" }, headers: { "If-Match": '"r2"', "X-CSRFToken": "forged" } },
+    );
     assert.equal(fetchFn.calls[1].init.headers["If-Match"], '"r2"');
     assert.equal(fetchFn.calls[1].init.headers["X-CSRFToken"], "t");
   });
@@ -114,7 +143,17 @@ describe("dom", () => {
     let clicked = 0;
     const el = h(
       "a",
-      { class: ["tag", null, "x"], href: "/y", dataset: { id: "3" }, style: { width: "10px" }, on: { click: () => clicked++ }, aria: { label: "L" }, hidden: true, skip: false, none: null },
+      {
+        class: ["tag", null, "x"],
+        href: "/y",
+        dataset: { id: "3" },
+        style: { width: "10px" },
+        on: { click: () => clicked++ },
+        aria: { label: "L" },
+        hidden: true,
+        skip: false,
+        none: null,
+      },
       "text",
       [h("b", { class: "b", text: "bold" }), null, [42]],
       false,
@@ -403,7 +442,9 @@ describe("header status", () => {
       const dataDb = h("span", { dataset: { status: "datadb" } });
       h("div", {}, dot, configDb, dataDb);
       const dots = { mqtt: dot, configdb: configDb, datadb: dataDb };
-      const watcher = autoMount({ querySelector: (selector) => Object.entries(dots).find(([key]) => selector.includes(`'${key}'`))?.[1] ?? dot });
+      const watcher = autoMount({
+        querySelector: (selector) => Object.entries(dots).find(([key]) => selector.includes(`'${key}'`))?.[1] ?? dot,
+      });
       assert.ok(watcher.notice);
       const socket = FakeWebSocket.instances.at(-1);
       assert.equal(socket.url, "ws://localhost/ws/live/");
@@ -434,7 +475,11 @@ describe("copy button", () => {
   it("copies the text and shows a check mark for a moment", async () => {
     const written = [];
     const t = timers();
-    const button = copyButton("abc", { label: "Copy UUID", clipboard: { writeText: async (text) => written.push(text) }, ...t });
+    const button = copyButton("abc", {
+      label: "Copy UUID",
+      clipboard: { writeText: async (text) => written.push(text) },
+      ...t,
+    });
     assert.equal(button.type, "button");
     assert.equal(button.title, "Copy UUID");
     assert.equal(button.getAttribute("aria-label"), "Copy UUID");

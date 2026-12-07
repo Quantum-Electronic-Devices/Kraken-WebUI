@@ -1,0 +1,13 @@
+# Prettier also skips everything listed in .gitignore (node_modules/, staticfiles/, coverage reports, the downloaded
+# static files).
+
+# Django templates: Prettier's HTML parser does not understand the template language ({% %}, {{ }}) and breaks it.
+*.html
+
+# GitHub workflows: checked by actionlint instead (see .pre-commit-config.yaml)
+.github/workflows/
+
+# Generated or third party files
+package-lock.json
+static/vendor/
+static/js/tests/fixtures/

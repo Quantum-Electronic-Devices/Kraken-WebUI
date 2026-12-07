@@ -57,7 +57,9 @@ export function fieldTitle(desc) {
 /** The legend, sub-title, key label and item noun of a keyed map. */
 export function mapLabels(desc) {
   const item = humanize(desc.values.title || "entry");
-  return MAP_LABELS[desc.name] ?? { legend: fieldTitle(desc), sub: `${desc.name} · map of key → ${item}`, key: "key", item };
+  return (
+    MAP_LABELS[desc.name] ?? { legend: fieldTitle(desc), sub: `${desc.name} · map of key → ${item}`, key: "key", item }
+  );
 }
 
 /** The legend, sub-title and item noun of a list. */

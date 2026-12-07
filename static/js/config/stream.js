@@ -32,7 +32,10 @@ function parse(event) {
  * `onStatus({live, reason})` is called for `status` events and when the connection is lost; `onChange(change)` for
  * every `change` event; `onReset()` for `reset` events and after a reconnect.
  */
-export function openConfigStream(url, { EventSourceClass = globalThis.EventSource, onStatus = () => {}, onChange = () => {}, onReset = () => {} } = {}) {
+export function openConfigStream(
+  url,
+  { EventSourceClass = globalThis.EventSource, onStatus = () => {}, onChange = () => {}, onReset = () => {} } = {},
+) {
   if (!url || !EventSourceClass) {
     return null;
   }
@@ -91,7 +94,11 @@ export function clockTime(value, fallback = new Date()) {
 }
 
 /** Calls `fn` `delay` ms after the last call of the returned function (timers injectable for tests). */
-export function debounce(fn, delay, { setTimeoutFn = globalThis.setTimeout, clearTimeoutFn = globalThis.clearTimeout } = {}) {
+export function debounce(
+  fn,
+  delay,
+  { setTimeoutFn = globalThis.setTimeout, clearTimeoutFn = globalThis.clearTimeout } = {},
+) {
   let timer = null;
   return () => {
     if (timer !== null) {

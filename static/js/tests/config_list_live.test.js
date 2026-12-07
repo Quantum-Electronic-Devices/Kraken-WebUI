@@ -83,12 +83,20 @@ async function list(slug = "hosts", { routes = {}, stream = true, window = undef
   const root = page(slug, { stream, line });
   const timer = timers();
   const collection = await mount(root, { fetchFn, document, EventSourceClass: FakeEventSource, ...timer, window });
-  return { root, fetchFn, timer, collection, source: FakeEventSource.instances.at(-1), live: document.getElementById("live-line") };
+  return {
+    root,
+    fetchFn,
+    timer,
+    collection,
+    source: FakeEventSource.instances.at(-1),
+    live: document.getElementById("live-line"),
+  };
 }
 
 const labels = (root) => [...root.querySelectorAll("tbody .table__title")].map((node) => node.textContent);
 const counts = () => [...document.querySelectorAll(".tabs__tab .count")].map((node) => node.textContent);
-const flashed = (root) => [...root.querySelectorAll(".config-row--flash .table__title")].map((node) => node.textContent);
+const flashed = (root) =>
+  [...root.querySelectorAll(".config-row--flash .table__title")].map((node) => node.textContent);
 const host = (index, extra = {}) => ({ ...data().documents.hosts.documents[index], _revision: "r2", ...extra });
 
 afterEach(() => {
@@ -116,7 +124,12 @@ describe("config list: live updates", () => {
   });
 
   it("starts with the state the server rendered the line with", async () => {
-    const line = { class: "live-line status-dot status-dot--error", title: "MongoDB is down", "data-last-at": T1, "data-last-user": "carol" };
+    const line = {
+      class: "live-line status-dot status-dot--error",
+      title: "MongoDB is down",
+      "data-last-at": T1,
+      "data-last-user": "carol",
+    };
     const { source, live } = await list("hosts", { line });
     assert.equal(document.querySelectorAll("#live-line").length, 1);
     // Rendered again with the time in the time zone of the browser; no load moves the page
@@ -125,7 +138,10 @@ describe("config list: live updates", () => {
     source.emit("status", { live: true });
     assert.equal(live.textContent, `Live · last change ${formatDateTime(T1)} by carol`);
     // A newer modification of a loaded document counts, too (who made it is not stored)
-    const modified = await list("hosts", { line, routes: { "/api/config/hosts/": { documents: [host(0, { date_modified: T2 })] } } });
+    const modified = await list("hosts", {
+      line,
+      routes: { "/api/config/hosts/": { documents: [host(0, { date_modified: T2 })] } },
+    });
     modified.source.emit("status", { live: true });
     assert.equal(modified.live.textContent, `Live · last change ${formatDateTime(T2)}`);
   });
@@ -133,12 +149,28 @@ describe("config list: live updates", () => {
   it("applies updates, inserts and deletes and flashes the rows", async () => {
     const { root, source, live, timer } = await list();
     source.emit("status", { live: true });
-    source.emit("change", { op: "update", slug: "hosts", id: host(0).id, document: host(0, { label: "AAA bench" }), revision: "r2", user: "alice", time: T1 });
+    source.emit("change", {
+      op: "update",
+      slug: "hosts",
+      id: host(0).id,
+      document: host(0, { label: "AAA bench" }),
+      revision: "r2",
+      user: "alice",
+      time: T1,
+    });
     assert.deepEqual(labels(root), ["AAA bench", "LabNode bus", "Prologix GPIB", "Tinkerforge lab 101"]);
     assert.deepEqual(flashed(root), ["AAA bench"]);
     assert.equal(live.textContent, `Live · last change ${formatDateTime(T1)} by alice`);
     const id = "11111111-2222-3333-4444-555555555555";
-    source.emit("change", { op: "insert", slug: "hosts", id, document: { ...host(1), id, label: "New host" }, revision: "r1", user: null, time: T2 });
+    source.emit("change", {
+      op: "insert",
+      slug: "hosts",
+      id,
+      document: { ...host(1), id, label: "New host" },
+      revision: "r1",
+      user: null,
+      time: T2,
+    });
     assert.deepEqual(flashed(root), ["AAA bench", "New host"]);
     assert.deepEqual(counts(), ["5", "1", "1", "2"]);
     assert.equal(live.textContent, `Live · last change ${formatDateTime(T2)} outside the web UI`);
@@ -153,10 +185,21 @@ describe("config list: live updates", () => {
 
   it("updates other collections, references and counts", async () => {
     const { root, source } = await list("generic-sensors");
-    source.emit("change", { op: "update", slug: "hosts", id: host(0).id, document: host(0, { label: "Renamed host" }), user: "alice" });
+    source.emit("change", {
+      op: "update",
+      slug: "hosts",
+      id: host(0).id,
+      document: host(0, { label: "Renamed host" }),
+      user: "alice",
+    });
     assert.equal(root.querySelector("tbody tr").cells[2].textContent, "Renamed host");
     assert.deepEqual(flashed(root), []);
-    source.emit("change", { op: "delete", slug: "labnode-sensors", id: data().documents["labnode-sensors"].documents[0].id, user: "alice" });
+    source.emit("change", {
+      op: "delete",
+      slug: "labnode-sensors",
+      id: data().documents["labnode-sensors"].documents[0].id,
+      user: "alice",
+    });
     assert.deepEqual(counts(), ["4", "1", "1", "1"]);
     source.emit("change", { op: "insert", slug: "unknown", id: "x", document: { id: "x" }, user: "alice" });
     assert.deepEqual(counts(), ["4", "1", "1", "1"]);
@@ -164,7 +207,13 @@ describe("config list: live updates", () => {
 
   it("shows new invalid documents", async () => {
     const { root, source } = await list();
-    source.emit("change", { op: "update", slug: "hosts", id: host(0).id, document: host(0, { _invalid: [{ loc: ["port"], msg: "Bad" }] }), user: "alice" });
+    source.emit("change", {
+      op: "update",
+      slug: "hosts",
+      id: host(0).id,
+      document: host(0, { _invalid: [{ loc: ["port"], msg: "Bad" }] }),
+      user: "alice",
+    });
     assert.match(root.querySelector(".alert--warning").textContent, /port: Bad/);
   });
 
@@ -172,8 +221,20 @@ describe("config list: live updates", () => {
     const { root, source, fetchFn, timer } = await list();
     const graphCalls = () => fetchFn.calls.filter((call) => call.url === "/api/topology/graph/").length;
     const sensor = data().documents["generic-sensors"].documents[0];
-    source.emit("change", { op: "update", slug: "generic-sensors", id: sensor.id, document: { ...sensor, label: "x" }, user: "alice" });
-    source.emit("change", { op: "update", slug: "generic-sensors", id: sensor.id, document: { ...sensor, label: "y" }, user: "alice" });
+    source.emit("change", {
+      op: "update",
+      slug: "generic-sensors",
+      id: sensor.id,
+      document: { ...sensor, label: "x" },
+      user: "alice",
+    });
+    source.emit("change", {
+      op: "update",
+      slug: "generic-sensors",
+      id: sensor.id,
+      document: { ...sensor, label: "y" },
+      user: "alice",
+    });
     assert.equal(graphCalls(), 1);
     timer.run(GRAPH_DELAY);
     await tick();
@@ -181,13 +242,21 @@ describe("config list: live updates", () => {
     assert.equal(root.querySelector("tbody tr").cells[5].textContent, "1");
     // Other pages do not load the graph
     const other = await list("generic-sensors");
-    other.source.emit("change", { op: "update", slug: "generic-sensors", id: sensor.id, document: { ...sensor, label: "x" }, user: "alice" });
+    other.source.emit("change", {
+      op: "update",
+      slug: "generic-sensors",
+      id: sensor.id,
+      document: { ...sensor, label: "x" },
+      user: "alice",
+    });
     assert.equal(other.timer.pending.filter((item) => item.delay === GRAPH_DELAY).length, 0);
   });
 
   it("reloads everything on reset", async () => {
     let hosts = data().documents.hosts;
-    const { root, source, fetchFn } = await list("hosts", { routes: { "/api/config/hosts/": () => (hosts ? jsonResponse(hosts) : jsonResponse({ error: "Down" }, 503)) } });
+    const { root, source, fetchFn } = await list("hosts", {
+      routes: { "/api/config/hosts/": () => (hosts ? jsonResponse(hosts) : jsonResponse({ error: "Down" }, 503)) },
+    });
     hosts = { documents: [host(2)] };
     source.emit("reset", {});
     await tick();
@@ -220,14 +289,21 @@ describe("config list: live updates", () => {
     document.querySelector(".page-head").remove();
     const root = page("hosts");
     document.querySelector(".page-head").remove();
-    await mount(root, { fetchFn: fakeFetch({ "/api/config/schema/": schema(), "/api/config/hosts/": data().documents.hosts }), document, EventSourceClass: undefined });
+    await mount(root, {
+      fetchFn: fakeFetch({ "/api/config/schema/": schema(), "/api/config/hosts/": data().documents.hosts }),
+      document,
+      EventSourceClass: undefined,
+    });
     assert.equal(document.getElementById("live-line"), null);
   });
 
   it("takes the time of the browser for a change without time, and uses no interval timer", async () => {
     const root = page("tinkerforge-sensors");
     const fixture = data();
-    const fetchFn = fakeFetch({ "/api/config/schema/": schema(), ...Object.fromEntries(SLUGS.map((item) => [`/api/config/${item}/`, fixture.documents[item]])) });
+    const fetchFn = fakeFetch({
+      "/api/config/schema/": schema(),
+      ...Object.fromEntries(SLUGS.map((item) => [`/api/config/${item}/`, fixture.documents[item]])),
+    });
     const original = globalThis.setInterval;
     globalThis.setInterval = () => assert.fail("no interval timer");
     try {
@@ -236,8 +312,13 @@ describe("config list: live updates", () => {
       globalThis.setInterval = original;
     }
     const sensor = fixture.documents["tinkerforge-sensors"].documents[0];
-    FakeEventSource.instances.at(-1).emit("change", { op: "update", slug: "tinkerforge-sensors", id: sensor.id, document: sensor, user: "alice" });
-    assert.match(document.getElementById("live-line").textContent, /^Live · last change \d{4}-\d\d-\d\d \d\d:\d\d by alice$/);
+    FakeEventSource.instances
+      .at(-1)
+      .emit("change", { op: "update", slug: "tinkerforge-sensors", id: sensor.id, document: sensor, user: "alice" });
+    assert.match(
+      document.getElementById("live-line").textContent,
+      /^Live · last change \d{4}-\d\d-\d\d \d\d:\d\d by alice$/,
+    );
   });
 
   it("finds the newest modification of the loaded documents", () => {

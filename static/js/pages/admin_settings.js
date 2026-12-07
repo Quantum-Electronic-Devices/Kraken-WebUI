@@ -38,13 +38,21 @@ export const SOMEONE = "another admin";
 
 /** The values that can be merged, as the texts of their inputs: {name: text}. Passwords and locked fields cannot. */
 export function mergeableValues(fields) {
-  return Object.fromEntries(fields.filter((field) => !field.is_secret && !field.locked).map((field) => [field.name, displayText(field.value)]));
+  return Object.fromEntries(
+    fields.filter((field) => !field.is_secret && !field.locked).map((field) => [field.name, displayText(field.value)]),
+  );
 }
 
 /** Load and render the page. Returns the page state (for tests) or null if loading failed. */
 export async function mount(
   root,
-  { fetchFn = globalThis.fetch, location = globalThis.location, document: doc = globalThis.document, window: win = globalThis.window, socket = sharedSocket(root.ownerDocument) } = {},
+  {
+    fetchFn = globalThis.fetch,
+    location = globalThis.location,
+    document: doc = globalThis.document,
+    window: win = globalThis.window,
+    socket = sharedSocket(root.ownerDocument),
+  } = {},
 ) {
   const { settingsUrl, testUrl } = root.dataset;
   // The "Live" line under the title, rendered by the server with the current state (components/live_line.html)
@@ -66,7 +74,12 @@ export async function mount(
     return null;
   }
 
-  const tabs = adminTabs({ active: "settings", settingsUrl: root.dataset.settingsPageUrl, usersUrl: root.dataset.usersPageUrl, userCount: root.dataset.userCount });
+  const tabs = adminTabs({
+    active: "settings",
+    settingsUrl: root.dataset.settingsPageUrl,
+    usersUrl: root.dataset.usersPageUrl,
+    userCount: root.dataset.userCount,
+  });
   const status = h("span", { class: "admin-status", role: "status" });
   const saveButton = h("button", { type: "button", class: "button button--primary admin-save" }, "Save changes");
   tabs.actions.append(status, saveButton);
@@ -126,8 +139,20 @@ export async function mount(
       h(
         "span",
         { class: "admin-theirs__actions" },
-        h("button", { type: "button", class: "button button--small admin-use-theirs", on: { click: () => (control.reset(), resolve(name)) } }, "Use theirs"),
-        h("button", { type: "button", class: "button button--small admin-keep-mine", on: { click: () => resolve(name) } }, "Keep mine"),
+        h(
+          "button",
+          {
+            type: "button",
+            class: "button button--small admin-use-theirs",
+            on: { click: () => (control.reset(), resolve(name)) },
+          },
+          "Use theirs",
+        ),
+        h(
+          "button",
+          { type: "button", class: "button button--small admin-keep-mine", on: { click: () => resolve(name) } },
+          "Keep mine",
+        ),
       ),
     );
     control.el.classList.add("admin-conflict");
@@ -144,10 +169,17 @@ export async function mount(
     const base = mergeableValues(state.body.fields);
     const theirsValues = mergeableValues(theirs.fields);
     const edited = allControls().filter((control) => control.changed());
-    const mine = { ...base, ...Object.fromEntries(edited.filter((control) => control.name in base).map((control) => [control.name, control.snapshot()])) };
+    const mine = {
+      ...base,
+      ...Object.fromEntries(
+        edited.filter((control) => control.name in base).map((control) => [control.name, control.snapshot()]),
+      ),
+    };
     const result = threeWay(base, theirsValues, mine);
     // Unresolved conflicts whose value was not changed again stay conflicts
-    const open = [...state.conflicts.entries()].filter(([name]) => result.keep.includes(name) && mine[name] !== theirsValues[name]);
+    const open = [...state.conflicts.entries()].filter(
+      ([name]) => result.keep.includes(name) && mine[name] !== theirsValues[name],
+    );
     const snapshots = new Map(edited.map((control) => [control.name, control.snapshot()]));
     render(theirs);
     for (const [name, snapshot] of snapshots) {
@@ -175,7 +207,11 @@ export async function mount(
         h(
           "div",
           { class: "admin-banner__body" },
-          h("strong", {}, `${who.charAt(0).toUpperCase()}${who.slice(1)} changed the settings at ${at} while you were editing.`),
+          h(
+            "strong",
+            {},
+            `${who.charAt(0).toUpperCase()}${who.slice(1)} changed the settings at ${at} while you were editing.`,
+          ),
           " ",
           bannerSummary(who, { conflicts: state.conflicts.size, taken: result.take.length }),
         ),
@@ -186,11 +222,23 @@ export async function mount(
   };
   const reviewButton = h(
     "button",
-    { type: "button", class: "button button--small admin-review", on: { click: () => controlOf(state.conflicts.keys().next().value).control.focus() } },
+    {
+      type: "button",
+      class: "button button--small admin-review",
+      on: { click: () => controlOf(state.conflicts.keys().next().value).control.focus() },
+    },
     "Review conflicts",
   );
-  const discardButton = h("button", { type: "button", class: "button button--small admin-discard", on: { click: () => render(state.body) } }, "Discard mine, load theirs");
-  const dismissButton = h("button", { type: "button", class: "button button--small admin-dismiss", on: { click: () => (banner.hidden = true) } }, "Dismiss");
+  const discardButton = h(
+    "button",
+    { type: "button", class: "button button--small admin-discard", on: { click: () => render(state.body) } },
+    "Discard mine, load theirs",
+  );
+  const dismissButton = h(
+    "button",
+    { type: "button", class: "button button--small admin-dismiss", on: { click: () => (banner.hidden = true) } },
+    "Dismiss",
+  );
   const resetMessages = () => {
     setAlert(alert, null);
     setStatus("");
@@ -252,7 +300,12 @@ export async function mount(
     section.setTesting(true);
     let result = null;
     try {
-      result = await sendJSON(testUrl, "POST", { target: section.group, overrides: changedValues(section.controls) }, { fetchFn, doc });
+      result = await sendJSON(
+        testUrl,
+        "POST",
+        { target: section.group, overrides: changedValues(section.controls) },
+        { fetchFn, doc },
+      );
       section.setResult(result);
     } catch (error) {
       handleError(error);

@@ -5,7 +5,17 @@
  */
 
 /** Widgets of a single value (rendered as one input). */
-export const SCALAR_WIDGETS = new Set(["text", "integer", "number", "checkbox", "select", "uuid", "datetime", "int-or-string", "reference"]);
+export const SCALAR_WIDGETS = new Set([
+  "text",
+  "integer",
+  "number",
+  "checkbox",
+  "select",
+  "uuid",
+  "datetime",
+  "int-or-string",
+  "reference",
+]);
 
 /** Whether a descriptor is rendered as a group of fields (a fieldset, list or keyed map). */
 export function isComposite(desc) {
@@ -54,7 +64,9 @@ export function initialValue(desc) {
   }
   switch (desc.widget) {
     case "fieldset":
-      return Object.fromEntries(desc.fields.filter((field) => !field.read_only).map((field) => [field.name, initialValue(field)]));
+      return Object.fromEntries(
+        desc.fields.filter((field) => !field.read_only).map((field) => [field.name, initialValue(field)]),
+      );
     case "list":
       return [];
     case "keyed-map":

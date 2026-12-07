@@ -6,7 +6,10 @@ import { markControl } from "./form.js";
 const SCALAR_TAGS = new Set(["int", "str", "float", "bool", "none"]);
 
 function isTag(segment, index, loc) {
-  return typeof segment === "string" && (segment.includes("[") || (index === loc.length - 1 && index > 0 && SCALAR_TAGS.has(segment)));
+  return (
+    typeof segment === "string" &&
+    (segment.includes("[") || (index === loc.length - 1 && index > 0 && SCALAR_TAGS.has(segment)))
+  );
 }
 
 /** A location without union tags, as text: ["on_connect", "list[FunctionCall]", 0, "timeout"] -> "on_connect.0.timeout". */
@@ -21,7 +24,9 @@ export function locText(loc) {
  */
 export function relevantErrors(details) {
   const errors = Array.isArray(details) ? details.filter((error) => error && Array.isArray(error.loc)) : [];
-  const useful = errors.filter((error) => !error.loc.some((segment) => typeof segment === "string" && /^list\[none\]$/i.test(segment)));
+  const useful = errors.filter(
+    (error) => !error.loc.some((segment) => typeof segment === "string" && /^list\[none\]$/i.test(segment)),
+  );
   return useful.length ? useful : errors;
 }
 
@@ -44,7 +49,12 @@ export function fieldMessage(error) {
  * [{path, message, control}] in the order of the errors; `control` is null if no field matches.
  */
 export function applyErrors(form, details) {
-  const entries = relevantErrors(details).map((error) => ({ path: locText(error.loc), message: error.msg, short: fieldMessage(error), control: form.locate(error.loc) }));
+  const entries = relevantErrors(details).map((error) => ({
+    path: locText(error.loc),
+    message: error.msg,
+    short: fieldMessage(error),
+    control: form.locate(error.loc),
+  }));
   const byControl = new Map();
   for (const entry of entries.filter((item) => item.control)) {
     const messages = byControl.get(entry.control) ?? [];

@@ -19,7 +19,17 @@ import { sharedSocket } from "../lib/socket.js";
 import { DEFAULT_CAPACITY, RingBuffer } from "../live/buffer.js";
 import { MAX_PLOTTED, defaultSelection, groupTopics, indexGraph, matchesFilter } from "../live/channels.js";
 import { csvFilename, toCSV } from "../live/csv.js";
-import { THEME, axisOffset, axisSize, groupCharts, joinSeries, nextColour, offsetNote, tickLabels, timeTickLabels } from "../live/plots.js";
+import {
+  THEME,
+  axisOffset,
+  axisSize,
+  groupCharts,
+  joinSeries,
+  nextColour,
+  offsetNote,
+  tickLabels,
+  timeTickLabels,
+} from "../live/plots.js";
 import { computeStats, formatCount, formatStat, formatStd, statDecimals } from "../live/stats.js";
 
 export const WINDOWS = [
@@ -95,8 +105,15 @@ function searchIcon() {
 function pauseIcon(paused) {
   const shapes = paused
     ? [s("path", { d: "M6 4l14 8-14 8z" })]
-    : [s("rect", { x: "5", y: "4", width: "5", height: "16" }), s("rect", { x: "14", y: "4", width: "5", height: "16" })];
-  return s("svg", { viewBox: "0 0 24 24", fill: "currentColor", class: "live-pause__icon", aria: { hidden: "true" } }, shapes);
+    : [
+        s("rect", { x: "5", y: "4", width: "5", height: "16" }),
+        s("rect", { x: "14", y: "4", width: "5", height: "16" }),
+      ];
+  return s(
+    "svg",
+    { viewBox: "0 0 24 24", fill: "currentColor", class: "live-pause__icon", aria: { hidden: "true" } },
+    shapes,
+  );
 }
 
 export class LivePage {
@@ -157,9 +174,19 @@ export class LivePage {
       "aside",
       { class: "card live-side", aria: { label: "Channels" } },
       h("div", { class: "live-side__head" }, h("h2", {}, "Channels"), this.countEl),
-      h("label", { class: "live-filter" }, searchIcon(), h("span", { class: "visually-hidden" }, "Filter channels"), this.filterInput),
+      h(
+        "label",
+        { class: "live-filter" },
+        searchIcon(),
+        h("span", { class: "visually-hidden" }, "Filter channels"),
+        this.filterInput,
+      ),
       this.groupsEl,
-      h("p", { class: "live-side__note" }, "Channels also appear here when data arrives for a topic that is not in the config database."),
+      h(
+        "p",
+        { class: "live-side__note" },
+        "Channels also appear here when data arrives for a topic that is not in the config database.",
+      ),
     );
 
     this.statusEl = h("span", { class: "status-dot", role: "status" });
@@ -201,7 +228,15 @@ export class LivePage {
         "div",
         {},
         h("h1", {}, "Live data"),
-        h("p", { class: "page-head__lead" }, this.statusEl, " · ", this.rateEl, " · plots grouped by unit", this.pausedEl),
+        h(
+          "p",
+          { class: "page-head__lead" },
+          this.statusEl,
+          " · ",
+          this.rateEl,
+          " · plots grouped by unit",
+          this.pausedEl,
+        ),
       ),
       h(
         "div",
@@ -231,7 +266,15 @@ export class LivePage {
       "table",
       { class: "table live-stats" },
       this.captionEl,
-      h("thead", {}, h("tr", {}, columns.map((column) => h("th", { scope: "col" }, column)))),
+      h(
+        "thead",
+        {},
+        h(
+          "tr",
+          {},
+          columns.map((column) => h("th", { scope: "col" }, column)),
+        ),
+      ),
       this.statsBody,
     );
     const main = h(
@@ -333,7 +376,11 @@ export class LivePage {
     this.started = true;
     const [channels, graph] = await Promise.all([
       this.load(this.urls.channels, this.errorAlert, "Could not load the channels:"),
-      this.load(this.urls.graph, this.configAlert, "Channels are not grouped by sensor, the configuration could not be loaded:"),
+      this.load(
+        this.urls.graph,
+        this.configAlert,
+        "Channels are not grouped by sensor, the configuration could not be loaded:",
+      ),
     ]);
     if (this.unauthorized) {
       return;
@@ -342,12 +389,14 @@ export class LivePage {
     this.updateMeta(channels ?? []);
     const preset = readSelectedTopics(this.deps.doc);
     this.rebuildSidebar();
-    const selection = preset.length ? preset : defaultSelection(
-      this.groups,
-      (t) => this.isEnabled(t),
-      (t) => this.hasData(t),
-      (t) => this.unitOf(t),
-    );
+    const selection = preset.length
+      ? preset
+      : defaultSelection(
+          this.groups,
+          (t) => this.isEnabled(t),
+          (t) => this.hasData(t),
+          (t) => this.unitOf(t),
+        );
     this.setSelection(selection);
     this.subscribe("channels", (channels) => this.onChannels(channels));
     const { setIntervalFn, win } = this.deps; // a plain call: setInterval throws "Illegal invocation" as a method of deps
@@ -370,7 +419,8 @@ export class LivePage {
       } else {
         // The details of a rejected request tell what is wrong with it, e.g. which topic filter is invalid. Those of a
         // server error, e.g. an unreachable database, are too technical for the alert.
-        const details = error.status < 500 && typeof error.details === "string" && error.details ? ` ${error.details}` : "";
+        const details =
+          error.status < 500 && typeof error.details === "string" && error.details ? ` ${error.details}` : "";
         this.showAlert(alert, `${message} ${error.message}${details}`);
       }
       return null;
@@ -389,7 +439,12 @@ export class LivePage {
     let added = false;
     for (const channel of channels) {
       added ||= !this.rows.has(channel.topic);
-      this.meta.set(channel.topic, { unit: channel.unit, value: channel.value, timestamp: channel.timestamp, rate: channel.rate });
+      this.meta.set(channel.topic, {
+        unit: channel.unit,
+        value: channel.value,
+        timestamp: channel.timestamp,
+        rate: channel.rate,
+      });
     }
     return added;
   }
@@ -428,7 +483,11 @@ export class LivePage {
   }
 
   async loadHistory(topics, since) {
-    const data = await this.load(`${this.urls.history}?${topicQuery(topics, since)}`, this.errorAlert, "Could not load the history:");
+    const data = await this.load(
+      `${this.urls.history}?${topicQuery(topics, since)}`,
+      this.errorAlert,
+      "Could not load the history:",
+    );
     for (const item of data ?? []) {
       const buffer = this.buffers.get(item.topic);
       if (buffer) {
@@ -530,7 +589,12 @@ export class LivePage {
     this.groupEls = this.groups.map((group, i) => {
       const id = `live-group-${i}`;
       const rows = group.topics.map((topic) => this.buildRow(topic, group.label));
-      const el = h("div", { class: "live-group", role: "group", aria: { labelledby: id } }, h("div", { class: "live-group__label", id }, group.label), rows);
+      const el = h(
+        "div",
+        { class: "live-group", role: "group", aria: { labelledby: id } },
+        h("div", { class: "live-group__label", id }, group.label),
+        rows,
+      );
       return { el, group };
     });
     this.groupsEl.replaceChildren(...this.groupEls.map((entry) => entry.el));
@@ -543,9 +607,20 @@ export class LivePage {
     const checkbox = h("input", { type: "checkbox", on: { change: () => this.toggle(topic, checkbox.checked) } });
     const marker = enabled
       ? h("span", { class: "live-swatch", aria: { hidden: "true" } })
-      : h("span", { class: "state-icon state-icon--disabled live-channel__state", title: "Sensor disabled" }, icon("cross", { label: "Sensor disabled" }));
+      : h(
+          "span",
+          { class: "state-icon state-icon--disabled live-channel__state", title: "Sensor disabled" },
+          icon("cross", { label: "Sensor disabled" }),
+        );
     const value = h("span", { class: "live-channel__value" });
-    const label = h("label", { class: ["live-channel", !enabled && "is-disabled"] }, checkbox, marker, h("span", { class: "live-channel__topic" }, topic), value);
+    const label = h(
+      "label",
+      { class: ["live-channel", !enabled && "is-disabled"] },
+      checkbox,
+      marker,
+      h("span", { class: "live-channel__topic" }, topic),
+      value,
+    );
     this.rows.set(topic, { label, checkbox, swatch: enabled ? marker : null, value, group });
     this.updateRow(topic);
     return label;
@@ -589,7 +664,10 @@ export class LivePage {
 
   toggle(topic, on) {
     if (on && this.selected.length >= MAX_PLOTTED) {
-      this.showAlert(this.limitAlert, `At most ${MAX_PLOTTED} channels can be plotted at once. Deselect a channel first.`);
+      this.showAlert(
+        this.limitAlert,
+        `At most ${MAX_PLOTTED} channels can be plotted at once. Deselect a channel first.`,
+      );
       this.updateRow(topic); // Untick it again
       return;
     }
@@ -602,7 +680,9 @@ export class LivePage {
     const next = unique.slice(0, MAX_PLOTTED);
     this.showAlert(
       this.limitAlert,
-      unique.length > next.length ? `Plotting the first ${MAX_PLOTTED} of ${unique.length} channels. At most ${MAX_PLOTTED} channels can be plotted at once.` : "",
+      unique.length > next.length
+        ? `Plotting the first ${MAX_PLOTTED} of ${unique.length} channels. At most ${MAX_PLOTTED} channels can be plotted at once.`
+        : "",
     );
     for (const topic of this.selected) {
       if (!next.includes(topic)) {
@@ -636,7 +716,9 @@ export class LivePage {
 
   setWindow(seconds) {
     this.windowSeconds = seconds;
-    WINDOWS.forEach((option, i) => this.windowButtons[i].setAttribute("aria-pressed", String(option.seconds === seconds)));
+    WINDOWS.forEach((option, i) =>
+      this.windowButtons[i].setAttribute("aria-pressed", String(option.seconds === seconds)),
+    );
     this.requestRender(true);
   }
 
@@ -663,7 +745,11 @@ export class LivePage {
 
   /** The visible points of the selected channels: [{topic, unit, timestamps, values}]. */
   visibleSeries({ start, end }) {
-    return this.selected.map((topic) => ({ topic, unit: this.unitOf(topic), ...this.buffers.get(topic).range(start, end) }));
+    return this.selected.map((topic) => ({
+      topic,
+      unit: this.unitOf(topic),
+      ...this.buffers.get(topic).range(start, end),
+    }));
   }
 
   exportCSV() {
@@ -766,7 +852,11 @@ export class LivePage {
       role: "img",
       aria: { label: `Plot of ${group.topics.join(", ")}. The statistics table below summarises the visible values.` },
     });
-    const overlay = h("div", { class: "live-chart__nodata", style: { height: `${CHART_HEIGHT}px` }, hidden: true }, NO_DATA_TEXT);
+    const overlay = h(
+      "div",
+      { class: "live-chart__nodata", style: { height: `${CHART_HEIGHT}px` }, hidden: true },
+      NO_DATA_TEXT,
+    );
     const card = h(
       "div",
       { class: "card live-chart" },
@@ -816,7 +906,10 @@ export class LivePage {
           value: (u, v) => formatValue(v, this.unitOf(topic) ?? ""),
         })),
       ],
-      axes: [{ ...axisStyle, grid: { stroke: THEME.grid, width: 1 }, values: (u, splits) => timeTickLabels(splits) }, ...group.units.map(valueAxis)],
+      axes: [
+        { ...axisStyle, grid: { stroke: THEME.grid, width: 1 }, values: (u, splits) => timeTickLabels(splits) },
+        ...group.units.map(valueAxis),
+      ],
       cursor: { drag: { x: false, y: false } },
       legend: { show: true },
     };
@@ -829,7 +922,11 @@ export class LivePage {
       const stats = computeStats(series.get(topic).values);
       const decimals = statDecimals(stats.std);
       const unit = this.unitOf(topic);
-      const swatch = h("span", { class: "live-swatch live-swatch--on", aria: { hidden: "true" }, style: { background: this.colours.get(topic) } });
+      const swatch = h("span", {
+        class: "live-swatch live-swatch--on",
+        aria: { hidden: "true" },
+        style: { background: this.colours.get(topic) },
+      });
       const cells = stats.points
         ? [
             h("td", {}, formatStat(stats.last, decimals)),

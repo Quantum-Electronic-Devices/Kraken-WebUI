@@ -29,10 +29,19 @@ export const INVALID_ID = "7b9d4f2a-1c3e-4a5b-8d6f-0e2a4c6e8a77";
 
 /** A descriptor as created by schema_ui, with the defaults of a plain optional field. */
 export function field(name, widget, extra = {}) {
-  const types = { integer: "integer", number: "number", checkbox: "boolean", fieldset: "object", "keyed-map": "object", list: "array" };
+  const types = {
+    integer: "integer",
+    number: "number",
+    checkbox: "boolean",
+    fieldset: "object",
+    "keyed-map": "object",
+    list: "array",
+  };
   return {
     name,
-    title: String(name ?? "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()),
+    title: String(name ?? "")
+      .replace(/_/g, " ")
+      .replace(/\b\w/g, (c) => c.toUpperCase()),
     description: null,
     required: true,
     nullable: false,
@@ -55,7 +64,11 @@ export function fakeCollection(fields, extra = {}) {
     unique_fields: [],
     form: {
       ...field(null, "fieldset", { title: "Thing" }),
-      fields: [field("id", "uuid", { read_only: true, required: false }), field("date_modified", "datetime", { read_only: true, required: false }), ...fields],
+      fields: [
+        field("id", "uuid", { read_only: true, required: false }),
+        field("date_modified", "datetime", { read_only: true, required: false }),
+        ...fields,
+      ],
     },
     ...extra,
   };
