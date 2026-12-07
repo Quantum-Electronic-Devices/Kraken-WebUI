@@ -93,12 +93,23 @@ export function parseSort(search) {
   return value.startsWith("-") ? { key: value.slice(1), descending: true } : { key: value, descending: false };
 }
 
+/** The search of `?q=<text>`, or "". */
+export function parseSearch(search) {
+  return new URLSearchParams(search).get("q") ?? "";
+}
+
 /** The query of an order: "" for the default, else "?sort=<key>" or "?sort=-<key>". */
 export function sortQuery(sort) {
   if (sort.key === DEFAULT_SORT.key && sort.descending === DEFAULT_SORT.descending) {
     return "";
   }
   return `?sort=${sort.descending ? "-" : ""}${encodeURIComponent(sort.key)}`;
+}
+
+/** The query of the page: the order (see sortQuery()) and the search `?q=<text>`, "" for the defaults. */
+export function listQuery(sort, search = "") {
+  const parts = [sortQuery(sort).slice(1), search ? `q=${encodeURIComponent(search)}` : ""].filter(Boolean);
+  return parts.length ? `?${parts.join("&")}` : "";
 }
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
@@ -128,6 +139,19 @@ export function sortDocuments(documents, columns, sort, ctx) {
     .map((item) => item.doc);
 }
 
+/**
+ * Whether a document matches the search `query`: the text of one of its cells (the label and the description in the
+ * first column) contains it, case insensitive, like the search of the topology graph. An empty query matches all.
+ */
+export function matchesSearch(doc, columns, query, ctx) {
+  const needle = query.trim().toLowerCase();
+  if (!needle) {
+    return true;
+  }
+  const texts = [doc.label, doc.description, ...columns.map((column) => cellText(column.cell(doc, ctx)))];
+  return texts.some((text) => typeof text === "string" && text.toLowerCase().includes(needle));
+}
+
 /** A column header that sorts the table by its column, see renderTable(). */
 function sortHeader(key, title, sort, onSort) {
   const active = sort.key === key;
@@ -143,9 +167,10 @@ function sortHeader(key, title, sort, onSort) {
 
 /**
  * The table of the documents. Every column header sorts the table by its column (`sort`, see DEFAULT_SORT); a click
- * calls `onSort(key)` (without it, the headers are plain text).
+ * calls `onSort(key)` (without it, the headers are plain text). Only the documents that match `query` are listed (see
+ * matchesSearch()).
  */
-export function renderTable(collection, documents, { configUrl, topologyUrl, references, sensors = null, sort = DEFAULT_SORT, onSort = null, win = globalThis }) {
+export function renderTable(collection, documents, { configUrl, topologyUrl, references, sensors = null, sort = DEFAULT_SORT, onSort = null, query = "", win = globalThis }) {
   const generated = listColumns(collection);
   const columns = collection.slug === "hosts" ? withSensorsColumn(generated) : generated;
   const header = (key, title) => (onSort ? sortHeader(key, title, sort, onSort) : h("th", { scope: "col" }, title));
@@ -156,7 +181,7 @@ export function renderTable(collection, documents, { configUrl, topologyUrl, ref
     columns.map((column) => header(column.key, column.title)),
     h("th", { scope: "col" }, h("span", { class: "visually-hidden" }, "Actions")),
   );
-  const sorted = sortDocuments(documents, columns, sort, { references, sensors });
+  const sorted = sortDocuments(documents, columns, sort, { references, sensors }).filter((doc) => matchesSearch(doc, columns, query, { references, sensors }));
   const rows = sorted.map((doc) => {
     const editUrl = `${configUrl}${collection.slug}/${doc.id}/`;
     const graphUrl = `${topologyUrl}?collection=${encodeURIComponent(collection.slug)}&id=${encodeURIComponent(doc.id)}`;
@@ -180,9 +205,8 @@ export function renderTable(collection, documents, { configUrl, topologyUrl, ref
       actions,
     );
   });
-  const body = rows.length
-    ? rows
-    : [h("tr", {}, h("td", { class: "config-empty", colspan: columns.length + 2 }, `No ${collection.label.toLowerCase()} yet.`))];
+  const empty = documents.length ? `Nothing matches “${query.trim()}”.` : `No ${collection.label.toLowerCase()} yet.`;
+  const body = rows.length ? rows : [h("tr", {}, h("td", { class: "config-empty", colspan: columns.length + 2 }, empty))];
   return h("div", { class: "card card--flush" }, h("table", { class: "table config-table" }, h("thead", {}, head), linkRows(h("tbody", {}, body), win)));
 }
 
@@ -272,11 +296,13 @@ export async function mount(
   } = {},
 ) {
   const { slug } = root.dataset;
-  // The order of the table, kept in the URL (?sort=), so that it survives the back button and can be shared
+  // The order and the search of the table, kept in the URL (?sort=, ?q=), so that they survive the back button and can be shared
   let sort = parseSort(location.search);
+  let query = parseSearch(location.search);
+  const keepInUrl = () => win?.history?.replaceState(null, "", `${location.pathname}${listQuery(sort, query)}`);
   const onSort = (key) => {
     sort = { key, descending: sort.key === key && !sort.descending };
-    win?.history?.replaceState(null, "", `${location.pathname}${sortQuery(sort)}`);
+    keepInUrl();
     render();
     [...root.querySelectorAll(".table__sort")].find((button) => button.dataset.sort === key)?.focus();
   };
@@ -324,7 +350,7 @@ export async function mount(
     const invalid = documents.filter((item) => item._invalid);
     root.replaceChildren(
       ...(invalid.length ? [invalidBanner(invalid, page.collection)] : []),
-      renderTable(page.collection, documents, { configUrl: root.dataset.configUrl, topologyUrl: root.dataset.topologyUrl, references: page.store, sensors: hostSensors(page.graph), sort, onSort }),
+      renderTable(page.collection, documents, { configUrl: root.dataset.configUrl, topologyUrl: root.dataset.topologyUrl, references: page.store, sensors: hostSensors(page.graph), sort, onSort, query }),
       h("p", { class: "config-note" }, page.collection.description, " Columns and forms are generated from the daemon's schema."),
     );
     applyFlash();
@@ -360,6 +386,16 @@ export async function mount(
   }
   render();
   updateLast();
+  // The search box of the tab bar (config_list.html): only the matching documents are listed, also after live updates
+  const search = doc.getElementById("config-search");
+  if (search) {
+    search.value = query;
+    search.addEventListener("input", () => {
+      query = search.value;
+      keepInUrl();
+      render();
+    });
+  }
 
   const reloadGraph = debounce(
     async () => {

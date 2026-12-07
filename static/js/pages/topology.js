@@ -90,7 +90,7 @@ export async function mount(
   const urls = { ...root.dataset };
   const state = { prepared: null, stats: null, live: new Map(), byId: new Map(), selected: null, logs: null, logsKey: null, devices: [], krakens: [], hosts: [], query: "", channels: true, disabled: true, hideInactive: true, nodes: new Map(), edges: [], unwatchLogs: null };
 
-  const search = h("input", { class: "topo-search__input", type: "search", placeholder: "Search label, topic, UID…" });
+  const search = h("input", { class: "search-box__input", type: "search", placeholder: "Search label, topic, UID…" });
   const toggle = (name, label, title = null) => {
     const input = h("input", { type: "checkbox", checked: true, dataset: { filter: name } });
     return h("label", { class: "topo-toggle", title }, input, label);
@@ -98,7 +98,7 @@ export async function mount(
   const toolbar = h(
     "div",
     { class: "topo-toolbar" },
-    h("label", { class: "topo-search" }, searchIcon(), h("span", { class: "visually-hidden" }, "Search"), search),
+    h("label", { class: "search-box" }, searchIcon(), h("span", { class: "visually-hidden" }, "Search"), search),
     toggle("channels", "Channels"),
     toggle("disabled", "Disabled"),
     toggle("hideInactive", "Hide inactive nodes", "Hide the Kraken nodes without an enabled host, e.g. the nodes only seen on MQTT"),
