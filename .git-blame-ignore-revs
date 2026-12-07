@@ -1,0 +1,5 @@
+# Commits that only reformat the code, ignored by git blame on GitHub.
+# Locally: git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# Add Prettier, set up like on the webpage (#81): formats the JavaScript, the CSS, the Markdown and the YAML
+f58a4e13bb480d916addf6687e425e2fc0299b2adf446826179073e63e16f5aa
