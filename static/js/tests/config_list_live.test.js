@@ -1,15 +1,18 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 
-import { FLASH_TIME, GRAPH_DELAY, LIVE_REFRESH, liveText, mount } from "../pages/config_list.js";
+import { FLASH_TIME, GRAPH_DELAY, LIVE_HINT, mount, newestModification } from "../pages/config_list.js";
+import { formatDateTime } from "../lib/format.js";
 import { data, schema } from "./config_fixtures.js";
 import { FakeEventSource, fakeFetch, jsonResponse, tick } from "./helpers.js";
 
 const SLUGS = ["hosts", "generic-sensors", "tinkerforge-sensors", "labnode-sensors"];
-const NOW = 1_800_000_000_000;
+const T1 = "2026-12-07T13:02:00.000Z";
+const T2 = "2026-12-07T13:05:00.000Z";
+const T3 = "2026-12-07T14:41:00.000Z";
 
-/** The server-rendered page: title, tabs and the mount element. */
-function page(slug = "hosts", { stream = true } = {}) {
+/** The server-rendered page: title, tabs and the mount element; `line` the attributes of the "Live" line. */
+function page(slug = "hosts", { stream = true, line = null } = {}) {
   document.body.replaceChildren();
   const head = document.createElement("div");
   head.className = "page-head";
@@ -17,6 +20,15 @@ function page(slug = "hosts", { stream = true } = {}) {
   const h1 = document.createElement("h1");
   h1.textContent = "Configuration";
   title.append(h1);
+  if (line) {
+    const el = document.createElement("p");
+    el.id = "live-line";
+    for (const [name, value] of Object.entries(line)) {
+      el.setAttribute(name, value);
+    }
+    el.textContent = "Rendered by the server";
+    title.append(el);
+  }
   head.append(title);
   const tabs = document.createElement("nav");
   for (const item of SLUGS) {
@@ -47,13 +59,10 @@ function page(slug = "hosts", { stream = true } = {}) {
 /** Fake timers: run(kind) fires the pending timers of that delay. */
 function timers() {
   const pending = [];
-  const intervals = [];
   return {
     pending,
-    intervals,
     setTimeoutFn: (fn, delay) => pending.push({ fn, delay }),
     clearTimeoutFn: (id) => (pending[id - 1].cleared = true),
-    setIntervalFn: (fn, delay) => intervals.push({ fn, delay }),
     run(delay) {
       for (const timer of pending.filter((item) => item.delay === delay && !item.cleared && !item.done)) {
         timer.done = true;
@@ -63,7 +72,7 @@ function timers() {
   };
 }
 
-async function list(slug = "hosts", { routes = {}, stream = true, window = undefined } = {}) {
+async function list(slug = "hosts", { routes = {}, stream = true, window = undefined, line = null } = {}) {
   const fixture = data();
   const fetchFn = fakeFetch({
     "/api/config/schema/": schema(),
@@ -71,11 +80,10 @@ async function list(slug = "hosts", { routes = {}, stream = true, window = undef
     ...Object.fromEntries(SLUGS.map((item) => [`/api/config/${item}/`, fixture.documents[item]])),
     ...routes,
   });
-  const root = page(slug, { stream });
-  const clock = { now: NOW };
+  const root = page(slug, { stream, line });
   const timer = timers();
-  const collection = await mount(root, { fetchFn, document, EventSourceClass: FakeEventSource, now: () => clock.now, ...timer, window });
-  return { root, fetchFn, clock, timer, collection, source: FakeEventSource.instances.at(-1), live: document.querySelector(".config-live") };
+  const collection = await mount(root, { fetchFn, document, EventSourceClass: FakeEventSource, ...timer, window });
+  return { root, fetchFn, timer, collection, source: FakeEventSource.instances.at(-1), live: document.getElementById("live-line") };
 }
 
 const labels = (root) => [...root.querySelectorAll("tbody .table__title")].map((node) => node.textContent);
@@ -90,44 +98,57 @@ afterEach(() => {
 
 describe("config list: live updates", () => {
   it("shows the live state under the title", async () => {
-    const { source, live, timer } = await list();
+    const { source, live } = await list();
     assert.equal(source.url, "/api/config/stream/");
     assert.equal(live.previousElementSibling.tagName, "H1");
-    assert.equal(live.hidden, true);
-    source.emit("status", { live: true });
-    assert.equal(live.textContent, "Live");
-    assert.equal(live.className, "config-live status-dot status-dot--ok");
-    assert.equal(live.title, "Changes are written to MongoDB. The running Kraken nodes pick them up immediately.");
+    // The newest modification of the loaded documents
+    assert.match(live.textContent, /^Live · last change 2026-11-2\d \d\d:\d\d$/);
+    assert.equal(live.className, "live-line status-dot status-dot--ok");
+    assert.equal(live.title, LIVE_HINT);
     source.emit("status", { live: false, reason: "MongoDB is not a replica set" });
     assert.equal(live.textContent, "Live updates unavailable");
     assert.equal(live.title, "MongoDB is not a replica set");
-    assert.equal(live.className, "config-live status-dot");
+    assert.equal(live.className, "live-line status-dot status-dot--error");
     source.emit("status", { live: false });
     assert.equal(live.title, "");
-    assert.deepEqual(timer.intervals.map((item) => item.delay), [LIVE_REFRESH]);
+    source.emit("status", { live: true });
+    assert.equal(live.className, "live-line status-dot status-dot--ok");
+  });
+
+  it("starts with the state the server rendered the line with", async () => {
+    const line = { class: "live-line status-dot status-dot--error", title: "MongoDB is down", "data-last-at": T1, "data-last-user": "carol" };
+    const { source, live } = await list("hosts", { line });
+    assert.equal(document.querySelectorAll("#live-line").length, 1);
+    // Rendered again with the time in the time zone of the browser; no load moves the page
+    assert.equal(live.textContent, "Live updates unavailable");
+    assert.equal(live.title, "MongoDB is down");
+    source.emit("status", { live: true });
+    assert.equal(live.textContent, `Live · last change ${formatDateTime(T1)} by carol`);
+    // A newer modification of a loaded document counts, too (who made it is not stored)
+    const modified = await list("hosts", { line, routes: { "/api/config/hosts/": { documents: [host(0, { date_modified: T2 })] } } });
+    modified.source.emit("status", { live: true });
+    assert.equal(modified.live.textContent, `Live · last change ${formatDateTime(T2)}`);
   });
 
   it("applies updates, inserts and deletes and flashes the rows", async () => {
-    const { root, source, live, clock, timer } = await list();
+    const { root, source, live, timer } = await list();
     source.emit("status", { live: true });
-    source.emit("change", { op: "update", slug: "hosts", id: host(0).id, document: host(0, { label: "AAA bench" }), revision: "r2", user: "alice", time: "" });
+    source.emit("change", { op: "update", slug: "hosts", id: host(0).id, document: host(0, { label: "AAA bench" }), revision: "r2", user: "alice", time: T1 });
     assert.deepEqual(labels(root), ["AAA bench", "LabNode bus", "Prologix GPIB", "Tinkerforge lab 101"]);
     assert.deepEqual(flashed(root), ["AAA bench"]);
-    assert.equal(live.textContent, "Live · updated by alice just now");
+    assert.equal(live.textContent, `Live · last change ${formatDateTime(T1)} by alice`);
     const id = "11111111-2222-3333-4444-555555555555";
-    source.emit("change", { op: "insert", slug: "hosts", id, document: { ...host(1), id, label: "New host" }, revision: "r1", user: null });
+    source.emit("change", { op: "insert", slug: "hosts", id, document: { ...host(1), id, label: "New host" }, revision: "r1", user: null, time: T2 });
     assert.deepEqual(flashed(root), ["AAA bench", "New host"]);
     assert.deepEqual(counts(), ["5", "1", "1", "2"]);
-    assert.equal(live.textContent, "Live · updated outside the web UI just now");
+    assert.equal(live.textContent, `Live · last change ${formatDateTime(T2)} outside the web UI`);
     timer.run(FLASH_TIME);
     assert.deepEqual(flashed(root), []);
-    source.emit("change", { op: "delete", slug: "hosts", id, document: null, revision: null, user: "bob" });
+    source.emit("change", { op: "delete", slug: "hosts", id, document: null, revision: null, user: "bob", time: T3 });
     assert.deepEqual(flashed(root), []);
     assert.equal(labels(root).includes("New host"), false);
     assert.deepEqual(counts(), ["4", "1", "1", "2"]);
-    clock.now += 5 * 60_000;
-    timer.intervals[0].fn();
-    assert.equal(live.textContent, "Live · updated by bob 5 minutes ago");
+    assert.equal(live.textContent, `Live · last change ${formatDateTime(T3)} by bob`);
   });
 
   it("updates other collections, references and counts", async () => {
@@ -193,24 +214,22 @@ describe("config list: live updates", () => {
   });
 
   it("works without stream and without page title", async () => {
-    const { timer, live } = await list("hosts", { stream: false });
+    const { live } = await list("hosts", { stream: false });
     assert.equal(FakeEventSource.instances.length, 0);
-    assert.equal(timer.intervals.length, 0);
-    assert.equal(live.hidden, true);
+    assert.match(live.textContent, /^Live · last change /);
     document.querySelector(".page-head").remove();
     const root = page("hosts");
     document.querySelector(".page-head").remove();
     await mount(root, { fetchFn: fakeFetch({ "/api/config/schema/": schema(), "/api/config/hosts/": data().documents.hosts }), document, EventSourceClass: undefined });
-    assert.equal(document.querySelector(".config-live"), null);
+    assert.equal(document.getElementById("live-line"), null);
   });
 
-  it("uses the browser clock and timers by default", async () => {
+  it("takes the time of the browser for a change without time, and uses no interval timer", async () => {
     const root = page("tinkerforge-sensors");
     const fixture = data();
     const fetchFn = fakeFetch({ "/api/config/schema/": schema(), ...Object.fromEntries(SLUGS.map((item) => [`/api/config/${item}/`, fixture.documents[item]])) });
-    const intervals = [];
     const original = globalThis.setInterval;
-    globalThis.setInterval = (fn, delay) => intervals.push(delay);
+    globalThis.setInterval = () => assert.fail("no interval timer");
     try {
       await mount(root, { fetchFn, document, EventSourceClass: FakeEventSource, setTimeoutFn: () => 0 });
     } finally {
@@ -218,13 +237,13 @@ describe("config list: live updates", () => {
     }
     const sensor = fixture.documents["tinkerforge-sensors"].documents[0];
     FakeEventSource.instances.at(-1).emit("change", { op: "update", slug: "tinkerforge-sensors", id: sensor.id, document: sensor, user: "alice" });
-    assert.equal(document.querySelector(".config-live").textContent, "Live · updated by alice just now");
-    assert.deepEqual(intervals, [LIVE_REFRESH]);
+    assert.match(document.getElementById("live-line").textContent, /^Live · last change \d{4}-\d\d-\d\d \d\d:\d\d by alice$/);
   });
 
-  it("describes the live state", () => {
-    assert.equal(liveText({ live: false }, { user: "a", at: 0 }, 0), "Live updates unavailable");
-    assert.equal(liveText({ live: true }, null, 0), "Live");
-    assert.equal(liveText({ live: true }, { user: "a", at: 0 }, 2 * 3_600_000), "Live · updated by a 2 hours ago");
+  it("finds the newest modification of the loaded documents", () => {
+    assert.equal(newestModification({}), null);
+    assert.equal(newestModification({ hosts: [{ date_modified: null }, { date_modified: "nonsense" }] }), null);
+    const store = { hosts: [{ date_modified: T1 }, { date_modified: T3 }], sensors: [{ date_modified: T2 }, {}] };
+    assert.deepEqual(newestModification(store), { at: T3, user: null, outside: false });
   });
 });

@@ -22,6 +22,7 @@ from configdb.changes import (
     reset_change_hub,
     reset_event,
     status_event,
+    stream_state,
 )
 
 
@@ -81,10 +82,13 @@ class HubTests(SimpleTestCase):
         with hub.subscribe() as first, hub.subscribe() as second:
             self.assertEqual(hub.subscriber_count, 2)
             self.assertIsNone(hub.status)
+            self.assertIsNone(hub.last_change)
             hub.publish(status_event(True))
             hub.publish(status_event(True))
             hub.publish(make_change())
             self.assertEqual(hub.status, status_event(True))
+            change = make_change().data
+            self.assertEqual(hub.last_change, {"at": change["time"], "user": change["user"]})
             for subscription in (first, second):
                 self.assertEqual(len(subscription), 2)
                 self.assertTrue(await subscription.wait(0))
@@ -180,6 +184,17 @@ class PublishLocalChangeTests(SimpleTestCase):
     def setUp(self):
         reset_change_hub()
         self.addCleanup(reset_change_hub)
+
+    def test_stream_state(self):
+        """The last status and change of the hub, for the pages rendered with them."""
+        self.assertEqual(stream_state(), (None, None))
+        hub = get_change_hub()
+        self.assertEqual(stream_state(), (None, None))
+        hub.publish(status_event(False, "down"))
+        hub.publish(make_change())
+        status, change = stream_state()
+        self.assertEqual(status, {"live": False, "reason": "down"})
+        self.assertEqual(change, hub.last_change)
 
     def test_without_hub(self):
         """Without a hub nobody listens: nothing is created."""

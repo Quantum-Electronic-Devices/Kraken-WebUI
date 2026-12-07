@@ -19,7 +19,8 @@ import { listColumns } from "../config/columns.js";
 import { loadKnownNodes, setKnownNodes } from "../config/nodes.js";
 import { collectionUrl } from "../config/urls.js";
 import { hostSensors, withSensorsColumn } from "../config/sensors.js";
-import { applyChange, debounce, openConfigStream, relativeTime } from "../config/stream.js";
+import { applyChange, debounce, openConfigStream } from "../config/stream.js";
+import { newerChange, readLast, showLive } from "../lib/live_line.js";
 
 /** "config.0.interval: Input should be ..." of the first validation error of an invalid document. */
 export function firstProblem(doc) {
@@ -163,24 +164,26 @@ async function fetchGraph(root, fetchFn) {
 
 /** How long a changed row is highlighted (ms). */
 export const FLASH_TIME = 1500;
-/** How often "updated … ago" is refreshed (ms). */
-export const LIVE_REFRESH = 30000;
 /** The delay before the topology graph (sensors column) is reloaded after changes (ms). */
 export const GRAPH_DELAY = 500;
 
 /** The hint on the live indicator while it is green. */
 export const LIVE_HINT = "Changes are written to MongoDB. The running Kraken nodes pick them up immediately.";
 
-/** The text of the live indicator under the title. `last` is {user, at} of the last change or null. */
-export function liveText(status, last, nowMs) {
-  if (!status.live) {
-    return "Live updates unavailable";
+/**
+ * The newest modification of the loaded documents as a last change (lib/live_line.js), or null. Who made it is not
+ * stored in the documents.
+ */
+export function newestModification(store) {
+  const times = Object.values(store)
+    .flat()
+    .map((doc) => doc.date_modified)
+    .filter((time) => time && !Number.isNaN(Date.parse(time)));
+  if (!times.length) {
+    return null;
   }
-  if (!last) {
-    return "Live";
-  }
-  const who = last.user ? `by ${last.user}` : "outside the web UI";
-  return `Live · updated ${who} ${relativeTime(nowMs - last.at)}`;
+  const at = times.reduce((newest, time) => (Date.parse(time) > Date.parse(newest) ? time : newest));
+  return { at, user: null, outside: false };
 }
 
 /**
@@ -199,17 +202,20 @@ export async function mount(
     EventSourceClass = globalThis.EventSource,
     setTimeoutFn = globalThis.setTimeout,
     clearTimeoutFn = globalThis.clearTimeout,
-    setIntervalFn = globalThis.setInterval,
-    now = () => Date.now(),
     window: win = globalThis.window,
     socket = sharedSocket(doc),
   } = {},
 ) {
   const { slug } = root.dataset;
   // store: slug -> documents of every loaded collection; flashing: ids of highlighted rows
-  const page = { collection: null, store: {}, graph: null, flashing: new Set(), status: { live: true }, last: null };
-  const liveEl = h("p", { class: "config-live status-dot", role: "status", hidden: true });
-  doc.querySelector(".page-head h1")?.after(liveEl);
+  // The "Live" line under the title, rendered by the server with the current state (components/live_line.html)
+  let liveEl = doc.getElementById("live-line");
+  if (!liveEl) {
+    liveEl = h("p", { id: "live-line", class: "live-line status-dot status-dot--ok", role: "status" }, "Live");
+    doc.querySelector(".page-head h1")?.after(liveEl);
+  }
+  const status = { live: !liveEl.classList.contains("status-dot--error"), reason: liveEl.title };
+  const page = { collection: null, store: {}, graph: null, flashing: new Set(), status, last: readLast(liveEl) };
 
   const load = async () => {
     const graph = fetchGraph(root, fetchFn);
@@ -251,11 +257,11 @@ export async function mount(
     applyFlash();
     setTabCounts(doc, Object.fromEntries(Object.entries(page.store).map(([key, documents]) => [key, documents.length])));
   };
-  const updateLive = () => {
-    liveEl.hidden = false;
-    liveEl.textContent = liveText(page.status, page.last, now());
-    liveEl.classList.toggle("status-dot--ok", Boolean(page.status.live));
-    liveEl.title = page.status.live ? LIVE_HINT : (page.status.reason ?? "");
+  const updateLive = () => showLive(liveEl, page.status, page.last, LIVE_HINT);
+  // The documents may have been changed while nobody was watching: their newest modification counts, too
+  const updateLast = () => {
+    page.last = newerChange(page.last, newestModification(page.store));
+    updateLive();
   };
 
   // While the configuration database or the server is unavailable, the load is retried (lib/retry.js)
@@ -280,6 +286,7 @@ export async function mount(
     return null;
   }
   render();
+  updateLast();
 
   const reloadGraph = debounce(
     async () => {
@@ -301,7 +308,7 @@ export async function mount(
       return;
     }
     page.store[change.slug] = applyChange(page.store[change.slug], change);
-    page.last = { user: change.user ?? null, at: now() };
+    page.last = { at: change.time ?? new Date().toISOString(), user: change.user ?? null, outside: true };
     if (change.slug === slug && change.op !== "delete") {
       flash(change.id);
     }
@@ -322,6 +329,7 @@ export async function mount(
       return; // keep showing the last state; the stream reports the problem
     }
     render();
+    updateLast();
   };
   // After the back button, e.g. from the editor after saving, the browser may show the list as it was left
   onPageRestore(reload, win);
@@ -331,9 +339,7 @@ export async function mount(
       render();
     });
   }
-  if (openConfigStream(root.dataset.streamUrl, { EventSourceClass, onStatus, onChange, onReset: reload })) {
-    setIntervalFn(updateLive, LIVE_REFRESH);
-  }
+  openConfigStream(root.dataset.streamUrl, { EventSourceClass, onStatus, onChange, onReset: reload });
   return page.collection;
 }
 

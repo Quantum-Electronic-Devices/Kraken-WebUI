@@ -14,6 +14,8 @@ changes:
     Whether the sensor data database is online, see :mod:`service.datapool`.
 ``configdb``
     Whether the configuration database is online, see :mod:`configdb.status`.
+``settings``
+    When and by whom the service settings were last changed (admins only), see :func:`service.effective.last_change`.
 ``logs:<node_id>``
     The logs of one Kraken node per log level. ``logs`` (without a node id) means the logs of every node, e.g. after
     the MQTT listener was replaced.
@@ -32,6 +34,7 @@ DEVICES = "devices"
 CHANNELS = "channels"
 DATA_DB = "datadb"
 CONFIG_DB = "configdb"
+SETTINGS = "settings"
 # The logs of one node are the stream LOGS_PREFIX + <node_id>; ALL_LOGS stands for the logs of every node.
 LOGS_PREFIX = "logs:"
 ALL_LOGS = "logs"

@@ -119,6 +119,8 @@ h2 { margin: 0; font-size: 1rem; }
 .status-dot::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
 .status-dot--ok::before { background: var(--ok); }
 .status-dot--error::before { background: var(--danger); }
+/* "Live · last change 2026-12-07 14:02 by alice" under the title (components/live_line.html, js/lib/live_line.js) */
+.live-line { margin: 4px 0 0; font-size: 0.8rem; color: var(--muted); }
 
 /* ---- Page layout ---- */
 .page { padding: 20px 24px; display: flex; flex-direction: column; gap: 16px; width: 100%; max-width: 1360px; margin: 0 auto; flex: 1 1 auto; }

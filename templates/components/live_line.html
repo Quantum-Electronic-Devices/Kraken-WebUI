@@ -1,0 +1,2 @@
+{# The "Live" line under the title (web/live_line.py), rendered with the current state and updated by static/js/lib/live_line.js #}
+<p id="live-line" class="live-line status-dot {% if live.ok %}status-dot--ok{% else %}status-dot--error{% endif %}" role="status" title="{{ live.title }}"{% if live.last %} data-last-at="{{ live.last.at }}"{% if live.last.user %} data-last-user="{{ live.last.user }}"{% elif live.last.outside %} data-last-outside=""{% endif %}{% endif %}>{{ live.text }}</p>

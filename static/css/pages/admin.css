@@ -3,7 +3,6 @@
 .admin-page { display: flex; flex-direction: column; gap: 16px; }
 
 /* ---- Tab row with the save controls at its right end ---- */
-.admin-meta { font-size: 0.75rem; color: var(--faint); }
 .admin-unsaved { font-size: 0.75rem; color: var(--secondary-text); }
 .admin-status { font-size: 0.75rem; color: var(--ok); }
 .admin-status:empty, .admin-unsaved:empty { display: none; }

@@ -18,6 +18,7 @@ from django.urls import reverse
 
 from configdb.schema import COLLECTIONS
 from service import effective
+from web.live_line import config_live_line
 
 SECONDS_PER_DAY = 24 * 60 * 60
 
@@ -94,6 +95,7 @@ def config_list(request: HttpRequest, slug: str) -> HttpResponse:
         "spec": spec,
         "collections": _collections(),
         "breadcrumbs": [{"label": "Configuration", "url": reverse("web:config")}, {"label": spec.label}],
+        "live": config_live_line(),
     }
     return render(request, "web/config_list.html", context)
 

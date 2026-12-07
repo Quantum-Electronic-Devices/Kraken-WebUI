@@ -138,6 +138,8 @@ class PageTests(TestCase):
         self.assertContains(response, 'data-collection="tinkerforge-sensors"')
         self.assertContains(response, 'data-stream-url="/api/config/stream/"')
         self.assertContains(response, 'data-can-edit="false"')
+        # The "Live" line is rendered with the page, so it does not push the page down once loaded
+        self.assertContains(response, '<p id="live-line" class="live-line status-dot ')
         self.assertNotContains(response, reverse("web:config-new", args=["tinkerforge-sensors"]))
         self.client.force_login(self.staff)
         response = self.client.get(reverse("web:config-list", args=["tinkerforge-sensors"]))
