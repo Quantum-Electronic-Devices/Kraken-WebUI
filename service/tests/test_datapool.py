@@ -23,6 +23,17 @@ OPTIONS = {
 }
 
 
+class FakeCursor:
+    """The cursor of a statement of a fake connection."""
+
+    def __init__(self, row):
+        self.row = row
+
+    async def fetchone(self):
+        """The row of the statement."""
+        return self.row
+
+
 class FakeAsyncConnection:
     """A connection of the monitor: ``notifies()`` waits until :meth:`lose` is called."""
 
@@ -32,6 +43,7 @@ class FakeAsyncConnection:
         self.closed = False
         self.lost = asyncio.Event()
         self.error = None
+        self.rows = {datapool.WRITE_CHECK: (False, False, True), datapool.PRIVILEGES_CHECK: (True,)}
 
     async def __aenter__(self):
         return self
@@ -40,8 +52,9 @@ class FakeAsyncConnection:
         self.closed = True
 
     async def execute(self, statement):
-        """Run a statement."""
+        """Run a statement: its cursor returns the row of ``rows`` (a writable database by default)."""
         self.statements.append(statement)
+        return FakeCursor(self.rows.get(statement))
 
     async def notifies(self):
         """Deliver one notification, which the monitor ignores, then wait until the connection is lost and raise its
@@ -65,6 +78,7 @@ class FakeConnector:
         self.refuse = None
         self.attempts = 0
         self.attempted = asyncio.Event()
+        self.rows = {}  # rows of the statements of the next connections
 
     async def __call__(self, **options):
         self.attempts += 1
@@ -72,6 +86,7 @@ class FakeConnector:
         if self.refuse is not None:
             raise self.refuse
         connection = FakeAsyncConnection(options)
+        connection.rows.update(self.rows)
         self.connections.append(connection)
         return connection
 
@@ -109,7 +124,9 @@ class MonitorTests(SimpleTestCase):
             await wait_for(lambda: monitor.status()["connected"])
             connection = self.connector.connections[0]
             self.assertEqual(connection.options, OPTIONS | datapool.KEEPALIVES | {"autocommit": True})
-            self.assertEqual(connection.statements, [f"LISTEN {datapool.CHANNEL}"])
+            self.assertEqual(
+                connection.statements, [f"LISTEN {datapool.CHANNEL}", datapool.WRITE_CHECK, datapool.PRIVILEGES_CHECK]
+            )
             self.assertTrue(monitor.running)
             self.assertEqual(
                 monitor.status(), {"state": "connected", "connected": True, "configured": True, "reason": None}
@@ -188,6 +205,49 @@ class MonitorTests(SimpleTestCase):
             self.assertEqual(monitor.status()["reason"], "no postgres://kraken:********@pg/x")
         finally:
             await monitor.stop()
+
+    async def test_read_only(self):
+        """A database the web interface cannot change is read-only, with the reason; checked after every connection."""
+        self.connector.rows = {datapool.WRITE_CHECK: (False, False, True), datapool.PRIVILEGES_CHECK: (False,)}
+        monitor = self.monitor()
+        try:
+            with self.assertLogs("service.datapool", "WARNING") as logs:
+                await wait_for(lambda: monitor.status()["state"] == datapool.READ_ONLY)
+            self.assertEqual(monitor.status(), datapool.make_status(datapool.READ_ONLY, datapool.PRIVILEGES_REASON))
+            self.assertFalse(monitor.status()["connected"])
+            self.assertIn("The sensor data database is read-only: The user may not change", logs.output[0])
+            # Granted meanwhile: writable after the reconnection
+            self.connector.rows = {}
+            with self.assertLogs("service.datapool", "WARNING"):
+                self.connector.connections[0].lose()
+                await wait_for(lambda: monitor.status()["connected"])
+        finally:
+            await monitor.stop()
+
+    async def test_write_problem(self):
+        """Standby (with the primary if visible), read-only server, missing table, missing privileges."""
+        connection = FakeAsyncConnection({})
+
+        async def problem(**rows):
+            connection.rows = {datapool.WRITE_CHECK: (False, False, True), datapool.PRIVILEGES_CHECK: (True,)} | {
+                getattr(datapool, name): row for name, row in rows.items()
+            }
+            return await datapool.write_problem(connection)
+
+        self.assertIsNone(await problem())
+        standby = (True, True, True)
+        self.assertEqual(await problem(WRITE_CHECK=standby, PRIMARY_QUERY=None), datapool.STANDBY_REASON)
+        self.assertEqual(await problem(WRITE_CHECK=standby, PRIMARY_QUERY=(None, None)), datapool.STANDBY_REASON)
+        self.assertEqual(
+            await problem(WRITE_CHECK=standby, PRIMARY_QUERY=("db1", 5432)),
+            "Connected to a standby server, which is read-only. Connect to primary db1:5432 instead.",
+        )
+        self.assertIn(
+            "primary [fd00::1]:5433 instead", await problem(WRITE_CHECK=standby, PRIMARY_QUERY=("fd00::1", 5433))
+        )
+        self.assertEqual(await problem(WRITE_CHECK=(False, True, True)), datapool.READ_ONLY_REASON)
+        self.assertEqual(await problem(WRITE_CHECK=(False, False, False)), datapool.NO_TABLE_REASON)
+        self.assertEqual(await problem(PRIVILEGES_CHECK=(False,)), datapool.PRIVILEGES_REASON)
 
     def test_not_started(self):
         """A monitor that was not started is not running and cannot be woken; stopping it is a no-op."""

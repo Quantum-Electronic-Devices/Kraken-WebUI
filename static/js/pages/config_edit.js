@@ -243,6 +243,12 @@ export async function mount(
     preview.textContent = documentJson();
   };
   const dbAlert = h("div", { class: "alert alert--warning config-db-alert", role: "alert", hidden: true });
+  /** The configuration database is read-only (status "configdb", see configdb/status.py): saving would fail. */
+  const configDbAlert = h("div", { class: "alert alert--warning config-configdb-alert", role: "alert", hidden: true });
+  const onConfigDb = (status) => {
+    configDbAlert.hidden = status.state !== "read-only";
+    configDbAlert.replaceChildren(icon("warning"), h("span", {}, `The configuration database is read-only: ${status.reason} Changes cannot be saved.`));
+  };
   /** The status of the database sections, see buildForm(): locked while the database is offline. */
   const dataDbStatus = () => {
     const live = state.dataDbLive;
@@ -254,6 +260,9 @@ export async function mount(
     if (!live.configured) {
       return { available: false, configured: false, reason: live.reason };
     }
+    if (live.state === "read-only") {
+      return { available: false, configured: true, reason: live.reason, text: "The sensor data database is read-only. Updating it is locked.", tooltip: "Locked while the database is read-only" };
+    }
     return {
       available: false,
       configured: true,
@@ -263,14 +272,15 @@ export async function mount(
     };
   };
   const formOptions = () => ({ readOnly: !canEdit, references, nodeIds: nodeChoices(graphNodeIds), dataDb: dataDbStatus(), settingsUrl });
-  /** Show the alert while the database is offline, but its sections were read with the document. */
+  /** Show the alert while the database is offline or read-only, but its sections were read with the document. */
   const showDbAlert = () => {
     const live = state.dataDbLive;
     dbAlert.hidden = !(state.dataDb.available && live && !live.connected);
-    dbAlert.replaceChildren(
-      icon("warning"),
-      h("span", {}, "The sensor data database is offline. Updating it is locked until it is back; the other changes can still be saved."),
-    );
+    const text =
+      live?.state === "read-only"
+        ? `The sensor data database is read-only: ${live.reason} Updating it is locked; the other changes can still be saved.`
+        : "The sensor data database is offline. Updating it is locked until it is back; the other changes can still be saved.";
+    dbAlert.replaceChildren(icon("warning"), h("span", {}, text));
   };
   /** The status of the sensor data database changed: lock or unlock the database sections, keeping their values. */
   const onDataDb = (status) => {
@@ -696,6 +706,7 @@ export async function mount(
   clear(root).append(
     h("div", { class: "page-head config-head" }, h("div", { class: "config-head__title" }, heading, liveNote), actions),
     deletedAlert,
+    configDbAlert,
     dbAlert,
     banner,
     alert,
@@ -705,6 +716,9 @@ export async function mount(
   if (state.doc?._invalid) {
     const entries = applyErrors(state.form, state.doc._invalid);
     summaryBox(summary, plural(entries.length, "validation error"), entries, "The stored document does not match the current schema. The daemon skips it until it is fixed.");
+  }
+  if (socket && canEdit) {
+    socket.subscribe("configdb", onConfigDb);
   }
   if (socket && hasDataDbField(collection.form)) {
     socket.subscribe("datadb", onDataDb);
@@ -721,7 +735,7 @@ export async function mount(
     // After the back button the browser may show the document as it was left: load it again and merge the changes
     onPageRestore(reload, win);
   }
-  Object.assign(state, { dbAlert, save, remove, setRaw, copy, summary, alert, preview, rawInput, rawError, rawToggle, copyButton, heading, status, saveButton, live, banner, deletedAlert, liveNote, discard, reload, onChange });
+  Object.assign(state, { dbAlert, configDbAlert, save, remove, setRaw, copy, summary, alert, preview, rawInput, rawError, rawToggle, copyButton, heading, status, saveButton, live, banner, deletedAlert, liveNote, discard, reload, onChange });
   return state;
 }
 

@@ -653,10 +653,34 @@ describe("config editor: sensor data database", () => {
     assert.ok(sections(root).every((el) => el.querySelector("input[type=text]").value === "T"), "values kept");
     assert.ok(sections(root).every((el) => !el.hasAttribute("title")));
 
+    // Read-only (e.g. a standby server, or the user may not write): locked with the reason
+    socket.update("datadb", { state: "read-only", connected: false, configured: true, reason: "Connected to a standby server." });
+    assert.equal(state.dbAlert.hidden, false);
+    assert.equal(state.dbAlert.textContent, "The sensor data database is read-only: Connected to a standby server. Updating it is locked; the other changes can still be saved.");
+    assert.ok(sections(root).every((el) => el.disabled));
+    assert.ok(notes(root).every((text) => text === "The sensor data database is read-only. Updating it is locked."));
+    assert.ok(sections(root).every((el) => el.title === "Locked while the database is read-only"));
+
     // The database is no longer configured
     socket.update("datadb", { state: "unconfigured", connected: false, configured: false, reason: null });
     assert.ok(notes(root).every((text) => text.startsWith("No sensor data database is configured.")));
     assert.ok(sections(root).every((el) => !el.hasAttribute("title")), "not waiting for the database");
+  });
+
+  it("warns while the configuration database is read-only, only if the user may edit", async () => {
+    const root = page("tinkerforge-sensors", TF_ID);
+    const socket = new FakeLiveSocket();
+    const state = await mount(root, { fetchFn: fakeFetch(sensorRoutes(sensor())), document, socket });
+    assert.equal(state.configDbAlert.hidden, true);
+    socket.update("configdb", { state: "read-only", connected: false, reason: "Connected to a secondary member of a replica set." });
+    assert.equal(state.configDbAlert.hidden, false);
+    assert.equal(state.configDbAlert.textContent, "The configuration database is read-only: Connected to a secondary member of a replica set. Changes cannot be saved.");
+    socket.update("configdb", { state: "connected", connected: true, reason: null });
+    assert.equal(state.configDbAlert.hidden, true);
+    // Viewers cannot save anyway
+    const viewer = new FakeLiveSocket();
+    await mount(page("tinkerforge-sensors", TF_ID, { canEdit: "false" }), { fetchFn: fakeFetch(sensorRoutes(sensor())), document, socket: viewer });
+    assert.equal(viewer.streams.includes("configdb"), false);
   });
 
   it("asks to save or reload when the database is back after the sensor was read without it", async () => {
@@ -721,7 +745,7 @@ describe("config editor: sensor data database", () => {
   it("does not watch the database for documents without channels or without a socket", async () => {
     const socket = new FakeLiveSocket();
     await mount(page("hosts", HOST_ID), { fetchFn: fakeFetch(routes()), document, socket });
-    assert.deepEqual(socket.streams, ["devices"]);
+    assert.deepEqual(socket.streams, ["configdb", "devices"], "no datadb");
     await mount(page("generic-sensors", GENERIC_ID), { fetchFn: fakeFetch(routes()), document, socket: new FakeLiveSocket() });
     const state = await mount(page("tinkerforge-sensors", TF_ID), { fetchFn: fakeFetch(sensorRoutes(sensor())), document, socket: null });
     assert.equal(state.dataDbLive, null);

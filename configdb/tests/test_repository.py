@@ -596,6 +596,30 @@ class GetRepositoryTests(SimpleTestCase):
         self.assertIsInstance(second_monitor, config_status.TopologyMonitor)
         self.assertIsNot(first_monitor, second_monitor)
         self.assertEqual(config_status.get_status()["state"], config_status.CONNECTING)
+        # The monitor checks the privileges of the user with the client
+        with mock.patch.object(repository_module, "write_problem", return_value="No") as write_problem:
+            self.assertEqual(second_monitor.check(), "No")
+        write_problem.assert_called_once_with(client_class.return_value, mock.ANY)
+
+    def test_write_problem(self):
+        """The privileges of the user tell whether it may change the database."""
+        client = mock.MagicMock()
+        command = client.__getitem__.return_value.command
+
+        def privileges(*actions):
+            resource = {"db": "cfg", "collection": ""}
+            privilege = {"resource": resource, "actions": list(actions)}
+            return {"authInfo": {"authenticatedUsers": [{"user": "u"}], "authenticatedUserPrivileges": [privilege]}}
+
+        command.return_value = privileges("find", "insert", "update", "remove")
+        self.assertIsNone(repository_module.write_problem(client, "cfg"))
+        client.__getitem__.assert_called_with("cfg")
+        command.assert_called_with({"connectionStatus": 1, "showPrivileges": True})
+        command.return_value = privileges("find")
+        self.assertEqual(
+            repository_module.write_problem(client, "cfg"),
+            "The user may not change the database cfg (missing: insert, update, remove). Grant it readWrite.",
+        )
 
     @override_settings(
         KRAKEN_CONFIG_DATABASE={

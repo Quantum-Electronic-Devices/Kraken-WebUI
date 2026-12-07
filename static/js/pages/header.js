@@ -20,12 +20,13 @@ export const LOST_TEXT = "Connection to the server lost. Reconnecting…";
 export const EXPIRED_TEXT = "Your session has expired. Please log in again to continue.";
 
 /**
- * Show a status of the header: the name next to a dot coloured by the state (`ok`, `error`, else grey). The state, and
- * the reason of an error, are the tooltip and are read by screen readers.
+ * Show a status of the header: the name next to a dot coloured by the state (`ok` green, `warning` yellow, `error`
+ * red, else grey). The state, and the reason of an error or warning, are the tooltip and are read by screen readers.
  */
-function showDot(el, name, stateText, { ok, error, reason = null }) {
+function showDot(el, name, stateText, { ok, error, warning = false, reason = null }) {
   const label = `${name} ${stateText}`;
   el.classList.toggle("status-dot--ok", ok);
+  el.classList.toggle("status-dot--warning", warning);
   el.classList.toggle("status-dot--error", error);
   el.textContent = name;
   el.title = reason ? `${label}\n${reason}` : label;
@@ -37,15 +38,24 @@ export function renderStatus(el, state) {
   showDot(el, "MQTT", state, { ok: state === "connected", error: state !== "connected" });
 }
 
-/** Show the state of the configuration database ("connected", "connecting", "disconnected", or "unreachable"/"unknown"). */
+/**
+ * Show the state of the configuration database ("connected", "connecting", "disconnected", or "unreachable"/"unknown").
+ * "read-only" (connected to a secondary member of a replica set, see configdb/status.py) is a warning: the
+ * configuration can be read, but not saved.
+ */
 export function renderConfigDb(el, state, reason = null) {
-  showDot(el, "MongoDB", state, { ok: state === "connected", error: state !== "connected", reason });
+  const warning = state === "read-only";
+  showDot(el, "MongoDB", state, { ok: state === "connected", warning, error: state !== "connected" && !warning, reason });
 }
 
-/** Show the state of the sensor data database: grey if it is not configured, otherwise like the listener state. */
+/**
+ * Show the state of the sensor data database: grey if it is not configured, yellow if it is "read-only" (the rows can be
+ * read, but not saved, see service/datapool.py), otherwise like the listener state.
+ */
 export function renderDataDb(el, state, reason = null) {
   const configured = state !== "unconfigured";
-  showDot(el, "PostgreSQL", configured ? state : "not configured", { ok: state === "connected", error: state !== "connected" && configured, reason });
+  const warning = state === "read-only";
+  showDot(el, "PostgreSQL", configured ? state : "not configured", { ok: state === "connected", warning, error: state !== "connected" && configured && !warning, reason });
 }
 
 /** Show the notice for a connection state ("ok" hides it). */
