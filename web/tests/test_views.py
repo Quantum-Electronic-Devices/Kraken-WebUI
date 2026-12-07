@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import pymongo.errors
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import User  # pylint: disable=imported-auth-user  # For the type hints
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
@@ -17,6 +18,10 @@ from web import views
 
 class PageTests(TestCase):
     """The pages render for logged-in users only and carry the API URLs."""
+
+    # Created in setUpTestData()
+    user: User
+    staff: User
 
     @classmethod
     def setUpTestData(cls):

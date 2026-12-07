@@ -2,11 +2,14 @@
 
 import asyncio
 import json
+from collections.abc import AsyncIterator
 from unittest import mock
 from uuid import uuid4
 
 import pymongo.errors
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import User  # pylint: disable=imported-auth-user  # For the type hints
+from django.http import StreamingHttpResponse
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
@@ -273,6 +276,9 @@ class DocumentViewTests(ApiTestCase):
 class StreamTests(TestCase):
     """The Server-Sent Events stream of the changes."""
 
+    # Created in setUpTestData()
+    user: User
+
     @classmethod
     def setUpTestData(cls):
         cls.user = get_user_model().objects.create_user("viewer", password="secret")
@@ -292,7 +298,9 @@ class StreamTests(TestCase):
         await self.async_client.aforce_login(self.user)
         response = await self.async_client.get(reverse("configdb:stream"))
         self.assertEqual(response.status_code, 200)
+        assert isinstance(response, StreamingHttpResponse)
         content = response.streaming_content
+        assert isinstance(content, AsyncIterator)
         self.assertEqual(await anext(content), b"retry: 5000\n\n")
         return response, content
 

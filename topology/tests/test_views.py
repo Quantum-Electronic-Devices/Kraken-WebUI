@@ -96,7 +96,8 @@ class GraphViewTests(TestCase):
     def test_database_refused(self):
         """A request the database refuses is reported as 502 with the reason."""
         self.client.force_login(self.user)
-        self.repository.list = mock.Mock(side_effect=DatabaseRefused("The configuration database refused the request."))
+        refused = DatabaseRefused("The configuration database refused the request.")
+        self.enterContext(mock.patch.object(self.repository, "list", side_effect=refused))
         response = self.client.get(self.url)
         self.assertEqual(response.status_code, 502)
         self.assertEqual(response.json(), {"error": "The configuration database refused the request."})
@@ -104,7 +105,7 @@ class GraphViewTests(TestCase):
     def test_database_unavailable_while_listing(self):
         """An outage during a query is reported as 503 as well."""
         self.client.force_login(self.user)
-        self.repository.list = mock.Mock(side_effect=DatabaseUnavailable("lost"))
+        self.enterContext(mock.patch.object(self.repository, "list", side_effect=DatabaseUnavailable("lost")))
         self.assertEqual(self.client.get(self.url).status_code, 503)
 
     def test_methods(self):

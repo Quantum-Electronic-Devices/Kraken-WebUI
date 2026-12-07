@@ -92,8 +92,8 @@ class RowTests(TestCase):  # pylint: disable=too-many-public-methods
 
     def setUp(self):
         self.server = FakeServer()
-        self.client = mongomock.MongoClient()
-        self.repository = ConfigRepository(self.client, "sensor_config", DataDatabase(self.server.connect))
+        self.mongo: mongomock.MongoClient = mongomock.MongoClient()
+        self.repository = ConfigRepository(self.mongo, "sensor_config", DataDatabase(self.server.connect))
 
     def create(self, config):
         """Create a Tinkerforge sensor with the given channels."""
@@ -106,7 +106,7 @@ class RowTests(TestCase):  # pylint: disable=too-many-public-methods
 
     def stored(self):
         """The stored Tinkerforge sensor."""
-        return self.client["sensor_config"]["TinkerforgeSensor"].find_one()
+        return self.mongo["sensor_config"]["TinkerforgeSensor"].find_one()
 
     def test_lifecycle(self):
         """Rows are inserted, relabelled, disabled and enabled again, never deleted. The uuid is the document id."""
@@ -147,7 +147,7 @@ class RowTests(TestCase):  # pylint: disable=too-many-public-methods
 
     def test_rows_are_added_silently(self):
         """A channel without a row gets one, disabled; a channel without a section keeps its row as it is."""
-        self.client["sensor_config"]["TinkerforgeSensor"].insert_one(
+        self.mongo["sensor_config"]["TinkerforgeSensor"].insert_one(
             {"_id": Binary.from_uuid(UUID(int=1)), "label": "Old", "uid": 1, "config": {"0": channel(), "1": channel()}}
         )
         self.server.add("Made elsewhere", True, 0, UUID(int=1))
@@ -194,7 +194,9 @@ class RowTests(TestCase):  # pylint: disable=too-many-public-methods
         sensor = self.repository.create("generic-sensors", generic_data(host["id"], database=store("DMM")))
         self.assertEqual(self.server.table(), [(1, "DMM", True, 0)])
         self.assertEqual(sensor["database"], store("DMM"))
-        self.assertNotIn("database", self.client["sensor_config"]["GenericSensor"].find_one())
+        stored = self.mongo["sensor_config"]["GenericSensor"].find_one()
+        assert stored is not None
+        self.assertNotIn("database", stored)
         self.repository.delete("generic-sensors", sensor["id"])
         self.assertEqual(self.server.table(), [(1, "DMM", False, 0)])
 
@@ -203,7 +205,7 @@ class RowTests(TestCase):  # pylint: disable=too-many-public-methods
         A sensor is saved without its rows and, unless ``readable``, read without its sections; ``reason`` says why.
         """
         sensor = self.create({"0": channel(store("T"))})
-        self.assertEqual(self.client["sensor_config"]["TinkerforgeSensor"].count_documents({}), 1)
+        self.assertEqual(self.mongo["sensor_config"]["TinkerforgeSensor"].count_documents({}), 1)
         self.assertEqual(self.server.rows, [])
         self.assertNotIn("database", sensor["config"]["0"])
         self.assertEqual(sensor["_data_db"]["available"], False)
@@ -213,7 +215,7 @@ class RowTests(TestCase):  # pylint: disable=too-many-public-methods
         self.assertEqual(read["_data_db"], AVAILABLE if readable else sensor["_data_db"])
         with self.assertLogs("configdb.repository", "WARNING"):
             self.repository.delete("tinkerforge-sensors", sensor["id"])
-        self.assertEqual(self.client["sensor_config"]["TinkerforgeSensor"].count_documents({}), 0)
+        self.assertEqual(self.mongo["sensor_config"]["TinkerforgeSensor"].count_documents({}), 0)
 
     def test_not_configured(self):
         """Without a host, the sensor data database is not configured."""
@@ -246,7 +248,7 @@ class RowTests(TestCase):  # pylint: disable=too-many-public-methods
         with self.assertRaises(DuplicateKey):
             self.create({"0": channel(store("Other"))})
         sensor = self.repository.list("tinkerforge-sensors")[0]
-        collection = type(self.client["sensor_config"]["TinkerforgeSensor"])
+        collection = type(self.mongo["sensor_config"]["TinkerforgeSensor"])
         error = pymongo.errors.ServerSelectionTimeoutError("No servers found")
         with mock.patch.object(collection, "delete_one", side_effect=error):
             with self.assertRaises(DatabaseUnavailable):

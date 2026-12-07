@@ -67,6 +67,7 @@ class UnmaskTests(SimpleTestCase):
     def test_kept_if_unchanged(self):
         """The masked password is replaced with the current one if the rest of the URI is unchanged."""
         masked = mongo_uri.mask(self.CURRENT)
+        assert masked is not None
         self.assertEqual(mongo_uri.unmask(masked, self.CURRENT), self.CURRENT)
 
     def test_new_password(self):

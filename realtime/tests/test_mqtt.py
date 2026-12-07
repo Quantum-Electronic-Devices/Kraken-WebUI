@@ -156,6 +156,7 @@ class PayloadTests(SimpleTestCase):
     def test_special_values(self):
         """NaN and Infinity tokens, null, strings and integers are accepted, a missing unit is empty."""
         point = parse_payload("a", b'{"timestamp": 1, "uuid": "u", "sid": 1, "value": NaN, "unit": "V"}')
+        assert isinstance(point.value, float)
         self.assertTrue(math.isnan(point.value))
         self.assertIsInstance(point.timestamp, float)
         point = parse_payload("a", b'{"timestamp": 1, "uuid": "u", "sid": 1, "value": -Infinity}')
@@ -260,6 +261,7 @@ class ListenerTests(SimpleTestCase):
         self.assertEqual((status["messages_received"], status["messages_invalid"]), (3, 1))
         channel = self.hub.channels(["sensors/a"])[0]
         self.assertEqual(channel.message_count, 2)
+        assert isinstance(channel.last_value, float)
         self.assertTrue(math.isnan(channel.last_value))
 
         output = "\n".join(logs.output)
@@ -304,7 +306,7 @@ class ListenerTests(SimpleTestCase):
 
     def test_status_changes(self):
         """Changes of the state, the broker and the last error are reported to the status stream, others are not."""
-        changes = []
+        changes: list[str] = []
         events.add_listener(changes.append)
         self.addCleanup(events.remove_listener, changes.append)
         listener = self.make_listener(FakeClientFactory())
@@ -375,6 +377,7 @@ class EnsureListenerTests(SimpleTestCase):
         try:
             with mock.patch("aiomqtt.Client", factory):
                 listener = ensure_listener_started()
+                assert listener is not None
                 self.assertIs(ensure_listener_started(), listener)
                 self.assertIs(get_presence(), listener.presence)
                 self.assertIs(listener.hub, get_hub())
@@ -383,8 +386,9 @@ class EnsureListenerTests(SimpleTestCase):
                 self.assertEqual(factory.clients[0].kwargs["password"], "secret")
 
                 # A listener started on another event loop is replaced
-                mqtt._listener_loop = object()  # pylint: disable=protected-access
+                mqtt._listener_loop = mock.Mock()  # pylint: disable=protected-access
                 replacement = ensure_listener_started()
+                assert replacement is not None
                 self.assertIsNot(replacement, listener)
                 await listener.stop()
 
@@ -398,7 +402,7 @@ class EnsureListenerTests(SimpleTestCase):
     @override_settings(KRAKEN_MQTT=MQTT_SETTINGS)
     async def test_replacement_reported(self):
         """Starting and stopping the listener of the process changes its status, presence and logs."""
-        changes = []
+        changes: list[str] = []
         events.add_listener(changes.append)
         self.addCleanup(events.remove_listener, changes.append)
         try:
@@ -434,10 +438,12 @@ class EnsureListenerTests(SimpleTestCase):
                 self.assertEqual(get_listener_status()["state"], "stopped")
 
                 listener = ensure_listener_started()
+                assert listener is not None
                 await wait_until(lambda: listener.state == ListenerState.CONNECTED)
                 with override_settings(KRAKEN_MQTT=MQTT_SETTINGS | {"hosts": "broker3:1885"}):
                     replacement = await restart_listener()
                 self.assertIsNot(replacement, listener)
+                assert replacement is not None
                 self.assertFalse(listener.running)
                 await wait_until(lambda: replacement.state == ListenerState.CONNECTED)
                 self.assertEqual(get_listener_status()["broker"], "broker3:1885")

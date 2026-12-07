@@ -47,6 +47,8 @@ profile = "black"
 exclude = '^(build|dist)/'
 plugins = ["mypy_django_plugin.main"]
 ignore_missing_imports = true
+# Also check the bodies of functions without type hints, e.g. the tests
+check_untyped_defs = true
 
 [tool.django-stubs]
 django_settings_module = "config.settings"

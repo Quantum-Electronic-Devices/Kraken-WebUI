@@ -123,7 +123,7 @@ class WatcherTestCase(SimpleTestCase):
         self.addCleanup(reset_change_hub)
         self.hub = get_change_hub()
         self.subscription = self.hub.subscribe()
-        self.sleeps = []
+        self.sleeps: list[float] = []
 
         async def sleep(delay, *args, **kwargs):
             self.sleeps.append(delay)
@@ -234,7 +234,11 @@ class ReconnectTests(WatcherTestCase):
         first = FakeStream((change("insert", host), {"t": 1}), pymongo.errors.AutoReconnect("connection lost"))
         second = FakeStream(resume_token={"t": 2})
         source = FakeSource(first, second)
-        watcher = await self.run_watcher(source, lambda _: len(source.tokens) == 2 and self.hub.status.data["live"])
+
+        def resumed(_):
+            return len(source.tokens) == 2 and self.hub.status is not None and self.hub.status.data["live"]
+
+        watcher = await self.run_watcher(source, resumed)
         self.assertEqual(source.tokens, [None, {"t": 1}])
         self.assertTrue(first.closed)
         self.assertEqual(watcher.resume_token, {"t": 2})
@@ -388,7 +392,7 @@ class WatcherLifecycleTests(SimpleTestCase):
         isolate_settings(self)
         reset_change_hub()
         self.addCleanup(reset_change_hub)
-        self.sources = []
+        self.sources: list[FakeSource] = []
 
         def factory(hub):
             source = FakeSource()
@@ -420,6 +424,7 @@ class WatcherLifecycleTests(SimpleTestCase):
         with get_change_hub().subscribe() as subscription:
             replacement = await restart_watcher()
             self.assertIsNot(replacement, watcher)
+            assert replacement is not None
             self.assertTrue(replacement.running)
             self.assertFalse(watcher.running)
             self.assertEqual(subscription.drain(), [reset_event()])
@@ -438,6 +443,7 @@ class WatcherLifecycleTests(SimpleTestCase):
         """The watcher connects like the repository."""
         watcher = ChangeStreamWatcher.from_settings(ChangeHub())
         source = watcher.source
+        assert isinstance(source, MongoChangeSource)
         self.assertEqual((source.host, source.database), ("mongodb://db:27017", "sensors"))
         self.assertEqual(
             source.options,

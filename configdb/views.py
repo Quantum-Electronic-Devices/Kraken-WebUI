@@ -34,7 +34,7 @@ the sections are left out and a save does not change the rows, see :mod:`configd
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncGenerator, Callable
 from typing import Any
 from uuid import UUID
 
@@ -202,7 +202,7 @@ def document(request: HttpRequest, slug: str, doc_id: UUID) -> HttpResponse:
     return _handle(request, ("GET", "PUT", "PATCH", "DELETE"), action)
 
 
-async def event_stream() -> AsyncIterator[str]:
+async def event_stream() -> AsyncGenerator[str]:
     """
     Generate the Server-Sent Events of the change stream, see :func:`stream`.
 

@@ -585,7 +585,9 @@ class HostCredentialsTests(TestCase):
         host = fields["config_db_host"]
         self.assertEqual((host["value"], host["source"], host["locked"]), (MASKED, "environment", True))
         self.assertIsNone(host["overridden_by"])
-        for name in effective.FIELDS_BY_NAME["config_db_host"].replaces.values():
+        spec = effective.FIELDS_BY_NAME["config_db_host"]
+        assert isinstance(spec, effective.HostField)
+        for name in spec.replaces.values():
             self.assertEqual(fields[name]["overridden_by"], "config_db_host")
         self.assertEqual(
             (fields["config_db_username"]["value"], fields["config_db_username"]["locked"]), ("ui-user", False)
@@ -743,7 +745,9 @@ class DataHostUrlTests(TestCase):
             self.assertEqual(effective.data_database_settings()["host"], DATA_HOST)
             fields = self.describe()
         self.assertEqual((fields["data_db_host"]["value"], fields["data_db_host"]["locked"]), (DATA_MASKED, True))
-        for name in effective.FIELDS_BY_NAME["data_db_host"].replaces.values():
+        spec = effective.FIELDS_BY_NAME["data_db_host"]
+        assert isinstance(spec, effective.HostField)
+        for name in spec.replaces.values():
             self.assertEqual(fields[name]["overridden_by"], "data_db_host")
         self.assertNotIn("s@cret", str(fields))
         self.assertNotIn("s%40cret", str(fields))

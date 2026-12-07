@@ -10,7 +10,7 @@ class EventsTests(SimpleTestCase):
 
     def test_notify(self):
         """Every listener is called with the stream; a failing one is logged and does not stop the others."""
-        calls = []
+        calls: list[str] = []
 
         def failing(stream):
             raise RuntimeError(stream)
