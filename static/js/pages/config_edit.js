@@ -245,7 +245,13 @@ export async function mount(
   const dbAlert = h("div", { class: "alert alert--warning config-db-alert", role: "alert", hidden: true });
   /** The configuration database is read-only (status "configdb", see configdb/status.py): saving would fail. */
   const configDbAlert = h("div", { class: "alert alert--warning config-configdb-alert", role: "alert", hidden: true });
+  let configDbState = null;
   const onConfigDb = (status) => {
+    // The error of a failed save or delete (read-only or offline database) is outdated once the database is writable again
+    if (status.state === "connected" && configDbState !== "connected") {
+      alert.hidden = true;
+    }
+    configDbState = status.state;
     configDbAlert.hidden = status.state !== "read-only";
     configDbAlert.replaceChildren(icon("warning"), h("span", {}, `The configuration database is read-only: ${status.reason} Changes cannot be saved.`));
   };
