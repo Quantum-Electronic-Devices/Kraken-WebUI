@@ -3,9 +3,10 @@ End the Server-Sent Events streams as soon as the server is asked to shut down.
 
 The live data and the changes of the configuration database are streamed as Server-Sent Events, which never end by
 themselves. On a shutdown, uvicorn waits for the open responses to complete until ``--timeout-graceful-shutdown``
-expires, and it does not tell the application that it is shutting down. Therefore the signal handlers of uvicorn are
-wrapped: on SIGINT or SIGTERM, all subscriptions are closed, which ends the streams, then the handler of uvicorn starts
-the shutdown as usual. The browsers reconnect to the next server by themselves.
+expires, and it only tells the application afterwards (the lifespan shutdown, see :mod:`core.lifespan`). Therefore
+the signal handlers of uvicorn are wrapped: on SIGINT or SIGTERM, all subscriptions are closed, which ends the
+streams, then the handler of uvicorn starts the shutdown as usual.
+The browsers reconnect to the next server by themselves.
 
 uvicorn installs its signal handlers after it has imported the application, so they are wrapped when a stream is
 opened, see :func:`install_shutdown_handlers`.

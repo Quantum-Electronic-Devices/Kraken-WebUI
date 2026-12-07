@@ -1,0 +1,78 @@
+"""Tests of the ASGI lifespan: the background services are stopped on shutdown."""
+
+import asyncio
+import threading
+from unittest import IsolatedAsyncioTestCase, mock
+
+from core import lifespan as lifespan_module
+from core.lifespan import lifespan, stop_services
+
+
+class LifespanTests(IsolatedAsyncioTestCase):
+    """The lifespan protocol of uvicorn."""
+
+    async def run_lifespan(self, *messages):
+        """Run the lifespan with the given messages and return the messages sent back."""
+        received: asyncio.Queue[dict[str, str]] = asyncio.Queue()
+        for message in messages:
+            received.put_nowait({"type": message})
+        sent = []
+
+        async def send(message):
+            sent.append(message["type"])
+
+        await lifespan({"type": "lifespan"}, received.get, send)
+        return sent
+
+    async def test_startup_and_shutdown(self):
+        """Startup completes at once, shutdown completes after the services were stopped."""
+        with mock.patch.object(lifespan_module, "stop_services") as stop:
+            sent = await self.run_lifespan("lifespan.startup", "lifespan.shutdown")
+        stop.assert_awaited_once_with()
+        self.assertEqual(sent, ["lifespan.startup.complete", "lifespan.shutdown.complete"])
+
+    async def test_unknown_message(self):
+        """Messages of later versions of the protocol are ignored."""
+        with mock.patch.object(lifespan_module, "stop_services"):
+            sent = await self.run_lifespan("lifespan.unknown", "lifespan.shutdown")
+        self.assertEqual(sent, ["lifespan.shutdown.complete"])
+
+    async def test_application(self):
+        """The ASGI application routes the lifespan scope here, so uvicorn finds it supported."""
+        from config.asgi import application  # pylint: disable=import-outside-toplevel
+
+        self.assertIs(application.application_mapping["lifespan"], lifespan)
+
+
+class StopServicesTests(IsolatedAsyncioTestCase):
+    """stop_services stops every service."""
+
+    def test_services(self):
+        """The MQTT listener, the watcher, the monitor and the pool are stopped, in this order."""
+        self.assertEqual(
+            [stop for _, stop in lifespan_module.SERVICES],
+            [
+                lifespan_module.stop_listener,
+                lifespan_module.stop_watcher,
+                lifespan_module.stop_monitor,
+                lifespan_module._close_pool,  # pylint: disable=protected-access
+            ],
+        )
+
+    async def test_close_pool(self):
+        """The pool is closed in a thread: closing it waits for the connections."""
+        loop_thread = threading.get_ident()
+        with mock.patch.object(lifespan_module, "reset_pool") as reset:
+            reset.side_effect = lambda: self.assertNotEqual(threading.get_ident(), loop_thread)
+            await lifespan_module._close_pool()  # pylint: disable=protected-access
+        reset.assert_called_once_with()
+
+    async def test_failure(self):
+        """A service that fails to stop is logged, the others are stopped anyway."""
+        failing = mock.AsyncMock(side_effect=RuntimeError("broken"))
+        other = mock.AsyncMock()
+        services = (("failing service", failing), ("other service", other))
+        with mock.patch.object(lifespan_module, "SERVICES", services), self.assertLogs("core.lifespan") as logs:
+            await stop_services()
+        other.assert_awaited_once_with()
+        self.assertIn("Failed to stop the failing service", logs.output[0])
