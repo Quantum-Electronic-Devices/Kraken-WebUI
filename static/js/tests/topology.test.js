@@ -828,6 +828,17 @@ describe("topology page", () => {
     search.value = "";
     search.dispatchEvent(new Event("input"));
     assert.equal(drawn(), all);
+    // Ctrl+F goes to the search field first, pressed again to the browser's search
+    root.ownerDocument.body.append(root);
+    const find = () => {
+      const event = new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true, cancelable: true });
+      root.ownerDocument.body.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    assert.equal(find(), true);
+    assert.equal(root.ownerDocument.activeElement, search);
+    assert.equal(find(), false);
+    root.remove();
     assert.equal(noMatch.hidden, true);
     assert.equal(root.querySelectorAll(".topo-node--dim, .topo-edge--dim").length, 0);
   });
@@ -938,6 +949,12 @@ describe("topology page", () => {
     await controller.select(DMM);
     escape(); // the listener is gone after stop()
     assert.equal(panel.hidden, false);
+    // So is the Ctrl+F shortcut of the search field
+    root.ownerDocument.body.append(root);
+    const find = new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true, cancelable: true });
+    root.ownerDocument.body.dispatchEvent(find);
+    assert.equal(find.defaultPrevented, false);
+    root.remove();
   });
 
   it("links runtime sensors to the hosts that currently see them and updates the links on every change", async () => {

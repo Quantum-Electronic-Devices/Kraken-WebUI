@@ -16,6 +16,7 @@ import { connectionState, reportConnection } from "../lib/connection.js";
 import { clear, h, icon } from "../lib/dom.js";
 import { RETRY_INTERVAL, errorAlert, isRetryable, unavailableMessage } from "../lib/retry.js";
 import { formatDateTime } from "../lib/format.js";
+import { findInSearchField } from "../lib/page.js";
 import { sharedSocket } from "../lib/socket.js";
 import { ZERO_UUID, knownNodeIds, setKnownNodes } from "../config/nodes.js";
 import { debounce, openConfigStream } from "../config/stream.js";
@@ -460,6 +461,8 @@ export async function mount(
     updateLive();
   };
 
+  // Ctrl+F goes to the search field first, pressed again to the browser's search
+  subscriptions.push(findInSearchField(search, root.ownerDocument));
   search.addEventListener("input", () => {
     state.query = search.value;
     renderStage();
