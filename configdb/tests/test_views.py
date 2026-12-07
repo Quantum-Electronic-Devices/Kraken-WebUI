@@ -23,6 +23,7 @@ from configdb.changes import (
     status_event,
 )
 from configdb.schema import COLLECTIONS
+from core.subscription import close_all_subscriptions
 from realtime.tests.test_views import parse_events
 from service.tests.helpers import DEFAULT_CONFIG_DATABASE, isolate_settings
 
@@ -371,6 +372,23 @@ class StreamTests(TestCase):
         asyncio.get_running_loop().call_later(0.001, get_change_hub().close)
         with self.assertRaises(StopAsyncIteration):
             await anext(content)
+
+    async def test_shutdown_before_subscribing(self):
+        """
+        A stream that subscribes after the server started to shut down ends at once, so the shutdown does not wait for
+        it: the response starts after the view returned, e.g. when the request came in just before the shutdown.
+        """
+        get_change_hub().publish(status_event(True))
+        _, content = await self.open_stream()  # Subscribed: the stream ends with its subscription
+        await anext(content)
+        stream = views.event_stream()  # Not subscribed yet
+        close_all_subscriptions()  # The signal handler of the server, see core.shutdown
+        self.assertEqual([chunk async for chunk in content], [])
+        chunks = [chunk async for chunk in stream]
+        self.assertEqual(chunks[0], "retry: 5000\n\n")
+        self.assertEqual(parse_events(chunks[1].encode()), [("status", {"live": True})])
+        self.assertEqual(len(chunks), 2)
+        self.assertEqual(get_change_hub().subscriber_count, 0)
 
     async def test_disconnect_unsubscribes(self):
         """A client disconnect cancels the stream, which unsubscribes from the hub."""

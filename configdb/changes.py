@@ -268,7 +268,8 @@ class ChangeHub:
             The new subscription. It must be closed when it is no longer needed.
         """
         subscription = Subscription(self, maxsize or self.queue_size)
-        self._subscriptions.add(subscription)
+        if not subscription.closed:  # Closed at once if the server shuts down, see core.subscription
+            self._subscriptions.add(subscription)
         return subscription
 
     def unsubscribe(self, subscription: Subscription) -> None:
