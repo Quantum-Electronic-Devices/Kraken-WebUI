@@ -78,7 +78,7 @@ export async function mount(
   const state = { body, sections: [], tabs, alert, banner, status, saveButton, conflicts: new Map(), saving: false };
 
   const allControls = () => state.sections.flatMap((section) => section.controls);
-  /** The text next to the save button; `kind` "warning" or "muted" instead of the green of "Saved". */
+  /** The text next to the save button; `kind` "warning" instead of the green of "Saved". */
   const setStatus = (text, kind = null) => {
     status.textContent = text;
     status.className = ["admin-status", kind ? `admin-status--${kind}` : null].filter(Boolean).join(" ");
@@ -165,10 +165,11 @@ export async function mount(
     for (const [name, conflict] of open) {
       showConflict(name, conflict.value, conflict.name);
     }
-    const at = clockTime(change.updated_at);
     if (!result.dirty) {
-      setStatus(`Updated by ${who} at ${at}`, "muted");
+      // Who changed what and when is in the live line; an earlier "Saved" no longer applies
+      setStatus("");
     } else {
+      const at = clockTime(change.updated_at);
       banner.hidden = false;
       banner.replaceChildren(
         h(

@@ -369,8 +369,8 @@ describe("admin settings page", () => {
       body = saved({ config_db_name: "other" });
       await socket.update("settings", BOB);
       assert.equal(control(root, "config_db_name").value, "other");
-      assert.match(state.status.textContent, /^Updated by bob at \d\d:\d\d:\d\d$/);
-      assert.equal(state.status.className, "admin-status admin-status--muted");
+      assert.equal(state.status.textContent, "");
+      assert.equal(state.status.className, "admin-status");
       assert.equal(root.querySelector(".admin-banner").hidden, true);
       // A conflict with a value cleared by the other admin, and an update that brings nothing new
       type(control(root, "config_db_username"), "me");

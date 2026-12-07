@@ -8,7 +8,6 @@
 .admin-status:empty, .admin-unsaved:empty { display: none; }
 .admin-save:disabled { opacity: 0.5; cursor: default; filter: none; }
 .admin-status--warning { color: var(--secondary-text); }
-.admin-status--muted { color: var(--muted); }
 .count--current { background: rgba(255, 45, 33, 0.18); color: var(--accent-text); }
 
 /* ---- Source tags ---- */
