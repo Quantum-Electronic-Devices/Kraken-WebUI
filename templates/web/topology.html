@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% load static %}
+{% extends "base.html" %}{% load modules static %}
 {% block head %}{{ block.super }}<link rel="stylesheet" href="{% static 'css/pages/topology.css' %}">{% endblock %}
 {% block page_class %} page--wide{% endblock %}
 {% block content %}
@@ -23,4 +23,4 @@
     </section>
 </div>
 {% endblock %}
-{% block scripts %}{{ block.super }}<script type="module" src="{% static 'js/pages/topology.js' %}"></script>{% endblock %}
+{% block scripts %}{{ block.super }}{% module_script 'js/pages/topology.js' %}{% endblock %}

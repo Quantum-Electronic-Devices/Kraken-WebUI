@@ -1,4 +1,4 @@
-{% load static %}<!doctype html>
+{% load modules static %}<!doctype html>
 <html lang="en">
 <head>
     <meta charset="utf-8">
@@ -21,6 +21,6 @@
     {% block content %}{% endblock %}
 </main>
 {% endblock %}
-{% block scripts %}{% if user.is_authenticated %}<script type="module" src="{% static 'js/pages/header.js' %}"></script>{% endif %}{% endblock %}
+{% block scripts %}{% if user.is_authenticated %}{% module_script 'js/pages/header.js' %}{% endif %}{% endblock %}
 </body>
 </html>

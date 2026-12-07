@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% load static %}
+{% extends "base.html" %}{% load modules static %}
 {% block page_class %} page--wide{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'vendor/uplot/uPlot.min.css' %}">
     <link rel="stylesheet" href="{% static 'css/pages/live.css' %}">{% endblock %}
@@ -12,4 +12,4 @@
      data-status-url="{% url 'realtime:status' %}"><p class="muted">Loading the live data…</p></div>
 <noscript><p>The live data page needs JavaScript.</p></noscript>
 {% endblock %}
-{% block scripts %}{{ block.super }}<script type="module" src="{% static 'js/pages/live.js' %}"></script>{% endblock %}
+{% block scripts %}{{ block.super }}{% module_script 'js/pages/live.js' %}{% endblock %}
