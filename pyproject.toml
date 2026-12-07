@@ -92,8 +92,6 @@ lock = [
 ]
 dev = [
     "pre_commit~=4.7.0",
-    # `manage.py serve --reload` waits for file change notifications instead of polling every file.
-    "watchfiles~=1.3.0",
     {include-group = "test"},
 ]
 lint = [
@@ -107,6 +105,9 @@ test = [
     "coverage[toml]~=7.18.0",
     "isort~=9.0.2",
     "mongomock~=4.3.0",
+    # `manage.py serve --reload` waits for file change notifications instead of polling every file. In the tests,
+    # because they check that its file filter ignores the tests (core/tests/test_serve.py).
+    "watchfiles~=1.3.0",
     {include-group = "lint"},
 ]
 
