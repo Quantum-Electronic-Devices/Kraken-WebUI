@@ -286,7 +286,7 @@ def ensure_monitor_started() -> Monitor:
 
 
 async def stop_monitor() -> None:
-    """Stop the monitor of this process, if any. Used by tests and when the settings change."""
+    """Stop the monitor of this process, if any. Used by tests, on changed settings and on shutdown (core.lifespan)."""
     global _monitor  # pylint: disable=global-statement
     with _monitor_lock:
         monitor, _monitor = _monitor, None

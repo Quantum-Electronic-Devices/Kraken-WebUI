@@ -454,7 +454,7 @@ def ensure_watcher_started() -> ChangeStreamWatcher:
 
 
 async def stop_watcher() -> None:
-    """Stop the watcher of this process. Used by tests and :func:`restart_watcher`."""
+    """Stop the watcher of this process. Used by tests, :func:`restart_watcher` and on shutdown (core.lifespan)."""
     global _watcher, _watcher_loop  # pylint: disable=global-statement
     with _watcher_lock:
         watcher, _watcher, _watcher_loop = _watcher, None, None
