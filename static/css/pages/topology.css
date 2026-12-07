@@ -29,6 +29,7 @@
 .topo-edge { fill: none; stroke: var(--border-grey); stroke-width: 1.6; transition: opacity 0.15s; }
 .topo-edge--live { stroke: var(--accent); }
 .topo-edge--dim { opacity: 0.18; }
+.topo-no-match { margin: 0; padding: 28px; }
 .topo-column-label {
     position: absolute; top: 14px; font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.8px; color: var(--muted); text-transform: uppercase;
 }

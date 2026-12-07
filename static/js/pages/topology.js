@@ -20,7 +20,7 @@ import { sharedSocket } from "../lib/socket.js";
 import { ZERO_UUID, knownNodeIds, setKnownNodes } from "../config/nodes.js";
 import { debounce, openConfigStream } from "../config/stream.js";
 import { layoutForest } from "../topology/layout.js";
-import { buildForest, filterGraph, isEmptyGraph, liveMap, matchesQuery, krakenCounts, neighbours, prepareGraph, receivingCount, topicsOf } from "../topology/model.js";
+import { buildForest, filterGraph, isEmptyGraph, liveMap, krakenCounts, neighbours, prepareGraph, receivingCount, searchGraph, topicsOf } from "../topology/model.js";
 import {
   channelValueText,
   channelValueTitle,
@@ -197,7 +197,8 @@ export async function mount(
   };
   let stats = renderStats();
   const stage = h("div", { class: "topo-stage" });
-  body.append(stats, h("div", { class: "topo-graph" }, h("div", { class: "topo-canvas" }, stage), panel), renderLegend());
+  const noMatch = h("p", { class: "topo-no-match muted", role: "status", hidden: true });
+  body.append(stats, h("div", { class: "topo-graph" }, h("div", { class: "topo-canvas" }, noMatch, stage), panel), renderLegend());
 
   const applySelection = () => {
     for (const [id, el] of state.nodes) {
@@ -206,13 +207,13 @@ export async function mount(
     }
   };
 
-  const applySearch = () => {
-    const matched = new Set([...state.nodes.keys()].filter((id) => matchesQuery(state.byId.get(id), state.query)));
+  /** Dim the nodes shown only as the path to or the part below a hit of the search, and the edges not between hits. */
+  const applySearch = (matched) => {
     for (const [id, el] of state.nodes) {
-      el.classList.toggle("topo-node--dim", !matched.has(id));
+      el.classList.toggle("topo-node--dim", matched !== null && !matched.has(id));
     }
     for (const { edge, el } of state.edges) {
-      el.classList.toggle("topo-edge--dim", !(matched.has(edge.source) && matched.has(edge.target)));
+      el.classList.toggle("topo-edge--dim", matched !== null && !(matched.has(edge.source) && matched.has(edge.target)));
     }
   };
 
@@ -372,9 +373,16 @@ export async function mount(
     return Promise.all(loads);
   };
 
+  /**
+   * Draw the graph with the filters of the toolbar. The search is applied on every redraw (a change of the configuration
+   * or of the devices too): only the branches with a hit are drawn.
+   */
   const renderStage = () => {
-    const visible = filterGraph(state.prepared, { channels: state.channels, disabled: state.disabled, inactive: !state.hideInactive });
-    setKrakenCount(krakenCounts(state.prepared.nodes, visible.nodes));
+    const filtered = filterGraph(state.prepared, { channels: state.channels, disabled: state.disabled, inactive: !state.hideInactive });
+    setKrakenCount(krakenCounts(state.prepared.nodes, filtered.nodes));
+    const { matched, ...visible } = searchGraph(filtered, state.query);
+    noMatch.hidden = visible.nodes.length > 0 || matched === null;
+    noMatch.textContent = `Nothing matches “${state.query.trim()}”.`;
     const layout = layoutForest(buildForest(visible));
     stage.style.width = `${layout.width}px`;
     stage.style.height = `${layout.height}px`;
@@ -383,7 +391,7 @@ export async function mount(
     state.nodes = new Map(visible.nodes.map((node) => [node.id, renderNode(node, layout.positions[node.id], { live: state.live, onSelect: select, now: seconds() })]));
     stage.replaceChildren(svg, ...renderColumnLabels(layout.columns), ...state.nodes.values());
     applySelection();
-    applySearch();
+    applySearch(matched);
   };
 
   /** Load the graph again after a change of the configuration; keeps the selection if the node still exists. */
@@ -454,7 +462,7 @@ export async function mount(
 
   search.addEventListener("input", () => {
     state.query = search.value;
-    applySearch();
+    renderStage();
   });
   for (const input of toolbar.querySelectorAll("input[type='checkbox']")) {
     input.addEventListener("change", () => {
