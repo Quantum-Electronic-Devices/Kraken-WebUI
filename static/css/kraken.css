@@ -265,3 +265,7 @@ input[type="checkbox"] { accent-color: var(--accent); width: 18px; height: 18px;
 .tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--border); }
 .tabs__tab { padding: 10px 14px; font-size: 0.875rem; color: var(--text-soft); text-decoration: none; }
 .tabs__tab[aria-current="page"] { color: var(--text); font-weight: 600; border-bottom: 2px solid var(--accent); margin-bottom: -1px; }
+/* Tabs with buttons at their right end, e.g. "+ New sensor host" or "Save changes" */
+.tabbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; border-bottom: 1px solid var(--border); }
+.tabbar__tabs { border-bottom: 0; }
+.tabbar__actions { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding-bottom: 6px; }
