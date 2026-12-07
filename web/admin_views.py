@@ -17,6 +17,8 @@ from django.http import HttpRequest, HttpResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 
+from web.live_line import settings_live_line
+
 
 def admin_page(view: Callable[..., HttpResponse]) -> Callable[..., HttpResponse]:
     """
@@ -60,7 +62,8 @@ def index(request: HttpRequest) -> HttpResponse:  # pylint: disable=unused-argum
 @admin_page
 def settings_page(request: HttpRequest) -> HttpResponse:
     """The service settings: connection of the configuration database and the MQTT broker, web interface."""
-    return render(request, "web/admin_settings.html", _context("settings", "Service settings"))
+    context = _context("settings", "Service settings") | {"live": settings_live_line()}
+    return render(request, "web/admin_settings.html", context)
 
 
 @admin_page

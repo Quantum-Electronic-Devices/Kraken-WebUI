@@ -1,9 +1,13 @@
 """Tests of the admin page shells: access, navigation and the API URLs of the mount elements."""
 
+from datetime import UTC, datetime
+
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
+from service.models import ServiceSettings
+from service.tests.helpers import isolate_settings
 from web import admin_views
 
 PAGES = ("web:admin", "web:admin-settings", "web:admin-users")
@@ -54,6 +58,24 @@ class AdminPageTests(TestCase):
         self.assertContains(response, 'aria-current="page">Service settings')
         self.assertContains(response, 'href="/admin/" aria-current="page" data-label="Admin">Admin</a>')
         self.assertContains(response, "carol · admin")
+
+    def test_settings_page_live_line(self):
+        """The settings page is rendered with the "Live" line and the last change of the settings."""
+        isolate_settings(self)
+        self.client.force_login(self.admin)
+        response = self.client.get(reverse("web:admin-settings"))
+        self.assertContains(response, 'role="status" title="Changes saved by other admins')
+        self.assertContains(response, '">Live</p>')
+        instance = ServiceSettings.load()
+        instance.updated_at = datetime(2026, 12, 7, 13, 2, tzinfo=UTC)
+        instance.updated_by = self.admin
+        instance.save()
+        response = self.client.get(reverse("web:admin-settings"))
+        self.assertContains(
+            response,
+            'data-last-at="2026-12-07T13:02:00+00:00" data-last-user="carol">'
+            "Live · last change 2026-12-07 13:02 by carol</p>",
+        )
 
     def test_users_page(self):
         """The users page carries the users API URL."""

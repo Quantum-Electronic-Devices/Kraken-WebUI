@@ -583,7 +583,8 @@ FIELDS_BY_NAME: dict[str, FieldSpec] = {spec.name: spec for spec in FIELDS}
 # The hosts that replace other settings of their group.
 HOST_FIELDS: tuple[HostField, ...] = tuple(spec for spec in FIELDS if isinstance(spec, HostField))
 
-_cache: dict[str, Any] | None = None  # pylint: disable=invalid-name
+# The stored values and the last change, see :func:`ui_values` and :func:`last_change`
+_cache: tuple[dict[str, Any], dict[str, Any]] | None = None  # pylint: disable=invalid-name
 _cache_lock = threading.Lock()
 
 
@@ -605,19 +606,44 @@ def values_of(instance: "ServiceSettings") -> dict[str, Any]:
     return {name: value for name, value in values.items() if value is not None}
 
 
-def _query() -> dict[str, Any] | None:
-    """Read the stored values from the database. None if the database cannot be read (e.g. before ``migrate``)."""
+def change_of(instance: "ServiceSettings | None") -> dict[str, Any]:
+    """
+    Return when and by whom the settings were last changed on the settings page.
+
+    Parameters
+    ----------
+    instance: ServiceSettings or None
+        The stored settings, None if nothing was stored yet.
+
+    Returns
+    -------
+    dict
+        ``{"updated_at": str or None, "updated_by": str or None}``, the time in ISO 8601 format.
+    """
+    updated_at = instance.updated_at if instance is not None else None
+    updated_by = instance.updated_by if instance is not None else None
+    return {
+        "updated_at": updated_at.isoformat() if updated_at is not None else None,
+        "updated_by": updated_by.get_username() if updated_by is not None else None,
+    }
+
+
+def _query() -> tuple[dict[str, Any], dict[str, Any]] | None:
+    """
+    Read the stored values and the last change from the database. None if the database cannot be read (e.g. before
+    ``migrate``).
+    """
     from service.models import ServiceSettings  # pylint: disable=import-outside-toplevel
 
     try:
-        instance = ServiceSettings.objects.filter(pk=1).first()
+        instance = ServiceSettings.objects.filter(pk=1).select_related("updated_by").first()
     except DatabaseError as exc:
         logger.debug("Cannot read the service settings, using the environment and defaults: %s", exc)
         return None
-    return {} if instance is None else values_of(instance)
+    return ({} if instance is None else values_of(instance)), change_of(instance)
 
 
-def _query_in_thread() -> dict[str, Any] | None:
+def _query_in_thread() -> tuple[dict[str, Any], dict[str, Any]] | None:
     """Run :func:`_query` in this (helper) thread and close the database connection of the thread afterwards."""
     try:
         return _query()
@@ -625,7 +651,7 @@ def _query_in_thread() -> dict[str, Any] | None:
         connections.close_all()
 
 
-def _load() -> dict[str, Any] | None:
+def _load() -> tuple[dict[str, Any], dict[str, Any]] | None:
     """Read the stored values, in a helper thread if called from an event loop, where the ORM must not be used."""
     try:
         asyncio.get_running_loop()
@@ -645,22 +671,42 @@ def ui_values() -> dict[str, Any]:
         The field names and stored values of all fields that are set. Empty if the database cannot be read; this
         result is not cached, so the database is read again on the next call.
     """
+    stored = _stored()
+    return stored[0] if stored is not None else {}
+
+
+def last_change() -> dict[str, Any]:
+    """
+    Return when and by whom the settings were last changed on the settings page, see :func:`change_of`.
+
+    Returns
+    -------
+    dict
+        ``{"updated_at": str or None, "updated_by": str or None}``. Both None if the database cannot be read; this
+        result is not cached either.
+    """
+    stored = _stored()
+    return stored[1] if stored is not None else change_of(None)
+
+
+def _stored() -> tuple[dict[str, Any], dict[str, Any]] | None:
+    """Return the cached values and last change, read from the database on first use. None if it cannot be read."""
     global _cache  # pylint: disable=global-statement
     with _cache_lock:
         if _cache is not None:
             return _cache
-    values = _load()
-    if values is None:
-        return {}
+    stored = _load()
+    if stored is None:
+        return None
     with _cache_lock:
         if _cache is None:  # A concurrent save may have stored newer values in the meantime
-            _cache = values
+            _cache = stored
         return _cache
 
 
 def store(instance: "ServiceSettings") -> None:
     """
-    Replace the cached values with those of the saved settings.
+    Replace the cached values and the last change with those of the saved settings.
 
     Parameters
     ----------
@@ -669,7 +715,7 @@ def store(instance: "ServiceSettings") -> None:
     """
     global _cache  # pylint: disable=global-statement
     with _cache_lock:
-        _cache = values_of(instance)
+        _cache = values_of(instance), change_of(instance)
 
 
 def invalidate() -> None:

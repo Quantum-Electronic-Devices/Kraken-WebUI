@@ -26,6 +26,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 
 from config.env import is_set
 from core.api import admin_required, async_admin_required, error_response, parse_json_body
+from realtime import events
 from service import effective
 from service.apply import apply_settings
 from service.connection import check_config_database, check_data_database, check_mqtt
@@ -71,14 +72,7 @@ def environment_only() -> dict[str, Any]:
 def settings_body() -> dict[str, Any]:
     """Return the body of ``GET settings/``. Reads the database, so it must not be called from the event loop."""
     instance = ServiceSettings.objects.select_related("updated_by").filter(pk=1).first()
-    updated_at = instance.updated_at if instance is not None else None
-    updated_by = instance.updated_by if instance is not None else None
-    return {
-        "fields": effective.describe(),
-        "environment_only": environment_only(),
-        "updated_at": updated_at.isoformat() if updated_at is not None else None,
-        "updated_by": updated_by.get_username() if updated_by is not None else None,
-    }
+    return {"fields": effective.describe(), "environment_only": environment_only(), **effective.change_of(instance)}
 
 
 def update_settings(data: dict[str, Any], user: Any) -> list[str]:
@@ -148,6 +142,7 @@ async def settings_view(request: HttpRequest) -> HttpResponseBase:
         if changed:
             logger.info("service: %s changed %s", user.get_username(), ", ".join(changed))
             await apply_settings(changed)
+            events.notify(events.SETTINGS)  # the "Live" line of the other settings pages
     return JsonResponse(await sync_to_async(settings_body)())
 
 

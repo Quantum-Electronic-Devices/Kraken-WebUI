@@ -16,7 +16,8 @@ ENV PATH="$VIRTUAL_ENV/bin:$PATH"
 # PYTHON_VERSION minor series ("~=" is apk's fuzzy match, so 3.14 -> 3.14.x).
 # PYTHON_VERSION is bumped to the latest patch by the "Update Python version" workflow.
 # The venv symlinks to /usr/bin/python3, so every stage needs this same package.
-RUN apk --no-cache add "python3~=${PYTHON_VERSION}"
+# tzdata: the time zone database, for TZ (Django converts the times shown on the pages with zoneinfo, even for UTC).
+RUN apk --no-cache add "python3~=${PYTHON_VERSION}" tzdata
 
 # ============================================
 # Stage 1: Build stage

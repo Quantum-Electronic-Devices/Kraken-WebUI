@@ -10,7 +10,7 @@ from configdb import status as config_status
 from realtime.hub import get_hub
 from realtime.mqtt import get_listener_status, get_presence
 from realtime.presence import LOG_KINDS
-from service import datapool
+from service import datapool, effective
 
 
 def status() -> dict[str, Any]:
@@ -43,6 +43,16 @@ def config_db() -> dict[str, Any]:
         The status of the configuration database, see :func:`configdb.status.make_status`.
     """
     return config_status.get_status()
+
+
+def settings() -> dict[str, Any]:
+    """
+    Returns
+    -------
+    dict
+        When and by whom the service settings were last changed, see :func:`service.effective.last_change`.
+    """
+    return effective.last_change()
 
 
 def channels(topic_filters: Iterable[str] = ()) -> list[dict[str, Any]]:

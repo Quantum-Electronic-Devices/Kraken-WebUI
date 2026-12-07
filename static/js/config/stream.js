@@ -90,19 +90,6 @@ export function clockTime(value, fallback = new Date()) {
   return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
-/** "just now", "1 minute ago", "5 minutes ago", "2 hours ago" for an age in milliseconds. */
-export function relativeTime(ms) {
-  const minutes = Math.floor(ms / 60000);
-  if (minutes < 1) {
-    return "just now";
-  }
-  if (minutes < 60) {
-    return `${minutes} minute${minutes === 1 ? "" : "s"} ago`;
-  }
-  const hours = Math.floor(minutes / 60);
-  return `${hours} hour${hours === 1 ? "" : "s"} ago`;
-}
-
 /** Calls `fn` `delay` ms after the last call of the returned function (timers injectable for tests). */
 export function debounce(fn, delay, { setTimeoutFn = globalThis.setTimeout, clearTimeoutFn = globalThis.clearTimeout } = {}) {
   let timer = null;

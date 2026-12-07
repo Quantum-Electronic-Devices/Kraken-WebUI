@@ -1,13 +1,28 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { autoMount, lastChanged, mount } from "../pages/admin_settings.js";
+import { LIVE_HINT, LOST_REASON, autoMount, changedMeanwhile, lastChange, mount } from "../pages/admin_settings.js";
+import { formatDateTime } from "../lib/format.js";
 import { SETTINGS_URL, TEST_OK, TEST_URL, data } from "./admin_fixtures.js";
-import { fakeFetch, jsonResponse } from "./helpers.js";
+import { FakeLiveSocket, fakeFetch, jsonResponse, tick } from "./helpers.js";
 
-/** The server-rendered mount element. */
-function page() {
+/** The server-rendered page: the title, with the "Live" line if `line` has its attributes, and the mount element. */
+function page(line = null) {
   document.body.replaceChildren();
+  const head = document.createElement("div");
+  head.className = "page-head";
+  const h1 = document.createElement("h1");
+  h1.textContent = "Admin";
+  head.append(h1);
+  if (line) {
+    const el = document.createElement("p");
+    el.id = "live-line";
+    for (const [name, value] of Object.entries(line)) {
+      el.setAttribute(name, value);
+    }
+    head.append(el);
+  }
+  document.body.append(head);
   const root = document.createElement("div");
   root.id = "admin-settings";
   Object.assign(root.dataset, { settingsUrl: SETTINGS_URL, testUrl: TEST_URL, settingsPageUrl: "/admin/settings/", usersPageUrl: "/admin/users/", userCount: "4", currentUserId: "1" });
@@ -37,9 +52,11 @@ const section = (root, group) => root.querySelector(`[data-group="${group}"]`);
 
 describe("admin settings page", () => {
   it("describes the last change", () => {
-    assert.equal(lastChanged({ updated_at: null, updated_by: null }), "Not changed here yet");
-    assert.match(lastChanged({ updated_at: "2026-12-02T13:50:00Z", updated_by: "pbaus" }), /^Last changed 2026-12-0\d \d\d:50 by pbaus$/);
-    assert.match(lastChanged({ updated_at: "2026-12-02T13:50:00Z", updated_by: null }), /^Last changed 2026-12-0\d \d\d:50$/);
+    assert.equal(lastChange({ updated_at: null, updated_by: null }), null);
+    assert.deepEqual(lastChange({ updated_at: "2026-12-02T13:50:00Z", updated_by: "pbaus" }), { at: "2026-12-02T13:50:00Z", user: "pbaus", outside: false });
+    assert.deepEqual(lastChange({ updated_at: "2026-12-02T13:50:00Z" }), { at: "2026-12-02T13:50:00Z", user: null, outside: false });
+    assert.match(changedMeanwhile({ updated_by: "bob" }), /^The settings were changed by bob meanwhile\./);
+    assert.match(changedMeanwhile({ updated_by: null }), /^The settings were changed meanwhile\./);
   });
 
   it("renders the sections generically from the groups", async () => {
@@ -51,7 +68,10 @@ describe("admin settings page", () => {
     assert.equal(section(root, "web").querySelector(".admin-test"), null);
     assert.equal(root.querySelector(".tabs__tab[aria-current=page]").textContent, "Service settings");
     assert.equal(root.querySelector(".tabbar__actions .admin-save").textContent, "Save changes");
-    assert.match(root.querySelector(".admin-meta").textContent, /^Last changed .* by pbaus$/);
+    const live = document.getElementById("live-line");
+    assert.equal(live.previousElementSibling.tagName, "H1");
+    assert.match(live.textContent, /^Live · last change \d{4}-\d\d-\d\d \d\d:\d\d by pbaus$/);
+    assert.equal(live.title, LIVE_HINT);
     assert.equal(root.querySelectorAll(".admin-legend .source-tag").length, 3);
     assert.equal(control(root, "mqtt_hosts").disabled, true);
     assert.equal(control(root, "log_level").value, "WARNING");
@@ -196,9 +216,78 @@ describe("admin settings page", () => {
       const root = page();
       const state = await autoMount(document);
       assert.equal(state.body.updated_at, null);
-      assert.equal(root.querySelector(".admin-meta").textContent, "Not changed here yet");
+      assert.equal(document.getElementById("live-line").textContent, "Live");
     } finally {
       globalThis.fetch = original;
     }
+  });
+  describe("live line", () => {
+    const BOB = { updated_at: "2026-12-07T09:30:00+00:00", updated_by: "bob" };
+
+    async function live({ line = null, routes = {} } = {}) {
+      const root = page(line);
+      const socket = new FakeLiveSocket();
+      const fetchFn = fakeFetch({ [SETTINGS_URL]: data().settings, ...routes });
+      const win = fakeWindow();
+      const state = await mount(root, deps(fetchFn, { socket, window: win }));
+      return { root, socket, fetchFn, win, state, el: document.getElementById("live-line") };
+    }
+
+    it("keeps the line the server rendered and follows the connection", async () => {
+      const line = { class: "live-line status-dot status-dot--ok", "data-last-at": "2027-01-01T08:00:00Z", "data-last-user": "carol" };
+      const { socket, win, el } = await live({ line });
+      assert.equal(document.querySelectorAll("#live-line").length, 1);
+      // The server knew a newer change than the loaded settings
+      assert.equal(el.textContent, `Live · last change ${formatDateTime("2027-01-01T08:00:00Z")} by carol`);
+      assert.deepEqual(socket.streams, ["settings"]);
+      socket.setState("lost");
+      assert.equal(el.textContent, "Live updates unavailable");
+      assert.equal(el.title, LOST_REASON);
+      assert.equal(el.className, "live-line status-dot status-dot--error");
+      socket.setState("open");
+      assert.equal(el.className, "live-line status-dot status-dot--ok");
+      // Leaving the page closes the socket: that is no lost connection
+      win.handlers.filter(([name]) => name === "beforeunload").at(-1)[1]();
+      socket.setState("lost");
+      assert.equal(el.className, "live-line status-dot status-dot--ok");
+      socket.setState("expired");
+      assert.equal(el.className, "live-line status-dot status-dot--error");
+    });
+
+    it("reloads the form when another admin saves", async () => {
+      const saved = { ...data().settings, ...BOB };
+      let body = data().settings;
+      const { root, socket, fetchFn, state, el } = await live({ routes: { [SETTINGS_URL]: () => jsonResponse(body) } });
+      const gets = () => fetchFn.calls.filter((call) => call.url === SETTINGS_URL).length;
+      // The state at subscribe time, and the change saved by this page
+      await socket.update("settings", { updated_at: state.body.updated_at, updated_by: "pbaus" });
+      await socket.update("settings", { updated_at: null, updated_by: null });
+      assert.equal(gets(), 1);
+      body = saved;
+      await socket.update("settings", BOB);
+      assert.equal(gets(), 2);
+      assert.equal(state.body.updated_by, "bob");
+      assert.equal(el.textContent, `Live · last change ${formatDateTime(BOB.updated_at)} by bob`);
+      assert.equal(root.querySelector(".alert--error").hidden, true);
+    });
+
+    it("keeps unsaved changes and says who changed the settings meanwhile", async () => {
+      const { root, socket, fetchFn, state, el } = await live();
+      type(control(root, "config_db_timeout"), "5");
+      await socket.update("settings", BOB);
+      assert.equal(fetchFn.calls.length, 1);
+      assert.equal(state.hasChanges(), true);
+      assert.equal(state.status.textContent, changedMeanwhile(BOB));
+      assert.match(el.textContent, / by bob$/);
+    });
+
+    it("shows when the reload fails", async () => {
+      let fail = false;
+      const { root, socket } = await live({ routes: { [SETTINGS_URL]: () => (fail ? jsonResponse({ error: "Down" }, 503) : jsonResponse(data().settings)) } });
+      fail = true;
+      await socket.update("settings", BOB);
+      await tick();
+      assert.equal(root.querySelector(".alert--error").hidden, false);
+    });
   });
 });

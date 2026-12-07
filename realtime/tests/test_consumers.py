@@ -350,6 +350,25 @@ class StreamTests(SocketTestCase):
             self.assertEqual((message["type"], message["stream"]), ("error", "channels"))
             self.assertEqual((await self.receive(communicator))["stream"], "status")
 
+    async def test_admin_streams(self):
+        """Only admins get the last change of the service settings, at once and whenever the settings are saved."""
+        communicator = await self.login_and_connect()
+        await self.subscribe(communicator, "settings")
+        self.assertEqual(
+            await self.receive(communicator),
+            {"type": "error", "message": "Only admins may subscribe to 'settings'.", "stream": "settings"},
+        )
+        await communicator.disconnect()
+        await sync_to_async(get_user_model().objects.filter(pk=self.user.pk).update)(is_superuser=True)
+        admin = await self.login_and_connect()
+        change = {"updated_at": None, "updated_by": None}
+        with mock.patch.object(snapshots.effective, "last_change", side_effect=lambda: dict(change)):
+            await self.subscribe(admin, "settings")
+            self.assertEqual(await self.receive(admin), {"type": "update", "stream": "settings", "data": change})
+            change.update(updated_at="2026-12-07T09:30:00+00:00", updated_by="bob")
+            events.notify(events.SETTINGS)
+            self.assertEqual((await self.receive(admin))["data"], change)
+
     async def test_disconnect(self):
         """Closing the connection stops its updates and pending timers."""
         communicator = await self.login_and_connect()

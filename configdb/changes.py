@@ -221,6 +221,8 @@ class ChangeHub:
         self._subscriptions: set[Subscription] = set()
         # The last status event, None until the watcher has connected for the first time.
         self.status: StreamEvent | None = None
+        # {"at": time, "user": user} of the last change event, None until the first change.
+        self.last_change: dict[str, Any] | None = None
         # The event loop the writes of this process are published on, if they are published at all.
         self._local_loop: asyncio.AbstractEventLoop | None = None
         self._local_lock = threading.Lock()
@@ -234,7 +236,8 @@ class ChangeHub:
         """
         Hand an event to all subscribers. This never blocks.
 
-        A ``status`` event is only published if it differs from the current status.
+        A ``status`` event is only published if it differs from the current status. The time and user of a
+        ``change`` event are kept as :attr:`last_change`.
 
         Parameters
         ----------
@@ -245,6 +248,8 @@ class ChangeHub:
             if event == self.status:
                 return
             self.status = event
+        elif event.name == CHANGE:
+            self.last_change = {"at": event.data["time"], "user": event.data["user"]}
         for subscription in self._subscriptions:
             subscription.put(event)
 
@@ -489,3 +494,20 @@ def publish_local_change(operation: str, slug: str, doc_id: str, document: dict[
         return False
     revision = document["_revision"] if document is not None else None
     return hub.publish_local(change_event(operation, slug, doc_id, document, lookup_writer(slug, doc_id, revision)))
+
+
+def stream_state() -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """
+    Return the state of the change stream of this process, for pages rendered with it.
+
+    Returns
+    -------
+    tuple
+        The data of the last ``status`` event and :attr:`ChangeHub.last_change`. Each is None if not known yet, e.g.
+        while nobody has subscribed since the start.
+    """
+    with _hub_lock:
+        hub = _hub
+    if hub is None:
+        return None, None
+    return (hub.status.data if hub.status is not None else None), hub.last_change

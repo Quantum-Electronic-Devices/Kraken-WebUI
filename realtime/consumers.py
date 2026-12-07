@@ -79,7 +79,10 @@ FIXED_STREAMS: dict[str, Callable[[], Any]] = {
     events.CONFIG_DB: snapshots.config_db,
     events.DEVICES: snapshots.devices,
     events.CHANNELS: snapshots.channels,
+    events.SETTINGS: snapshots.settings,
 }
+# The streams only admins may subscribe to.
+ADMIN_STREAMS = frozenset({events.SETTINGS})
 
 
 async def watch_config_database(loop: asyncio.AbstractEventLoop) -> None:
@@ -326,6 +329,9 @@ class LiveConsumer(AsyncWebsocketConsumer):
 
     async def subscribe(self, stream: str) -> None:
         """Subscribe to a stream and send its current state."""
+        if stream in ADMIN_STREAMS and not self.scope["user"].is_superuser:
+            await self.send_error(f"Only admins may subscribe to {stream!r}.", stream=stream)
+            return
         if stream not in self._streams:
             if len(self._streams) >= MAX_STREAMS:
                 await self.send_error(f"At most {MAX_STREAMS} streams per connection.", stream=stream)

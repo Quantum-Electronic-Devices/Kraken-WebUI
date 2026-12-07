@@ -3,6 +3,7 @@
 import os
 import tempfile
 import threading
+from datetime import UTC, datetime
 from unittest import mock
 
 from django.contrib.auth import get_user_model
@@ -298,6 +299,24 @@ class CacheTests(TestCase):
         with self.assertNumQueries(1):
             self.assertEqual(effective.ui_values(), {})
 
+    def test_last_change(self):
+        """When and by whom the settings were last changed is cached with the values."""
+        self.assertEqual(effective.last_change(), {"updated_at": None, "updated_by": None})
+        user = get_user_model().objects.create_user("bob")
+        instance = ServiceSettings.load()
+        instance.updated_at = datetime(2026, 12, 7, 9, 30, tzinfo=UTC)
+        instance.updated_by = user
+        instance.save()
+        effective.invalidate()
+        self.assertEqual(effective.last_change(), {"updated_at": "2026-12-07T09:30:00+00:00", "updated_by": "bob"})
+        instance.mqtt_hosts = "broker"
+        instance.save()
+        with self.assertNumQueries(0):
+            self.assertEqual(effective.last_change()["updated_by"], "bob")
+        with mock.patch.object(effective, "_load", return_value=None):
+            effective.invalidate()
+            self.assertEqual(effective.last_change(), {"updated_at": None, "updated_by": None})
+
     def test_read_from_database(self):
         """An empty cache is filled from the stored row."""
         ServiceSettings.objects.create(mqtt_topics="a/#", realtime_history_size=7)
@@ -322,7 +341,7 @@ class CacheTests(TestCase):
 
         def load():
             effective.store(instance)
-            return {"mqtt_hosts": "older"}
+            return {"mqtt_hosts": "older"}, effective.change_of(None)
 
         with mock.patch.object(effective, "_load", side_effect=load):
             self.assertEqual(effective.ui_values(), {"mqtt_hosts": "newer"})
@@ -353,7 +372,7 @@ class EventLoopTests(SimpleTestCase):
 
         def query():
             threads.append(threading.current_thread())
-            return {"mqtt_hosts": "broker"}
+            return {"mqtt_hosts": "broker"}, effective.change_of(None)
 
         with mock.patch.object(effective, "_query", side_effect=query):
             self.assertEqual(effective.ui_values(), {"mqtt_hosts": "broker"})

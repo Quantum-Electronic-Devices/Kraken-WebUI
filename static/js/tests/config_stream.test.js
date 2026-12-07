@@ -3,7 +3,7 @@ import { afterEach, describe, it } from "node:test";
 
 import { buildForm } from "../config/form.js";
 import { canonical, sameValue, threeWay } from "../config/merge.js";
-import { CLOSED_REASON, LOST_REASON, applyChange, clockTime, debounce, openConfigStream, relativeTime } from "../config/stream.js";
+import { CLOSED_REASON, LOST_REASON, applyChange, clockTime, debounce, openConfigStream } from "../config/stream.js";
 import { collectionOf, documentsOf } from "./config_fixtures.js";
 import { FakeEventSource } from "./helpers.js";
 
@@ -88,12 +88,6 @@ describe("config stream helpers", () => {
     assert.equal(clockTime(null, date), "09:05:07");
     assert.equal(clockTime("nonsense", date), "09:05:07");
     assert.match(clockTime(null), /^\d\d:\d\d:\d\d$/);
-    assert.equal(relativeTime(0), "just now");
-    assert.equal(relativeTime(59_999), "just now");
-    assert.equal(relativeTime(60_000), "1 minute ago");
-    assert.equal(relativeTime(5 * 60_000), "5 minutes ago");
-    assert.equal(relativeTime(60 * 60_000), "1 hour ago");
-    assert.equal(relativeTime(3 * 60 * 60_000), "3 hours ago");
   });
 
   it("debounces calls", () => {
