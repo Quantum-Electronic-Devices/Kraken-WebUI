@@ -5,6 +5,7 @@ import math
 
 from django.test import SimpleTestCase, override_settings
 
+from core.subscription import close_all_subscriptions
 from realtime import hub as hub_module
 from realtime.hub import (
     Channel,
@@ -171,6 +172,13 @@ class HubTests(SimpleTestCase):
         self.assertEqual(self.hub.subscriber_count, 0)
         subscription.close()
         self.hub.unsubscribe(subscription)
+        self.assertEqual(self.hub.subscriber_count, 0)
+
+    async def test_subscribe_during_shutdown(self):
+        """A subscription made after the server started to shut down is closed and not registered."""
+        close_all_subscriptions()
+        subscription = self.hub.subscribe()
+        self.assertTrue(subscription.closed)
         self.assertEqual(self.hub.subscriber_count, 0)
 
     def test_hub_close(self):

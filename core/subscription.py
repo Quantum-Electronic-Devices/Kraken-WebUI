@@ -18,6 +18,17 @@ T = TypeVar("T")
 
 # The open subscriptions of all hubs, so that they can be closed at once when the server shuts down
 _open_subscriptions: weakref.WeakSet[BufferedSubscription[Any]] = weakref.WeakSet()
+# The event loops whose server shuts down. A stream subscribes when its response starts, which can be after the
+# shutdown began (a request that came in just before): its subscription is closed at once, so the stream ends as well.
+_closing_loops: weakref.WeakSet[asyncio.AbstractEventLoop] = weakref.WeakSet()
+
+
+def _running_loop() -> asyncio.AbstractEventLoop | None:
+    """The event loop running in this thread, if any."""
+    try:
+        return asyncio.get_running_loop()
+    except RuntimeError:
+        return None
 
 
 class Hub(Protocol):
@@ -48,6 +59,8 @@ class BufferedSubscription(Generic[T]):
         self._event = asyncio.Event()
         self.closed = False
         _open_subscriptions.add(self)
+        if _running_loop() in _closing_loops:
+            self.close()
 
     def _append(self, item: T) -> None:
         """Add an item to the buffer and wake up the waiting consumers."""
@@ -118,8 +131,11 @@ class BufferedSubscription(Generic[T]):
 def close_all_subscriptions() -> None:
     """
     Close the open subscriptions of all hubs. The Server-Sent Events streams end with their subscription, so the server
-    does not have to wait for them when it shuts down.
+    does not have to wait for them when it shuts down. Called from the event loop of the server, later subscriptions
+    in that loop are closed at once.
     """
+    if (loop := _running_loop()) is not None:
+        _closing_loops.add(loop)
     for subscription in list(_open_subscriptions):
         subscription.close()
 

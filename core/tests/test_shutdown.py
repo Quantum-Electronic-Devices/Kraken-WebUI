@@ -42,6 +42,31 @@ class CloseAllSubscriptionsTests(SimpleTestCase):
         close_all_subscriptions()  # Nothing is left to close
         self.assertEqual(len(hub.removed), 3)
 
+    async def test_later_subscriptions_are_closed(self):
+        """Once the server shuts down, subscriptions in its event loop are closed when they are created."""
+        hub = FakeHub()
+        close_all_subscriptions()
+        late: BufferedSubscription[object] = BufferedSubscription(hub)
+        self.assertTrue(late.closed)
+        self.assertTrue(await asyncio.wait_for(late.wait(), timeout=1))
+        self.assertEqual(hub.removed, [late])
+
+    def test_other_loops_are_not_affected(self):
+        """Closing without a running event loop, e.g. from a signal handler of a process without a server, or in
+        another event loop leaves new subscriptions open."""
+        close_all_subscriptions()
+        asyncio.run(self.close_in_new_loop())
+
+        async def subscribe():
+            return BufferedSubscription(FakeHub())
+
+        self.assertFalse(asyncio.run(subscribe()).closed)
+
+    @staticmethod
+    async def close_in_new_loop():
+        """Close the subscriptions from an event loop of its own."""
+        close_all_subscriptions()
+
 
 class InstallShutdownHandlersTests(SimpleTestCase):
     """Wrapping the signal handlers of the server."""
