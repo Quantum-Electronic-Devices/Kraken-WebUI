@@ -40,7 +40,7 @@ class StatusTests(SimpleTestCase):
             status._status, status._loop, status._current = saved  # pylint: disable=protected-access
 
         self.addCleanup(restore)
-        self.notified = []
+        self.notified: list[str] = []
         events.add_listener(self.notified.append)
         self.addCleanup(events.remove_listener, self.notified.append)
 
@@ -85,7 +85,7 @@ class StatusTests(SimpleTestCase):
         status.bind_loop(loop)
         monitor = status.new_monitor()
         self.assertEqual(status.get_status(), status.make_status(status.CONNECTING))
-        monitor.opened(None)
+        monitor.opened(mock.Mock())
         with self.assertLogs("configdb.status", "WARNING") as logs:
             monitor.description_changed(changed(topology(servers=[server(error="refused")])))
         self.assertEqual(status.get_status(), status.make_status(status.DISCONNECTED, "refused"))
@@ -100,7 +100,7 @@ class StatusTests(SimpleTestCase):
             monitor.description_changed(changed(topology(writable=True, servers=[server(writable=True)])))
         self.assertEqual(status.get_status()["state"], status.CONNECTED)
         self.assertIn("The configuration database is connected.", logs.output[0])
-        monitor.closed(None)
+        monitor.closed(mock.Mock())
         self.assertEqual(self.notified, [])
         loop.run_until_complete(asyncio.sleep(0))  # The changes are handed over to the loop
         self.assertEqual(self.notified, [events.CONFIG_DB] * 3)
@@ -142,6 +142,7 @@ class StatusTests(SimpleTestCase):
         self.assertEqual(status.get_status()["state"], status.CONNECTED)
         with self.assertLogs("configdb.status", "WARNING") as logs:
             monitor.set_check(lambda: "The user may not change the database.")
+            assert monitor.checking is not None
             monitor.checking.join()
         self.assertEqual(
             status.get_status(), status.make_status(status.READ_ONLY, "The user may not change the database.")
@@ -157,6 +158,7 @@ class StatusTests(SimpleTestCase):
             monitor.description_changed(down)
         monitor.check = lambda: None
         monitor.description_changed(up)
+        assert monitor.checking is not None
         monitor.checking.join()
         self.assertEqual(status.get_status(), status.make_status(status.CONNECTED))
 
@@ -172,6 +174,7 @@ class StatusTests(SimpleTestCase):
         monitor.set_check(fail)
         with self.assertLogs("configdb.status", "WARNING") as logs:
             monitor.description_changed(up)
+            assert monitor.checking is not None
             monitor.checking.join()
         self.assertIn("Cannot check whether the configuration database can be changed: reset", logs.output[0])
         self.assertEqual(status.get_status()["state"], status.CONNECTED)
@@ -190,5 +193,6 @@ class StatusTests(SimpleTestCase):
         started.wait(5)
         monitor.description_changed(changed(topology()))  # Connecting again, without a result yet
         release.set()
+        assert monitor.checking is not None
         monitor.checking.join()
         self.assertEqual(status.get_status()["state"], status.CONNECTING)

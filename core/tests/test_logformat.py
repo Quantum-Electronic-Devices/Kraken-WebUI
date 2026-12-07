@@ -2,6 +2,7 @@
 
 import logging
 from io import StringIO
+from typing import Any
 from unittest import mock
 
 from django.conf import settings
@@ -49,7 +50,8 @@ class LevelPrefixFormatterTests(SimpleTestCase):
 
     def test_settings(self):
         """The console handler of the settings uses the formatter."""
-        self.assertEqual(settings.LOGGING["handlers"]["console"]["formatter"], "level_prefix")
+        logging_config: dict[str, Any] = settings.LOGGING
+        self.assertEqual(logging_config["handlers"]["console"]["formatter"], "level_prefix")
         stream = StringIO()
         handler = logging.StreamHandler(stream)
         handler.setFormatter(LevelPrefixFormatter(use_colours=False))

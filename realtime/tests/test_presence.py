@@ -354,7 +354,7 @@ class PresenceChangeTests(SimpleTestCase):
     """The registry reports the streams that changed, see realtime.events."""
 
     def setUp(self):
-        self.changes = []
+        self.changes: list[str] = []
         self.registry = PresenceRegistry(on_change=self.changes.append)
 
     def take(self):

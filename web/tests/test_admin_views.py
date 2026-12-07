@@ -3,6 +3,7 @@
 from datetime import UTC, datetime
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import User  # pylint: disable=imported-auth-user  # For the type hints
 from django.test import TestCase
 from django.urls import reverse
 
@@ -15,6 +16,11 @@ PAGES = ("web:admin", "web:admin-settings", "web:admin-users")
 
 class AdminPageTests(TestCase):
     """The admin pages are restricted to superusers."""
+
+    # Created in setUpTestData()
+    viewer: User
+    editor: User
+    admin: User
 
     @classmethod
     def setUpTestData(cls):

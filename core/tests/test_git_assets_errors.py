@@ -6,6 +6,7 @@ import os
 import subprocess
 import tempfile
 from contextlib import redirect_stdout
+from email.message import Message
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
@@ -182,7 +183,7 @@ class ReleaseApiTests(GitAssetsTestCase):
 
     def test_http_error_with_hint(self):
         """HTTP errors of repo sources explain how to provide a token."""
-        error = HTTPError("https://github.com/x", 404, "Not Found", {}, None)
+        error = HTTPError("https://github.com/x", 404, "Not Found", Message(), None)
         with patch.dict(os.environ, {}, clear=True):
             with patch("core.git_assets.urlopen", side_effect=error):
                 with self.assertRaisesRegex(RuntimeError, "HTTP 404.*GITHUB_TOKEN"):
@@ -200,7 +201,7 @@ target_dir = "assets"
 asset_name = "demo.svg"
 download_url_template = "https://example.com/{version}/{asset_name}"
 """)
-        error = HTTPError("https://example.com/x", 500, "Server Error", {}, None)
+        error = HTTPError("https://example.com/x", 500, "Server Error", Message(), None)
         with patch("core.git_assets.urlopen", side_effect=error):
             with self.assertRaises(RuntimeError) as context:
                 git_assets.sync_source("demo", root=self.root)

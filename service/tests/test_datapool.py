@@ -102,7 +102,7 @@ class MonitorTests(SimpleTestCase):
     """The monitor follows the connection, without polling."""
 
     def setUp(self):
-        self.changes = []
+        self.changes: list[str] = []
         events.add_listener(self.changes.append)
         self.addCleanup(events.remove_listener, self.changes.append)
         patcher = mock.patch.multiple(datapool, MIN_DELAY=0.01, MAX_DELAY=0.04)
@@ -368,7 +368,7 @@ class PoolTests(TestCase):
         """Install a monitor in the given state."""
         monitor = datapool.Monitor()
         monitor._status = datapool.make_status(state, reason)  # pylint: disable=protected-access
-        monitor.wake = mock.Mock()
+        monitor.wake = mock.Mock()  # type: ignore[method-assign]  # the tests check its calls
         patcher = mock.patch.object(datapool, "_monitor", monitor)
         patcher.start()
         self.addCleanup(patcher.stop)

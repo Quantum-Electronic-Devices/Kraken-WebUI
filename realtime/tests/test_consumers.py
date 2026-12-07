@@ -13,6 +13,7 @@ import pymongo.errors
 from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import User  # pylint: disable=imported-auth-user  # For the type hints
 from django.contrib.auth.signals import user_logged_out
 from django.contrib.sessions.models import Session
 from django.test import AsyncClient, SimpleTestCase, TestCase
@@ -31,6 +32,9 @@ ORIGIN = (b"origin", b"http://localhost:8000")
 
 class SocketTestCase(TestCase):
     """A logged-in user, a fresh hub, a presence registry and no MQTT listener."""
+
+    # Created in setUpTestData()
+    user: User
 
     @classmethod
     def setUpTestData(cls):
@@ -361,7 +365,7 @@ class StreamTests(SocketTestCase):
         await communicator.disconnect()
         await sync_to_async(get_user_model().objects.filter(pk=self.user.pk).update)(is_superuser=True)
         admin = await self.login_and_connect()
-        change = {"updated_at": None, "updated_by": None}
+        change: dict[str, str | None] = {"updated_at": None, "updated_by": None}
         with mock.patch.object(snapshots.effective, "last_change", side_effect=lambda: dict(change)):
             await self.subscribe(admin, "settings")
             self.assertEqual(await self.receive(admin), {"type": "update", "stream": "settings", "data": change})

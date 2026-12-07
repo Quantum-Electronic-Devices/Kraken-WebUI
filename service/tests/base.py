@@ -3,6 +3,7 @@
 import json
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import User  # pylint: disable=imported-auth-user  # For the type hints
 from django.test import TestCase
 
 from service.tests.helpers import isolate_settings
@@ -12,6 +13,11 @@ PASSWORD = "Correct-Horse-42!"
 
 class ApiTestCase(TestCase):
     """Users of every role, an isolated environment and JSON helpers."""
+
+    # Created in setUpTestData()
+    viewer: User
+    editor: User
+    admin: User
 
     @classmethod
     def setUpTestData(cls):

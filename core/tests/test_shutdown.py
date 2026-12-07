@@ -29,7 +29,9 @@ class CloseAllSubscriptionsTests(SimpleTestCase):
     async def test_all_open_subscriptions_are_closed(self):
         """Open subscriptions are closed and their consumers woken up. Closed ones are not closed again."""
         hub = FakeHub()
-        first, second, closed = BufferedSubscription(hub), BufferedSubscription(hub), BufferedSubscription(hub)
+        first: BufferedSubscription[object] = BufferedSubscription(hub)
+        second: BufferedSubscription[object] = BufferedSubscription(hub)
+        closed: BufferedSubscription[object] = BufferedSubscription(hub)
         closed.close()
         waiting = asyncio.create_task(first.wait())
         await asyncio.sleep(0)
@@ -61,7 +63,8 @@ class InstallShutdownHandlersTests(SimpleTestCase):
         self.assertEqual(install_shutdown_handlers([signal.SIGTERM]), [])
         self.assertIs(signal.getsignal(signal.SIGTERM), handler)
 
-        subscription = BufferedSubscription(FakeHub())
+        subscription: BufferedSubscription[object] = BufferedSubscription(FakeHub())
+        assert callable(handler)
         handler(signal.SIGTERM, None)  # Without a running event loop, the subscriptions are closed at once
         self.assertTrue(subscription.closed)
         self.assertEqual(self.calls, [(signal.SIGTERM, None)])
@@ -70,7 +73,7 @@ class InstallShutdownHandlersTests(SimpleTestCase):
         """A signal may interrupt the event loop anywhere, so the loop closes the subscriptions itself."""
         # Async tests run outside the main thread, where no signal handler can be installed: call the wrapper directly
         handler = shutdown._wrap(self.server_handler)  # pylint: disable=protected-access
-        subscription = BufferedSubscription(FakeHub())
+        subscription: BufferedSubscription[object] = BufferedSubscription(FakeHub())
         handler(signal.SIGTERM, None)
         self.assertFalse(subscription.closed)
         self.assertEqual(len(self.calls), 1)  # The server starts its shutdown at once

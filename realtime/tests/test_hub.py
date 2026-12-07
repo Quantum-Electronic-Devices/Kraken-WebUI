@@ -38,8 +38,8 @@ class TopicTests(SimpleTestCase):
         """Non-finite floats become None, everything else is passed through."""
         for value in (math.nan, math.inf, -math.inf):
             self.assertIsNone(json_safe(value))
-        for value in (1, 1.5, "on", True, None):
-            self.assertEqual(json_safe(value), value)
+        for passed in (1, 1.5, "on", True, None):
+            self.assertEqual(json_safe(passed), passed)
 
     def test_validate_topic_filter(self):
         """Wildcards must occupy entire levels and '#' must be last."""
@@ -98,15 +98,20 @@ class ChannelTests(SimpleTestCase):
     def test_rate_and_history(self):
         """The rate is a moving average of the timestamp intervals, the history a ring buffer."""
         channel = Channel("a", history_size=2)
+
+        def rate() -> float:
+            assert channel.rate is not None
+            return channel.rate
+
         self.assertIsNone(channel.rate)
         channel.add(make_point(timestamp=10.0))
         self.assertIsNone(channel.rate)
         channel.add(make_point(timestamp=11.0))
-        self.assertAlmostEqual(channel.rate, 1.0)
+        self.assertAlmostEqual(rate(), 1.0)
         channel.add(make_point(timestamp=11.0))  # Duplicate timestamps do not change the estimate
-        self.assertAlmostEqual(channel.rate, 1.0)
+        self.assertAlmostEqual(rate(), 1.0)
         channel.add(make_point(timestamp=11.5, value=3, unit="V", sid=2))
-        self.assertAlmostEqual(channel.rate, 1 / 0.9)
+        self.assertAlmostEqual(rate(), 1 / 0.9)
         self.assertEqual(channel.message_count, 4)
         self.assertEqual([point.timestamp for point in channel.history], [11.0, 11.5])
         self.assertEqual((channel.last_value, channel.unit, channel.sid), (3, "V", 2))

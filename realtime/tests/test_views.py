@@ -3,9 +3,12 @@
 import asyncio
 import json
 import math
+from collections.abc import AsyncIterator
 from unittest import mock
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import User  # pylint: disable=imported-auth-user  # For the type hints
+from django.http import StreamingHttpResponse
 from django.test import TestCase
 from django.urls import reverse
 
@@ -27,6 +30,9 @@ def parse_events(chunk):
 
 class ViewTestCase(TestCase):
     """Common setup: a logged-in user, a fresh hub and no MQTT listener."""
+
+    # Created in setUpTestData()
+    user: User
 
     @classmethod
     def setUpTestData(cls):
@@ -184,7 +190,9 @@ class StreamTests(ViewTestCase):
         await self.async_client.aforce_login(self.user)
         response = await self.async_client.get(reverse("realtime:stream"), params or {})
         self.assertEqual(response.status_code, 200)
+        assert isinstance(response, StreamingHttpResponse)
         content = response.streaming_content
+        assert isinstance(content, AsyncIterator)
         self.assertEqual(await anext(content), f"retry: {views.RETRY_MILLISECONDS}\n\n".encode())
         return response, content
 

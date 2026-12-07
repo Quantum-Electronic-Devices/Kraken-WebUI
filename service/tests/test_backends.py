@@ -3,18 +3,22 @@
 from unittest import mock
 
 from asgiref.sync import async_to_sync
-from django.contrib.auth import authenticate, get_user_model
+from django.contrib.auth import authenticate
 from django.contrib.auth.base_user import AbstractBaseUser
+from django.contrib.auth.models import User  # pylint: disable=imported-auth-user  # The default user model
 from django.test import TestCase
 
 from service.backends import UsernameOrEmailBackend
 
-User = get_user_model()
 PASSWORD = "Correct-Horse-42!"
 
 
 class BackendTests(TestCase):
     """Users sign in with their username or their email address."""
+
+    # Created in setUpTestData()
+    alice: User
+    bob: User
 
     @classmethod
     def setUpTestData(cls):

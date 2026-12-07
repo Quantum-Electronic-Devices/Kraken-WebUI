@@ -21,7 +21,7 @@ Values that are NaN or +-Infinity (overloads) are not valid JSON and are sent as
 
 import asyncio
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from typing import Any
 from uuid import UUID
 
@@ -104,7 +104,7 @@ def format_batch(subscription: Subscription) -> str:
     return "".join(chunks)
 
 
-async def event_stream(topic_filters: tuple[str, ...]) -> AsyncIterator[str]:
+async def event_stream(topic_filters: tuple[str, ...]) -> AsyncGenerator[str]:
     """
     Generate the Server-Sent Events of the live stream.
 
