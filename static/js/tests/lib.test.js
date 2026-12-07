@@ -8,7 +8,7 @@ import { clear, h, icon, s, stateBadge, warningIcon } from "../lib/dom.js";
 import { base58, formatDateTime, formatRate, formatValue } from "../lib/format.js";
 import { onPageRestore } from "../lib/page.js";
 import { resetSharedSocket } from "../lib/socket.js";
-import { EXPIRED_TEXT, LOST_TEXT, autoMount, mount, renderDataDb, renderNotice, renderStatus } from "../pages/header.js";
+import { EXPIRED_TEXT, LOST_TEXT, autoMount, mount, renderConfigDb, renderDataDb, renderNotice, renderStatus } from "../pages/header.js";
 import { FakeLiveSocket, FakeWebSocket, fakeFetch, jsonResponse, tick } from "./helpers.js";
 
 describe("api", () => {
@@ -200,10 +200,12 @@ describe("header status", () => {
   it("shows connected, other states and no connection", () => {
     const dot = el();
     renderStatus(dot, "connected");
-    assert.equal(dot.textContent, "MQTT connected");
+    assert.equal(dot.textContent, "MQTT", "only the name");
+    assert.equal(dot.title, "MQTT connected");
+    assert.equal(dot.getAttribute("aria-label"), "MQTT connected");
     assert.ok(dot.classList.contains("status-dot--ok"));
     renderStatus(dot, "connecting");
-    assert.equal(dot.textContent, "MQTT connecting");
+    assert.equal(dot.getAttribute("aria-label"), "MQTT connecting");
     assert.ok(dot.classList.contains("status-dot--error"));
     assert.ok(!dot.classList.contains("status-dot--ok"));
   });
@@ -211,18 +213,52 @@ describe("header status", () => {
   it("shows the state of the sensor data database", () => {
     const dot = h("span");
     renderDataDb(dot, "connected");
-    assert.equal(dot.textContent, "PostgreSQL connected");
+    assert.equal(dot.textContent, "PostgreSQL", "only the name");
+    assert.equal(dot.getAttribute("aria-label"), "PostgreSQL connected");
     assert.ok(dot.classList.contains("status-dot--ok"));
-    assert.equal(dot.title, "");
+    assert.equal(dot.title, "PostgreSQL connected");
     renderDataDb(dot, "disconnected", "connection refused");
-    assert.equal(dot.textContent, "PostgreSQL disconnected");
-    assert.equal(dot.title, "connection refused");
+    assert.equal(dot.getAttribute("aria-label"), "PostgreSQL disconnected");
+    assert.equal(dot.title, "PostgreSQL disconnected\nconnection refused");
     assert.ok(dot.classList.contains("status-dot--error"));
     assert.ok(!dot.classList.contains("status-dot--ok"));
     renderDataDb(dot, "unconfigured");
-    assert.equal(dot.textContent, "PostgreSQL not configured");
+    assert.equal(dot.getAttribute("aria-label"), "PostgreSQL not configured");
     assert.ok(!dot.classList.contains("status-dot--error"), "grey");
-    assert.equal(dot.hasAttribute("title"), false);
+    assert.equal(dot.title, "PostgreSQL not configured");
+  });
+
+  it("shows the state of the configuration database", () => {
+    const dot = h("span");
+    renderConfigDb(dot, "connected");
+    assert.equal(dot.textContent, "MongoDB", "only the name");
+    assert.equal(dot.getAttribute("aria-label"), "MongoDB connected");
+    assert.ok(dot.classList.contains("status-dot--ok"));
+    assert.equal(dot.title, "MongoDB connected");
+    renderConfigDb(dot, "disconnected", "db:27017: [Errno 111] Connection refused");
+    assert.equal(dot.getAttribute("aria-label"), "MongoDB disconnected");
+    assert.equal(dot.title, "MongoDB disconnected\ndb:27017: [Errno 111] Connection refused");
+    assert.ok(dot.classList.contains("status-dot--error"));
+    assert.ok(!dot.classList.contains("status-dot--ok"));
+    renderConfigDb(dot, "connecting");
+    assert.equal(dot.getAttribute("aria-label"), "MongoDB connecting");
+    assert.ok(dot.classList.contains("status-dot--error"));
+    assert.equal(dot.title, "MongoDB connecting");
+  });
+
+  it("pushes the state of the configuration database and shows the lost connection there too", () => {
+    const header = h("header", { class: "site-header" }, h("div", {}, el()));
+    const dot = header.querySelector("span");
+    const configDb = h("span");
+    const socket = new FakeLiveSocket();
+    mount(dot, { socket, configDb, doc: h("div"), win: { addEventListener: () => {} }, loc });
+    assert.deepEqual(socket.streams, ["status", "configdb"]);
+    socket.update("configdb", { state: "connected", connected: true, reason: null });
+    assert.equal(configDb.getAttribute("aria-label"), "MongoDB connected");
+    socket.setState("lost");
+    assert.equal(configDb.getAttribute("aria-label"), "MongoDB unreachable");
+    socket.setState("expired");
+    assert.equal(configDb.getAttribute("aria-label"), "MongoDB unknown");
   });
 
   it("pushes the state of the sensor data database and shows the lost connection there too", () => {
@@ -233,11 +269,11 @@ describe("header status", () => {
     mount(dot, { socket, dataDb, doc: h("div"), win: { addEventListener: () => {} }, loc });
     assert.deepEqual(socket.streams, ["status", "datadb"]);
     socket.update("datadb", { state: "connected", connected: true, configured: true, reason: null });
-    assert.equal(dataDb.textContent, "PostgreSQL connected");
+    assert.equal(dataDb.getAttribute("aria-label"), "PostgreSQL connected");
     socket.setState("lost");
-    assert.equal(dataDb.textContent, "PostgreSQL unreachable");
+    assert.equal(dataDb.getAttribute("aria-label"), "PostgreSQL unreachable");
     socket.setState("expired");
-    assert.equal(dataDb.textContent, "PostgreSQL unknown");
+    assert.equal(dataDb.getAttribute("aria-label"), "PostgreSQL unknown");
   });
 
   it("renders the notice", () => {
@@ -280,16 +316,16 @@ describe("header status", () => {
     assert.deepEqual(socket.streams, ["status"]);
     assert.equal(dot.textContent, "", "nothing known before the first update");
     socket.update("status", { connected: true, state: "connected" });
-    assert.equal(dot.textContent, "MQTT connected");
+    assert.equal(dot.getAttribute("aria-label"), "MQTT connected");
     socket.update("status", { connected: false, state: "disconnected" });
-    assert.equal(dot.textContent, "MQTT disconnected");
+    assert.equal(dot.getAttribute("aria-label"), "MQTT disconnected");
   });
 
   it("shows connection lost while the socket is closed and hides it again", () => {
     const { watcher, dot, socket } = setup();
     socket.setState("lost");
     assert.equal(watcher.notice.textContent, LOST_TEXT);
-    assert.equal(dot.textContent, "MQTT unreachable");
+    assert.equal(dot.getAttribute("aria-label"), "MQTT unreachable");
     socket.setState("open");
     assert.equal(watcher.notice.hidden, true);
   });
@@ -298,7 +334,7 @@ describe("header status", () => {
     const { watcher, dot, socket } = setup();
     socket.setState("expired");
     assert.match(watcher.notice.textContent, /session has expired/);
-    assert.equal(dot.textContent, "MQTT unknown");
+    assert.equal(dot.getAttribute("aria-label"), "MQTT unknown");
   });
 
   it("follows the reports of the pages", () => {
@@ -337,7 +373,7 @@ describe("header status", () => {
     winListeners.beforeunload();
     socket.setState("lost");
     assert.equal(watcher.notice.hidden, true);
-    assert.equal(dot.textContent, "MQTT connected", "the status keeps its state");
+    assert.equal(dot.getAttribute("aria-label"), "MQTT connected", "the status keeps its state");
     assert.equal(dot.classList.contains("status-dot--ok"), true);
   });
 
@@ -355,15 +391,17 @@ describe("header status", () => {
     globalThis.WebSocket = FakeWebSocket;
     try {
       const dot = el();
+      const configDb = h("span", { dataset: { status: "configdb" } });
       const dataDb = h("span", { dataset: { status: "datadb" } });
-      h("div", {}, dot, dataDb);
-      const watcher = autoMount({ querySelector: (selector) => (selector.includes("datadb") ? dataDb : dot) });
+      h("div", {}, dot, configDb, dataDb);
+      const dots = { mqtt: dot, configdb: configDb, datadb: dataDb };
+      const watcher = autoMount({ querySelector: (selector) => Object.entries(dots).find(([key]) => selector.includes(`'${key}'`))?.[1] ?? dot });
       assert.ok(watcher.notice);
       const socket = FakeWebSocket.instances.at(-1);
       assert.equal(socket.url, "ws://localhost/ws/live/");
       socket.open();
       // The subscriptions made before the socket was open are sent together
-      assert.deepEqual(socket.messages, [{ type: "subscribe", streams: ["status", "datadb"] }]);
+      assert.deepEqual(socket.messages, [{ type: "subscribe", streams: ["status", "configdb", "datadb"] }]);
     } finally {
       resetSharedSocket();
       globalThis.WebSocket = original;

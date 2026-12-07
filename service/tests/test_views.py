@@ -314,7 +314,7 @@ class ApplyTests(ApiTestCase):
         """
         self.client.force_login(self.admin)
         with (
-            mock.patch("service.apply.reset_repository") as reset_repository,
+            mock.patch("service.apply.reconnect_repository") as reset_repository,
             mock.patch("service.apply.restart_watcher") as restart_watcher,
             mock.patch("service.apply.apply_history_size") as apply_history_size,
             mock.patch("service.apply.restart_listener") as restart_listener,
@@ -351,7 +351,7 @@ class ApplyTests(ApiTestCase):
         logging_settings = {"version": 1, "loggers": {"kraken.test": {}}}
         with (
             override_settings(KRAKEN_WEB=DEFAULT_WEB, LOGGING=logging_settings),
-            mock.patch("service.apply.reset_repository") as reset_repository,
+            mock.patch("service.apply.reconnect_repository") as reset_repository,
             mock.patch("service.apply.restart_watcher") as restart_watcher,
             mock.patch("service.apply.restart_listener") as restart_listener,
         ):
@@ -398,7 +398,7 @@ class ApplyTests(ApiTestCase):
         """Applying is safe if no listener or watcher runs: none is started."""
         from service.apply import apply_settings  # pylint: disable=import-outside-toplevel
 
-        with mock.patch("service.apply.reset_repository") as reset_repository:
+        with mock.patch("service.apply.reconnect_repository") as reset_repository:
             await apply_settings()
         reset_repository.assert_called_once_with()
         from realtime.mqtt import get_listener_status  # pylint: disable=import-outside-toplevel

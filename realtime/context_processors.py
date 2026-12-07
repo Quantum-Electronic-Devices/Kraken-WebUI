@@ -2,8 +2,11 @@
 
 from typing import Any
 
+import pymongo.errors
 from django.http import HttpRequest
 
+from configdb import status as config_status
+from configdb.repository import get_repository
 from realtime.mqtt import get_listener_status
 from service import datapool
 
@@ -46,3 +49,26 @@ def data_db_status(request: HttpRequest) -> dict[str, Any]:  # pylint: disable=u
         :mod:`service.datapool`.
     """
     return {"data_db_state": datapool.get_status()["state"]}
+
+
+def config_db_status(request: HttpRequest) -> dict[str, Any]:  # pylint: disable=unused-argument
+    """
+    Expose the state of the configuration database as ``config_db_state``, so that the site header is rendered with
+    it, like :func:`mqtt_status`. Creates the client of the shared repository, which reports the state, if no request
+    has done so yet.
+
+    Parameters
+    ----------
+    request: HttpRequest
+        The request.
+
+    Returns
+    -------
+    dict
+        ``{"config_db_state": "connected" | "connecting" | "disconnected"}``, see :mod:`configdb.status`.
+    """
+    try:
+        get_repository()
+    except pymongo.errors.PyMongoError:
+        pass  # reported as the state
+    return {"config_db_state": config_status.get_status()["state"]}

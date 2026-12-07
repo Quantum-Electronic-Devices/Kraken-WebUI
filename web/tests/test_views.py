@@ -4,6 +4,7 @@ from importlib.metadata import PackageNotFoundError
 from unittest import mock
 from uuid import uuid4
 
+import pymongo.errors
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.urls import reverse
@@ -72,12 +73,12 @@ class PageTests(TestCase):
         with mock.patch("realtime.context_processors.get_listener_status", return_value=stopped):
             response = self.client.get(reverse("web:topology"))
         self.assertContains(response, '<span class="status-dot status-dot--error" data-status="mqtt"')
-        self.assertContains(response, ">MQTT stopped</span>")
+        self.assertContains(response, 'title="MQTT stopped" aria-label="MQTT stopped">MQTT</span>')
         connected = {"state": "connected", "connected": True}
         with mock.patch("realtime.context_processors.get_listener_status", return_value=connected):
             response = self.client.get(reverse("web:live"))
         self.assertContains(response, '<span class="status-dot status-dot--ok" data-status="mqtt"')
-        self.assertContains(response, ">MQTT connected</span>")
+        self.assertContains(response, 'title="MQTT connected" aria-label="MQTT connected">MQTT</span>')
 
     def test_header_data_db_state(self):
         """The header is rendered with the state of the sensor data database: grey without a host."""
@@ -90,7 +91,30 @@ class PageTests(TestCase):
             with self.subTest(state=state):
                 with mock.patch("service.datapool.get_status", return_value={"state": state}):
                     response = self.client.get(reverse("web:topology"))
-                self.assertContains(response, f'<span class="{css}" data-status="datadb">{text}</span>')
+                self.assertContains(
+                    response,
+                    f'<span class="{css}" data-status="datadb" title="{text}" aria-label="{text}">PostgreSQL</span>',
+                )
+
+    def test_header_config_db_state(self):
+        """The header is rendered with the state of the configuration database."""
+        self.client.force_login(self.user)
+        for state, css in (
+            ("connected", "status-dot status-dot--ok"),
+            ("disconnected", "status-dot status-dot--error"),
+        ):
+            with self.subTest(state=state):
+                with mock.patch("configdb.status.get_status", return_value={"state": state}):
+                    response = self.client.get(reverse("web:topology"))
+                self.assertContains(
+                    response,
+                    f'<span class="{css}" data-status="configdb" title="MongoDB {state}" aria-label="MongoDB {state}">'
+                    "MongoDB</span>",
+                )
+        # A client that cannot be created is shown as its state
+        with mock.patch("realtime.context_processors.get_repository", side_effect=pymongo.errors.InvalidURI("Bad")):
+            response = self.client.get(reverse("web:topology"))
+        self.assertContains(response, 'data-status="configdb" title="MongoDB ')
 
     def test_live(self):
         """The live page passes preselected topics as JSON."""

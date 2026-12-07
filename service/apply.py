@@ -5,7 +5,8 @@ The web interface runs as a single uvicorn process with one event loop, which ho
 data hub. The settings API view is async, so :func:`apply_settings` runs on that loop. A change of a connection
 setting (groups ``config_db`` and ``mqtt``) is applied like this:
 
-* The shared MongoDB client is closed; the next request connects with the new settings.
+* The shared MongoDB client is closed and a new one connects with the new settings, so that the site header shows
+  whether the new database is online (see :mod:`configdb.status`).
 * The watcher of the configuration database (change streams) is restarted with the new settings, if it was running,
   and the clients of the change stream are told to reload.
 * The history size of the live data hub is changed in place (the oldest points are dropped when shrinking).
@@ -32,7 +33,7 @@ from typing import Any
 from asgiref.sync import sync_to_async
 from django.conf import settings
 
-from configdb.repository import reset_repository
+from configdb.repository import reconnect_repository
 from configdb.watcher import restart_watcher
 from realtime.hub import apply_history_size
 from realtime.mqtt import restart_listener
@@ -78,7 +79,7 @@ async def apply_settings(changed: Collection[str] | None = None) -> None:
         await sync_to_async(datapool.reset_pool)()
         await datapool.restart_monitor()
     if groups & {effective.GROUP_CONFIG_DB, effective.GROUP_MQTT}:
-        await sync_to_async(reset_repository)()
+        await sync_to_async(reconnect_repository)()
         await restart_watcher()
         apply_history_size()
         await restart_listener()

@@ -1,9 +1,10 @@
 /**
- * The site header (every page): shows the MQTT listener state, whether the sensor data database (PostgreSQL) is
- * online, and watches the connection to the server.
+ * The site header (every page): shows the MQTT listener state, whether the configuration database (MongoDB) and the
+ * sensor data database (PostgreSQL) are online, and watches the connection to the server.
  *
- * All come from the WebSocket of the page (lib/socket.js): the server pushes the listener state ("status" stream) and
- * the state of the sensor data database ("datadb" stream) whenever they change. While the socket is closed (e.g. the server restarts) a "connection lost" notice is shown and
+ * All come from the WebSocket of the page (lib/socket.js): the server pushes the listener state ("status" stream), the
+ * state of the configuration database ("configdb" stream) and of the sensor data database ("datadb" stream) whenever
+ * they change. While the socket is closed (e.g. the server restarts) a "connection lost" notice is shown and
  * the socket reconnects. If the server closes it as unauthorized (4401, the 401 of the JSON API), the session is gone
  * (e.g. a new secret key or a logout in another tab): the notice then asks the user to log in again. Pages report the
  * failures of their own requests with lib/connection.js. The socket reconnects at once when the browser goes online and
@@ -18,23 +19,33 @@ import { sharedSocket } from "../lib/socket.js";
 export const LOST_TEXT = "Connection to the server lost. Reconnecting…";
 export const EXPIRED_TEXT = "Your session has expired. Please log in again to continue.";
 
+/**
+ * Show a status of the header: the name next to a dot coloured by the state (`ok`, `error`, else grey). The state, and
+ * the reason of an error, are the tooltip and are read by screen readers.
+ */
+function showDot(el, name, stateText, { ok, error, reason = null }) {
+  const label = `${name} ${stateText}`;
+  el.classList.toggle("status-dot--ok", ok);
+  el.classList.toggle("status-dot--error", error);
+  el.textContent = name;
+  el.title = reason ? `${label}\n${reason}` : label;
+  el.setAttribute("aria-label", label);
+}
+
 /** Show a listener state ("connected", "disconnected", ..., or "unreachable"/"unknown" without a connection). */
 export function renderStatus(el, state) {
-  el.classList.toggle("status-dot--ok", state === "connected");
-  el.classList.toggle("status-dot--error", state !== "connected");
-  el.textContent = state === "connected" ? "MQTT connected" : `MQTT ${state}`;
+  showDot(el, "MQTT", state, { ok: state === "connected", error: state !== "connected" });
+}
+
+/** Show the state of the configuration database ("connected", "connecting", "disconnected", or "unreachable"/"unknown"). */
+export function renderConfigDb(el, state, reason = null) {
+  showDot(el, "MongoDB", state, { ok: state === "connected", error: state !== "connected", reason });
 }
 
 /** Show the state of the sensor data database: grey if it is not configured, otherwise like the listener state. */
 export function renderDataDb(el, state, reason = null) {
-  el.classList.toggle("status-dot--ok", state === "connected");
-  el.classList.toggle("status-dot--error", state !== "connected" && state !== "unconfigured");
-  el.textContent = state === "unconfigured" ? "PostgreSQL not configured" : `PostgreSQL ${state}`;
-  if (reason) {
-    el.title = reason;
-  } else {
-    el.removeAttribute("title");
-  }
+  const configured = state !== "unconfigured";
+  showDot(el, "PostgreSQL", configured ? state : "not configured", { ok: state === "connected", error: state !== "connected" && configured, reason });
 }
 
 /** Show the notice for a connection state ("ok" hides it). */
@@ -56,10 +67,10 @@ export function renderNotice(notice, connection, loc) {
 }
 
 /**
- * Show the status and watch the connection of `socket` (a LiveSocket). `dataDb` is the element of the state of the
- * sensor data database, if any. Returns the watcher {notice, connection}.
+ * Show the status and watch the connection of `socket` (a LiveSocket). `configDb` and `dataDb` are the elements of the
+ * state of the configuration database and of the sensor data database, if any. Returns the watcher {notice, connection}.
  */
-export function mount(el, { socket, dataDb = null, doc = globalThis.document, win = globalThis.window, loc = globalThis.location } = {}) {
+export function mount(el, { socket, configDb = null, dataDb = null, doc = globalThis.document, win = globalThis.window, loc = globalThis.location } = {}) {
   const notice = h("div", { class: "alert connection-notice", role: "alert", hidden: true });
   // The dock has no height: the notice floats over the page, right below the header, and sticks to the top of the
   // window when scrolling (see .connection-notice-dock in kraken.css).
@@ -82,6 +93,9 @@ export function mount(el, { socket, dataDb = null, doc = globalThis.document, wi
       show("ok");
     } else {
       renderStatus(el, state === "expired" ? "unknown" : "unreachable");
+      if (configDb) {
+        renderConfigDb(configDb, state === "expired" ? "unknown" : "unreachable");
+      }
       if (dataDb) {
         renderDataDb(dataDb, state === "expired" ? "unknown" : "unreachable");
       }
@@ -89,6 +103,9 @@ export function mount(el, { socket, dataDb = null, doc = globalThis.document, wi
     }
   });
   socket.subscribe("status", (status) => renderStatus(el, status.connected ? "connected" : status.state));
+  if (configDb) {
+    socket.subscribe("configdb", (status) => renderConfigDb(configDb, status.state, status.reason));
+  }
   if (dataDb) {
     socket.subscribe("datadb", (status) => renderDataDb(dataDb, status.state, status.reason));
   }
@@ -118,7 +135,7 @@ export function mount(el, { socket, dataDb = null, doc = globalThis.document, wi
 export function autoMount(doc = globalThis.document) {
   const el = doc?.querySelector("[data-status='mqtt']");
   const socket = el ? sharedSocket(doc) : null;
-  return socket ? mount(el, { socket, dataDb: doc.querySelector("[data-status='datadb']") }) : null;
+  return socket ? mount(el, { socket, configDb: doc.querySelector("[data-status='configdb']"), dataDb: doc.querySelector("[data-status='datadb']") }) : null;
 }
 
 autoMount();

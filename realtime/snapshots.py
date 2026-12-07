@@ -6,6 +6,7 @@ WebSocket streams (:mod:`realtime.consumers`).
 from collections.abc import Iterable
 from typing import Any
 
+from configdb import status as config_status
 from realtime.hub import get_hub
 from realtime.mqtt import get_listener_status, get_presence
 from realtime.presence import LOG_KINDS
@@ -32,6 +33,16 @@ def data_db() -> dict[str, Any]:
         The status of the sensor data database, see :func:`service.datapool.make_status`.
     """
     return datapool.get_status()
+
+
+def config_db() -> dict[str, Any]:
+    """
+    Returns
+    -------
+    dict
+        The status of the configuration database, see :func:`configdb.status.make_status`.
+    """
+    return config_status.get_status()
 
 
 def channels(topic_filters: Iterable[str] = ()) -> list[dict[str, Any]]:

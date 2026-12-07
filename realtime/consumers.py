@@ -5,7 +5,7 @@ Every page opens one connection and subscribes to the streams it shows. Messages
 
 From the browser::
 
-    {"type": "subscribe", "streams": ["status", "datadb", "devices", "channels", "logs:<node_id>"]}
+    {"type": "subscribe", "streams": ["status", "datadb", "configdb", "devices", "channels", "logs:<node_id>"]}
     {"type": "unsubscribe", "streams": ["logs:<node_id>"]}
 
 From the server::
@@ -14,7 +14,8 @@ From the server::
     {"type": "error", "message": "...", "stream": "..."}
 
 The ``data`` of an update is the document the JSON API returns for the stream: ``status`` as ``GET /api/live/status/``,
-``datadb`` the status of the sensor data database (see :func:`service.datapool.make_status`),
+``datadb`` the status of the sensor data database (see :func:`service.datapool.make_status`), ``configdb`` the status
+of the configuration database (see :func:`configdb.status.make_status`),
 ``devices`` as ``GET /api/live/devices/``, ``channels`` as ``GET /api/live/channels/`` and ``logs:<node_id>`` as
 ``GET /api/live/nodes/<node_id>/logs/``. On subscribe, the current state is sent at once; after that, an update
 follows whenever the state changes (see :mod:`realtime.events`). Nothing is sent without a change. The channels change
@@ -45,6 +46,7 @@ from importlib import import_module
 from typing import Any
 from uuid import UUID
 
+import pymongo.errors
 from channels.auth import get_user
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
@@ -52,6 +54,8 @@ from django.conf import settings
 from django.contrib.sessions.backends.base import SessionBase
 from django.utils import timezone
 
+from configdb import status as config_status
+from configdb.repository import get_repository
 from realtime import events, snapshots
 from realtime.mqtt import ensure_listener_started
 from service.datapool import ensure_monitor_started
@@ -72,9 +76,27 @@ SESSION_CHECK_DELAY = 1.0
 FIXED_STREAMS: dict[str, Callable[[], Any]] = {
     events.STATUS: snapshots.status,
     events.DATA_DB: snapshots.data_db,
+    events.CONFIG_DB: snapshots.config_db,
     events.DEVICES: snapshots.devices,
     events.CHANNELS: snapshots.channels,
 }
+
+
+async def watch_config_database(loop: asyncio.AbstractEventLoop) -> None:
+    """
+    Push the status of the configuration database (see :mod:`configdb.status`) on `loop`, and create the client of the
+    shared repository, which reports it, if no request has done so yet.
+
+    Parameters
+    ----------
+    loop: asyncio.AbstractEventLoop
+        The event loop of the ASGI server.
+    """
+    config_status.bind_loop(loop)
+    try:
+        await database_sync_to_async(get_repository)()
+    except pymongo.errors.PyMongoError:
+        pass  # reported as the status
 
 
 def parse_stream(name: Any) -> str:
@@ -208,6 +230,7 @@ class LiveConsumer(AsyncWebsocketConsumer):
         self._loop = asyncio.get_running_loop()
         ensure_listener_started()
         ensure_monitor_started()
+        await watch_config_database(self._loop)
         events.add_listener(self.on_change)
         with _connections_lock:
             _connections.add(self)
