@@ -9,7 +9,7 @@
 
 import { ApiError, getJSON, loginRedirect } from "../lib/api.js";
 import { clear, h, icon, warningIcon } from "../lib/dom.js";
-import { onPageRestore } from "../lib/page.js";
+import { findInSearchField, onPageRestore } from "../lib/page.js";
 import { sharedSocket } from "../lib/socket.js";
 import { connectionState, reportConnection } from "../lib/connection.js";
 import { errorAlert, loadWithRetry, unavailableMessage } from "../lib/retry.js";
@@ -389,6 +389,7 @@ export async function mount(
   // The search box of the tab bar (config_list.html): only the matching documents are listed, also after live updates
   const search = doc.getElementById("config-search");
   if (search) {
+    findInSearchField(search, doc);
     search.value = query;
     search.addEventListener("input", () => {
       query = search.value;

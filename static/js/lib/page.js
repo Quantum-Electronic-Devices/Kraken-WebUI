@@ -11,3 +11,25 @@ export function onPageRestore(callback, win = globalThis.window) {
     }
   });
 }
+
+/**
+ * Point the browser's search shortcut Ctrl+F (Cmd+F on macOS) to the search field `input` of the page: the first press
+ * moves the focus to the field and selects its text. Pressed again while the field has the focus, the browser's own
+ * search opens as usual, as it does while the field cannot take the focus (e.g. hidden). Returns a function that
+ * removes the shortcut.
+ */
+export function findInSearchField(input, doc = input.ownerDocument) {
+  const onKeydown = (event) => {
+    const find = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "f";
+    if (!find || doc.activeElement === input) {
+      return;
+    }
+    input.focus();
+    if (doc.activeElement === input) {
+      event.preventDefault();
+      input.select();
+    }
+  };
+  doc.addEventListener("keydown", onKeydown);
+  return () => doc.removeEventListener("keydown", onKeydown);
+}
