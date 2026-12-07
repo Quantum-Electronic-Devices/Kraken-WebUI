@@ -175,6 +175,9 @@ LOGGING = {
     "root": {"handlers": ["console"], "level": LOG_LEVEL},
 }
 
+# The tests keep the log messages out of their output
+TEST_RUNNER = "core.testrunner.QuietTestRunner"
+
 # Security
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "same-origin"

@@ -1,5 +1,7 @@
 """Tests for git asset path resolution."""
 
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -31,6 +33,10 @@ class _MockHttpResponse:
 
 class GitAssetsScriptTests(SimpleTestCase):
     """Verify git asset config roots are resolved from the expected location."""
+
+    def setUp(self) -> None:
+        # The script reports its downloads on stdout; they do not belong in the test output.
+        self.enterContext(contextlib.redirect_stdout(io.StringIO()))
 
     def assert_paths_equal(self, actual: Path, expected: Path) -> None:
         """Compare paths after normalizing Windows path aliases."""
