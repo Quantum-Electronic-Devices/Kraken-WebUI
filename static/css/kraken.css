@@ -280,3 +280,12 @@ input[type="checkbox"] { accent-color: var(--accent); width: 18px; height: 18px;
 .tabbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; border-bottom: 1px solid var(--border); }
 .tabbar__tabs { border-bottom: 0; }
 .tabbar__actions { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding-bottom: 6px; }
+
+/* A search field with an icon, as in the toolbar of the topology graph and the tab bar of the configuration */
+.search-box {
+    position: relative; display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 10px;
+    background: var(--surface); border: 1px solid var(--border-strong); border-radius: 0; font-size: 0.8125rem; color: var(--muted);
+}
+.search-box:focus-within { border-color: var(--border-grey); }
+.search-box .icon { width: 14px; height: 14px; flex: none; }
+.search-box__input { border: 0; outline: 0; font: inherit; color: var(--text); width: 190px; background: transparent; }

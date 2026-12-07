@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { setKnownNodes } from "../config/nodes.js";
 import { afterEach, describe, it } from "node:test";
 
-import { DEFAULT_SORT, autoMount, firstProblem, linkRows, mount, parseSort, renderTable, setTabCounts, sortDocuments, sortQuery } from "../pages/config_list.js";
+import { DEFAULT_SORT, autoMount, firstProblem, linkRows, listQuery, matchesSearch, mount, parseSearch, parseSort, renderTable, setTabCounts, sortDocuments, sortQuery } from "../pages/config_list.js";
 import { NODE_ID, collectionOf, data, documentsOf, schema } from "./config_fixtures.js";
 import { h } from "../lib/dom.js";
 import { FakeLiveSocket, fakeFetch, jsonResponse } from "./helpers.js";
@@ -169,6 +169,49 @@ describe("config list page", () => {
     // Clicking without a browser window (history) still sorts
     root.querySelector("th[aria-sort] button").click();
     assert.equal(root.querySelector("th[aria-sort]").getAttribute("aria-sort"), "ascending");
+  });
+
+  it("lists only the documents matching the search, and keeps the search in the URL", async () => {
+    const root = page("hosts");
+    const search = document.createElement("input");
+    search.id = "config-search";
+    document.body.prepend(search);
+    const urls = [];
+    const win = { history: { replaceState: (state, title, url) => urls.push(url) }, location: globalThis.location, addEventListener: () => {} };
+    await mount(root, { fetchFn: fakeFetch(routes()), document, window: win, location: { pathname: "/config/hosts/", search: "?q=lab" } });
+    const labels = () => rows(root).map((row) => row.querySelector(".table__title")?.textContent ?? row.textContent);
+    // Started with the search of the URL
+    assert.equal(search.value, "lab");
+    assert.deepEqual(labels(), ["DMM lab 101", "LabNode bus", "Tinkerforge lab 101"]);
+    // Any column: the address, case insensitive
+    search.value = "  192.168.1.6 ";
+    search.dispatchEvent(new Event("input"));
+    assert.deepEqual(labels(), ["Tinkerforge lab 101"]);
+    assert.equal(counts()[0], "4", "the tab counts all documents");
+    // Sorting (a redraw) keeps the search
+    root.querySelector("th button").click();
+    assert.deepEqual(labels(), ["Tinkerforge lab 101"]);
+    search.value = "nothing like this";
+    search.dispatchEvent(new Event("input"));
+    assert.deepEqual(labels(), ["Nothing matches “nothing like this”."]);
+    search.value = "";
+    search.dispatchEvent(new Event("input"));
+    assert.equal(rows(root).length, 4);
+    assert.deepEqual(urls, ["/config/hosts/?q=%20%20192.168.1.6%20", "/config/hosts/?sort=-label&q=%20%20192.168.1.6%20", "/config/hosts/?sort=-label&q=nothing%20like%20this", "/config/hosts/?sort=-label"]);
+  });
+
+  it("matches the search against the label, the description and the cells", () => {
+    const columns = [{ key: "v", cell: (doc) => doc.v }, { key: "n", cell: (doc) => h("span", {}, doc.n) }];
+    const doc = { label: null, description: "Next to the Window", v: 42, n: "Bench" };
+    assert.equal(matchesSearch(doc, columns, "", {}), true);
+    assert.equal(matchesSearch(doc, columns, "window", {}), true);
+    assert.equal(matchesSearch(doc, columns, "42", {}), true);
+    assert.equal(matchesSearch(doc, columns, "BENCH", {}), true);
+    assert.equal(matchesSearch(doc, columns, "lab", {}), false);
+    assert.equal(parseSearch(""), "");
+    assert.equal(parseSearch("?sort=-port&q=a%20b"), "a b");
+    assert.equal(listQuery(DEFAULT_SORT), "");
+    assert.equal(listQuery(DEFAULT_SORT, "a&b"), "?q=a%26b");
   });
 
   it("parses and writes the order, and puts empty cells last", () => {

@@ -3,13 +3,6 @@
 /* ---- Toolbar ---- */
 .topo-toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .topo-toolbar[hidden] { display: none; }
-.topo-search {
-    position: relative; display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 10px;
-    background: var(--surface); border: 1px solid var(--border-strong); border-radius: 0; font-size: 0.8125rem; color: var(--muted);
-}
-.topo-search:focus-within { border-color: var(--border-grey); }
-.topo-search .icon { width: 14px; height: 14px; flex: none; }
-.topo-search__input { border: 0; outline: 0; font: inherit; color: var(--text); width: 190px; background: transparent; }
 .topo-toggle {
     display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 10px; font-size: 0.8125rem; color: var(--text-soft);
     background: var(--surface); border: 1px solid var(--border-strong); border-radius: 0; cursor: pointer;

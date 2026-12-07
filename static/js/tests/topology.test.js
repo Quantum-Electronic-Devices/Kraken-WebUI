@@ -807,7 +807,7 @@ describe("topology page", () => {
 
   it("shows only the branches with a hit of the search, and dims the nodes around the hits", async () => {
     const { root } = await setup();
-    const search = root.querySelector(".topo-search__input");
+    const search = root.querySelector(".search-box__input");
     const noMatch = root.querySelector(".topo-no-match");
     const drawn = () => [...root.querySelectorAll(".topo-node")].length;
     const all = drawn();
@@ -1376,7 +1376,7 @@ describe("topology page", () => {
     const root = h("div", { id: "topology", dataset: { ...URLS, streamUrl: "/stream/" } });
     const fetchFn = fakeFetch({ "/g": () => jsonResponse(next), "/c": LIVE });
     const controller = await mount(root, { fetchFn, EventSourceClass: FakeEventSource, socket: null, setTimeoutFn: (fn) => delays.push(fn), clearTimeoutFn: () => {} });
-    const search = root.querySelector(".topo-search__input");
+    const search = root.querySelector(".search-box__input");
     search.value = "bricklet";
     search.dispatchEvent(new Event("input"));
     assert.ok(nodeEl(root, TF));

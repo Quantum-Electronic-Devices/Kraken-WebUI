@@ -138,7 +138,7 @@ class PageTests(TestCase):
         self.assertRedirects(response, reverse("web:config-list", args=["hosts"]))
 
     def test_config_list(self):
-        """The list shows the collection tabs; only staff can create documents."""
+        """The list shows the collection tabs and the search box; only staff can create documents."""
         self.client.force_login(self.user)
         response = self.client.get(reverse("web:config-list", args=["tinkerforge-sensors"]))
         self.assertContains(response, 'data-collection="tinkerforge-sensors"')
@@ -147,6 +147,8 @@ class PageTests(TestCase):
         # The "Live" line is rendered with the page, so it does not push the page down once loaded
         self.assertContains(response, '<p id="live-line" class="live-line status-dot ')
         self.assertNotContains(response, reverse("web:config-new", args=["tinkerforge-sensors"]))
+        # The search box of the tab bar, for everyone
+        self.assertContains(response, 'id="config-search"')
         self.client.force_login(self.staff)
         response = self.client.get(reverse("web:config-list", args=["tinkerforge-sensors"]))
         self.assertContains(response, 'data-can-edit="true"')
