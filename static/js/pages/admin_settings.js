@@ -111,6 +111,8 @@ export async function mount(
     state.conflicts.get(name)?.box.remove();
     controlOf(name)?.el.classList.remove("admin-conflict");
     state.conflicts.delete(name);
+    // The banner was about the conflicts: it goes with the last one
+    banner.hidden ||= state.conflicts.size === 0;
     refresh();
   };
   /** Show the value of the other version below the control of a field both changed. */

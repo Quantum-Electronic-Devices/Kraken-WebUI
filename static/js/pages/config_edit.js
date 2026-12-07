@@ -330,14 +330,19 @@ export async function mount(
   const attachConflict = (key) => {
     const conflict = live.conflicts.get(key);
     const control = state.form.control(key);
+    // The banner was about the conflicts: it goes with the last one
+    const resolved = () => {
+      banner.hidden ||= live.conflicts.size === 0;
+      refresh();
+    };
     const useTheirs = () => {
       live.conflicts.delete(key);
       state.form.replace(key, conflict.value);
-      refresh();
+      resolved();
     };
     const keepMine = () => {
       detachConflict(key);
-      refresh();
+      resolved();
     };
     conflict.box?.remove();
     conflict.box = h(

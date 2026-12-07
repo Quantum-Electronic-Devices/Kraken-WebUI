@@ -158,13 +158,13 @@ describe("config editor: live updates", () => {
     click(conflicts[0].querySelector(".config-use-theirs"));
     assert.equal(input(root, "label").value, "DMM lab 101 – recalibrated");
     assert.equal(state.status.textContent, "Resolve 1 conflict to save");
+    assert.equal(state.banner.hidden, false);
     click(conflicts[1].querySelector(".config-keep-mine"));
     assert.equal(root.querySelectorAll(".config-conflict, .config-theirs").length, 0);
     assert.equal(input(root, "port").value, "5026");
     assert.equal(state.status.textContent, "");
     assert.equal(state.saveButton.disabled, false);
-    assert.equal(state.banner.querySelector(".config-dismiss").hidden, false);
-    assert.equal(review.hidden, true);
+    assert.equal(state.banner.hidden, true);
 
     // The save is a normal save on top of theirs
     await state.save();

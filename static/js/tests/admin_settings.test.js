@@ -320,9 +320,21 @@ describe("admin settings page", () => {
       assert.equal(root.querySelector(".admin-theirs"), null);
       assert.equal(state.saveButton.disabled, false);
       assert.equal(state.status.textContent, "");
-      assert.equal(root.querySelector(".admin-dismiss").hidden, false);
+      assert.equal(banner.hidden, true);
+    });
+
+    it("keeps the banner without conflicts until it is dismissed", async () => {
+      let body = data().settings;
+      const { root, socket } = await live({ routes: { [SETTINGS_URL]: () => jsonResponse(body) } });
+      type(control(root, "config_db_timeout"), "5");
+      body = saved({ log_level: "ERROR" }, BOB);
+      await socket.update("settings", BOB);
+      const banner = root.querySelector(".admin-banner");
+      assert.equal(banner.hidden, false);
+      assert.equal(root.querySelector(".admin-review").hidden, true);
       click(root.querySelector(".admin-dismiss"));
       assert.equal(banner.hidden, true);
+      assert.equal(control(root, "config_db_timeout").value, "5");
     });
 
     it("keeps mine on request, keeps open conflicts, and discards mine", async () => {
@@ -342,6 +354,7 @@ describe("admin settings page", () => {
       click(root.querySelector('[data-field="config_db_timeout"] .admin-keep-mine'));
       assert.equal(control(root, "config_db_timeout").value, "5");
       assert.equal(state.status.textContent, "Resolve 1 conflict to save");
+      assert.equal(root.querySelector(".admin-banner").hidden, false);
       click(root.querySelector(".admin-discard"));
       assert.equal(control(root, "config_db_timeout").value, "3");
       assert.equal(control(root, "log_level").value, "ERROR");
