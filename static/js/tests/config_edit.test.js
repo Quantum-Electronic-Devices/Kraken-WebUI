@@ -691,6 +691,28 @@ describe("config editor: sensor data database", () => {
     assert.equal(viewer.streams.includes("configdb"), false);
   });
 
+  it("hides the error of a failed save once the configuration database is writable again", async () => {
+    const root = page("tinkerforge-sensors", TF_ID);
+    const socket = new FakeLiveSocket();
+    const doc = sensor();
+    const refused = () => jsonResponse({ error: "The configuration database is read-only." }, 503);
+    const fetchFn = fakeFetch(sensorRoutes(doc, { [url]: (requestUrl, init) => (init.method === "PUT" ? refused() : jsonResponse(doc)) }));
+    const state = await mount(root, { fetchFn, document, socket });
+    socket.update("configdb", { state: "read-only", connected: false, reason: "Secondary." });
+    await state.save();
+    assert.equal(state.alert.hidden, false);
+    // Lost and back as a writable database: the error is outdated, the read-only warning too
+    socket.update("configdb", { state: "disconnected", connected: false, reason: null });
+    assert.equal(state.alert.hidden, false);
+    socket.update("configdb", { state: "connected", connected: true, reason: null });
+    assert.equal(state.alert.hidden, true);
+    assert.equal(state.configDbAlert.hidden, true);
+    // A save that fails while the database stays writable keeps its error on repeated statuses
+    await state.save();
+    socket.update("configdb", { state: "connected", connected: true, reason: null });
+    assert.equal(state.alert.hidden, false);
+  });
+
   it("asks to save or reload when the database is back after the sensor was read without it", async () => {
     const root = page("tinkerforge-sensors", TF_ID);
     const socket = new FakeLiveSocket();
