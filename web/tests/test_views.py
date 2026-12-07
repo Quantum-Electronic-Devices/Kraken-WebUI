@@ -221,6 +221,12 @@ class LoginTests(TestCase):
         self.assertContains(response, "Keep me signed in")
         self.assertContains(response, "<title>Sign in | Kraken</title>")
         self.assertNotContains(response, "site-header")
+        # The font is fetched along with kraken.css, it does not wait for the stylesheet
+        self.assertContains(
+            response,
+            '<link rel="preload" href="/static/fonts/Rubik/Rubik-VariableFont_wght.woff2" as="font" type="font/woff2"'
+            " crossorigin>",
+        )
         self.assertContains(response, 'class="login__logo" src="/static/logo_small_dark.svg" alt="QED"')
         self.assertNotContains(response, "alert--error")
         # One field for the username or the email address, still named "username" for password managers
