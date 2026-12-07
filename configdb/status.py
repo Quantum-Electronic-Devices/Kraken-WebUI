@@ -48,9 +48,16 @@ DISCONNECTED = "disconnected"
 NO_PRIMARY_REASON = "No server of the configuration database accepts writes."
 
 # The reason if connected directly to a secondary member of a replica set, e.g. with directConnection=true in the host,
-# while the primary is not known (e.g. during an election), and if it is (the secondary names it)
-READ_ONLY_REASON = "Connected to a secondary member of a replica set. Remove directConnection=true from the host."
-PRIMARY_REASON = "Connected to a secondary member of a replica set. Connect to primary {primary} instead."
+# while the primary is not known (e.g. during an election), and if it is
+# (the secondary names it). Formatted with the name of the replica set.
+READ_ONLY_REASON = (
+    "Connected to a secondary member of a replica set. Connect to the whole replica set instead: "
+    "add ?replicaSet={replica_set} to the host and remove directConnection=true."
+)
+PRIMARY_REASON = (
+    "Connected to a secondary member of a replica set. Connect to primary {primary} instead, or to the whole "
+    "replica set: add ?replicaSet={replica_set} to the host and remove directConnection=true."
+)
 
 
 def make_status(state: str, reason: str | None = None) -> dict[str, Any]:
@@ -169,11 +176,13 @@ def status_of(description: Any) -> tuple[str, str | None]:
         # A direct connection to a single server always counts as writable for the driver, even to a secondary
         if any(server.is_writable for server in servers):
             return CONNECTED, None
+        replica_set = next((server.replica_set_name for server in servers if server.replica_set_name), "<name>")
         primaries = [server.primary for server in servers if server.primary]
         if primaries:
             host, port = primaries[0]
-            return READ_ONLY, PRIMARY_REASON.format(primary=f"[{host}]:{port}" if ":" in host else f"{host}:{port}")
-        return READ_ONLY, READ_ONLY_REASON
+            primary = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+            return READ_ONLY, PRIMARY_REASON.format(primary=primary, replica_set=replica_set)
+        return READ_ONLY, READ_ONLY_REASON.format(replica_set=replica_set)
     errors = [str(server.error) for server in servers if server.error]
     if errors:
         return DISCONNECTED, errors[0]

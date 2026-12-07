@@ -12,9 +12,11 @@ from configdb import status
 from realtime import events
 
 
-def server(error=None, known=False, writable=False, primary=None):
+def server(error=None, known=False, writable=False, primary=None, replica_set=None):
     """A server description of the driver."""
-    return SimpleNamespace(error=error, is_server_type_known=known, is_writable=writable, primary=primary)
+    return SimpleNamespace(
+        error=error, is_server_type_known=known, is_writable=writable, primary=primary, replica_set_name=replica_set
+    )
 
 
 def topology(writable=False, servers=()):
@@ -47,16 +49,24 @@ class StatusTests(SimpleTestCase):
         primary = topology(writable=True, servers=[server(known=True), server(known=True, writable=True)])
         self.assertEqual(status.status_of(primary), (status.CONNECTED, None))
         # The driver counts a direct connection to a secondary as writable
-        secondary = topology(writable=True, servers=[server(known=True)])
-        self.assertEqual(status.status_of(secondary), (status.READ_ONLY, status.READ_ONLY_REASON))
+        secondary = topology(writable=True, servers=[server(known=True, replica_set="rs0")])
+        self.assertEqual(
+            status.status_of(secondary),
+            (
+                status.READ_ONLY,
+                "Connected to a secondary member of a replica set. Connect to the whole replica set instead: "
+                "add ?replicaSet=rs0 to the host and remove directConnection=true.",
+            ),
+        )
         # The secondary names the primary
         for primary, shown in ((("db1", 27017), "db1:27017"), (("::1", 27018), "[::1]:27018")):
-            secondary = topology(writable=True, servers=[server(known=True, primary=primary)])
+            secondary = topology(writable=True, servers=[server(known=True, primary=primary, replica_set="rs0")])
             self.assertEqual(
                 status.status_of(secondary),
                 (
                     status.READ_ONLY,
-                    f"Connected to a secondary member of a replica set. Connect to primary {shown} instead.",
+                    f"Connected to a secondary member of a replica set. Connect to primary {shown} instead, or to the "
+                    "whole replica set: add ?replicaSet=rs0 to the host and remove directConnection=true.",
                 ),
             )
         refused = topology(servers=[server(), server(error=ConnectionRefusedError("refused")), server(error="later")])
@@ -83,7 +93,8 @@ class StatusTests(SimpleTestCase):
         monitor.description_changed(changed(topology(servers=[server(error="refused")])))  # No change
         with self.assertLogs("configdb.status", "WARNING") as logs:
             monitor.description_changed(changed(topology(writable=True, servers=[server(known=True)])))
-        self.assertEqual(status.get_status(), status.make_status(status.READ_ONLY, status.READ_ONLY_REASON))
+        reason = status.READ_ONLY_REASON.format(replica_set="<name>")  # The name is unknown
+        self.assertEqual(status.get_status(), status.make_status(status.READ_ONLY, reason))
         self.assertIn("The configuration database is read-only: Connected to a secondary member", logs.output[0])
         with self.assertLogs("configdb.status", "INFO") as logs:
             monitor.description_changed(changed(topology(writable=True, servers=[server(writable=True)])))
