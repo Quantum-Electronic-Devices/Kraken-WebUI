@@ -92,7 +92,8 @@ function genericCell(field, collection) {
 }
 
 /**
- * The columns of a collection: [{key, title, className, cell(doc, ctx)}]. `ctx` holds {references: {slug: [docs]}}.
+ * The columns of a collection: [{key, title, className, cell(doc, ctx), sortValue(doc)}]. `ctx` holds
+ * {references: {slug: [docs]}}. The table is sorted by the text of the cells, or by `sortValue` if a column has one.
  */
 export function listColumns(collection) {
   const fields = editableFields(collection.form);
@@ -117,7 +118,7 @@ export function listColumns(collection) {
     columns.push({ key: "enabled", title: "Enabled", cell: (doc) => stateBadge(doc.enabled !== false) });
   }
   if (collection.form.fields.some((field) => field.name === "date_modified")) {
-    columns.push({ key: "date_modified", title: "Modified", className: "config-date", cell: (doc) => h("span", { title: formatDateTime(doc.date_modified) }, formatDateTime(doc.date_modified).slice(0, 10)) });
+    columns.push({ key: "date_modified", title: "Modified", className: "config-date", sortValue: (doc) => doc.date_modified, cell: (doc) => h("span", { title: formatDateTime(doc.date_modified) }, formatDateTime(doc.date_modified).slice(0, 10)) });
   }
   return columns;
 }

@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { setKnownNodes } from "../config/nodes.js";
 import { afterEach, describe, it } from "node:test";
 
-import { autoMount, firstProblem, linkRows, mount, renderTable, setTabCounts } from "../pages/config_list.js";
+import { DEFAULT_SORT, autoMount, firstProblem, linkRows, mount, parseSort, renderTable, setTabCounts, sortDocuments, sortQuery } from "../pages/config_list.js";
 import { NODE_ID, collectionOf, data, documentsOf, schema } from "./config_fixtures.js";
+import { h } from "../lib/dom.js";
 import { FakeLiveSocket, fakeFetch, jsonResponse } from "./helpers.js";
 import { hostSensors, sensorsCell, withSensorsColumn } from "../config/sensors.js";
 
@@ -130,6 +131,70 @@ describe("config list page", () => {
     assert.match(rows(root)[0].dataset.href, /^\/config\/hosts\/.+\/$/);
   });
 
+  it("sorts by a column on a click of its header, and keeps the order in the URL", async () => {
+    const root = page("hosts");
+    const urls = [];
+    const win = { history: { replaceState: (state, title, url) => urls.push(url) }, location: globalThis.location, addEventListener: () => {} };
+    await mount(root, { fetchFn: fakeFetch(routes()), document, window: win, location: { pathname: "/config/hosts/", search: "" } });
+    const labels = () => rows(root).map((row) => row.querySelector(".table__title").textContent);
+    const header = (title) => [...root.querySelectorAll("th")].find((th) => th.textContent === title);
+    const sorted = () => [...root.querySelectorAll("th[aria-sort]")].map((th) => [th.textContent, th.getAttribute("aria-sort")]);
+    // By label by default
+    assert.deepEqual(sorted(), [["Label", "ascending"]]);
+    assert.ok(header("Label").querySelector(".icon--chevron-up"));
+    assert.deepEqual(labels(), ["DMM lab 101", "LabNode bus", "Prologix GPIB", "Tinkerforge lab 101"]);
+    // Addresses by the numbers in them: 10.0.0.5 before 192.168.1.40
+    header("Address").querySelector("button").click();
+    assert.deepEqual(labels(), ["LabNode bus", "Prologix GPIB", "DMM lab 101", "Tinkerforge lab 101"]);
+    assert.deepEqual(sorted(), [["Address", "ascending"]]);
+    assert.equal(document.activeElement, header("Address").querySelector("button"), "the focus stays on the header");
+    header("Address").querySelector("button").click();
+    assert.deepEqual(labels(), ["Tinkerforge lab 101", "DMM lab 101", "Prologix GPIB", "LabNode bus"]);
+    assert.deepEqual(sorted(), [["Address", "descending"]]);
+    assert.ok(header("Address").querySelector(".icon--chevron-down"));
+    // Equal values keep the order of the labels, in both directions
+    header("Reconnect interval").querySelector("button").click();
+    assert.deepEqual(labels(), ["LabNode bus", "Prologix GPIB", "Tinkerforge lab 101", "DMM lab 101"]);
+    header("Label").querySelector("button").click();
+    header("Label").querySelector("button").click();
+    assert.deepEqual(labels(), ["Tinkerforge lab 101", "Prologix GPIB", "LabNode bus", "DMM lab 101"]);
+    assert.deepEqual(urls, ["/config/hosts/?sort=address", "/config/hosts/?sort=-address", "/config/hosts/?sort=reconnect_interval", "/config/hosts/", "/config/hosts/?sort=-label"]);
+  });
+
+  it("starts with the order in the URL", async () => {
+    const root = page("hosts");
+    await mount(root, { fetchFn: fakeFetch(routes()), document, location: { pathname: "/config/hosts/", search: "?sort=-reconnect_interval" } });
+    assert.deepEqual(rows(root).map((row) => row.querySelector(".table__title").textContent), ["DMM lab 101", "LabNode bus", "Prologix GPIB", "Tinkerforge lab 101"]);
+    assert.equal(root.querySelector("th[aria-sort]").textContent, "Reconnect interval");
+    // Clicking without a browser window (history) still sorts
+    root.querySelector("th[aria-sort] button").click();
+    assert.equal(root.querySelector("th[aria-sort]").getAttribute("aria-sort"), "ascending");
+  });
+
+  it("parses and writes the order, and puts empty cells last", () => {
+    assert.deepEqual(parseSort(""), DEFAULT_SORT);
+    assert.deepEqual(parseSort("?sort=-"), DEFAULT_SORT);
+    assert.deepEqual(parseSort("?sort=port"), { key: "port", descending: false });
+    assert.deepEqual(parseSort("?sort=-port"), { key: "port", descending: true });
+    assert.equal(sortQuery(DEFAULT_SORT), "");
+    assert.equal(sortQuery({ key: "label", descending: true }), "?sort=-label");
+    assert.equal(sortQuery({ key: "a b", descending: false }), "?sort=a%20b");
+    const docs = [{ label: "b", v: "–" }, { label: "a", v: null }, { label: "c", v: "9" }, { label: "d", v: "10" }, { label: null, v: "1" }];
+    const columns = [{ key: "v", cell: (doc) => doc.v }, { key: "n", cell: (doc) => h("span", {}, doc.v ?? "") }];
+    const order = (sort) => sortDocuments(docs, columns, sort, {}).map((doc) => doc.label);
+    assert.deepEqual(order({ key: "v", descending: false }), [null, "c", "d", "a", "b"]);
+    assert.deepEqual(order({ key: "v", descending: true }), ["d", "c", null, "a", "b"]);
+    assert.deepEqual(order({ key: "n", descending: false }), [null, "c", "d", "a", "b"], "the text of nodes");
+    // An unknown column sorts by label; documents without label come last
+    assert.deepEqual(order({ key: "gone", descending: false }), ["a", "b", "c", "d", null]);
+    // A column with a sort value (e.g. the full time of "Modified") is sorted by it, not by its text
+    const byValue = [{ key: "s", sortValue: (doc) => doc.v, cell: () => "same" }];
+    assert.deepEqual(sortDocuments(docs, byValue, { key: "s", descending: true }, {}).map((doc) => doc.label), ["d", "c", null, "a", "b"]);
+    // Ties between documents without label
+    const unlabeled = [{ label: null, v: "1" }, { label: null, v: "1" }];
+    assert.equal(sortDocuments(unlabeled, columns, { key: "v", descending: false }, {}).length, 2);
+  });
+
   it("shows an empty collection and documents without label", async () => {
     let root = page("hosts");
     await mount(root, { fetchFn: fakeFetch(routes({ "/api/config/hosts/": { documents: [] } })), document });
@@ -138,8 +203,9 @@ describe("config list page", () => {
     root = page("hosts");
     const hosts = documentsOf("hosts").map((host, index) => ({ ...host, label: index > 1 ? host.label : null, description: "" }));
     await mount(root, { fetchFn: fakeFetch(routes({ "/api/config/hosts/": { documents: hosts } })), document });
-    assert.equal(rows(root)[0].querySelector(".table__title").textContent, "(no label)");
-    assert.equal(rows(root)[0].querySelector(".table__sub"), null);
+    // Documents without label come last
+    assert.equal(rows(root).at(-1).querySelector(".table__title").textContent, "(no label)");
+    assert.equal(rows(root).at(-1).querySelector(".table__sub"), null);
   });
 
   it("names the Kraken nodes of the hosts, and only loads them for hosts", async () => {
