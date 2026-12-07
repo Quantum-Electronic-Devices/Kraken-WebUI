@@ -12,7 +12,8 @@ With ``--reload`` only the Python packages of the project are watched, not the w
 directory may hold a virtual environment, ``node_modules`` or the data directory, and watching them keeps a CPU core
 busy, especially with uvicorn's fallback reloader (``StatReload``), which polls every file four times a second. The
 ``dev`` dependency group installs ``watchfiles``, so that uvicorn waits for change notifications of the operating
-system instead.
+system instead. Changes of the tests (the ``tests`` packages and the test runner) do not restart the server: it does not
+run them.
 """
 
 from argparse import ArgumentParser
@@ -44,6 +45,25 @@ def reload_dirs(base_dir: Path) -> list[str]:
     return sorted(str(path.parent) for path in base_dir.glob("*/__init__.py"))
 
 
+def reload_excludes(base_dir: Path) -> list[str]:
+    """
+    Return what is not watched with ``--reload``: the tests, which the server does not run.
+
+    Parameters
+    ----------
+    base_dir: Path
+        The project directory, which contains ``manage.py``.
+
+    Returns
+    -------
+    list of str
+        The ``tests`` directories of the packages, sorted by name, and the pattern of the test runner. uvicorn takes
+        the existing directories as directories, everything else as a pattern matched against the end of the path.
+    """
+    tests = sorted(str(path) for path in base_dir.glob("*/tests") if path.is_dir())
+    return [*tests, "core/testrunner.py"]
+
+
 class Command(BaseCommand):
     """Run the web interface with uvicorn on ``UVICORN_HOST``:``UVICORN_PORT``."""
 
@@ -72,5 +92,7 @@ class Command(BaseCommand):
             server_header=False,
             timeout_graceful_shutdown=5,
             reload=reload,
-            reload_dirs=reload_dirs(settings.BASE_DIR) if reload else None,  # uvicorn warns about dirs without reload
+            # uvicorn warns about these options without reload
+            reload_dirs=reload_dirs(settings.BASE_DIR) if reload else None,
+            reload_excludes=reload_excludes(settings.BASE_DIR) if reload else None,
         )
