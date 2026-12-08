@@ -575,6 +575,10 @@ h2 {
 .alert--info svg {
   color: var(--info);
 }
+.alert--note {
+  background: var(--disabled-bg);
+  border-color: var(--border-grey);
+}
 .alert[hidden] {
   display: none;
 }
