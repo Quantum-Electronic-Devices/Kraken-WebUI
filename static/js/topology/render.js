@@ -450,7 +450,7 @@ export function panelAlerts(node) {
     alerts.push(
       h(
         "div",
-        { class: "alert alert--info", role: "note" },
+        { class: "alert alert--note", role: "note" },
         icon("runtime"),
         h("span", {}, "A host found this device, but there is no sensor config for it, so it sends no data."),
       ),
