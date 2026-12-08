@@ -143,19 +143,20 @@ export function prepareGraph(graph, devices = [], mqttNodeIds = [], hosts = []) 
  * created for them. Returns {nodes, edges}.
  */
 function unconfiguredDevices(devices, graphNodes) {
-  const ids = new Set(graphNodes.map((node) => node.id.toLowerCase()));
+  const hosts = new Map(graphNodes.filter((node) => node.kind === "host").map((node) => [node.id.toLowerCase(), node]));
   const configured = new Set(graphNodes.map((node) => String(node.ref?.id ?? "").toLowerCase()));
   const byId = new Map();
   const edges = [];
   for (const device of devices) {
-    const host = `host:${device.host_uuid}`.toLowerCase();
+    const host = hosts.get(`host:${device.host_uuid}`.toLowerCase());
     const uuid = String(device.device_uuid).toLowerCase();
-    if (device.configured !== false || !ids.has(host) || configured.has(uuid)) {
+    if (device.configured !== false || !host || configured.has(uuid)) {
       continue;
     }
     const id = `device:${uuid}`;
     if (!byId.has(id)) {
-      const subkind = device.uid === null || device.uid === undefined ? "labnode" : "tinkerforge";
+      // Only Tinkerforge devices and LabNodes are found without a config
+      const subkind = host.data.driver === "labnode" ? "labnode" : "tinkerforge";
       byId.set(id, {
         id,
         kind: "sensor",
@@ -169,8 +170,7 @@ function unconfiguredDevices(devices, graphNodes) {
         unconfigured: true,
       });
     }
-    // The host ids of the graph keep their case
-    const source = graphNodes.find((node) => node.id.toLowerCase() === host).id;
+    const source = host.id; // the host ids of the graph keep their case
     edges.push({ id: `runtime:${source}->${id}`, source, target: id, kind: "runtime" });
   }
   return { nodes: [...byId.values()], edges };
