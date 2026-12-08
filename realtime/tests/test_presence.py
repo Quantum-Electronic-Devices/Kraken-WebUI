@@ -140,10 +140,29 @@ class PresenceRegistryTests(SimpleTestCase):
                         "driver": "Humidity Bricklet 2.0",
                         "enabled": True,
                         "started": 1700000000.5,
+                        # A daemon before these fields only publishes configured devices
+                        "uid": None,
+                        "configured": True,
                     }
                 ],
             },
         )
+
+    def test_unconfigured_device(self):
+        """A device without a sensor config is published with its uid and "configured": false."""
+        self.registry.handle(f"nodes/{NODE}/online", b"true")
+        self.registry.handle(f"nodes/{NODE}/info", info())
+        payload = device(label=None, enabled=False, uid=125633, configured=False)
+        self.registry.handle(device_topic(), payload)
+        self.registry.handle(device_topic(kind="online"), b"true")
+        (found,) = self.registry.as_dict()["devices"]
+        self.assertEqual(
+            (found["label"], found["enabled"], found["uid"], found["configured"]), ("", False, 125633, False)
+        )
+        # A configured device of a newer daemon
+        self.registry.handle(device_topic(), device(uid=125633, configured=True))
+        (found,) = self.registry.as_dict()["devices"]
+        self.assertEqual((found["uid"], found["configured"]), (125633, True))
 
     def test_message_order(self):
         """The online state of a host or device may arrive before its info."""
@@ -297,6 +316,11 @@ class PresenceRegistryTests(SimpleTestCase):
             (device_topic(), device(driver=5)),
             (device_topic(), device(enabled=1)),
             (device_topic(), device(started=float("inf"))),
+            (device_topic(), device(uid="125633")),
+            (device_topic(), device(uid=-1)),
+            (device_topic(), device(uid=True)),
+            (device_topic(), device(uid=1.5)),
+            (device_topic(), device(configured="no")),
             ("nodes/x/logs/error", logs()),
             (f"nodes/{NODE}/logs/error", b"{}"),
             (f"nodes/{NODE}/logs/error", logs("error")),

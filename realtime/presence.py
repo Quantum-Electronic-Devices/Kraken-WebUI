@@ -5,7 +5,8 @@ daemon.
 Tinkerforge bricklets and APQ LabNodes are not linked to a host in the configuration database: the daemon finds them on
 every host of their driver. Each node with a node id therefore publishes retained MQTT messages (``node_id`` is the UUID
 of the node, ``host_uuid`` the id of the host config, ``device_uuid`` the id of the sensor config of a device, not its
-uid, because the uid can be changed). Generic sensors are published as well. All timestamps are Unix timestamps.
+uid, because the uid can be changed). Devices without a sensor config are published as well, see below. Generic sensors
+are published as well. All timestamps are Unix timestamps.
 
 ``nodes/<node_id>/online``
     ``true`` while the node is connected, ``false`` after it stopped (also its last will).
@@ -20,9 +21,13 @@ uid, because the uid can be changed). Generic sensors are published as well. All
 ``nodes/<node_id>/hosts/<host_uuid>/online``
     ``true`` while the transport of the host is connected, else ``false``.
 ``nodes/<node_id>/hosts/<host_uuid>/devices/<device_uuid>/info``
-    ``{"label": str, "driver": str, "enabled": bool, "started": <timestamp>, "node_started": <timestamp>}``.
-    ``driver`` is the type of the device, e.g. "Humidity Bricklet 2.0" for a Tinkerforge device, the full ``*IDN?``
-    reply of a SCPI instrument or the name of its driver. ``started`` is the time the device was found.
+    ``{"label": str, "driver": str, "enabled": bool, "uid": int | null, "configured": bool, "started": <timestamp>,
+    "node_started": <timestamp>}``. ``driver`` is the type of the device, e.g. "Humidity Bricklet 2.0" for a
+    Tinkerforge device, the full ``*IDN?`` reply of a SCPI instrument or the name of its driver. ``started`` is the time
+    the device was found. ``uid`` is the uid of a Tinkerforge device, which its sensor config refers to (null for other
+    devices). ``configured`` is false for a device without a sensor config: a LabNode is published by its own uuid, the
+    id its config will have, a Tinkerforge device by ``uuid5(<namespace>, "tinkerforge:<uid>")``. Daemons before these
+    two fields only publish configured devices.
 ``nodes/<node_id>/hosts/<host_uuid>/devices/<device_uuid>/online``
     ``true`` while the host sees the device. A device lost by an error becomes ``false``, its info is kept.
 ``nodes/<node_id>/logs/<level>``
@@ -146,6 +151,8 @@ class Device:  # pylint: disable=too-many-instance-attributes
     driver: str
     enabled: bool | None
     started: float | None
+    uid: int | None = None  # The uid of a Tinkerforge device, which its sensor config refers to
+    configured: bool = True  # False if the device has no sensor config yet
 
     def as_dict(self) -> dict[str, Any]:
         """
@@ -153,7 +160,8 @@ class Device:  # pylint: disable=too-many-instance-attributes
         -------
         dict
             The JSON-encodable representation (without ``node_started``). ``started`` is the time the device was
-            found.
+            found, ``uid`` the uid of a Tinkerforge device and ``configured`` false if the device has no sensor config
+            yet.
         """
         return {
             "node_id": self.node_id,
@@ -163,6 +171,8 @@ class Device:  # pylint: disable=too-many-instance-attributes
             "driver": self.driver,
             "enabled": self.enabled,
             "started": self.started,
+            "uid": self.uid,
+            "configured": self.configured,
         }
 
 
@@ -199,6 +209,16 @@ def _flag(payload: dict[str, Any], key: str) -> bool | None:
     value = payload.get(key)
     if value is not None and not isinstance(value, bool):
         raise InvalidPresenceError(f"'{key}' must be true or false.")
+    return value
+
+
+def _uid(payload: dict[str, Any], key: str) -> int | None:
+    """An optional unsigned integer field of a payload, e.g. the uid of a Tinkerforge device. Missing or null: None."""
+    value = payload.get(key)
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise InvalidPresenceError(f"'{key}' must be an unsigned integer.")
     return value
 
 
@@ -419,6 +439,9 @@ class PresenceRegistry:  # pylint: disable=too-many-instance-attributes
             driver=_text(data, "driver"),
             enabled=_flag(data, "enabled"),
             started=_timestamp(data, "started"),
+            uid=_uid(data, "uid"),
+            # Older daemons only publish configured devices
+            configured=_flag(data, "configured") is not False,
         )
 
     def nodes(self) -> list[NodeStatus]:

@@ -567,6 +567,10 @@ h2 {
   border-color: var(--danger);
   color: var(--danger-text);
 }
+.alert--info {
+  background: var(--disabled-bg);
+  border-color: var(--border-grey);
+}
 .alert[hidden] {
   display: none;
 }
