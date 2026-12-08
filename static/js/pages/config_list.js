@@ -18,6 +18,7 @@ import { locText } from "../config/errors.js";
 import { listColumns } from "../config/columns.js";
 import { loadKnownNodes, setKnownNodes } from "../config/nodes.js";
 import { collectionUrl } from "../config/urls.js";
+import { DISCOVERED_KINDS, unconfiguredDevices, unconfiguredNote } from "../config/unconfigured.js";
 import { hostSensors, withSensorsColumn } from "../config/sensors.js";
 import { applyChange, debounce, openConfigStream } from "../config/stream.js";
 import { newerChange, readLast, showLive } from "../lib/live_line.js";
@@ -354,12 +355,26 @@ export async function mount(
     doc.querySelector(".page-head h1")?.after(liveEl);
   }
   const status = { live: !liveEl.classList.contains("status-dot--error"), reason: liveEl.title };
-  const page = { collection: null, store: {}, graph: null, flashing: new Set(), status, last: readLast(liveEl) };
+  const page = {
+    collection: null,
+    store: {},
+    graph: null,
+    devices: { devices: [], hosts: [] },
+    flashing: new Set(),
+    status,
+    last: readLast(liveEl),
+  };
+  // The kind of sensor ("tinkerforge" or "labnode"), whose devices are found by the hosts, or undefined
+  const subkind = DISCOVERED_KINDS[slug];
 
   const load = async () => {
     const graph = fetchGraph(root, fetchFn);
     // The names of the Kraken nodes in the node column of the hosts
     const nodes = slug === "hosts" ? loadKnownNodes(root.dataset.devicesUrl, { fetchFn }) : null;
+    // The devices the hosts found without a config, listed above the table of their collection
+    const devices = subkind
+      ? getJSON(root.dataset.devicesUrl, { fetchFn }).catch(() => page.devices) // keep the last ones
+      : null;
     const [schema, list] = await Promise.all([
       getJSON(root.dataset.schemaUrl, { fetchFn }),
       getJSON(root.dataset.collectionUrl, { fetchFn }),
@@ -380,7 +395,7 @@ export async function mount(
     }
     await fetchMissing(doc, root, fetchFn, store);
     await nodes;
-    Object.assign(page, { collection, store, graph: await graph });
+    Object.assign(page, { collection, store, graph: await graph, devices: (await devices) ?? page.devices });
   };
 
   const applyFlash = () => {
@@ -391,7 +406,13 @@ export async function mount(
   const render = () => {
     const documents = page.store[slug];
     const invalid = documents.filter((item) => item._invalid);
+    const found = subkind ? unconfiguredDevices(page.devices, subkind) : [];
+    const note = unconfiguredNote(found, subkind, {
+      configUrl: root.dataset.configUrl,
+      canEdit: root.dataset.canEdit === "true",
+    });
     root.replaceChildren(
+      ...(note ? [note] : []),
       ...(invalid.length ? [invalidBanner(invalid, page.collection)] : []),
       renderTable(page.collection, documents, {
         configUrl: root.dataset.configUrl,
@@ -509,6 +530,13 @@ export async function mount(
   if (slug === "hosts" && socket) {
     socket.subscribe("devices", (data) => {
       setKnownNodes(data.nodes);
+      render();
+    });
+  }
+  // A device that is found, lost or gets a config updates the note
+  if (subkind && socket) {
+    socket.subscribe("devices", (data) => {
+      page.devices = data;
       render();
     });
   }

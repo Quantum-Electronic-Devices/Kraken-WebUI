@@ -4,6 +4,7 @@ import { copyButton } from "../lib/clipboard.js";
 import { h, icon, s, stateBadge, warningIcon } from "../lib/dom.js";
 import { formatDateTime, formatValue } from "../lib/format.js";
 import { MAX_PLOTTED } from "../live/channels.js";
+import { newConfigUrl } from "../config/unconfigured.js";
 import { COLUMNS, edgePath, sparklinePoints } from "./layout.js";
 import { knownNode, nodeDisplay, onlineText } from "../config/nodes.js";
 import { ANY_NODE_ID, RUNTIME_DRIVERS, UNCONFIGURED_TEXT, formatUid } from "./model.js";
@@ -485,16 +486,6 @@ function plotButton(count, href) {
 }
 
 /**
- * The link to a new sensor config of an unconfigured device. A Tinkerforge config gets the UID, a LabNode config the
- * device UUID as its id, because a LabNode is matched by the id of its config.
- */
-export function createConfigUrl(node, urls) {
-  const data = node.data;
-  const query = data.subkind === "tinkerforge" ? { uid: String(data.uid) } : { id: data.device_uuid };
-  return `${urls.configUrl}${data.subkind}-sensors/new/?${new URLSearchParams(query)}`;
-}
-
-/**
  * The detail panel content of a node.
  *
  * `channels` are the channel nodes to list with a sparkline slot each, `topics` the topics of the "Plot live data"
@@ -545,7 +536,10 @@ export function renderPanel(node, { parents, channels, topics, editRef, live, ur
     editRef
       ? h("a", { class: "button", href: `${urls.configUrl}${editRef.collection}/${editRef.id}/` }, "Edit config")
       : null,
-    node.unconfigured ? h("a", { class: "button", href: createConfigUrl(node, urls) }, "Create config") : null,
+    // Only staff can create configs, like the "New" button of the configuration pages
+    node.unconfigured && urls.canEdit === "true"
+      ? h("a", { class: "button", href: newConfigUrl(urls.configUrl, node.data.subkind, node.data.uid, node.data.device_uuid) }, "Create config")
+      : null,
     hasLogs
       ? h(
           "button",

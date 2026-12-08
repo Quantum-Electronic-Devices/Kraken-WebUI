@@ -11,7 +11,8 @@
      data-live-url="{% url 'web:live' %}"
      data-config-url="{% url 'web:config' %}"
      data-document-url="/api/config/"
-     data-stream-url="{% url 'configdb:stream' %}">
+     data-stream-url="{% url 'configdb:stream' %}"
+     data-can-edit="{{ user.is_staff|yesno:'true,false' }}">
     <section class="split__main">
         <div class="page-head">
             <div>

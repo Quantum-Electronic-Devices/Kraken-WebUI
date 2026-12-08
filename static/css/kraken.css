@@ -568,8 +568,12 @@ h2 {
   color: var(--danger-text);
 }
 .alert--info {
-  background: var(--disabled-bg);
-  border-color: var(--border-grey);
+  background: var(--info-tint);
+  border-color: var(--info);
+  color: var(--text-soft);
+}
+.alert--info svg {
+  color: var(--info);
 }
 .alert[hidden] {
   display: none;

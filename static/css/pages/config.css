@@ -78,6 +78,32 @@
 .config-invalid .mono {
   font-size: 0.78rem;
 }
+/* Devices the hosts found without a config, above the table of their collection */
+.config-unconfigured p {
+  margin: 0 0 6px;
+}
+.config-unconfigured__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
+.config-unconfigured__list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  align-items: baseline;
+}
+.config-unconfigured__list .mono {
+  font-size: 0.78rem;
+}
+.config-unconfigured__host {
+  color: var(--muted);
+}
+.config-unconfigured__list a {
+  color: var(--info);
+}
 .count--current {
   background: rgba(255, 45, 33, 0.18);
   color: var(--accent-text);
