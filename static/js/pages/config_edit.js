@@ -43,8 +43,28 @@ export function singular(label) {
   return label.toLowerCase().replace(/s$/, "");
 }
 
-/** The side panel "Document": the read-only fields and the MongoDB collection. */
-export function documentPanel(collection, doc) {
+/**
+ * The values of a new document given in the query of the page: `uid` (the uid of a device without a config) and `id`
+ * (the uuid of the device, if the collection finds its documents by it), see config/unconfigured.js.
+ */
+export function prefillOf(collection, search) {
+  const query = new URLSearchParams(search);
+  const prefill = {};
+  if (/^\d+$/.test(query.get("uid") ?? "")) {
+    prefill.uid = Number(query.get("uid"));
+  }
+  const id = query.get("id");
+  if (collection.id_from_device && id) {
+    prefill.id = id;
+  }
+  return prefill;
+}
+
+/**
+ * The side panel "Document": the read-only fields and the MongoDB collection. `givenId` is the id of a new document,
+ * that is taken from its device.
+ */
+export function documentPanel(collection, doc, givenId = null) {
   const rows = readOnlyFields(collection.form).map((field) => {
     const value = doc ? doc[field.name] : null;
     const text = field.widget === "datetime" ? formatDateTime(value) : (value ?? "–");
@@ -54,7 +74,7 @@ export function documentPanel(collection, doc) {
         "div",
         {},
         h("dt", {}, "UUID (read-only)", doc ? copyButton(String(text), { label: "Copy UUID" }) : null),
-        h("dd", { class: "mono" }, doc ? String(text) : "Set when saved"),
+        h("dd", { class: "mono" }, doc ? String(text) : (givenId ?? "Set when saved")),
       );
     }
     const title = fieldTitle(field).replace(/^Date (\w)/, (match, first) => first.toUpperCase());
@@ -255,6 +275,8 @@ export async function mount(
     queue: [],
     stream: null,
   };
+  // The values of a new document given by the link that opened the page, e.g. for a device without a config
+  const prefill = state.doc ? {} : prefillOf(collection, location.search);
   const thing = singular(collection.label);
   const title = () => (state.doc ? state.doc.label || "(no label)" : `New ${thing}`);
   const heading = h("h1", {}, title());
@@ -374,7 +396,7 @@ export async function mount(
   const renderForm = (value) => {
     state.form = buildForm(collection, value, { ...formOptions(), onChange: updatePreview });
     formSlot.replaceChildren(state.form.el);
-    panelSlot.replaceChildren(documentPanel(collection, state.doc));
+    panelSlot.replaceChildren(documentPanel(collection, state.doc, prefill.id));
     for (const key of live.conflicts.keys()) {
       attachConflict(key);
     }
@@ -755,7 +777,10 @@ export async function mount(
     try {
       saved = state.doc
         ? await sendJSON(docUrl, "PUT", value, { fetchFn, doc, headers: ifMatch() })
-        : await sendJSON(root.dataset.collectionUrl, "POST", value, { fetchFn, doc });
+        : await sendJSON(root.dataset.collectionUrl, "POST", prefill.id ? { ...value, id: prefill.id } : value, {
+            fetchFn,
+            doc,
+          });
     } catch (error) {
       live.saving = false;
       stale = error instanceof ApiError && error.status === 412;
@@ -844,7 +869,7 @@ export async function mount(
     rawError,
   );
 
-  renderForm(state.doc);
+  renderForm(state.doc ?? (Object.keys(prefill).length ? prefill : null));
   live.base = state.form.read().value;
   clear(root).append(
     h("div", { class: "page-head config-head" }, h("div", { class: "config-head__title" }, heading, liveNote), actions),

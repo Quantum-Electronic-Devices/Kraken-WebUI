@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { setKnownNodes } from "../config/nodes.js";
 import { afterEach, describe, it } from "node:test";
 
-import { autoMount, documentPanel, mount, singular, summaryBox } from "../pages/config_edit.js";
+import { autoMount, documentPanel, mount, prefillOf, singular, summaryBox } from "../pages/config_edit.js";
 import {
   GENERIC_ID,
   HOST_ID,
@@ -446,6 +446,38 @@ describe("config editor: saving", () => {
     });
     assert.deepEqual(location.assigned, ["/config/hosts/11111111-2222-3333-4444-555555555555/"]);
     assert.equal(state.saveButton.disabled, false);
+  });
+
+  it("prefills a new config of a device without one and creates it with the uuid of the device", async () => {
+    const id = "7c2e1d4a-3b5f-4a6c-9d8e-0f1a2b3c4d66";
+    const root = page("labnode-sensors");
+    const location = { ...fakeLocation(), search: `?uid=1042&id=${id}` };
+    location.assign = (url) => location.assigned.push(url);
+    const created = { ...documentsOf("labnode-sensors")[0], id };
+    const fetchFn = fakeFetch(
+      routes({
+        "/api/config/labnode-sensors/": (requestUrl, init) =>
+          jsonResponse(init.method === "POST" ? created : data().documents["labnode-sensors"], 201),
+      }),
+    );
+    await mount(root, { fetchFn, location, document });
+    assert.equal(root.querySelector("[name=uid]").value, "1042");
+    assert.equal(root.querySelector(".config-panel dd").textContent, id);
+    click(root.querySelector(".config-save"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const post = JSON.parse(fetchFn.calls.find((call) => call.init.method === "POST").init.body);
+    assert.equal(post.id, id);
+    assert.equal(post.uid, 1042);
+    assert.deepEqual(location.assigned, [`/config/labnode-sensors/${id}/`]);
+  });
+
+  it("reads the prefill of a new document from the query", () => {
+    const tinkerforge = collectionOf("tinkerforge-sensors");
+    const labnode = collectionOf("labnode-sensors");
+    assert.deepEqual(prefillOf(tinkerforge, "?uid=125634&id=x"), { uid: 125634 }); // the id is created by the server
+    assert.deepEqual(prefillOf(labnode, "?uid=12a&id=x"), { id: "x" });
+    assert.deepEqual(prefillOf(labnode, ""), {});
+    assert.equal(documentPanel(labnode, null).querySelector("dd").textContent, "Set when saved");
   });
 
   it("checks cheap things on the client", async () => {

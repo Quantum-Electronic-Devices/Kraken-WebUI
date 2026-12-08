@@ -494,6 +494,8 @@ class ConfigRepository:
                 if self._collection(spec).replace_one(replace_filter, document).matched_count == 0:
                     raise self._conflict(spec, model.id)
             else:
+                if spec.id_from_device and self._collection(spec).find_one({"_id": document["_id"]}, ["_id"]):
+                    raise DuplicateKey(("id",))  # a config of this device exists already
                 self._collection(spec).insert_one(document)
         except pymongo.errors.DuplicateKeyError:
             raise DuplicateKey(spec.unique_fields) from None
@@ -559,14 +561,17 @@ class ConfigRepository:
 
     def create(self, slug: str, data: dict[str, Any], *, user: str | None = None) -> dict[str, Any]:
         """
-        Validate and insert a new document. The id and the timestamps are created by the server.
+        Validate and insert a new document. The id and the timestamps are created by the server, except for the id of a
+        collection whose documents are found by the uuid of their device (``id_from_device``): it is taken from
+        ``data``, if given.
 
         Parameters
         ----------
         slug: str
             The slug of the collection.
         data: dict
-            The fields of the document. ``id``, ``date_created``, ``date_modified`` and ``_revision`` are ignored.
+            The fields of the document. ``date_created``, ``date_modified`` and ``_revision`` are ignored, ``id`` too,
+            unless the collection takes it from the device.
         user: str or None, default=None
             The user of the web interface who creates the document, see :func:`configdb.changes.remember_writer`.
 
@@ -585,7 +590,10 @@ class ConfigRepository:
         DatabaseRefused
         """
         spec = self.spec(slug)
+        given_id = data.get("id") if spec.id_from_device else None
         data = {key: value for key, value in data.items() if key not in SERVER_FIELDS}
+        if given_id is not None:
+            data["id"] = given_id
         return self._write(spec, self._validate(spec, data), user)
 
     def update(  # pylint: disable=too-many-arguments

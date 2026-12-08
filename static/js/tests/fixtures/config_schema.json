@@ -9,6 +9,7 @@
     "hostname",
     "port"
    ],
+   "id_from_device": false,
    "form": {
     "name": null,
     "title": "SensorHostModel",
@@ -334,6 +335,7 @@
    "unique_fields": [
     "host"
    ],
+   "id_from_device": false,
    "form": {
     "name": null,
     "title": "GenericSensorModel",
@@ -989,6 +991,7 @@
    "unique_fields": [
     "uid"
    ],
+   "id_from_device": false,
    "form": {
     "name": null,
     "title": "TinkerforgeSensorModel",
@@ -1457,6 +1460,7 @@
    "unique_fields": [
     "uid"
    ],
+   "id_from_device": true,
    "form": {
     "name": null,
     "title": "LabnodeSensorModel",
