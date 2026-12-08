@@ -13,6 +13,9 @@
  * GET /api/live/devices/, `hosts`). A host is shown as offline if no node is connected to it.
  *
  * A Kraken node of the configuration database that never published its status is shown as offline (`unseen`).
+ *
+ * The devices a host found without a sensor config (`configured: false`, e.g. a Tinkerforge bricklet or a LabNode that
+ * still needs one) are added as sensors (`unconfigured`), linked to the hosts that see them, see unconfiguredDevices().
  */
 
 import { knownNode } from "../config/nodes.js";
@@ -29,6 +32,9 @@ export const RUNTIME_DRIVERS = { tinkerforge: "Tinkerforge", labnode: "Labnode" 
 
 /** The description of a Kraken node that is only known from MQTT. */
 export const MQTT_ONLY_TEXT = "Seen on MQTT only: no host in the configuration database is assigned to this node";
+
+/** The text of a device without a sensor config. */
+export const UNCONFIGURED_TEXT = "Not configured: the device was found, but it has no sensor config and sends no data";
 
 /** The key of a device seen by a host: the host node id and the sensor document id, both compared lower-cased. */
 const deviceKey = (hostId, sensorId) => `${hostId.toLowerCase()}\n${String(sensorId).toLowerCase()}`;
@@ -101,7 +107,9 @@ export function prepareGraph(graph, devices = [], mqttNodeIds = [], hosts = []) 
     const label = labels.get(publisher.node) ?? publisher.sensor;
     return publisher.sid === null || publisher.sid === undefined ? label : `${label} (sid ${publisher.sid})`;
   };
-  const nodes = withMqttNodes(graph.nodes, mqttNodeIds)
+  const unconfigured = unconfiguredDevices(devices, graph.nodes);
+  edges.push(...unconfigured.edges);
+  const nodes = [...withMqttNodes(graph.nodes, mqttNodeIds), ...unconfigured.nodes]
     .filter((node) => node.kind !== "discovery")
     .map((node, order) => {
       const group = runtimeGroup.get(node.id);
@@ -114,7 +122,7 @@ export function prepareGraph(graph, devices = [], mqttNodeIds = [], hosts = []) 
         status,
         order,
         column: COLUMN_OF_KIND[node.kind],
-        runtime: group ? group.data.driver : null,
+        runtime: group ? group.data.driver : (node.runtime ?? null),
         noHosts: group ? group.flags.includes("no_hosts") : false,
         notFound: group ? !edges.some((edge) => edge.target === node.id && edge.kind === "runtime") : false,
         hostCount: node.kind === "kraken" ? (served.get(node.id) ?? 0) : null,
@@ -122,9 +130,50 @@ export function prepareGraph(graph, devices = [], mqttNodeIds = [], hosts = []) 
         unseen: Boolean(published && status === null),
         online: node.kind === "host" ? (connections.get(node.id.toLowerCase()) ?? null) : null,
         publisherNames: node.kind === "channel" ? node.data.publishers.map(publisherName) : null,
+        unconfigured: Boolean(node.unconfigured),
       };
     });
   return { nodes, edges };
+}
+
+/**
+ * The devices the hosts found without a sensor config: a sensor node `device:<device uuid>` each, linked (`runtime`
+ * edge) to the hosts of the graph that see it. A Tinkerforge device has a uid, a LabNode does not: its config will have
+ * the device uuid as its id. Devices whose id is a sensor of the graph are skipped, e.g. right after a config was
+ * created for them. Returns {nodes, edges}.
+ */
+function unconfiguredDevices(devices, graphNodes) {
+  const ids = new Set(graphNodes.map((node) => node.id.toLowerCase()));
+  const configured = new Set(graphNodes.map((node) => String(node.ref?.id ?? "").toLowerCase()));
+  const byId = new Map();
+  const edges = [];
+  for (const device of devices) {
+    const host = `host:${device.host_uuid}`.toLowerCase();
+    const uuid = String(device.device_uuid).toLowerCase();
+    if (device.configured !== false || !ids.has(host) || configured.has(uuid)) {
+      continue;
+    }
+    const id = `device:${uuid}`;
+    if (!byId.has(id)) {
+      const subkind = device.uid === null || device.uid === undefined ? "labnode" : "tinkerforge";
+      byId.set(id, {
+        id,
+        kind: "sensor",
+        label: device.driver || "Unknown device",
+        enabled: true,
+        invalid: false,
+        flags: [],
+        data: { subkind, uid: device.uid ?? null, driver: device.driver, device_uuid: uuid, started: device.started },
+        ref: null,
+        runtime: subkind,
+        unconfigured: true,
+      });
+    }
+    // The host ids of the graph keep their case
+    const source = graphNodes.find((node) => node.id.toLowerCase() === host).id;
+    edges.push({ id: `runtime:${source}->${id}`, source, target: id, kind: "runtime" });
+  }
+  return { nodes: [...byId.values()], edges };
 }
 
 /** The nodes of the graph with a Kraken node for each MQTT node id that is not in the graph, see prepareGraph(). */
