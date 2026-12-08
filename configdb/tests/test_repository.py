@@ -98,6 +98,23 @@ class RepositoryTests(SimpleTestCase):
         self.assertEqual(self.repository.create("tinkerforge-sensors", tinkerforge_data())["uid"], 12345)
         self.assertEqual(self.repository.create("labnode-sensors", labnode_data())["config"]["16"]["interval"], 1000)
 
+    def test_a_labnode_config_is_created_with_the_uuid_of_the_labnode(self):
+        """The daemon finds the config of a LabNode by its id, so the id is kept. Other collections ignore it."""
+        uuid = uuid4()
+        labnode = self.repository.create("labnode-sensors", labnode_data(id=str(uuid)))
+        self.assertEqual(labnode["id"], str(uuid))
+        self.assertNotEqual(
+            self.repository.create("tinkerforge-sensors", tinkerforge_data(id=str(uuid)))["id"], str(uuid)
+        )
+        # Without an id, one is created
+        UUID(self.repository.create("labnode-sensors", labnode_data(uid=2))["id"])
+        # A second config of the same LabNode is refused
+        with self.assertRaises(DuplicateKey) as context:
+            self.repository.create("labnode-sensors", labnode_data(id=str(uuid), uid=3))
+        self.assertEqual(context.exception.fields, ("id",))
+        with self.assertRaises(ValidationFailed):
+            self.repository.create("labnode-sensors", labnode_data(id="not-a-uuid", uid=4))
+
     def test_read_documents_written_by_the_daemon(self):
         """Documents written with naive datetimes (as returned by pymongo without tz_aware) are read as UTC."""
         model = SensorHostModel(**host_data())

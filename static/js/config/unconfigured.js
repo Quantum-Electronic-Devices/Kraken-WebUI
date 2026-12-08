@@ -29,14 +29,13 @@ export function newConfigUrl(configUrl, subkind, uid, deviceUuid) {
  */
 export function unconfiguredDevices({ devices = [], hosts = [] }, subkind) {
   const byUuid = new Map(hosts.map((host) => [String(host.host_uuid).toLowerCase(), host]));
+  const label = ({ host }) => String(host.label ?? "");
+  const uid = ({ device }) => device.uid ?? -1;
   return devices
     .filter((device) => device.configured === false)
     .map((device) => ({ device, host: byUuid.get(String(device.host_uuid).toLowerCase()) }))
     .filter(({ host }) => host?.driver === subkind)
-    .sort(
-      (a, b) =>
-        String(a.host.label ?? "").localeCompare(String(b.host.label ?? "")) || (a.device.uid ?? 0) - (b.device.uid ?? 0),
-    );
+    .sort((a, b) => label(a).localeCompare(label(b)) || uid(a) - uid(b));
 }
 
 /**

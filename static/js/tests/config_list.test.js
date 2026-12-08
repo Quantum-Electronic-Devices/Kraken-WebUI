@@ -21,6 +21,7 @@ import { NODE_ID, collectionOf, data, documentsOf, schema } from "./config_fixtu
 import { h } from "../lib/dom.js";
 import { FakeLiveSocket, fakeFetch, jsonResponse } from "./helpers.js";
 import { hostSensors, sensorsCell, withSensorsColumn } from "../config/sensors.js";
+import { newConfigUrl, unconfiguredDevices, unconfiguredNote } from "../config/unconfigured.js";
 
 const SLUGS = ["hosts", "generic-sensors", "tinkerforge-sensors", "labnode-sensors"];
 
@@ -408,6 +409,87 @@ describe("config list page", () => {
     const sensors = new FakeLiveSocket();
     await mount(page("generic-sensors"), { fetchFn: fakeFetch(routes()), document, socket: sensors });
     assert.deepEqual(sensors.streams, []);
+  });
+
+  it("lists the devices found without a config above the table and follows the pushed devices", async () => {
+    const found = {
+      nodes: [],
+      hosts: [
+        { host_uuid: "H-TF", label: "Tinkerforge lab", driver: "tinkerforge" },
+        { host_uuid: "h-ln", label: "Labnode bus", driver: "labnode" },
+      ],
+      devices: [
+        {
+          host_uuid: "h-tf",
+          device_uuid: "d-temp",
+          driver: "Temperature Bricklet 2.0",
+          uid: 125634,
+          configured: false,
+        },
+        { host_uuid: "h-ln", device_uuid: "d-pid", driver: "PID Controller", uid: 1042, configured: false },
+      ],
+    };
+    const socket = new FakeLiveSocket();
+    const root = page("tinkerforge-sensors");
+    root.dataset.devicesUrl = "/api/live/devices/";
+    await mount(root, { fetchFn: fakeFetch(routes({ "/api/live/devices/": found })), document, socket });
+    assert.deepEqual(socket.streams, ["devices"]);
+    const note = () => root.querySelector(".config-unconfigured");
+    assert.equal(root.firstElementChild, note());
+    assert.match(note().textContent, /^1 Tinkerforge device was found without a config\. It sends no data/);
+    assert.equal(note().querySelector("a").getAttribute("href"), "/config/tinkerforge-sensors/new/?uid=125634");
+    // The device got a config
+    await socket.update("devices", { ...found, devices: found.devices.slice(1) });
+    assert.equal(note(), null);
+
+    const labnode = page("labnode-sensors", "false");
+    labnode.dataset.devicesUrl = "/api/live/devices/";
+    await mount(labnode, { fetchFn: fakeFetch(routes({ "/api/live/devices/": found })), document, socket: null });
+    assert.match(labnode.querySelector(".config-unconfigured").textContent, /PID ControllerUID 1042Labnode bus$/);
+    assert.equal(labnode.querySelector(".config-unconfigured a"), null); // viewers cannot create configs
+  });
+
+  it("shows no devices without a config if they cannot be loaded", async () => {
+    const root = page("tinkerforge-sensors");
+    root.dataset.devicesUrl = "/api/live/devices/";
+    const fetchFn = fakeFetch(routes({ "/api/live/devices/": () => jsonResponse({ error: "Down" }, 503) }));
+    await mount(root, { fetchFn, document, socket: null });
+    assert.equal(root.querySelector(".config-unconfigured"), null);
+    assert.ok(rows(root).length);
+  });
+
+  it("builds the links and the list of the devices without a config", () => {
+    assert.equal(newConfigUrl("/config/", "tinkerforge", 5, "d"), "/config/tinkerforge-sensors/new/?uid=5");
+    assert.equal(newConfigUrl("/config/", "labnode", null, "d"), "/config/labnode-sensors/new/?id=d");
+    assert.equal(newConfigUrl("/config/", "labnode", undefined, "d"), "/config/labnode-sensors/new/?id=d");
+    const device = (host, uid, driver = "Bricklet") => ({
+      host_uuid: host,
+      device_uuid: `d-${uid}`,
+      driver,
+      uid,
+      configured: false,
+    });
+    const list = {
+      hosts: [
+        { host_uuid: "b", label: "B", driver: "tinkerforge" },
+        { host_uuid: "a", label: null, driver: "tinkerforge" },
+      ],
+      devices: [device("b", 2), device("b", 1), device("a", null), device("a", 3), device("z", 4)],
+    };
+    const found = unconfiguredDevices(list, "tinkerforge");
+    assert.deepEqual(
+      found.map(({ device: item }) => item.uid),
+      [null, 3, 1, 2],
+    );
+    assert.deepEqual(unconfiguredDevices({}, "tinkerforge"), []);
+    assert.equal(unconfiguredNote([], "tinkerforge", { configUrl: "/config/", canEdit: true }), null);
+    const note = unconfiguredNote(
+      [{ device: device("a", null, ""), host: { host_uuid: "a", label: "" } }, ...found.slice(2)],
+      "tinkerforge",
+      { configUrl: "/config/", canEdit: true },
+    );
+    assert.match(note.textContent, /^3 Tinkerforge devices were found without a config\. They send no data/);
+    assert.equal(note.querySelector("li").textContent, "Unknown deviceUID –aCreate config");
   });
 
   it("shows a dash for the sensors if the topology graph fails, and only fetches it for hosts", async () => {

@@ -404,6 +404,131 @@ describe("topology model", () => {
   });
 });
 
+describe("devices without a config", () => {
+  // A Tinkerforge host and a LabNode host, that found devices without a config
+  const withLabnodeHost = () => {
+    const data = graph();
+    data.nodes.push({
+      id: "host:H-LN",
+      kind: "host",
+      label: "Labnode bus",
+      enabled: true,
+      invalid: false,
+      flags: [],
+      data: { hostname: "10.0.0.6", port: 4223, pad: null, driver: "labnode", node_id: null },
+      ref: { collection: "hosts", id: "H-LN" },
+    });
+    return data;
+  };
+  const device = (host, uuid, driver, uid, configured = false) => ({
+    node_id: NODE,
+    host_uuid: host,
+    device_uuid: uuid,
+    label: null,
+    driver,
+    enabled: false,
+    uid,
+    configured,
+    started: 1700000000,
+  });
+  const FOUND = [
+    ...DEVICES,
+    device("h-tf", "D-TEMP", "Temperature Bricklet 2.0", 125634),
+    device("H-TF", "d-temp", "Temperature Bricklet 2.0", 125634), // seen twice: one node, two runtime edges
+    device("h-ln", "d-pid", "", 1042),
+    device("missing", "d-gone", "Barometer Bricklet 2.0", 1), // the host is not in the graph
+    device("h-tf", "s-tf", "Humidity Bricklet 2.0", 125633), // has a config by now
+    device("h-tf", "d-conf", "Humidity Bricklet 2.0", 7, true),
+  ];
+  const prepared = () => prepareGraph(withLabnodeHost(), FOUND);
+
+  it("adds the devices without a config as sensors linked to the hosts that found them", () => {
+    const byId = byIdOf(prepared());
+    const temp = byId.get("device:d-temp");
+    assert.equal(temp.kind, "sensor");
+    assert.equal(temp.label, "Temperature Bricklet 2.0");
+    assert.equal(temp.unconfigured, true);
+    assert.equal(temp.runtime, "tinkerforge");
+    assert.equal(temp.ref, null);
+    assert.deepEqual(temp.data, {
+      subkind: "tinkerforge",
+      uid: 125634,
+      driver: "Temperature Bricklet 2.0",
+      device_uuid: "d-temp",
+      started: 1700000000,
+    });
+    const pid = byId.get("device:d-pid");
+    assert.equal(pid.label, "Unknown device");
+    assert.equal(pid.data.subkind, "labnode");
+    assert.equal(pid.data.uid, 1042);
+    assert.equal(byId.has("device:d-gone"), false);
+    assert.equal(byId.has("device:s-tf"), false);
+    assert.equal(byId.has("device:d-conf"), false);
+    assert.equal(byId.get(TF).unconfigured, false);
+    const edges = prepared().edges.filter((edge) => edge.target.startsWith("device:"));
+    assert.deepEqual(
+      edges.map((edge) => edge.id),
+      ["runtime:host:h-tf->device:d-temp", "runtime:host:h-tf->device:d-temp", "runtime:host:H-LN->device:d-pid"],
+    );
+    assert.equal(prepareGraph(withLabnodeHost(), [device("h-tf", "x", "X", null)]).nodes.at(-1).data.uid, null);
+  });
+
+  it("renders them with a dashed outline, the UID and a hover text", () => {
+    const byId = byIdOf(prepared());
+    const temp = byId.get("device:d-temp");
+    assert.equal(nodeSubtitle(temp), "UID 125634 (Dm7)");
+    assert.equal(nodeSubtitle(byId.get("device:d-pid")), "UID 1042");
+    assert.equal(nodeSubtitle({ ...temp, data: { ...temp.data, uid: null } }), "not configured");
+    assert.equal(
+      nodeTitle(temp),
+      "Temperature Bricklet 2.0\nNot configured: the device was found, but it has no sensor config and sends no data",
+    );
+    assert.equal(kindLabel(temp), "Unconfigured sensor · Tinkerforge");
+    const el = renderNode(temp, { x: 0, y: 0 }, { live: new Map(), onSelect: () => {} });
+    assert.ok(el.classList.contains("topo-node--unconfigured"));
+    const configured = renderNode(byId.get(TF), { x: 0, y: 0 }, { live: new Map(), onSelect: () => {} });
+    assert.equal(configured.classList.contains("topo-node--unconfigured"), false);
+  });
+
+  it("shows the device in the panel with a link to create its config for staff", () => {
+    const byId = byIdOf(prepared());
+    const panel = (id, canEdit) =>
+      h(
+        "aside",
+        {},
+        renderPanel(byId.get(id), {
+          parents: [byId.get("host:h-tf")],
+          channels: [],
+          topics: [],
+          editRef: null,
+          live: new Map(),
+          urls: { liveUrl: "/live/", configUrl: "/config/", canEdit: String(canEdit) },
+        }),
+      );
+    const temp = panel("device:d-temp", true);
+    assert.equal(temp.querySelector(".alert--note").textContent.startsWith("A host found this device"), true);
+    assert.deepEqual(
+      [...temp.querySelectorAll(".topo-panel__fields dt")].map((dt) => dt.textContent),
+      ["Type", "UID", "Host", "Found"],
+    );
+    assert.equal(
+      temp.querySelector(".topo-panel__actions a").getAttribute("href"),
+      "/config/tinkerforge-sensors/new/?uid=125634",
+    );
+    assert.equal(
+      panel("device:d-pid", true).querySelector(".topo-panel__actions a").getAttribute("href"),
+      "/config/labnode-sensors/new/?uid=1042&id=d-pid",
+    );
+    assert.equal(panel("device:d-temp", false).querySelector(".topo-panel__actions a"), null);
+    const bare = { ...byId.get("device:d-pid"), data: { ...byId.get("device:d-pid").data, uid: null, started: null } };
+    assert.deepEqual(
+      panelFields(bare, []).map((field) => field.querySelector("dt").textContent),
+      ["Type", "Host"],
+    );
+    assert.equal(panelFields(bare, [])[0].querySelector("dd").textContent, "–");
+  });
+});
+
 describe("topology layout", () => {
   const leaf = (id, column) => ({ id, column, children: [] });
 
@@ -709,7 +834,7 @@ describe("topology rendering", () => {
       ],
     );
     const legend = renderLegend();
-    assert.equal(legend.textContent, "Kraken nodeHostSensorChannelDisabled");
+    assert.equal(legend.textContent, "Kraken nodeHostSensorChannelDisabledNot configured");
     assert.ok(legend.querySelector(".topo-legend__swatch--disabled"));
     assert.equal(statTile("Hosts", "3").className, "stat");
     assert.equal(statTile("Receiving data", "1 / 2", true).className, "stat stat--accent");

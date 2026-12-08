@@ -538,7 +538,14 @@ export function renderPanel(node, { parents, channels, topics, editRef, live, ur
       : null,
     // Only staff can create configs, like the "New" button of the configuration pages
     node.unconfigured && urls.canEdit === "true"
-      ? h("a", { class: "button", href: newConfigUrl(urls.configUrl, node.data.subkind, node.data.uid, node.data.device_uuid) }, "Create config")
+      ? h(
+          "a",
+          {
+            class: "button",
+            href: newConfigUrl(urls.configUrl, node.data.subkind, node.data.uid, node.data.device_uuid),
+          },
+          "Create config",
+        )
       : null,
     hasLogs
       ? h(
