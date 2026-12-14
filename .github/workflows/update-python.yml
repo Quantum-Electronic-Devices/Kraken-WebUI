@@ -103,12 +103,15 @@ jobs:
           sed -i -E "s/(PYTHON_VERSION=)[0-9][0-9.]*/\1${LATEST}/" "$DOCKERFILE"
           git diff --stat
 
-      - name: Create pull request
-        if: steps.compare.outputs.update == 'true'
-        uses: Quantum-Electronic-Devices/create-pull-request@53004b9edc072770eb55f66e37d81eb8850b96ee # v1.0.1
+      # Keeps one pull request (branch bot/update-python) up to date: a newer Python version overwrites it instead of
+      # opening another one. Runs even without an update, so that an obsolete pull request is closed.
+      - name: Create or update pull request
+        if: steps.current.outputs.supported == 'true'
+        uses: Quantum-Electronic-Devices/create-pull-request@aaf82b7e3b3eec8dd67a5b06b9fbb185591df882 # v2.0.0
         with:
           github-token: ${{ secrets.QED_BOT_PAT }}
-          branch: chore/update-python/${{ steps.latest.outputs.version }}
+          files: ${{ env.DOCKERFILE }}
+          branch: bot/update-python
           title: "[Docker] Bump Python to ${{ steps.latest.outputs.version }}"
           body: |
             Alpine v${{ steps.current.outputs.alpine }} now ships `python3` **${{ steps.latest.outputs.full }}**.
@@ -116,7 +119,8 @@ jobs:
             Updates `PYTHON_VERSION` in `${{ env.DOCKERFILE }}`:
             `${{ steps.current.outputs.python }}` → `${{ steps.latest.outputs.version }}`
 
-            _Opened automatically by the "Update Python version" workflow._
+            _Maintained automatically by the "Update Python version" workflow: a newer version updates this pull
+            request instead of opening another one._
           labels: dependencies, docker, python
           commit-user-name: qed-bot
           commit-user-id: 279461323
