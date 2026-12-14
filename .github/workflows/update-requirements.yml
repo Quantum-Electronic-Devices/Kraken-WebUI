@@ -37,8 +37,7 @@ jobs:
       # the newest versions those ranges allow, and keeps one pull request (branch bot/update-requirements) with the
       # result up to date instead of opening a new one for every change.
       - name: Update requirements
-        # TODO: pin to the commit SHA of the release once the action repository is published.
-        uses: Quantum-Electronic-Devices/update-requirements@v1
+        uses: Quantum-Electronic-Devices/update-hash-pinned-requirements@f5172918f66357467148e4417767906deece306e # v1.0.0
         with:
           github-token: ${{ secrets.QED_BOT_PAT }}
           python-version: "3.14"
