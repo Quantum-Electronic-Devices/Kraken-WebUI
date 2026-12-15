@@ -204,6 +204,13 @@ describe("config hints", () => {
       "JSON list",
       "optional",
     ]);
+    // "required" says that a text must not be empty, other lengths are shown
+    const text = (constraints, options) =>
+      hintParts(field("topic", "text", { constraints, ...options }), { compact: true });
+    assert.deepEqual(text({ minLength: 1 }), ["required"]);
+    assert.deepEqual(text({ minLength: 1 }, { required: false }), ["optional", "length ≥ 1"]);
+    assert.deepEqual(text({ minLength: 2 }), ["required", "length ≥ 2"]);
+    assert.deepEqual(text(undefined), ["required"]);
   });
 });
 
