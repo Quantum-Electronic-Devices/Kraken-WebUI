@@ -44,6 +44,23 @@ class SchemaTests(SimpleTestCase):
         self.assertEqual(COLLECTIONS["hosts"].unique_fields, ("hostname", "port"))
         self.assertEqual(COLLECTIONS["hosts"].unique_filter, {"enabled": True})
 
+    def test_unique_indexes_of_the_daemon(self):
+        """
+        The unique indexes are those of the collection metadata of the daemon. The web interface checks them before
+        saving, which supports filters of plain field values only, and names the documents a filter selects.
+        """
+        self.assertEqual(
+            {spec.collection: spec.metadata for spec in COLLECTIONS.values()},
+            {metadata.name: metadata for metadata in kraken_config_models.COLLECTIONS},
+        )
+        for spec in COLLECTIONS.values():
+            with self.subTest(slug=spec.slug):
+                self.assertEqual(spec.unique_fields, spec.metadata.unique_fields)
+                self.assertEqual(spec.unique_filter, spec.metadata.unique_filter)
+                scope = spec.unique_filter or {}
+                self.assertFalse([value for value in scope.values() if isinstance(value, dict)], "only equality")
+                self.assertEqual(bool(spec.unique_among), bool(scope))
+
     def test_valid_secondary_gpib_addresses(self):
         """The secondary address is either disabled (None or 0) or in the range 0x60 to 0x7E."""
         for sad in (None, 0, 0x60, 0x7E):

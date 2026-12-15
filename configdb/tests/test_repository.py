@@ -8,6 +8,7 @@ import bson.tz_util
 import pymongo.errors
 from bson import Binary
 from django.test import SimpleTestCase, override_settings
+from kraken_config_models import CollectionMetadata
 
 from configdb import changes
 from configdb import repository as repository_module
@@ -259,7 +260,8 @@ class RepositoryTests(SimpleTestCase):
 
     def test_collection_without_unique_index(self):
         """Collections without a unique index accept identical documents."""
-        spec = CollectionSpec("copies", "Copies", SensorHostModel, "Copies", "copy", "No unique index")
+        metadata = CollectionMetadata(name="Copies", model=SensorHostModel)
+        spec = CollectionSpec("copies", metadata, SensorHostModel, "Copies", "copy", "No unique index")
         with mock.patch.dict(COLLECTIONS, {"copies": spec}):
             self.repository.create("copies", host_data())
             self.repository.create("copies", host_data())

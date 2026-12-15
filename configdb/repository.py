@@ -442,8 +442,8 @@ class ConfigRepository:
         """
         Check the unique index of the collection, so that it is enforced even if the index does not exist.
 
-        With a ``unique_filter``, the fields are only unique among the documents that match it: a document that does
-        not match is not checked, and only the documents that match are compared with.
+        With a ``unique_filter`` (of plain field values), the fields are only unique among the documents that match it:
+        a document that does not match is not checked, and only the documents that match are compared with.
         """
         if not spec.unique_fields:
             return

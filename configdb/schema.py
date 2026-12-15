@@ -13,7 +13,7 @@ This module re-exports the models of the package and adds what only the web inte
    the sensor data database (see :mod:`configdb.datadb`) and is not stored in the configuration database. The channel
    models and the sensor models that contain them are subclasses of the models of the package with this field.
  * The :data:`COLLECTIONS` registry with the slugs used by the API and the texts of the user interface. The collection
-   names and unique indexes of the sensors are taken from the metadata of the package.
+   names and unique indexes are taken from the metadata of the package.
 """
 
 from dataclasses import dataclass
@@ -22,6 +22,7 @@ from typing import Any
 import kraken_config_models as daemon
 from kraken_config_models import (
     BaseDocument,
+    CollectionMetadata,
     DeviceDocument,
     FunctionCall,
     HostBaseModel,
@@ -149,8 +150,9 @@ class CollectionSpec:  # pylint: disable=too-many-instance-attributes  # A plain
     ----------
     slug: str
         The name used in the URLs of the API.
-    collection: str
-        The name of the MongoDB collection (``name`` of the collection metadata of :mod:`kraken_config_models`).
+    metadata: CollectionMetadata
+        The collection metadata of the daemon (:mod:`kraken_config_models`): the name of the MongoDB collection and its
+        unique index.
     model: type[DeviceDocument]
         The pydantic model of the documents.
     label: str
@@ -159,29 +161,40 @@ class CollectionSpec:  # pylint: disable=too-many-instance-attributes  # A plain
         The human readable name of one document, as used in a sentence, e.g. "New Tinkerforge sensor".
     description: str
         A short explanation shown in the user interface.
-    unique_fields: tuple[str, ...]
-        The fields of the unique index of the collection (``Settings.indexes`` of the daemon model), or of a uniqueness
-        that only the web interface enforces (see ``unique_filter``).
-    unique_filter: dict or None
-        None if the unique fields are unique among all documents. Otherwise the field values (an equality match) of
-        the documents among which they are unique. Documents that do not match the filter are not checked.
     unique_among: str
-        A human readable name of the documents that match ``unique_filter``, e.g. "enabled hosts".
+        A human readable name of the documents that match the ``unique_filter`` of the metadata, e.g. "enabled hosts".
+        Empty if the unique fields are unique among all documents.
     id_from_device: bool
         True if the daemon finds the document of a device by its id, i.e. the id is the uuid of the device and is given
         when the document is created.
     """
 
     slug: str
-    collection: str
+    metadata: CollectionMetadata
     model: type[DeviceDocument]
     label: str
     item: str
     description: str
-    unique_fields: tuple[str, ...] = ()
-    unique_filter: dict[str, Any] | None = None
     unique_among: str = ""
     id_from_device: bool = False
+
+    @property
+    def collection(self) -> str:
+        """The name of the MongoDB collection."""
+        return self.metadata.name
+
+    @property
+    def unique_fields(self) -> tuple[str, ...]:
+        """The fields of the unique index of the collection, that the daemon creates. Empty if there is none."""
+        return self.metadata.unique_fields
+
+    @property
+    def unique_filter(self) -> dict[str, Any] | None:
+        """
+        None if the unique fields are unique among all documents. Otherwise the filter (``partialFilterExpression`` of
+        the index) of the documents among which they are unique. Documents that do not match it are not checked.
+        """
+        return self.metadata.unique_filter
 
 
 COLLECTIONS: dict[str, CollectionSpec] = {
@@ -189,43 +202,38 @@ COLLECTIONS: dict[str, CollectionSpec] = {
     for spec in (
         CollectionSpec(
             slug="hosts",
-            collection=daemon.SENSOR_HOST.name,
+            metadata=daemon.SENSOR_HOST,
             model=SensorHostModel,
             label="Sensor hosts",
             item="sensor host",
             description="Ethernet connected hosts, e.g. GPIB or SCPI gateways, that generic sensors are attached to.",
-            # The sensor daemon declares no index on the hosts. The hostname of a device may change, so a disabled
-            # (old) host may keep the hostname and port that a new host uses. Only enabled hosts must be unique.
-            unique_fields=("hostname", "port"),
-            unique_filter={"enabled": True},
+            # The daemon only requires enabled hosts to have a unique hostname and port: the hostname of a device may
+            # change, so a disabled (old) host may keep the hostname and port that a new host uses.
             unique_among="enabled hosts",
         ),
         CollectionSpec(
             slug="generic-sensors",
-            collection=daemon.GENERIC_SENSOR.name,
+            metadata=daemon.GENERIC_SENSOR,
             model=GenericSensorModel,
             label="Generic sensors",
             item="generic sensor",
             description="GPIB and SCPI instruments, read out through a sensor host.",
-            unique_fields=daemon.GENERIC_SENSOR.unique_fields,
         ),
         CollectionSpec(
             slug="tinkerforge-sensors",
-            collection=daemon.TINKERFORGE_SENSOR.name,
+            metadata=daemon.TINKERFORGE_SENSOR,
             model=TinkerforgeSensorModel,
             label="Tinkerforge sensors",
             item="Tinkerforge sensor",
             description="Tinkerforge bricklets, identified by their uid. Each sensor (sid) is configured separately.",
-            unique_fields=daemon.TINKERFORGE_SENSOR.unique_fields,
         ),
         CollectionSpec(
             slug="labnode-sensors",
-            collection=daemon.LABNODE_SENSOR.name,
+            metadata=daemon.LABNODE_SENSOR,
             model=LabnodeSensorModel,
             label="LabNode sensors",
             item="LabNode sensor",
             description="LabNode devices, identified by their uid. Each sensor id (sid) is configured separately.",
-            unique_fields=daemon.LABNODE_SENSOR.unique_fields,
             id_from_device=True,  # The daemon finds the config of a LabNode by the uuid of the LabNode
         ),
     )
