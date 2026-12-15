@@ -9,7 +9,7 @@
 /** The keyed map of a sensor config that is keyed by sid. */
 export const CHANNEL_MAP = "config";
 
-/** The text of a sid: "TEMPERATURE · get_temperature (0)", "(5)" for a sid the device type does not list. */
+/** The text of a sid: "get_temperature (0)", "(5)" for a sid the device type does not list. */
 export function channelLabel(sid, channels = []) {
   const name = channels.find((channel) => String(channel.sid) === String(sid))?.name;
   return name ? `${name} (${sid})` : `(${sid})`;

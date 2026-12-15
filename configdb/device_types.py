@@ -4,17 +4,17 @@ The channels of the device types of Tinkerforge devices and LabNodes, read from 
 The ``config`` map of a Tinkerforge or LabNode sensor config is keyed by the secondary id (sid) of each channel: the
 daemon reads a Tinkerforge channel by the callbacks and the getter of its sid (``tinkerforge_async``) and a LabNode
 channel by the function id ``sid`` (``labnode_async``, ``get_by_function_id(sid)``). The editor and the topology show
-the names of the channels with the sid in brackets, e.g. "TEMPERATURE · get_temperature (0)", if the device of a config
+the names of the channels with the sid in brackets, e.g. "get_temperature (0)", if the device of a config
 is online and published its type (``device_type`` of the device info, see :mod:`realtime.presence`).
 
 The table, by the slug of the collection and the device type::
 
     {"tinkerforge-sensors": {2113: {"name": "Temperature Bricklet 2.0",
-                                    "channels": [{"sid": 0, "name": "TEMPERATURE · get_temperature"}]}},
+                                    "channels": [{"sid": 0, "name": "get_temperature"}]}},
      "labnode-sensors": {0: {"name": "PID Controller", "channels": [{"sid": -1, "name": "GET_INPUT"}, ...]}}}
 
-A Tinkerforge device type is the ``DEVICE_IDENTIFIER`` of its class, the name of a channel its callbacks and its getter
-(the method that reads it), either may be missing. A LabNode device type is a ``DeviceIdentifier``, its channels are the
+A Tinkerforge device type is the ``DEVICE_IDENTIFIER`` of its class, the name of a channel its getter (the method that
+reads it), or its callbacks if it has no getter. A LabNode device type is a ``DeviceIdentifier``, its channels are the
 getters (``GET_*``) of its function ids.
 """
 
@@ -52,10 +52,10 @@ def tinkerforge_channel(sid: int, callbacks: Iterable[Any], getter: str | None) 
     Returns
     -------
     dict
-        ``{"sid": int, "name": str}``, the name is ``"<CALLBACK> / <CALLBACK> · <getter>"``, without the parts that are
-        missing.
+        ``{"sid": int, "name": str}``, the name is the getter, e.g. ``"get_temperature"``, or, for a channel without a
+        getter, its callbacks: ``"<CALLBACK> / <CALLBACK>"``.
     """
-    return {"sid": sid, "name": " · ".join(part for part in (_names(callbacks), getter) if part)}
+    return {"sid": sid, "name": getter or _names(callbacks)}
 
 
 def tinkerforge_device_type(device: Any) -> dict[str, Any]:

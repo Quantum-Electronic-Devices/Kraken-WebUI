@@ -700,7 +700,7 @@ describe("config form: lists and keyed maps", () => {
     const TEMPERATURE = {
       name: "Temperature Bricklet 2.0",
       channels: [
-        { sid: 0, name: "TEMPERATURE · get_temperature" },
+        { sid: 0, name: "get_temperature" },
         { sid: 2, name: "" },
         { sid: 3, name: "HUMIDITY" },
       ],
@@ -716,13 +716,13 @@ describe("config form: lists and keyed maps", () => {
       const [first, second] = form.el.querySelectorAll("[name='config.channel']");
       assert.equal(note(form), "The channels of the Temperature Bricklet 2.0.");
       // A sid the device type does not list stays selectable
-      assert.deepEqual(options(first), ["TEMPERATURE · get_temperature (0)", "(2)", "HUMIDITY (3)", "Other…"]);
-      assert.deepEqual(options(second), ["TEMPERATURE · get_temperature (0)", "(2)", "HUMIDITY (3)", "(1)", "Other…"]);
+      assert.deepEqual(options(first), ["get_temperature (0)", "(2)", "HUMIDITY (3)", "Other…"]);
+      assert.deepEqual(options(second), ["get_temperature (0)", "(2)", "HUMIDITY (3)", "(1)", "Other…"]);
       assert.deepEqual([first.value, second.value], ["0", "1"]);
       const label = first.closest(".field").querySelector("label");
       assert.equal(label.htmlFor, first.id);
       assert.equal(first.closest(".field").querySelector(".config-node-field").hidden, true);
-      assert.equal(first.title, "TEMPERATURE · get_temperature (0)");
+      assert.equal(first.title, "get_temperature (0)");
       assert.ok(first.closest(".field").classList.contains("config-span-2"));
       // Choosing a channel changes the key
       select(second, "3");
@@ -754,12 +754,12 @@ describe("config form: lists and keyed maps", () => {
       type(key, "3");
       form.setChannels(TEMPERATURE);
       assert.equal([first.hidden, first.value, key.closest(".config-node-field").hidden].join(), "false,3,true");
-      assert.deepEqual(options(second), ["TEMPERATURE · get_temperature (0)", "(2)", "HUMIDITY (3)", "(1)", "Other…"]);
+      assert.deepEqual(options(second), ["get_temperature (0)", "(2)", "HUMIDITY (3)", "(1)", "Other…"]);
       // A sid being entered in "Other…" stays there, unless the type lists it
       select(second, "__other__");
       form.setChannels({ ...TEMPERATURE });
       assert.equal(second.value, "__other__");
-      assert.deepEqual(options(second), ["TEMPERATURE · get_temperature (0)", "(2)", "HUMIDITY (3)", "Other…"]);
+      assert.deepEqual(options(second), ["get_temperature (0)", "(2)", "HUMIDITY (3)", "Other…"]);
       type(second.closest(".field").querySelector("[name='config.key']"), "0");
       form.setChannels({ ...TEMPERATURE });
       assert.equal(second.value, "0");

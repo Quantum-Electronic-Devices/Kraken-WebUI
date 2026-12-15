@@ -5,13 +5,13 @@ import { channelLabel, deviceTypeOf, liveDevice } from "../config/channels.js";
 
 const LABNODE_ID = "5a8c3e1f-7b2d-4c9a-9e0f-3b6d8a2c1e55";
 const PID = { name: "PID Controller", channels: [{ sid: -1, name: "GET_INPUT" }] };
-const TEMPERATURE = { name: "Temperature Bricklet 2.0", channels: [{ sid: 0, name: "TEMPERATURE · get_temperature" }] };
+const TEMPERATURE = { name: "Temperature Bricklet 2.0", channels: [{ sid: 0, name: "get_temperature" }] };
 const tinkerforge = { slug: "tinkerforge-sensors", device_types: { 2113: TEMPERATURE } };
 const labnode = { slug: "labnode-sensors", device_types: { 0: PID } };
 
 describe("config channels", () => {
   it("names a sid with the sid in brackets", () => {
-    assert.equal(channelLabel(0, TEMPERATURE.channels), "TEMPERATURE · get_temperature (0)");
+    assert.equal(channelLabel(0, TEMPERATURE.channels), "get_temperature (0)");
     assert.equal(channelLabel("-1", PID.channels), "GET_INPUT (-1)");
     assert.equal(channelLabel(5, TEMPERATURE.channels), "(5)");
     assert.equal(channelLabel(5), "(5)");

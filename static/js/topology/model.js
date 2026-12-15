@@ -66,7 +66,7 @@ export function hostConnections(hosts) {
  * that did not publish their status), `online` (hosts only: true or false if a Kraken node
  * published whether it is connected, see hostConnections(), else null), `publisherNames` (channels: the label of
  * each publishing sensor, with the sid if it has one) and `channelName` (channels: the name of the channel of the first
- * publisher with its sid, e.g. "TEMPERATURE · get_temperature (0)", while the type of its device is known, else null).
+ * publisher with its sid, e.g. "get_temperature (0)", while the type of its device is known, else null).
  *
  * `mqttNodeIds` are the ids of the Kraken nodes seen on MQTT (see `knownNodeIds()` of config/nodes.js). Those missing
  * from the graph are added after the other Kraken nodes, sorted by id, as `kraken:<node id>` without hosts. `hosts` is the

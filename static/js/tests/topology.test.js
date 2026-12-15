@@ -78,7 +78,7 @@ const DEVICES = [
 // The device types of GET /api/config/schema/ (a small part of them), by collection
 const DEVICE_TYPES = {
   "tinkerforge-sensors": {
-    283: { name: "Humidity Bricklet 2.0", channels: [{ sid: 0, name: "HUMIDITY · get_humidity" }] },
+    283: { name: "Humidity Bricklet 2.0", channels: [{ sid: 0, name: "get_humidity" }] },
   },
   "labnode-sensors": { 0: { name: "PID Controller", channels: [{ sid: -1, name: "GET_INPUT" }] } },
   "generic-sensors": null,
@@ -96,10 +96,8 @@ describe("topology model", () => {
       .find((node) => node.id === "channel:lab/dmm")
       .data.publishers.push({ sensor: "x", node: "x", sid: "1" });
     const byId = byIdOf(prepareGraph(withLost, devices, [], [], DEVICE_TYPES));
-    assert.equal(byId.get("channel:lab/humidity").channelName, "HUMIDITY · get_humidity (0)");
-    assert.deepEqual(byId.get("channel:lab/humidity").publisherNames, [
-      "Humidity bricklet · HUMIDITY · get_humidity (0)",
-    ]);
+    assert.equal(byId.get("channel:lab/humidity").channelName, "get_humidity (0)");
+    assert.deepEqual(byId.get("channel:lab/humidity").publisherNames, ["Humidity bricklet · get_humidity (0)"]);
     // A sid the device type does not list
     assert.equal(byId.get("channel:lab/temp").channelName, "(1)");
     assert.equal(byId.get("channel:lab/pid").channelName, "(0)");
@@ -1996,7 +1994,7 @@ describe("topology page", () => {
     };
     const socket = new FakeLiveSocket();
     const root = await mountWith(schemaOf(DEVICE_TYPES), socket);
-    assert.deepEqual(channelTexts(root), ["HUMIDITY · get_humidity (0) · lab/humidity", "(1) · lab/temp"]);
+    assert.deepEqual(channelTexts(root), ["get_humidity (0) · lab/humidity", "(1) · lab/temp"]);
     // The device went offline: the sids are shown
     await socket.update("devices", { nodes: [], devices: [{ ...DEVICES[0], uid: 125633 }] });
     await tick();

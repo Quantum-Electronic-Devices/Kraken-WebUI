@@ -27,26 +27,25 @@ class TinkerforgeTests(SimpleTestCase):
     """The Tinkerforge device types, by DEVICE_IDENTIFIER."""
 
     def test_library(self):
-        """Every registered class is listed, with the callbacks and the getter of each channel."""
+        """Every registered class is listed, each channel named by its getter, or its callbacks without a getter."""
         types = module.device_types()["tinkerforge-sensors"]
         self.assertGreater(len(types), 100)
         self.assertEqual(
             types[2113],
-            {"name": "Temperature Bricklet 2.0", "channels": [{"sid": 0, "name": "TEMPERATURE · get_temperature"}]},
+            {"name": "Temperature Bricklet 2.0", "channels": [{"sid": 0, "name": "get_temperature"}]},
         )
-        # Ambient Light Bricklet: two callbacks per channel
-        self.assertEqual(
-            types[21]["channels"][0], {"sid": 0, "name": "ILLUMINANCE / ILLUMINANCE_REACHED · get_illuminance"}
-        )
+        # Ambient Light Bricklet: the getter, not its two callbacks
+        self.assertEqual(types[21]["channels"][0], {"sid": 0, "name": "get_illuminance"})
         # Master Brick: no channel table, but the callbacks of its sids
         self.assertEqual(types[13]["channels"][0], {"sid": 0, "name": "USB_VOLTAGE / USB_VOLTAGE_REACHED"})
         # ESP32 Brick: no channels at all
         self.assertEqual(types[113], {"name": "ESP32 Brick", "channels": []})
 
     def test_channels(self):
-        """CHANNELS wins over SID_TO_CALLBACK, the channels are sorted by sid and missing parts are left out."""
+        """CHANNELS wins over SID_TO_CALLBACK, the channels are sorted by sid, a channel without a getter is named by its
+        callbacks."""
         channels = (
-            SimpleNamespace(sid=1, callbacks=(), getter="get_value"),
+            SimpleNamespace(sid=1, callbacks=(CallbackID.VALUE_REACHED,), getter="get_value"),
             SimpleNamespace(sid=0, callbacks=(CallbackID.VALUE,), getter=None),
             SimpleNamespace(sid=2, callbacks=(), getter=None),
         )

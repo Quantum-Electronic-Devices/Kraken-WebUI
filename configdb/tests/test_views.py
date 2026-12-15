@@ -105,7 +105,7 @@ class SchemaViewTests(ApiTestCase):
         # The channel names of the device types, keyed by the device type as a JSON string
         self.assertIsNone(hosts["device_types"])
         temperature = collections["tinkerforge-sensors"]["device_types"]["2113"]
-        self.assertEqual(temperature["channels"], [{"sid": 0, "name": "TEMPERATURE · get_temperature"}])
+        self.assertEqual(temperature["channels"], [{"sid": 0, "name": "get_temperature"}])
         self.assertEqual(collections["labnode-sensors"]["device_types"]["0"]["name"], "PID Controller")
 
 

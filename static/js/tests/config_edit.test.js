@@ -576,7 +576,7 @@ describe("config editor: saving", () => {
     const LABNODE_ID = "5a8c3e1f-7b2d-4c9a-9e0f-3b6d8a2c1e55";
     const TEMPERATURE = {
       name: "Temperature Bricklet 2.0",
-      channels: [{ sid: 0, name: "TEMPERATURE · get_temperature" }],
+      channels: [{ sid: 0, name: "get_temperature" }],
     };
     const PID = { name: "PID Controller", channels: [{ sid: -1, name: "GET_INPUT" }] };
     /** The schema with the device types of the libraries (a small part of them). */
@@ -606,7 +606,7 @@ describe("config editor: saving", () => {
         routes({ "/api/config/schema/": withTypes(), "/api/live/devices/": live([temperature]) }),
       );
       const state = await mount(root, { fetchFn, document, socket });
-      assert.deepEqual(options(root), ["TEMPERATURE · get_temperature (0)", "(1)"]);
+      assert.deepEqual(options(root), ["get_temperature (0)", "(1)"]);
       assert.equal(note(root), "The channels of the Temperature Bricklet 2.0.");
       // Another UID: its device is not online
       type(root.querySelector("[name=uid]"), "7");
@@ -618,7 +618,7 @@ describe("config editor: saving", () => {
       assert.deepEqual(options(root), [null, null]);
       socket.update("devices", { nodes: [] });
       socket.update("devices", live([temperature]));
-      assert.deepEqual(options(root), ["TEMPERATURE · get_temperature (0)", "(1)"]);
+      assert.deepEqual(options(root), ["get_temperature (0)", "(1)"]);
       assert.deepEqual(Object.keys(state.form.read().value.config), ["0", "1"]);
     });
 
