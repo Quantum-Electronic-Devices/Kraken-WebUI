@@ -2,7 +2,6 @@
 
 from enum import IntEnum
 from types import SimpleNamespace
-from unittest.mock import patch
 
 from django.test import SimpleTestCase
 from labnode_async import PidController
@@ -42,8 +41,10 @@ class TinkerforgeTests(SimpleTestCase):
         self.assertEqual(types[113], {"name": "ESP32 Brick", "channels": []})
 
     def test_channels(self):
-        """CHANNELS wins over SID_TO_CALLBACK, the channels are sorted by sid, a channel without a getter is named by its
-        callbacks."""
+        """
+        CHANNELS wins over SID_TO_CALLBACK, the channels are sorted by sid, a channel without a getter is named by its
+        callbacks.
+        """
         channels = (
             SimpleNamespace(sid=1, callbacks=(CallbackID.VALUE_REACHED,), getter="get_value"),
             SimpleNamespace(sid=0, callbacks=(CallbackID.VALUE,), getter=None),
@@ -78,8 +79,7 @@ class LabnodeTests(SimpleTestCase):
 
     def test_unknown_class(self):
         """A type without a registered class is named by its identifier and gets the function ids of all LabNodes."""
-        with patch.dict(module.LABNODE_FUNCTION_IDS, clear=True):
-            found = module.labnode_device_type(DeviceIdentifier.PID, None)
+        found = module.labnode_device_type(DeviceIdentifier.PID, None)
         self.assertEqual(found["name"], "PID")
         self.assertEqual(found["channels"][0], {"sid": -28, "name": "GET_ACTIVE_CONNECTION_COUNT"})
         self.assertEqual(module.labnode_device_type(DeviceIdentifier.PID, PidController)["name"], "PID Controller")

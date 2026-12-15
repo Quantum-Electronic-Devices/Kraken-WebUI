@@ -417,9 +417,9 @@ h11==0.16.0 \
 kraken-config-models @ https://github.com/PatrickBaus/sensorDaemon/archive/refs/tags/5.4.2.tar.gz#subdirectory=models \
     --hash=sha256:bfa828699284b5d8ddb9623c8e327753d74b1989e3ddb0271728ec176705cc94
     # via kraken-webui (pyproject.toml)
-labnode-async==1.2.0 \
-    --hash=sha256:071c99f07380bc5a07e9baa65a6a9d5de6a0cf8cfa736f57f88574b67949f5f1 \
-    --hash=sha256:a5c214ea99deb931aae4b15d090a347ca28fa74aa64a4d847f0d6613f4a45a5c
+labnode-async==1.3.0 \
+    --hash=sha256:5fee66d8433ec40a4694201b0a3b3e781ba7364648ff7bd71e7fd34efa81693b \
+    --hash=sha256:91671c6de1e396759021ff944ed0b9bf7b9870330884a2f9453a7b37f1907922
     # via kraken-webui (pyproject.toml)
 paho-mqtt==2.2.0 \
     --hash=sha256:3243630f7c2b05f71d1de8c6f59865eb04d3a59ae8c866e92377faed6753db4d \
@@ -742,9 +742,9 @@ sqlparse==0.6.1 \
     --hash=sha256:3be5a72d04c873d690d7c6dedd33d6fae2ef82759881ceec02fc2efd0cba564f \
     --hash=sha256:ca722573f848ff2d30e40ea30f53a104b7dea7635ea9285891263eb2c58fb6e7
     # via django
-tinkerforge-async==3.2.2 \
-    --hash=sha256:257c65c7820013e69b983d2b534bed8a8c5b0655bd3b99ac3eae34253f986a3c \
-    --hash=sha256:8b28309d3dd55cc9078aac154c56a2b0f1dc7b3c59db4a47113ef2811ecdf724
+tinkerforge-async==3.3.0 \
+    --hash=sha256:58f20739db5169c7348c0e43e163deb71f5fcac1fa479743492d0dfd37675cc3 \
+    --hash=sha256:79240d02d94a7e4c0a1a6eb2296181a202dfdfb651ea074b3f27f284ed2b218c
     # via kraken-webui (pyproject.toml)
 typing-extensions==4.16.0 \
     --hash=sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8 \

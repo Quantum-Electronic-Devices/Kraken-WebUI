@@ -19,28 +19,13 @@ getters (``GET_*``) of its function ids.
 """
 
 import functools
-import importlib
-import inspect
 from collections.abc import Iterable
-from enum import IntEnum
 from typing import Any
 
+from labnode_async.device_factory import device_factory as labnode_factory
 from labnode_async.devices import DeviceIdentifier as LabnodeIdentifier
-from labnode_async.devices import FunctionID, PidFunctionID
 from labnode_async.labnode import Labnode
-
-# labnode_async does not link a device class to the enum of its function ids: the known ones are listed here. Other
-# LabNodes get the function ids that all LabNodes support.
-LABNODE_FUNCTION_IDS: dict[LabnodeIdentifier, type[IntEnum]] = {LabnodeIdentifier.PID: PidFunctionID}
-
-
-def _registered(module_name: str, wanted: Any) -> list[Any]:
-    """
-    The device classes a device factory module registers: the classes it imports, that match `wanted`. The package of
-    the module exports the factory instance by the same name, so the module is looked up by its name.
-    """
-    module = importlib.import_module(module_name)
-    return [value for value in vars(module).values() if inspect.isclass(value) and wanted(value)]
+from tinkerforge_async.device_factory import device_factory as tinkerforge_factory
 
 
 def _names(members: Iterable[Any]) -> str:
@@ -73,13 +58,16 @@ def tinkerforge_device_type(device: Any) -> dict[str, Any]:
 
 def tinkerforge_device_types() -> dict[int, dict[str, Any]]:
     """Every device type of ``tinkerforge_async``, by its device identifier."""
-    devices = _registered("tinkerforge_async.device_factory", lambda value: hasattr(value, "DEVICE_IDENTIFIER"))
-    return {device.DEVICE_IDENTIFIER.value: tinkerforge_device_type(device) for device in devices}
+    devices = tinkerforge_factory.devices
+    return {identifier.value: tinkerforge_device_type(device) for identifier, device in devices.items()}
 
 
 def labnode_device_type(identifier: LabnodeIdentifier, device: type[Labnode] | None) -> dict[str, Any]:
-    """The name and the readable function ids (the getters) of a LabNode device type, sorted by function id."""
-    function_ids = LABNODE_FUNCTION_IDS.get(identifier, FunctionID)
+    """
+    The name and the readable function ids (the getters) of a LabNode device type, sorted by function id. A type
+    without a registered class gets the function ids that all LabNodes support.
+    """
+    function_ids = (device or Labnode).function_ids()
     channels = [{"sid": member.value, "name": member.name} for member in function_ids if member.name.startswith("GET_")]
     return {
         "name": device.device_name() if device is not None else identifier.name,
@@ -89,13 +77,9 @@ def labnode_device_type(identifier: LabnodeIdentifier, device: type[Labnode] | N
 
 def labnode_device_types() -> dict[int, dict[str, Any]]:
     """Every device type of ``labnode_async``, by its device identifier."""
-    devices = _registered(
-        "labnode_async.device_factory",
-        lambda value: issubclass(value, Labnode) and not inspect.isabstract(value),
-    )
-    classes = {device.device_identifier(): device for device in devices}
     return {
-        identifier.value: labnode_device_type(identifier, classes.get(identifier)) for identifier in LabnodeIdentifier
+        identifier.value: labnode_device_type(identifier, labnode_factory.devices.get(identifier))
+        for identifier in LabnodeIdentifier
     }
 
 
