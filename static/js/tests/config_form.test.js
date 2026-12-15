@@ -153,11 +153,21 @@ describe("config form: real collections", () => {
     };
     for (const name of ["function", "args", "kwargs"]) {
       assert.equal(tooltip(name), FUNCTION_CALL_TOOLTIPS[name]);
-      assert.match(tooltip(name), /\n\nExample: function "query_number", args \["READ\?"\] and kwargs \{\} result in/);
     }
-    assert.match(tooltip("function"), /^The name of the method that is called on the sensor/);
-    assert.match(tooltip("args"), /^The positional arguments of the call, as a JSON list/);
-    assert.match(tooltip("kwargs"), /query_number\("READ\?", scpi_terminator="\\r\\n"\)/);
+    assert.equal(
+      tooltip("function"),
+      "The name of the method that is called on the sensor.\n\nExample:\n" +
+        "query_number(*args, **kwargs) -> query_number\n" +
+        "set_moving_average_configuration(*args, **kwargs) -> set_moving_average_configuration",
+    );
+    assert.equal(
+      tooltip("args"),
+      'The positional arguments of the call, as a JSON list.\n\nquery_number("READ?") -> ["READ?"]',
+    );
+    assert.equal(
+      tooltip("kwargs"),
+      'The keyword arguments of the call, as a JSON object.\n\nquery_number(scpi_terminator="\\r\\n") -> {"scpi_terminator": "\\r\\n"}',
+    );
     // The other fields of a function call and of the sensor have none
     assert.equal(form.el.querySelector("[name=timeout]").closest(".field").hasAttribute("title"), false);
     assert.equal(form.el.querySelector("[name=driver]").closest(".field").hasAttribute("title"), false);

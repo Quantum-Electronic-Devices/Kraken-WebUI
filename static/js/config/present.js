@@ -26,30 +26,20 @@ export const FIELD_TOOLTIPS = {
   trigger_only_on_change: "Uncheck, if you want evenly spaced data",
 };
 
-/** A typical function call, shown in the tooltips of all its fields. The methods are those of the daemon's drivers. */
-const FUNCTION_CALL_EXAMPLE =
-  'Example: function "query_number", args ["READ?"] and kwargs {} result in the call query_number("READ?"): ' +
-  "an SCPI device is sent the command READ? and the number it answers is the value of the sensor.";
-
 /**
  * Tooltips of the fields of a function call (FunctionCall of configdb/schema.py: on_connect, on_read, on_after_read
  * and on_disconnect). The daemon calls getattr(sensor, function)(*args, **kwargs).
  */
 export const FUNCTION_CALL_TOOLTIPS = {
   function:
-    'The name of the method that is called on the sensor, e.g. "write" or "query_number" of an SCPI device, or ' +
-    '"set_moving_average_configuration" of a Tinkerforge bricklet. It is called as function(*args, **kwargs).\n\n' +
-    FUNCTION_CALL_EXAMPLE,
-  args:
-    'The positional arguments of the call, as a JSON list in the order of the method\'s parameters, e.g. ["READ?"] ' +
-    "for the command of query_number or [5, 5] for set_moving_average_configuration. Leave it empty ([]) for none." +
-    "\n\n" +
-    FUNCTION_CALL_EXAMPLE,
+    "The name of the method that is called on the sensor.\n\n" +
+    "Example:\n" +
+    "query_number(*args, **kwargs) -> query_number\n" +
+    "set_moving_average_configuration(*args, **kwargs) -> set_moving_average_configuration",
+  args: 'The positional arguments of the call, as a JSON list.\n\nquery_number("READ?") -> ["READ?"]',
   kwargs:
-    'The keyword arguments of the call, as a JSON object of parameter name → value, e.g. {"scpi_terminator": "\\r\\n"} ' +
-    'results in query_number("READ?", scpi_terminator="\\r\\n") for a device that ends its lines with CR LF. ' +
-    "Leave it empty ({}) for none.\n\n" +
-    FUNCTION_CALL_EXAMPLE,
+    "The keyword arguments of the call, as a JSON object.\n\n" +
+    'query_number(scpi_terminator="\\r\\n") -> {"scpi_terminator": "\\r\\n"}',
 };
 
 /** Whether a fieldset descriptor is a function call: it has the fields function, args and kwargs. */
@@ -106,7 +96,7 @@ const MAP_LABELS = {
 /** The column order of the list: lower first, default 0 (then the order of the schema). */
 export const COLUMN_PRIORITY = { driver: -1 };
 
-/** "Trigger Only On Change" -> "Trigger only on change", or the title from FIELD_TITLES. */
+/** "Trigger Only On Change" → "Trigger only on change", or the title from FIELD_TITLES. */
 export function fieldTitle(desc) {
   if (desc.name && FIELD_TITLES[desc.name]) {
     return FIELD_TITLES[desc.name];
