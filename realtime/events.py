@@ -19,6 +19,8 @@ changes:
 ``profile``
     The name and the email address of the user of the connection, e.g. changed by an admin, see
     :func:`realtime.consumers.user_profile_changed`. It is sent to the connections of that user only.
+``users``
+    The user accounts (admins only), see :func:`realtime.consumers.users_changed`.
 ``logs:<node_id>``
     The logs of one Kraken node per log level. ``logs`` (without a node id) means the logs of every node, e.g. after
     the MQTT listener was replaced.
@@ -39,6 +41,7 @@ DATA_DB = "datadb"
 CONFIG_DB = "configdb"
 SETTINGS = "settings"
 PROFILE = "profile"
+USERS = "users"
 # The logs of one node are the stream LOGS_PREFIX + <node_id>; ALL_LOGS stands for the logs of every node.
 LOGS_PREFIX = "logs:"
 ALL_LOGS = "logs"

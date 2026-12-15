@@ -6,8 +6,9 @@ from django.contrib.auth import get_user_model
 from django.db import IntegrityError
 from django.urls import reverse
 
+from service.models import AccountsChange
 from service.tests.base import PASSWORD, ApiTestCase
-from service.users import guard_admin_change
+from service.users import guard_admin_change, last_change
 
 User = get_user_model()
 USERS_URL = reverse("service:users")
@@ -270,6 +271,44 @@ class DeleteTests(UserApiTestCase):
         self.assertEqual(response.status_code, 409)
         self.assertEqual(response.json()["error"], "You cannot delete your own account.")
         self.assertTrue(User.objects.filter(pk=self.admin.pk).exists())
+
+
+class LastChangeTests(UserApiTestCase):
+    """When and by whom the user accounts were last changed: creating, changing and deleting users counts."""
+
+    def assert_changed_by(self, username):
+        """The last change is recorded now, by the user."""
+        change = last_change()
+        self.assertEqual(change["updated_by"], username)
+        self.assertIsNotNone(change["updated_at"])
+
+    def test_nothing_changed_yet(self):
+        """Without a change, both are None."""
+        self.assertEqual(last_change(), {"updated_at": None, "updated_by": None})
+        self.assertEqual(str(AccountsChange()), "Last change of the user accounts")
+
+    def test_changes(self):
+        """Every change of a user is recorded, also a refused one is not."""
+        self.send("post", USERS_URL, {"username": "carol", "password": PASSWORD})
+        self.assert_changed_by("admin")
+        first = last_change()["updated_at"]
+        self.assertEqual(self.send("patch", user_url(self.viewer), {"first_name": "Vic"}).status_code, 200)
+        self.assert_changed_by("admin")
+        self.assertGreaterEqual(last_change()["updated_at"], first)
+        self.assertEqual(self.send("delete", user_url(self.admin)).status_code, 409)  # Refused: no change
+        self.send("delete", user_url(self.editor))
+        self.assert_changed_by("admin")
+
+    def test_deleted_author(self):
+        """The author of the last change is unknown once deleted."""
+        other = User.objects.create_superuser("other", password=PASSWORD)
+        self.client.force_login(other)
+        self.send("patch", user_url(self.viewer), {"last_name": "V"})
+        self.assert_changed_by("other")
+        self.client.force_login(self.admin)
+        other.delete()
+        self.assertIsNone(last_change()["updated_by"])
+        self.assertIsNotNone(last_change()["updated_at"])
 
 
 class GuardTests(ApiTestCase):

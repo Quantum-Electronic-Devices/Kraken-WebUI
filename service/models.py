@@ -1,4 +1,4 @@
-"""The settings stored by the admin settings page."""
+"""The settings stored by the admin settings page, and when the user accounts were last changed."""
 
 from typing import Any
 
@@ -67,3 +67,27 @@ class ServiceSettings(models.Model):
         """
         instance, _ = cls.objects.select_related("updated_by").get_or_create(pk=SINGLETON_PK)
         return instance
+
+
+class AccountsChange(models.Model):
+    """
+    When and by whom the user accounts were last changed: by an admin on the users page, or by a user on the profile
+    page. There is only one row (``pk=1``). Sign-ins do not count.
+    """
+
+    updated_at = models.DateTimeField(null=True, blank=True)
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+
+    class Meta:
+        verbose_name = "change of the user accounts"
+        verbose_name_plural = "changes of the user accounts"
+
+    def __str__(self) -> str:
+        return "Last change of the user accounts"
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        """Save the singleton. The primary key is always :data:`SINGLETON_PK`."""
+        self.pk = SINGLETON_PK
+        super().save(*args, **kwargs)

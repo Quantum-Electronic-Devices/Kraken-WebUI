@@ -6,7 +6,7 @@ Every page opens one connection and subscribes to the streams it shows. Messages
 From the browser::
 
     {"type": "subscribe", "streams": ["status", "datadb", "configdb", "devices", "channels", "logs:<node_id>"]}
-    {"type": "subscribe", "streams": ["profile"]}
+    {"type": "subscribe", "streams": ["profile", "users"]}
     {"type": "unsubscribe", "streams": ["logs:<node_id>"]}
 
 From the server::
@@ -15,15 +15,16 @@ From the server::
     {"type": "error", "message": "...", "stream": "..."}
 
 The ``data`` of an update is the document the JSON API returns for the stream: ``status`` as ``GET /api/live/status/``,
-``datadb`` the status of the sensor data database (see :func:`service.datapool.make_status`), ``configdb`` the status
-of the configuration database (see :func:`configdb.status.make_status`),
-``devices`` as ``GET /api/live/devices/``, ``channels`` as ``GET /api/live/channels/``, ``profile`` the name and the
-email address of the user of the connection (see :func:`realtime.snapshots.profile`) and ``logs:<node_id>`` as
-``GET /api/live/nodes/<node_id>/logs/``. On subscribe, the current state is sent at once; after that, an update
-follows whenever the state changes (see :mod:`realtime.events`). Nothing is sent without a change. The channels change
-with every data point, so they are sent at most once per ``CHANNELS_INTERVAL``; the other streams at most once per
-``UPDATE_INTERVAL``, which merges bursts, e.g. when the nodes announce themselves again. An update that would repeat
-the last one of its stream is not sent. ``error`` messages answer an invalid request; the connection stays open.
+``datadb`` the status of the sensor data database (see :func:`service.datapool.make_status`), ``configdb`` the status of
+the configuration database (see :func:`configdb.status.make_status`), ``devices`` as ``GET /api/live/devices/``,
+``channels`` as ``GET /api/live/channels/``, ``profile`` the name and the email address of the user of the connection
+(see :func:`realtime.snapshots.profile`), ``users`` (admins only) the list of ``GET /api/service/users/`` with its last
+change (see :func:`realtime.snapshots.users`) and ``logs:<node_id>`` as ``GET /api/live/nodes/<node_id>/logs/``. On
+subscribe, the current state is sent at once; after that, an update follows whenever the state changes (see
+:mod:`realtime.events`). Nothing is sent without a change. The channels change with every data point, so they are sent
+at most once per ``CHANNELS_INTERVAL``; the other streams at most once per ``UPDATE_INTERVAL``, which merges bursts,
+e.g. when the nodes announce themselves again. An update that would repeat the last one of its stream is not sent.
+``error`` messages answer an invalid request; the connection stays open.
 
 Anonymous connections are accepted and closed at once with the code ``UNAUTHORIZED`` (4401), the WebSocket counterpart
 of the 401 of the JSON API: a browser cannot read the HTTP status of a refused handshake, but it can read the close
@@ -84,9 +85,9 @@ FIXED_STREAMS: dict[str, Callable[[], Any]] = {
     events.SETTINGS: snapshots.settings,
 }
 # The streams only admins may subscribe to.
-ADMIN_STREAMS = frozenset({events.SETTINGS})
-# The streams of the user of the connection, read from the database (see LiveConsumer.data).
-USER_STREAMS: dict[str, Callable[[Any], Any]] = {events.PROFILE: snapshots.profile}
+ADMIN_STREAMS = frozenset({events.SETTINGS, events.USERS})
+# The streams read from the database, called with the user of the connection (see LiveConsumer.data).
+DATABASE_STREAMS: dict[str, Callable[[Any], Any]] = {events.PROFILE: snapshots.profile, events.USERS: snapshots.users}
 
 
 async def watch_config_database(loop: asyncio.AbstractEventLoop) -> None:
@@ -126,7 +127,7 @@ def parse_stream(name: Any) -> str:
         If there is no such stream.
     """
     if isinstance(name, str):
-        if name in FIXED_STREAMS or name in USER_STREAMS:
+        if name in FIXED_STREAMS or name in DATABASE_STREAMS:
             return name
         if name.startswith(events.LOGS_PREFIX):
             try:
@@ -223,6 +224,14 @@ def user_profile_changed(user_pk: Any) -> None:
         connections = [consumer for consumer in _connections if consumer.user_pk == user_pk]
     for consumer in connections:
         consumer.call_soon_threadsafe(consumer.on_change, events.PROFILE)
+
+
+def users_changed() -> None:
+    """Send the user accounts to the connections that follow them, e.g. after a user was saved. Thread-safe."""
+    with _connections_lock:
+        connections = list(_connections)
+    for consumer in connections:
+        consumer.call_soon_threadsafe(consumer.on_change, events.USERS)
 
 
 class LiveConsumer(AsyncWebsocketConsumer):
@@ -419,8 +428,8 @@ class LiveConsumer(AsyncWebsocketConsumer):
         Any
             The current state of the stream, for the user of the connection.
         """
-        if name in USER_STREAMS:
-            return await database_sync_to_async(USER_STREAMS[name])(self.user_pk)
+        if name in DATABASE_STREAMS:
+            return await database_sync_to_async(DATABASE_STREAMS[name])(self.user_pk)
         return snapshot(name)
 
     async def push(self, name: str, force: bool = False) -> None:

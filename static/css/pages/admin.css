@@ -399,6 +399,24 @@
   min-height: 38px;
   align-items: center;
 }
+/* The tag of a field that took a change goes to the end of its label line, so that the inputs stay level */
+.admin-edit .field {
+  position: relative;
+}
+.admin-edit .admin-updated-tag {
+  position: absolute;
+  top: 0;
+  right: 0;
+  margin: 0;
+}
+.admin-edit__theirs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.admin-edit__theirs:not(:empty) {
+  margin-top: 10px;
+}
 .admin-edit__error {
   flex: 1 0 100%;
   text-align: right;
@@ -481,7 +499,8 @@ input[type="radio"] {
 .admin-banner .button {
   color: var(--text);
 }
-.admin-field.admin-conflict .input {
+.admin-field.admin-conflict .input,
+.admin-edit .admin-conflict .input {
   border: 2px solid var(--secondary);
 }
 .admin-theirs {

@@ -7,18 +7,20 @@ from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase, override_settings
 
 from configdb.changes import change_event, get_change_hub, reset_change_hub, status_event
-from service.models import ServiceSettings
+from service.models import AccountsChange, ServiceSettings
 from service.tests.helpers import isolate_settings
 from web.live_line import (
     CONFIG_HINT,
     PROFILE_HINT,
     SETTINGS_HINT,
     UNAVAILABLE,
+    USERS_HINT,
     config_live_line,
     last_change,
     live_line,
     profile_live_line,
     settings_live_line,
+    users_live_line,
 )
 
 AT = "2026-12-07T13:02:00.000Z"
@@ -93,6 +95,13 @@ class SettingsLiveLineTests(TestCase):
 
     def setUp(self):
         isolate_settings(self)
+
+    def test_users(self):
+        """The user accounts are live: without a last change, then changed by an admin."""
+        self.assertEqual(users_live_line(), {"ok": True, "text": "Live", "title": USERS_HINT, "last": None})
+        carol = get_user_model().objects.create_user("carol")
+        AccountsChange(updated_at=datetime(2026, 12, 7, 13, 2, tzinfo=UTC), updated_by=carol).save()
+        self.assertEqual(users_live_line()["text"], "Live · last change 2026-12-07 13:02 by carol")
 
     def test_settings(self):
         """Not changed yet, then changed by an admin."""

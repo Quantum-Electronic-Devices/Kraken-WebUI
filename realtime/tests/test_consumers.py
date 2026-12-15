@@ -26,6 +26,7 @@ from realtime.presence import PresenceRegistry
 from realtime.tests.communicator import WebsocketCommunicator
 from realtime.tests.test_hub import make_point
 from realtime.tests.test_presence import NO_LOGS, NODE, info, log_entry, logs
+from service.users import record_change
 
 ORIGIN = (b"origin", b"http://localhost:8000")
 
@@ -397,6 +398,41 @@ class StreamTests(SocketTestCase):
         )
         self.assertEqual(await sync_to_async(snapshots.profile)(other.pk + 1), {})
 
+    async def test_users(self):
+        """Only admins get the user accounts, at once and whenever a user is saved, created or deleted."""
+        communicator = await self.login_and_connect()
+        await self.subscribe(communicator, "users")
+        self.assertEqual(
+            await self.receive(communicator),
+            {"type": "error", "message": "Only admins may subscribe to 'users'.", "stream": "users"},
+        )
+        await communicator.disconnect()
+        self.user.is_superuser = True
+        await self.save_user()
+        admin = await self.login_and_connect()
+        await self.subscribe(admin, "users")
+        data = (await self.receive(admin))["data"]
+        self.assertEqual([(user["username"], user["role"]) for user in data["users"]], [("alice", "admin")])
+        self.assertEqual((data["updated_at"], data["updated_by"]), (None, None))
+
+        @sync_to_async
+        def commit(change):
+            with self.captureOnCommitCallbacks(execute=True):
+                return change()
+
+        def create_bob():
+            bob = get_user_model().objects.create_user("bob", password="secret", email="bob@lab")
+            record_change(self.user)  # Like the users API, in the transaction of the change
+            return bob
+
+        bob = await commit(create_bob)
+        data = (await self.receive(admin))["data"]
+        users = [(user["username"], user["email"]) for user in data["users"]]
+        self.assertEqual(users, [("alice", ""), ("bob", "bob@lab")])
+        self.assertEqual(data["updated_by"], "alice")
+        await commit(bob.delete)
+        self.assertEqual([user["username"] for user in (await self.receive(admin))["data"]["users"]], ["alice"])
+
     async def test_disconnect(self):
         """Closing the connection stops its updates and pending timers."""
         communicator = await self.login_and_connect()
@@ -463,6 +499,7 @@ class ConsumerUnitTests(SimpleTestCase):
         """Stream names: the fixed streams and the logs of a node (normalized)."""
         self.assertEqual(consumers.parse_stream("status"), "status")
         self.assertEqual(consumers.parse_stream("profile"), "profile")
+        self.assertEqual(consumers.parse_stream("users"), "users")
         self.assertEqual(consumers.parse_stream(f"logs:{NODE.upper()}"), f"logs:{NODE}")
         for name in ("logs", "logs:", "logs:1", None, ["status"]):
             with self.assertRaises(ValueError):
