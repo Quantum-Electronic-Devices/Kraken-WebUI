@@ -473,6 +473,24 @@ describe("devices without a config", () => {
     assert.equal(prepareGraph(withLabnodeHost(), [device("h-tf", "x", "X", null)]).nodes.at(-1).data.uid, null);
   });
 
+  it("keeps only them and the nodes above them, if asked to", () => {
+    const filtered = filterGraph(prepared(), { unconfigured: true });
+    assert.deepEqual(filtered.nodes.map((node) => node.id).sort(), [
+      "device:d-pid",
+      "device:d-temp",
+      "host:H-LN",
+      "host:h-tf",
+      KRAKEN,
+    ]);
+    assert.deepEqual(filtered.edges.map((edge) => edge.id).sort(), [
+      "runtime:host:H-LN->device:d-pid",
+      "runtime:host:h-tf->device:d-temp",
+      "runtime:host:h-tf->device:d-temp",
+      `serves:${KRAKEN}->host:h-tf`,
+    ]);
+    assert.deepEqual(filterGraph(prepareGraph(graph(), DEVICES), { unconfigured: true }), { nodes: [], edges: [] });
+  });
+
   it("renders them with a dashed outline, the UID and a hover text", () => {
     const byId = byIdOf(prepared());
     const temp = byId.get("device:d-temp");
@@ -1445,6 +1463,30 @@ describe("topology page", () => {
     root.ownerDocument.body.dispatchEvent(find);
     assert.equal(find.defaultPrevented, false);
     root.remove();
+  });
+
+  it("shows only the devices without a config, if asked to", async () => {
+    const { root, push, setDevices } = await setup();
+    const toggle = root.querySelector(".topo-toggle input[data-filter=unconfiguredOnly]");
+    assert.equal(toggle.checked, false);
+    assert.match(toggle.parentElement.title, /^Show only the devices the hosts found without a sensor config/);
+    const shown = () => [...root.querySelectorAll(".topo-node")].map((el) => el.dataset.id);
+    const noMatch = root.querySelector(".topo-no-match");
+    toggle.checked = true;
+    toggle.dispatchEvent(new Event("change"));
+    assert.deepEqual(shown(), []);
+    assert.equal(noMatch.hidden, false);
+    assert.equal(noMatch.textContent, "No device without a sensor config was found.");
+    setDevices([
+      ...DEVICES,
+      { ...DEVICES[0], device_uuid: "d-new", driver: "Barometer Bricklet 2.0", uid: 9, configured: false },
+    ]);
+    await push();
+    assert.deepEqual(shown(), [KRAKEN, "host:h-tf", "device:d-new"]);
+    assert.equal(noMatch.hidden, true);
+    toggle.checked = false;
+    toggle.dispatchEvent(new Event("change"));
+    assert.ok(shown().includes(TF));
   });
 
   it("links runtime sensors to the hosts that currently see them and updates the links on every change", async () => {

@@ -218,9 +218,13 @@ export function isEmptyGraph(graph) {
  * Drop the channels and/or disabled nodes, and the edges touching them. A Kraken node is inactive if it serves no
  * enabled host, even if disabled hosts are shown: the inactive nodes are dropped unless `inactive` is true, with
  * everything that hangs only off them (their hosts, the sensors of those hosts and their channels). A node with another
- * shown parent stays. "Any node" is always dropped if it has no shown host.
+ * shown parent stays. "Any node" is always dropped if it has no shown host. With `unconfigured`, only the devices without
+ * a config and the nodes above them (their hosts and Kraken nodes) are kept.
  */
-export function filterGraph({ nodes, edges }, { channels = true, disabled = true, inactive = true } = {}) {
+export function filterGraph(
+  { nodes, edges },
+  { channels = true, disabled = true, inactive = true, unconfigured = false } = {},
+) {
   const visible = nodes.filter((node) => (channels || node.kind !== "channel") && (disabled || node.enabled));
   const ids = new Set(visible.map((node) => node.id));
   const kept = edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target));
@@ -246,7 +250,28 @@ export function filterGraph({ nodes, edges }, { channels = true, disabled = true
     }
   }
   const shown = visible.filter((node) => !dropped.has(node.id));
-  return { nodes: shown, edges: kept.filter((edge) => !dropped.has(edge.source) && !dropped.has(edge.target)) };
+  const shownEdges = kept.filter((edge) => !dropped.has(edge.source) && !dropped.has(edge.target));
+  return unconfigured
+    ? withAncestors(shown, shownEdges, (node) => node.unconfigured)
+    : { nodes: shown, edges: shownEdges };
+}
+
+/** The nodes that match `wanted` and their ancestors, with the edges between them. */
+function withAncestors(nodes, edges, wanted) {
+  const keep = new Set(nodes.filter(wanted).map((node) => node.id));
+  for (let changed = true; changed;) {
+    changed = false;
+    for (const edge of edges) {
+      if (keep.has(edge.target) && !keep.has(edge.source)) {
+        keep.add(edge.source);
+        changed = true;
+      }
+    }
+  }
+  return {
+    nodes: nodes.filter((node) => keep.has(node.id)),
+    edges: edges.filter((edge) => keep.has(edge.source) && keep.has(edge.target)),
+  };
 }
 
 /**
