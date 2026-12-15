@@ -30,6 +30,7 @@ export const FIELD_TOOLTIPS = {
   on_connect: "Run once when the device is initialized",
   on_read: "Run every {interval} seconds. The return value is published.",
   on_after_read: "Run after every read attempt",
+  on_disconnect: "Run once before disconnecting the device",
 };
 
 /**

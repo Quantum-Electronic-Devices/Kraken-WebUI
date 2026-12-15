@@ -183,7 +183,7 @@ describe("config form: real collections", () => {
     );
     assert.equal(legends["On connect"].title, "Run once when the device is initialized");
     assert.equal(legends["On after read"].title, "Run after every read attempt");
-    assert.equal(legends["On disconnect"].hasAttribute("title"), false);
+    assert.equal(legends["On disconnect"].title, "Run once before disconnecting the device");
     // The interval is filled in when the mouse enters, the interval field's name while it is empty
     const onRead = legends["On read"];
     const interval = form.el.querySelector("[name=interval]");
