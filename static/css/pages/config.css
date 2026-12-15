@@ -128,10 +128,6 @@
 .config-unconfigured__list a {
   color: var(--info);
 }
-.count--current {
-  background: rgba(255, 45, 33, 0.18);
-  color: var(--accent-text);
-}
 
 /* ---- Editor ---- */
 .config-head {

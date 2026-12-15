@@ -56,6 +56,19 @@ import {
 } from "../topology/render.js";
 
 export { RETRY_INTERVAL, isRetryable };
+/** The filters of the graph and their defaults: the options of the "Filters" dropdown, sorted by their labels. */
+export const DEFAULT_FILTERS = Object.freeze({
+  channels: true,
+  disabled: false,
+  hideInactive: true,
+  hideUnconfigured: true,
+  unconfiguredOnly: false,
+});
+/** Filters that exclude each other: checking one unchecks the other. */
+export const EXCLUSIVE_FILTERS = Object.freeze({
+  unconfiguredOnly: "hideUnconfigured",
+  hideUnconfigured: "unconfiguredOnly",
+});
 /** The delay before the graph is reloaded after changes of the configuration database (ms). */
 export const RELOAD_DELAY = 500;
 
@@ -118,41 +131,78 @@ export async function mount(
     krakens: [],
     hosts: [],
     query: "",
-    channels: true,
-    disabled: true,
-    hideInactive: true,
-    unconfiguredOnly: false,
+    ...DEFAULT_FILTERS,
     nodes: new Map(),
     edges: [],
     unwatchLogs: null,
   };
 
   const search = h("input", { class: "search-box__input", type: "search", placeholder: "Search label, topic, UID…" });
-  const toggle = (name, label, title = null, checked = true) => {
-    const input = h("input", { type: "checkbox", checked, dataset: { filter: name } });
-    return h("label", { class: "topo-toggle", title }, input, label);
+  // The filters are options of the "Filters" dropdown, the number of those that differ from the default on its button
+  const filterOption = (name, label, description) => {
+    const input = h("input", { type: "checkbox", checked: DEFAULT_FILTERS[name], dataset: { filter: name } });
+    return h(
+      "label",
+      { class: "topo-filters__option" },
+      input,
+      h(
+        "span",
+        {},
+        h("span", { class: "topo-filters__label" }, label),
+        h("span", { class: "field__hint" }, description),
+      ),
+    );
+  };
+  const filterCount = h("span", { class: "count count--current topo-filters__count", hidden: true });
+  const filtersButton = h(
+    "summary",
+    { class: "topo-toggle topo-filters__button" },
+    "Filters",
+    filterCount,
+    icon("chevron-down"),
+  );
+  const filters = h(
+    "details",
+    { class: "topo-filters" },
+    filtersButton,
+    h(
+      "div",
+      { class: "card topo-filters__panel", role: "group", aria: { label: "Filters" } },
+      filterOption("channels", "Channels", "Show the channels (MQTT topics) sensors publish to"),
+      filterOption(
+        "disabled",
+        "Disabled",
+        "Show disabled hosts, sensors and channels, and the entries that depend on a disabled one",
+      ),
+      filterOption(
+        "hideInactive",
+        "Hide inactive nodes",
+        "Hide the Kraken nodes without an enabled host, e.g. the nodes only seen on MQTT",
+      ),
+      filterOption("hideUnconfigured", "Hide unconfigured", "Hide the devices the hosts found without a sensor config"),
+      filterOption(
+        "unconfiguredOnly",
+        "Unconfigured only",
+        "Show only the devices the hosts found without a sensor config, and the hosts that found them",
+      ),
+    ),
+  );
+  const showFilterCount = () => {
+    const changed = Object.keys(DEFAULT_FILTERS).filter((name) => state[name] !== DEFAULT_FILTERS[name]).length;
+    filterCount.textContent = String(changed);
+    filterCount.hidden = changed === 0;
+    filtersButton.title = changed ? `${changed} filter${changed === 1 ? "" : "s"} changed` : "";
+  };
+  const closeFilters = (event) => {
+    if (filters.open && !filters.contains(event.target)) {
+      filters.open = false;
+    }
   };
   const toolbar = h(
     "div",
     { class: "topo-toolbar" },
     h("label", { class: "search-box" }, searchIcon(), h("span", { class: "visually-hidden" }, "Search"), search),
-    toggle("channels", "Channels", "Show the channels (MQTT topics) sensors publish to"),
-    toggle(
-      "disabled",
-      "Disabled",
-      "Show disabled hosts, sensors and channels, and the entries that depend on a disabled one",
-    ),
-    toggle(
-      "hideInactive",
-      "Hide inactive nodes",
-      "Hide the Kraken nodes without an enabled host, e.g. the nodes only seen on MQTT",
-    ),
-    toggle(
-      "unconfiguredOnly",
-      "Not configured only",
-      "Show only the devices the hosts found without a sensor config, and the hosts that found them",
-      false,
-    ),
+    filters,
   );
   const body = h("div", { class: "topo-body" });
   // The "Live" line of the configuration under the title, rendered by the server with the current state
@@ -366,11 +416,16 @@ export async function mount(
       closeIcon(),
     );
   const onKeydown = (event) => {
-    if (event.key === "Escape" && state.selected !== null) {
+    if (event.key === "Escape" && filters.open) {
+      // Escape closes the dropdown first, then deselects the node
+      filters.open = false;
+      filtersButton.focus();
+    } else if (event.key === "Escape" && state.selected !== null) {
       deselect();
     }
   };
   root.ownerDocument.addEventListener("keydown", onKeydown);
+  root.ownerDocument.addEventListener("click", closeFilters);
 
   /** Show the logs of the Kraken node in the logs section. They are rendered again only if they changed, so that open tracebacks stay open. */
   const showLogsData = (node, section, logs) => {
@@ -489,6 +544,7 @@ export async function mount(
       disabled: state.disabled,
       inactive: !state.hideInactive,
       unconfigured: state.unconfiguredOnly,
+      hideUnconfigured: state.hideUnconfigured,
     });
     setKrakenCount(krakenCounts(state.prepared.nodes, filtered.nodes));
     const { matched, ...visible } = searchGraph(filtered, state.query);
@@ -553,6 +609,7 @@ export async function mount(
     watchLogs(null);
     stream?.close();
     root.ownerDocument.removeEventListener("keydown", onKeydown);
+    root.ownerDocument.removeEventListener("click", closeFilters);
   };
 
   /** Apply the devices, Kraken nodes and hosts {devices, nodes, hosts}; the graph is drawn again only if they changed. */
@@ -600,7 +657,14 @@ export async function mount(
   });
   for (const input of toolbar.querySelectorAll("input[type='checkbox']")) {
     input.addEventListener("change", () => {
-      state[input.dataset.filter] = input.checked;
+      const name = input.dataset.filter;
+      state[name] = input.checked;
+      const other = EXCLUSIVE_FILTERS[name];
+      if (other && input.checked) {
+        state[other] = false;
+        toolbar.querySelector(`input[data-filter='${other}']`).checked = false;
+      }
+      showFilterCount();
       renderStage();
     });
   }

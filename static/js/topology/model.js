@@ -35,7 +35,7 @@ export const RUNTIME_DRIVERS = { tinkerforge: "Tinkerforge", labnode: "Labnode" 
 export const MQTT_ONLY_TEXT = "Seen on MQTT only: no host in the configuration database is assigned to this node";
 
 /** The text of a device without a sensor config. */
-export const UNCONFIGURED_TEXT = "Not configured: the device was found, but it has no sensor config and sends no data";
+export const UNCONFIGURED_TEXT = "Unconfigured: the device was found, but it has no sensor config and sends no data";
 
 /** The key of a device seen by a host: the host node id and the sensor document id, both compared lower-cased. */
 const deviceKey = (hostId, sensorId) => `${hostId.toLowerCase()}\n${String(sensorId).toLowerCase()}`;
@@ -239,13 +239,17 @@ export function isEmptyGraph(graph) {
  * enabled host, even if disabled hosts are shown: the inactive nodes are dropped unless `inactive` is true, with
  * everything that hangs only off them (their hosts, the sensors of those hosts and their channels). A node with another
  * shown parent stays. "Any node" is always dropped if it has no shown host. With `unconfigured`, only the devices without
- * a config and the nodes above them (their hosts and Kraken nodes) are kept.
+ * a config and the nodes above them (their hosts and Kraken nodes) are kept; with `hideUnconfigured`, those devices are
+ * dropped.
  */
 export function filterGraph(
   { nodes, edges },
-  { channels = true, disabled = true, inactive = true, unconfigured = false } = {},
+  { channels = true, disabled = true, inactive = true, unconfigured = false, hideUnconfigured = false } = {},
 ) {
-  const visible = nodes.filter((node) => (channels || node.kind !== "channel") && (disabled || node.enabled));
+  const visible = nodes.filter(
+    (node) =>
+      (channels || node.kind !== "channel") && (disabled || node.enabled) && !(hideUnconfigured && node.unconfigured),
+  );
   const ids = new Set(visible.map((node) => node.id));
   const kept = edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target));
   const enabled = new Set(visible.filter((node) => node.enabled).map((node) => node.id));
