@@ -4,7 +4,8 @@
  * Every field returns a controller {name, field, el, changed(), value(), showErrors(messages), setOverride(text),
  * snapshot(), restore(snapshot), reset(), markUpdated(user)}. `snapshot()` is the state of the input (the edits), which
  * `restore()` puts back, e.g. into the control of a newer version of the settings (pages/admin_settings.js); `reset()`
- * shows the stored value again, `markUpdated(user)` tags a field another admin changed.
+ * shows the stored value again, `markUpdated(user)` tags a field another admin changed. A value set on this page can
+ * be reset to the default ("Reset to default"): the field then shows the default and sends null.
  * `value()` is the value sent with `PATCH settings/`: a string or number sets the field, null clears it (the default
  * is used again). `setOverride(text)` locks the field while another field replaces its value (the credentials in the
  * host URI replace the username and password, the parts of a PostgreSQL URL also the database name, see
@@ -319,14 +320,23 @@ function plainControl(field, id) {
     });
   }
   let overridden = false;
+  // Reset to the default: the input shows the default, and null is sent with Save changes
+  let cleared = false;
   // A host or URL is often longer than its input: the tooltip shows all of it, as shown (a password masked).
   const showsTooltip = control.tagName === "INPUT" && isHostField(field.name);
   const markChanged = () => {
-    control.classList.toggle("input--changed", !overridden && control.value !== initial);
+    control.classList.toggle("input--changed", !overridden && (cleared || control.value !== initial));
     if (showsTooltip) {
       control.title = control.value;
     }
   };
+  // Typing a value takes back a reset
+  const typed = () => {
+    cleared = false;
+    showReset();
+  };
+  control.addEventListener("input", typed);
+  control.addEventListener("change", typed);
   control.addEventListener("input", markChanged);
   control.addEventListener("change", markChanged);
   if (control.step === "any") {
@@ -340,17 +350,49 @@ function plainControl(field, id) {
       }
     });
   }
-  markChanged();
   const errors = errorsSlot();
   const label = labelRow(field, id);
   const hint = field.locked ? lockedNote(field) : field.help ? h("span", { class: "field__hint" }, field.help) : null;
   const note = overrideNote(field.name);
+  const defaultText = displayText(field.default);
+  const resetNote = h(
+    "span",
+    { class: "admin-applied", role: "status", hidden: true },
+    "Reset to the default. It is applied with Save changes.",
+  );
+  const resetButton = h(
+    "button",
+    {
+      type: "button",
+      class: "admin-reset",
+      title: defaultText ? `Use the default ${defaultText} again` : "Use the default again",
+      on: {
+        click: () => {
+          restore(defaultText);
+          cleared = true;
+          showReset();
+          markChanged();
+        },
+      },
+    },
+    "Reset to default",
+  );
+  // Only a value set on this page can be reset; not while it is replaced or reset already
+  function showReset() {
+    resetButton.hidden = field.locked || field.source !== "ui" || overridden || cleared;
+    resetNote.hidden = !cleared;
+  }
+  label.el.insertBefore(resetButton, label.el.lastChild);
+  showReset();
+  markChanged();
   // Shows the value taken from another field (text) and locks the input, or restores the own value (null).
   const setOverride = (text) => {
     overridden = text !== null;
+    cleared = false;
     control.disabled = field.locked || overridden;
     control.value = overridden ? text : initial;
     label.setSource(overridden ? "host" : field.source);
+    showReset();
     if (hint) {
       hint.hidden = overridden;
     }
@@ -373,6 +415,7 @@ function plainControl(field, id) {
     control,
     hint,
     note,
+    resetNote,
     errors.el,
   );
   return {
@@ -380,8 +423,8 @@ function plainControl(field, id) {
     field,
     control,
     el,
-    changed: () => !field.locked && !overridden && control.value !== initial,
-    value: () => parseValue(field, control.value),
+    changed: () => !field.locked && !overridden && (cleared || control.value !== initial),
+    value: () => (cleared ? null : parseValue(field, control.value)),
     showErrors: (messages) => errors.show(control, messages),
     setOverride,
     snapshot: () => control.value,

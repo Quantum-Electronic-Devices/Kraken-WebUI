@@ -631,6 +631,67 @@ describe("admin settings fields", () => {
   });
 });
 
+describe("reset to default", () => {
+  const resetOf = (control) => control.el.querySelector(".admin-reset");
+  const noteOf = (control) => control.el.querySelector(".admin-applied");
+
+  it("resets a value set on the page: the default is shown and null is sent", () => {
+    const history = fieldControl(field("realtime_history_size"));
+    const reset = resetOf(history);
+    assert.equal(reset.hidden, false);
+    assert.equal(reset.textContent, "Reset to default");
+    assert.equal(reset.title, "Use the default 1000 again");
+    assert.equal(noteOf(history).hidden, true);
+    assert.equal(history.changed(), false);
+    click(reset);
+    assert.equal(history.control.value, "1000");
+    assert.equal(history.changed(), true);
+    assert.equal(history.value(), null);
+    assert.deepEqual(changedValues([history]), { realtime_history_size: null });
+    assert.ok(history.control.classList.contains("input--changed"));
+    assert.equal(reset.hidden, true);
+    assert.equal(noteOf(history).hidden, false);
+    assert.equal(noteOf(history).textContent, "Reset to the default. It is applied with Save changes.");
+    // Typing takes it back
+    type(history.control, "2000");
+    assert.equal(history.value(), 2000);
+    assert.equal(reset.hidden, false);
+    assert.equal(noteOf(history).hidden, true);
+    // So does the stored value again
+    click(reset);
+    history.reset();
+    assert.equal(history.changed(), false);
+    assert.equal(history.control.value, "5000");
+  });
+
+  it("resets a choice and a value without a default", () => {
+    const level = fieldControl(field("log_level"));
+    click(resetOf(level));
+    assert.equal(level.control.value, "INFO");
+    assert.equal(level.value(), null);
+    const username = fieldControl(field("config_db_username"));
+    assert.equal(resetOf(username).title, "Use the default again");
+    click(resetOf(username));
+    assert.equal(username.control.value, "");
+    assert.equal(username.value(), null);
+  });
+
+  it("is only offered for values set on the page, not while replaced", () => {
+    const fallback = fieldControl({ ...field("realtime_history_size"), source: "default" });
+    assert.equal(resetOf(fallback).hidden, true);
+    const locked = fieldControl({ ...field("realtime_history_size"), source: "environment", locked: true });
+    assert.equal(resetOf(locked).hidden, true);
+    const name = fieldControl(field("config_db_username"));
+    click(resetOf(name));
+    name.setOverride("from the host");
+    assert.equal(resetOf(name).hidden, true);
+    assert.equal(name.changed(), false);
+    name.setOverride(null);
+    assert.equal(resetOf(name).hidden, false);
+    assert.equal(name.value(), "kraken");
+  });
+});
+
 describe("admin settings sections", () => {
   it("renders connection test results", () => {
     const ok = testResult(TEST_OK);
