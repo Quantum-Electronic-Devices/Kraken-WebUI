@@ -21,10 +21,58 @@ export const FIELD_TITLES = {
   args: "args",
 };
 
-/** Tooltips of fields, shown when the mouse is over the field. */
+/**
+ * Tooltips of fields, shown when the mouse is over the field (over the legend of a group). "{name}" is replaced by the
+ * current value of the top level field `name`, see fillTooltip().
+ */
 export const FIELD_TOOLTIPS = {
   trigger_only_on_change: "Uncheck, if you want evenly spaced data",
+  on_connect: "Run once when the device is initialized",
+  on_read: "Run every {interval} seconds. The return value is published.",
+  on_after_read: "Run after every read attempt",
+  on_disconnect: "Run once before disconnecting the device",
 };
+
+/**
+ * Tooltips of the fields of a function call (FunctionCall of configdb/schema.py: on_connect, on_read, on_after_read
+ * and on_disconnect). The daemon calls getattr(sensor, function)(*args, **kwargs).
+ */
+export const FUNCTION_CALL_TOOLTIPS = {
+  function:
+    "The name of the method that is called on the sensor.\n\n" +
+    "Example:\n" +
+    "query_number(*args, **kwargs) -> query_number\n" +
+    "set_moving_average_configuration(*args, **kwargs) -> set_moving_average_configuration",
+  args: 'The positional arguments of the call, as a JSON list.\n\nquery_number("READ?") -> ["READ?"]',
+  kwargs:
+    "The keyword arguments of the call, as a JSON object.\n\n" +
+    'query_number(scpi_terminator="\\r\\n") -> {"scpi_terminator": "\\r\\n"}',
+};
+
+/** Whether a fieldset descriptor is a function call: it has the fields function, args and kwargs. */
+function isFunctionCall(parent) {
+  const names = new Set(parent.fields.map((field) => field.name));
+  return ["function", "args", "kwargs"].every((name) => names.has(name));
+}
+
+/**
+ * The tooltip of a field, or undefined. `parent` is the fieldset descriptor the field belongs to (if any): the fields of
+ * a function call have their own tooltips, a field named "function" elsewhere does not get them.
+ */
+export function fieldTooltip(desc, parent) {
+  if (parent && isFunctionCall(parent) && Object.hasOwn(FUNCTION_CALL_TOOLTIPS, desc.name)) {
+    return FUNCTION_CALL_TOOLTIPS[desc.name];
+  }
+  return Object.hasOwn(FIELD_TOOLTIPS, desc.name) ? FIELD_TOOLTIPS[desc.name] : undefined;
+}
+
+/**
+ * Replace "{name}" in a tooltip by `valueOf(name)`, or by the name itself while the field is empty or missing:
+ * "Run every {interval} seconds" -> "Run every 0.5 seconds".
+ */
+export function fillTooltip(text, valueOf) {
+  return text.replace(/\{(\w+)\}/g, (match, name) => valueOf(name)?.trim() || name);
+}
 
 const SECONDS = { name: "seconds", symbol: "s" };
 
@@ -63,7 +111,7 @@ const MAP_LABELS = {
 /** The column order of the list: lower first, default 0 (then the order of the schema). */
 export const COLUMN_PRIORITY = { driver: -1 };
 
-/** "Trigger Only On Change" -> "Trigger only on change", or the title from FIELD_TITLES. */
+/** "Trigger Only On Change" → "Trigger only on change", or the title from FIELD_TITLES. */
 export function fieldTitle(desc) {
   if (desc.name && FIELD_TITLES[desc.name]) {
     return FIELD_TITLES[desc.name];
