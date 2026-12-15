@@ -195,6 +195,12 @@ describe("config hints", () => {
 
   it("builds the hint parts", () => {
     assert.deepEqual(hintParts(field("uid", "integer"), { unique: true }), ["integer", "required", "unique"]);
+    assert.deepEqual(hintParts(field("port", "integer"), { unique: true, uniqueAmong: "enabled hosts" }), [
+      "integer",
+      "required",
+      "unique among enabled hosts",
+    ]);
+    assert.deepEqual(hintParts(field("label", "integer"), { uniqueAmong: "enabled hosts" }), ["integer", "required"]);
     assert.deepEqual(hintParts(field("x", "number", { constraints: { minimum: 0 } }), { compact: true }), [
       "required",
       "≥ 0",

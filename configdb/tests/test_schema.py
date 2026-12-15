@@ -42,6 +42,7 @@ class SchemaTests(SimpleTestCase):
             },
         )
         self.assertEqual(COLLECTIONS["hosts"].unique_fields, ("hostname", "port"))
+        self.assertEqual(COLLECTIONS["hosts"].unique_filter, {"enabled": True})
 
     def test_valid_secondary_gpib_addresses(self):
         """The secondary address is either disabled (None or 0) or in the range 0x60 to 0x7E."""

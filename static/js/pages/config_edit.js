@@ -737,13 +737,21 @@ export async function mount(
       summaryBox(summary, plural(entries.length, "validation error"), entries);
     } else if (error instanceof ApiError && error.status === 409) {
       const fields = error.details?.fields ?? [];
+      // e.g. "enabled hosts": the fields are only unique among these documents
+      const among = error.details?.among;
       const entries = fields.map((name) => {
         const control = state.form.locate([name]);
-        const message = `Must be unique: another document has the same ${fields.join(" and ")}`;
+        const message = among
+          ? `Must be unique among ${among}: another one has the same ${fields.join(" and ")}`
+          : `Must be unique: another document has the same ${fields.join(" and ")}`;
         if (control) {
           markControl(control, message);
         }
-        return { path: name, message: "already used by another document", control };
+        return {
+          path: name,
+          message: among ? `already used by another of the ${among}` : "already used by another document",
+          control,
+        };
       });
       summaryBox(summary, "Duplicate", entries, error.message);
     } else if (error instanceof ApiError && error.status === 412 && error.details?.document) {

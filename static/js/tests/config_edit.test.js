@@ -587,6 +587,31 @@ describe("config editor: saving", () => {
     );
   });
 
+  it("says among which documents the unique fields clash", async () => {
+    const root = page("hosts", HOST_ID);
+    const url = `/api/config/hosts/${HOST_ID}/`;
+    const response = {
+      error: "Another of the enabled hosts has the same hostname, port.",
+      details: { fields: ["hostname", "port"], among: "enabled hosts" },
+    };
+    const fetchFn = fakeFetch(
+      routes({
+        [url]: (requestUrl, init) =>
+          init.method === "PUT" ? jsonResponse(response, 409) : jsonResponse(documentsOf("hosts")[0]),
+      }),
+    );
+    const state = await mount(root, { fetchFn, document });
+    await state.save();
+    assert.equal(state.summary.querySelector("h2").textContent, "Duplicate");
+    assert.match(state.summary.textContent, /hostname: already used by another of the enabled hosts/);
+    for (const name of ["hostname", "port"]) {
+      assert.equal(
+        root.querySelector(`[name=${name}]`).closest(".field").querySelector(".field__error").textContent,
+        "Must be unique among enabled hosts: another one has the same hostname and port",
+      );
+    }
+  });
+
   it("handles 409 errors without fields and unknown fields", async () => {
     const root = page("hosts", HOST_ID);
     const url = `/api/config/hosts/${HOST_ID}/`;

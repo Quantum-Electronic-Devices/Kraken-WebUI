@@ -160,7 +160,13 @@ class CollectionSpec:  # pylint: disable=too-many-instance-attributes  # A plain
     description: str
         A short explanation shown in the user interface.
     unique_fields: tuple[str, ...]
-        The fields of the unique index of the collection (``Settings.indexes`` of the daemon model).
+        The fields of the unique index of the collection (``Settings.indexes`` of the daemon model), or of a uniqueness
+        that only the web interface enforces (see ``unique_filter``).
+    unique_filter: dict or None
+        None if the unique fields are unique among all documents. Otherwise the field values (an equality match) of
+        the documents among which they are unique. Documents that do not match the filter are not checked.
+    unique_among: str
+        A human readable name of the documents that match ``unique_filter``, e.g. "enabled hosts".
     id_from_device: bool
         True if the daemon finds the document of a device by its id, i.e. the id is the uuid of the device and is given
         when the document is created.
@@ -173,6 +179,8 @@ class CollectionSpec:  # pylint: disable=too-many-instance-attributes  # A plain
     item: str
     description: str
     unique_fields: tuple[str, ...] = ()
+    unique_filter: dict[str, Any] | None = None
+    unique_among: str = ""
     id_from_device: bool = False
 
 
@@ -186,7 +194,11 @@ COLLECTIONS: dict[str, CollectionSpec] = {
             label="Sensor hosts",
             item="sensor host",
             description="Ethernet connected hosts, e.g. GPIB or SCPI gateways, that generic sensors are attached to.",
+            # The sensor daemon declares no index on the hosts. The hostname of a device may change, so a disabled
+            # (old) host may keep the hostname and port that a new host uses. Only enabled hosts must be unique.
             unique_fields=("hostname", "port"),
+            unique_filter={"enabled": True},
+            unique_among="enabled hosts",
         ),
         CollectionSpec(
             slug="generic-sensors",

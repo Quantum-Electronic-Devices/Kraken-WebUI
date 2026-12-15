@@ -27,7 +27,7 @@ from core.subscription import close_all_subscriptions
 from realtime.tests.test_views import parse_events
 from service.tests.helpers import DEFAULT_CONFIG_DATABASE, isolate_settings
 
-from .fixtures import generic_data, host_data, make_repository
+from .fixtures import generic_data, host_data, make_repository, tinkerforge_data
 
 
 class ApiTestCase(TestCase):
@@ -97,6 +97,8 @@ class SchemaViewTests(ApiTestCase):
         hosts = collections["hosts"]
         self.assertEqual(hosts["collection"], "SensorHost")
         self.assertEqual(hosts["unique_fields"], ["hostname", "port"])
+        self.assertEqual(hosts["unique_among"], "enabled hosts")
+        self.assertEqual(collections["tinkerforge-sensors"]["unique_among"], "")
         self.assertEqual(hosts["form"]["widget"], "fieldset")
         self.assertEqual(hosts["json_schema"]["title"], "SensorHostModel")
         self.assertTrue(hosts["label"] and hosts["description"])
@@ -140,7 +142,20 @@ class CollectionViewTests(ApiTestCase):
         self.assertEqual(self.send("post", url, host_data()).status_code, 201)
         response = self.send("post", url, host_data())
         self.assertEqual(response.status_code, 409)
-        self.assertEqual(response.json()["details"], {"fields": ["hostname", "port"]})
+        self.assertEqual(response.json()["details"], {"fields": ["hostname", "port"], "among": "enabled hosts"})
+        self.assertEqual(response.json()["error"], "Another of the enabled hosts has the same hostname, port.")
+        # A disabled host may share the hostname and port, but enabling it fails
+        response = self.send("post", url, host_data(enabled=False))
+        self.assertEqual(response.status_code, 201)
+        detail = reverse("configdb:document", args=["hosts", response.json()["id"]])
+        etag = f'"{response.json()["_revision"]}"'
+        self.assertEqual(self.send("patch", detail, {"enabled": True}, If_Match=etag).status_code, 409)
+        # Fields that are unique among all documents
+        url = reverse("configdb:collection", args=["tinkerforge-sensors"])
+        self.assertEqual(self.send("post", url, tinkerforge_data()).status_code, 201)
+        response = self.send("post", url, tinkerforge_data())
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["details"], {"fields": ["uid"]})
 
         response = self.client.get(reverse("configdb:collection", args=["nope"]))
         self.assertEqual(response.status_code, 404)

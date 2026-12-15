@@ -217,6 +217,8 @@ class RepositoryTests(SimpleTestCase):
         with self.assertRaises(DuplicateKey) as context:
             self.repository.create("hosts", host_data())
         self.assertEqual(context.exception.fields, ("hostname", "port"))
+        self.assertEqual(context.exception.among, "enabled hosts")
+        self.assertEqual(str(context.exception), "Another of the enabled hosts has the same hostname, port.")
         with self.assertRaises(DuplicateKey):
             self.repository.update("hosts", other["id"], {"port": 1234}, partial=True)
         # A document does not collide with itself
@@ -231,6 +233,22 @@ class RepositoryTests(SimpleTestCase):
         self.repository.create("labnode-sensors", labnode_data())
         with self.assertRaises(DuplicateKey):
             self.repository.create("labnode-sensors", labnode_data())
+
+    def test_unique_among_enabled_hosts(self):
+        """Only enabled hosts must have a unique hostname and port: an old, disabled host may keep them."""
+        old = self.repository.create("hosts", host_data(enabled=False))
+        new = self.repository.create("hosts", host_data())
+        # A disabled host is not checked and may share the hostname and port of an enabled one
+        self.repository.create("hosts", host_data(enabled=False))
+        self.repository.update("hosts", old["id"], {"label": "Old"}, partial=True)
+        # Enabling a disabled duplicate fails
+        with self.assertRaises(DuplicateKey) as context:
+            self.repository.update("hosts", old["id"], {"enabled": True}, partial=True)
+        self.assertEqual(context.exception.fields, ("hostname", "port"))
+        # Once the new host is disabled, the old one can be enabled again
+        self.repository.update("hosts", new["id"], {"enabled": False}, partial=True)
+        self.repository.update("hosts", old["id"], {"enabled": True}, partial=True)
+        self.assertEqual(len(self.repository.list("hosts")), 3)
 
     def test_duplicate_key_error_of_the_database(self):
         """A violated unique index of the database, e.g. due to a race, is reported as well."""
