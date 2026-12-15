@@ -16,7 +16,7 @@ dependencies = [
     "django-environ~=0.14.0",
     "pydantic~=2.14.4",
     "psycopg[binary,pool]~=3.3.9",
-    "pymongo~=4.20.2",
+    "pymongo~=4.20.3",
     "servestatic[brotli]~=4.5.1",
 ]
 
