@@ -1234,6 +1234,9 @@ describe("topology page", () => {
     const [, , inactive] = root.querySelectorAll(".topo-toggle input");
     assert.equal(inactive.checked, true);
     assert.equal(inactive.parentElement.textContent, "Hide inactive nodes");
+    const [channels, disabled] = root.querySelectorAll(".topo-toggle");
+    assert.equal(channels.title, "Show the channels (MQTT topics) sensors publish to");
+    assert.match(disabled.title, /^Show disabled hosts, sensors and channels/);
     assert.match(inactive.parentElement.title, /^Hide the Kraken nodes without an enabled host/);
     assert.equal(controller.state.hideInactive, true);
     assert.equal(nodeEl(root, `kraken:${MQTT}`), null);

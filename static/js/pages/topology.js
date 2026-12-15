@@ -134,8 +134,12 @@ export async function mount(
     "div",
     { class: "topo-toolbar" },
     h("label", { class: "search-box" }, searchIcon(), h("span", { class: "visually-hidden" }, "Search"), search),
-    toggle("channels", "Channels"),
-    toggle("disabled", "Disabled"),
+    toggle("channels", "Channels", "Show the channels (MQTT topics) sensors publish to"),
+    toggle(
+      "disabled",
+      "Disabled",
+      "Show disabled hosts, sensors and channels, and the entries that depend on a disabled one",
+    ),
     toggle(
       "hideInactive",
       "Hide inactive nodes",
