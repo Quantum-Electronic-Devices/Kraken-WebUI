@@ -89,17 +89,17 @@ const PARSERS = {
 };
 
 /**
- * A unit in the input box: "in <unit>" as the placeholder while it is empty, the unit behind the value otherwise (CSS,
+ * A unit in the input box: "in <name>" as the placeholder while it is empty, the symbol behind the value otherwise (CSS,
  * see .input-unit).
  */
 function withUnit(widget, unit) {
-  widget.input.setAttribute("placeholder", `in ${unit}`);
+  widget.input.setAttribute("placeholder", `in ${unit.name}`);
   const measure = h("span", { class: "input-unit__measure" });
   const overlay = h(
     "span",
     { class: "input-unit__overlay", aria: { hidden: "true" } },
     measure,
-    h("span", { class: "input-unit__suffix" }, ` ${unit}`),
+    h("span", { class: "input-unit__suffix" }, ` ${unit.symbol}`),
   );
   const wrapper = h("span", { class: "input-unit" }, widget.input, overlay);
   // The suffix follows the value: an invisible copy of the value pushes it to the right place

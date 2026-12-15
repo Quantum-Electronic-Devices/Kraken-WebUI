@@ -704,7 +704,7 @@ textarea.input {
   font-family: var(--mono);
   font-size: 0.82rem;
 }
-/* A number with a unit (config/form.js withUnit): "in seconds" while empty, "seconds" behind the value otherwise. An
+/* A number with a unit (config/form.js withUnit): "in seconds" while empty, "s" behind the value otherwise. An
    invisible copy of the value places the unit right behind it. */
 .input-unit {
   position: relative;

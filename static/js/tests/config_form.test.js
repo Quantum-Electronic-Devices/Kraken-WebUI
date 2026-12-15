@@ -155,7 +155,7 @@ describe("config form: real collections", () => {
     const interval = form.el.querySelector(".config-item [name=interval]");
     const box = interval.closest(".input-unit");
     assert.equal(interval.getAttribute("placeholder"), "in seconds");
-    assert.equal(box.querySelector(".input-unit__suffix").textContent, " seconds");
+    assert.equal(box.querySelector(".input-unit__suffix").textContent, " s");
     const measure = box.querySelector(".input-unit__measure");
     assert.equal(measure.textContent, interval.value);
     type(interval, "2.5");
