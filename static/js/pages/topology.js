@@ -138,7 +138,7 @@ export async function mount(
     toggle(
       "disabled",
       "Disabled",
-      "Show the disabled hosts, sensors and channels, and the entries that depend on a disabled one",
+      "Show disabled hosts, sensors and channels, and the entries that depend on a disabled one",
     ),
     toggle(
       "hideInactive",
