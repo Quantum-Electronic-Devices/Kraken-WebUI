@@ -18,6 +18,7 @@
  * still needs one) are added as sensors (`unconfigured`), linked to the hosts that see them, see unconfiguredDevices().
  */
 
+import { channelLabel, deviceTypeOf } from "../config/channels.js";
 import { knownNode } from "../config/nodes.js";
 import { base58 } from "../lib/format.js";
 
@@ -63,14 +64,16 @@ export function hostConnections(hosts) {
  * null), `noHosts` (no host can discover it), `notFound` (matched at runtime, but no host sees it), `hostCount` (Kraken
  * nodes only), `mqttOnly` (Kraken nodes only known from MQTT), `unseen` (Kraken nodes of the configuration database
  * that did not publish their status), `online` (hosts only: true or false if a Kraken node
- * published whether it is connected, see hostConnections(), else null) and `publisherNames` (channels: the label of
- * each publishing sensor, with the sid if it has one).
+ * published whether it is connected, see hostConnections(), else null), `publisherNames` (channels: the label of
+ * each publishing sensor, with the sid if it has one) and `channelName` (channels: the name of the channel of the first
+ * publisher with its sid, e.g. "get_temperature (0)", while the type of its device is known, else null).
  *
  * `mqttNodeIds` are the ids of the Kraken nodes seen on MQTT (see `knownNodeIds()` of config/nodes.js). Those missing
  * from the graph are added after the other Kraken nodes, sorted by id, as `kraken:<node id>` without hosts. `hosts` is the
- * `hosts` list of GET /api/live/devices/.
+ * `hosts` list of GET /api/live/devices/. `deviceTypes` are the `device_types` of the sensor collections by slug (GET
+ * /api/config/schema/, see config/channels.js): they name the channels of the devices that are online.
  */
-export function prepareGraph(graph, devices = [], mqttNodeIds = [], hosts = []) {
+export function prepareGraph(graph, devices = [], mqttNodeIds = [], hosts = [], deviceTypes = {}) {
   const connections = hostConnections(hosts);
   // A device is published by the id of its sensor config, not by its UID, which can be changed in the device.
   const seen = new Set(devices.map((device) => deviceKey(`host:${device.host_uuid}`, device.device_uuid)));
@@ -103,8 +106,23 @@ export function prepareGraph(graph, devices = [], mqttNodeIds = [], hosts = []) 
     }
   }
   const labels = new Map(graph.nodes.map((node) => [node.id, node.label]));
+  const sensors = new Map(graph.nodes.map((node) => [node.id, node]));
+  /** The name of the channel of a publisher with its sid, while the type of its device is known, else null. */
+  const channelName = (publisher) => {
+    const sensor = sensors.get(publisher.node);
+    const slug = sensor?.ref?.collection;
+    const collection = { slug, device_types: deviceTypes[slug] ?? null };
+    const type = deviceTypeOf(collection, devices, { uid: sensor?.data?.uid, id: sensor?.ref?.id });
+    return type && publisher.sid !== null && publisher.sid !== undefined
+      ? channelLabel(publisher.sid, type.channels)
+      : null;
+  };
   const publisherName = (publisher) => {
     const label = labels.get(publisher.node) ?? publisher.sensor;
+    const name = channelName(publisher);
+    if (name) {
+      return `${label} · ${name}`;
+    }
     return publisher.sid === null || publisher.sid === undefined ? label : `${label} (sid ${publisher.sid})`;
   };
   const unconfigured = unconfiguredDevices(devices, graph.nodes);
@@ -130,6 +148,8 @@ export function prepareGraph(graph, devices = [], mqttNodeIds = [], hosts = []) 
         unseen: Boolean(published && status === null),
         online: node.kind === "host" ? (connections.get(node.id.toLowerCase()) ?? null) : null,
         publisherNames: node.kind === "channel" ? node.data.publishers.map(publisherName) : null,
+        channelName:
+          node.kind === "channel" && node.data.publishers.length ? channelName(node.data.publishers[0]) : null,
         unconfigured: Boolean(node.unconfigured),
       };
     });

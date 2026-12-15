@@ -510,9 +510,11 @@ export function renderPanel(node, { parents, channels, topics, editRef, live, ur
               h(
                 "span",
                 { class: "topo-panel__topic mono", title: channel.data.topic },
-                channel.data.sid === null || channel.data.sid === undefined
-                  ? channel.data.topic
-                  : `sid ${channel.data.sid} · ${channel.data.topic}`,
+                channel.channelName
+                  ? `${channel.channelName} · ${channel.data.topic}`
+                  : channel.data.sid === null || channel.data.sid === undefined
+                    ? channel.data.topic
+                    : `sid ${channel.data.sid} · ${channel.data.topic}`,
               ),
               h(
                 "span",

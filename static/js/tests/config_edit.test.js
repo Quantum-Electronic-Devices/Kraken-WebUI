@@ -572,6 +572,97 @@ describe("config editor: saving", () => {
     );
   });
 
+  describe("channel names", () => {
+    const LABNODE_ID = "5a8c3e1f-7b2d-4c9a-9e0f-3b6d8a2c1e55";
+    const TEMPERATURE = {
+      name: "Temperature Bricklet 2.0",
+      channels: [{ sid: 0, name: "get_temperature" }],
+      functions: [{ name: "reset", signature: "()" }],
+    };
+    const PID = { name: "PID Controller", channels: [{ sid: -1, name: "GET_INPUT" }] };
+    /** The schema with the device types of the libraries (a small part of them). */
+    const withTypes = () => {
+      const fixture = schema();
+      for (const collection of fixture.collections) {
+        collection.device_types = {
+          "tinkerforge-sensors": { 2113: TEMPERATURE },
+          "labnode-sensors": { 0: PID },
+        }[collection.slug];
+      }
+      return fixture;
+    };
+    const live = (devices) => ({ nodes: [], hosts: [], devices });
+    const options = (root) =>
+      [...root.querySelectorAll("[name='config.channel']")].map((select) =>
+        select.hidden ? null : select.selectedOptions[0].textContent,
+      );
+    const note = (root) => root.querySelector(".config-channel-note").textContent;
+    /** The options of the function of the first call on connect, null while the names are entered. */
+    const functions = (root) => {
+      const choice = root.querySelector("[name='function.choice']");
+      return choice.hidden ? null : [...choice.options].map((option) => option.value);
+    };
+
+    it("names the channels of a Tinkerforge device by its live type, following its UID", async () => {
+      const root = page("tinkerforge-sensors", TF_ID);
+      root.dataset.devicesUrl = "/api/live/devices/";
+      const socket = new FakeLiveSocket();
+      const temperature = { device_uuid: TF_ID, uid: 125633, device_type: 2113 };
+      const fetchFn = fakeFetch(
+        routes({ "/api/config/schema/": withTypes(), "/api/live/devices/": live([temperature]) }),
+      );
+      const state = await mount(root, { fetchFn, document, socket });
+      assert.deepEqual(options(root), ["get_temperature (0)", "(1)"]);
+      assert.equal(note(root), "The channels of the Temperature Bricklet 2.0.");
+      // The functions of the device, the one of the document stays selectable
+      assert.deepEqual(functions(root), ["reset", "set_moving_average_configuration", "__other__"]);
+      // Another UID: its device is not online
+      type(root.querySelector("[name=uid]"), "7");
+      assert.deepEqual(options(root), [null, null]);
+      assert.equal(note(root), "The channels are named while the device is online.");
+      assert.equal(functions(root), null);
+      type(root.querySelector("[name=uid]"), "125633");
+      // The device goes offline and comes back, the keys are kept
+      socket.update("devices", live([]));
+      assert.deepEqual(options(root), [null, null]);
+      socket.update("devices", { nodes: [] });
+      socket.update("devices", live([temperature]));
+      assert.deepEqual(options(root), ["get_temperature (0)", "(1)"]);
+      assert.deepEqual(Object.keys(state.form.read().value.config), ["0", "1"]);
+      assert.deepEqual(
+        state.form.read().value.on_connect.map((call) => call.function),
+        ["set_moving_average_configuration"],
+      );
+    });
+
+    it("names the channels of a LabNode by the live device of its id", async () => {
+      const root = page("labnode-sensors", LABNODE_ID);
+      root.dataset.devicesUrl = "/api/live/devices/";
+      const pid = { device_uuid: LABNODE_ID, uid: 99, device_type: 0 };
+      const fetchFn = fakeFetch(routes({ "/api/config/schema/": withTypes(), "/api/live/devices/": live([pid]) }));
+      await mount(root, { fetchFn, document, socket: null });
+      assert.deepEqual(options(root), ["(0)", "(17)"]);
+      assert.deepEqual(
+        [...root.querySelector("[name='config.channel']").options].map((option) => option.textContent),
+        ["GET_INPUT (-1)", "(0)", "Other…"],
+      );
+    });
+
+    it("shows the sids while the devices cannot be loaded", async () => {
+      const root = page("tinkerforge-sensors", TF_ID);
+      root.dataset.devicesUrl = "/api/live/devices/";
+      const fetchFn = fakeFetch(
+        routes({
+          "/api/config/schema/": withTypes(),
+          "/api/live/devices/": () => jsonResponse({ error: "Down" }, 503),
+        }),
+      );
+      await mount(root, { fetchFn, document, socket: null });
+      assert.deepEqual(options(root), [null, null]);
+      assert.equal(note(root), "The channels are named while the device is online.");
+    });
+  });
+
   it("reads the prefill of a new document from the query", () => {
     const tinkerforge = collectionOf("tinkerforge-sensors");
     const labnode = collectionOf("labnode-sensors");

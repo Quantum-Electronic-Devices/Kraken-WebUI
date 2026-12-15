@@ -74,9 +74,11 @@ repos:
             "django-environ",
             "django-stubs[compatible-mypy]",
             "kraken-config-models @ https://github.com/PatrickBaus/sensorDaemon/archive/refs/tags/5.4.2.tar.gz#subdirectory=models",
+            "labnode-async",
             "mongomock",
             "psycopg[binary,pool]",
             "pydantic",
             "pymongo",
             "servestatic",
+            "tinkerforge-async",
           ]

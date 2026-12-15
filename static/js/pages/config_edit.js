@@ -36,6 +36,7 @@ import { bannerSummary, displayValue, sameValue, threeWay } from "../config/merg
 import { knownNodeIds, krakenNodeIds, loadKnownNodes, setKnownNodes } from "../config/nodes.js";
 import { fieldTitle } from "../config/present.js";
 import { DISCOVERED_KINDS, unconfiguredDevices } from "../config/unconfigured.js";
+import { deviceTypeOf } from "../config/channels.js";
 import { formatUid } from "../topology/model.js";
 import { clockTime, openConfigStream } from "../config/stream.js";
 import { collectionUrl } from "../config/urls.js";
@@ -183,15 +184,19 @@ export function deviceChoices(collection, data) {
     }));
 }
 
-/** Load the devices without a config, for a new config of a collection that finds its documents by the device uuid. */
+/**
+ * Load the live devices (GET /api/live/devices/): the devices without a config, for a new config of a collection that
+ * finds its documents by the device uuid, and the types of the devices, that name the channels (config/channels.js).
+ * Null if neither is needed or the devices could not be loaded: "Other…" still takes the UUID, the sids are shown.
+ */
 async function loadDevices(collection, root, fetchFn, isNew) {
-  if (!isNew || !collection.id_from_device || !root.dataset.devicesUrl) {
-    return [];
+  if (!((isNew && collection.id_from_device) || collection.device_types) || !root.dataset.devicesUrl) {
+    return null;
   }
   try {
-    return deviceChoices(collection, await getJSON(root.dataset.devicesUrl, { fetchFn }));
+    return await getJSON(root.dataset.devicesUrl, { fetchFn });
   } catch {
-    return []; // "Other…" still takes the UUID
+    return null;
   }
 }
 
@@ -252,6 +257,8 @@ export async function mount(
   let references;
   let graphNodeIds;
   let devices;
+  // The live devices of GET /api/live/devices/, for the device types that name the channels
+  let liveDevices = [];
   // While the configuration database or the server is unavailable, the load is retried (lib/retry.js)
   let attempt = 0;
   const loaded = await loadWithRetry(
@@ -263,11 +270,14 @@ export async function mount(
         throw new ApiError(error.message, 404); // not retried
       }
       documentData = docUrl ? await getJSON(docUrl, { fetchFn }) : null;
-      [references, graphNodeIds, devices] = await Promise.all([
+      let live;
+      [references, graphNodeIds, live] = await Promise.all([
         loadReferences(collection, root, fetchFn),
         loadGraphNodeIds(collection, root, fetchFn),
         loadDevices(collection, root, fetchFn, !docUrl),
       ]);
+      devices = live && !docUrl && collection.id_from_device ? deviceChoices(collection, live) : [];
+      liveDevices = live?.devices ?? [];
       return true;
     },
     {
@@ -357,8 +367,13 @@ export async function mount(
   };
   // The JSON of the document as the configuration database stores it: without the database sections of the channels
   const documentJson = () => JSON.stringify(withoutDataDb(state.form.read().value), null, 2);
+  /** The device type of the device of a form value, if it is online: it names the channels (config/channels.js). */
+  const channelsOf = (value) => deviceTypeOf(collection, liveDevices, { ...value, id: value?.id ?? state.doc?.id });
   const updatePreview = () => {
-    preview.textContent = documentJson();
+    const value = withoutDataDb(state.form.read().value);
+    preview.textContent = JSON.stringify(value, null, 2);
+    // The UID of a Tinkerforge device may have been changed
+    state.form.setChannels(channelsOf(value));
   };
   const dbAlert = h("div", { class: "alert alert--warning config-db-alert", role: "alert", hidden: true });
   /** The configuration database is read-only (status "configdb", see configdb/status.py): saving would fail. */
@@ -414,6 +429,7 @@ export async function mount(
     devices,
     dataDb: dataDbStatus(),
     settingsUrl,
+    channelNames: Boolean(collection.device_types),
   });
   /** Show the alert while the database is offline or read-only, but its sections were read with the document. */
   const showDbAlert = () => {
@@ -438,7 +454,11 @@ export async function mount(
   /** The form value of a document: compared with the current form value, defaults and normalisation apply alike. */
   const normalize = (value) => buildForm(formCollection, value, formOptions()).read().value;
   const renderForm = (value) => {
-    state.form = buildForm(formCollection, value, { ...formOptions(), onChange: updatePreview });
+    state.form = buildForm(formCollection, value, {
+      ...formOptions(),
+      channels: channelsOf(value),
+      onChange: updatePreview,
+    });
     formSlot.replaceChildren(state.form.el);
     panelSlot.replaceChildren(documentPanel(formCollection, state.doc));
     for (const key of live.conflicts.keys()) {
@@ -956,6 +976,13 @@ export async function mount(
     socket.subscribe("devices", (data) => {
       devices = deviceChoices(collection, data);
       state.form.setDevices(devices);
+    });
+  }
+  // The device types that name the channels are updated live, keeping the keys
+  if (socket && collection.device_types) {
+    socket.subscribe("devices", (data) => {
+      liveDevices = data.devices ?? [];
+      state.form.setChannels(channelsOf(state.form.read().value));
     });
   }
   if (socket && hasHint(collection.form, "kraken-node-id")) {

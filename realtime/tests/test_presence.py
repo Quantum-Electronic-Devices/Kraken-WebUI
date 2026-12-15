@@ -143,6 +143,7 @@ class PresenceRegistryTests(SimpleTestCase):
                         # A daemon before these fields only publishes configured devices
                         "uid": None,
                         "configured": True,
+                        "device_type": None,
                     }
                 ],
             },
@@ -163,6 +164,17 @@ class PresenceRegistryTests(SimpleTestCase):
         self.registry.handle(device_topic(), device(uid=125633, configured=True))
         (found,) = self.registry.as_dict()["devices"]
         self.assertEqual((found["uid"], found["configured"]), (125633, True))
+
+    def test_device_type(self):
+        """The type of a Tinkerforge device or LabNode is passed on. 0 is a type, anything but an integer is ignored."""
+        self.registry.handle(f"nodes/{NODE}/online", b"true")
+        self.registry.handle(f"nodes/{NODE}/info", info())
+        self.registry.handle(device_topic(kind="online"), b"true")
+        for value, expected in ((2113, 2113), (0, 0), (None, None), ("2113", None), (True, None), (1.5, None)):
+            with self.subTest(value=value):
+                self.registry.handle(device_topic(), device(device_type=value))
+                (found,) = self.registry.as_dict()["devices"]
+                self.assertEqual(found["device_type"], expected)
 
     def test_message_order(self):
         """The online state of a host or device may arrive before its info."""

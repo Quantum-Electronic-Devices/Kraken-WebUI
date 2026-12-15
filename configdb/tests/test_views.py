@@ -1,6 +1,7 @@
 """Tests of the JSON API of the configuration database."""
 
 import asyncio
+import gzip
 import json
 from collections.abc import AsyncIterator
 from unittest import mock
@@ -102,6 +103,18 @@ class SchemaViewTests(ApiTestCase):
         self.assertEqual(hosts["form"]["widget"], "fieldset")
         self.assertEqual(hosts["json_schema"]["title"], "SensorHostModel")
         self.assertTrue(hosts["label"] and hosts["description"])
+        # The channel names and functions of the device types, keyed by the device type as a JSON string
+        self.assertIsNone(hosts["device_types"])
+        temperature = collections["tinkerforge-sensors"]["device_types"]["2113"]
+        self.assertEqual(temperature["channels"], [{"sid": 0, "name": "get_temperature"}])
+        self.assertIn("set_heater_configuration", [function["name"] for function in temperature["functions"]])
+        self.assertEqual(collections["labnode-sensors"]["device_types"]["0"]["name"], "PID Controller")
+
+    def test_schema_is_compressed(self):
+        """The schema, with the functions of all device types, is sent gzip-compressed to clients that accept it."""
+        response = self.client.get(reverse("configdb:schema"), headers={"accept-encoding": "gzip"})
+        self.assertEqual(response["Content-Encoding"], "gzip")
+        self.assertEqual(json.loads(gzip.decompress(response.content))["collections"][0]["slug"], "hosts")
 
 
 class CollectionViewTests(ApiTestCase):
