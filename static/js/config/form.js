@@ -306,7 +306,11 @@ function scalarControl(desc, value, opts, ctx) {
     return checkboxControl(desc, value, opts);
   }
   const widget = scalarWidget(desc, value, opts, ctx);
-  const parts = hintParts(desc, { compact: !opts.topLevel, unique: opts.topLevel && ctx.unique.has(desc.name) });
+  const parts = hintParts(desc, {
+    compact: !opts.topLevel,
+    unique: opts.topLevel && ctx.unique.has(desc.name),
+    uniqueAmong: ctx.uniqueAmong,
+  });
   const hint = h("span", { class: "field__hint" });
   const live = liveHint(ctx.slug, desc);
   const updateHint = () => {
@@ -838,6 +842,7 @@ export function buildForm(collection, doc, options = {}) {
     ...options,
     slug: collection.slug,
     unique: new Set(collection.unique_fields),
+    uniqueAmong: collection.unique_among ?? "",
     dataDbSections: new Set(),
     nodeSelects: new Set(),
   };

@@ -65,9 +65,10 @@ export function typeLabel(desc) {
 
 /**
  * The parts of the hint of a field. `compact` (fields inside list items and map entries) leaves out the type of
- * scalars, as in "required · 0 … 4 294 967.295" or "optional".
+ * scalars, as in "required · 0 … 4 294 967.295" or "optional". `unique` marks a unique field, `uniqueAmong` names the
+ * documents it is unique among if not all of them, as in "unique among enabled hosts".
  */
-export function hintParts(desc, { compact = false, unique = false } = {}) {
+export function hintParts(desc, { compact = false, unique = false, uniqueAmong = "" } = {}) {
   const parts = [];
   if (!compact || desc.widget === "json") {
     parts.push(typeLabel(desc));
@@ -79,7 +80,7 @@ export function hintParts(desc, { compact = false, unique = false } = {}) {
     parts.push("required");
   }
   if (unique) {
-    parts.push("unique");
+    parts.push(uniqueAmong ? `unique among ${uniqueAmong}` : "unique");
   }
   // "required" already says that a required text must not be empty: "length ≥ 1" would repeat it
   const { minLength, ...others } = desc.constraints ?? {};

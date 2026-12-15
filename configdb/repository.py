@@ -148,11 +148,19 @@ class DuplicateKey(RepositoryError):
     ----------
     fields: tuple[str, ...]
         The fields of the unique index.
+    among: str, default=""
+        The human readable name of the documents among which the fields are unique (``CollectionSpec.unique_among``),
+        empty if they are unique among all documents.
     """
 
-    def __init__(self, fields: tuple[str, ...]) -> None:
-        super().__init__(f"A document with the same {', '.join(fields)} already exists.")
+    def __init__(self, fields: tuple[str, ...], among: str = "") -> None:
+        if among:
+            message = f"Another of the {among} has the same {', '.join(fields)}."
+        else:
+            message = f"A document with the same {', '.join(fields)} already exists."
+        super().__init__(message)
         self.fields = fields
+        self.among = among
 
 
 class RevisionMismatch(RepositoryError):
@@ -431,13 +439,21 @@ class ConfigRepository:
             raise ValidationFailed(json_safe_errors(exc)) from None
 
     def _check_unique(self, spec: CollectionSpec, document: dict[str, Any]) -> None:
-        """Check the unique index of the collection, so that it is enforced even if the index does not exist."""
+        """
+        Check the unique index of the collection, so that it is enforced even if the index does not exist.
+
+        With a ``unique_filter`` (of plain field values), the fields are only unique among the documents that match it:
+        a document that does not match is not checked, and only the documents that match are compared with.
+        """
         if not spec.unique_fields:
             return
-        query = {field: document[field] for field in spec.unique_fields}
+        scope = spec.unique_filter or {}
+        if any(document.get(field) != value for field, value in scope.items()):
+            return
+        query = {field: document[field] for field in spec.unique_fields} | scope
         query["_id"] = {"$ne": document["_id"]}
         if self._collection(spec).find_one(query, projection=["_id"]) is not None:
-            raise DuplicateKey(spec.unique_fields)
+            raise DuplicateKey(spec.unique_fields, spec.unique_among)
 
     def _conflict(self, spec: CollectionSpec, doc_id: UUID) -> RepositoryError:
         """
@@ -498,7 +514,7 @@ class ConfigRepository:
                     raise DuplicateKey(("id",))  # a config of this device exists already
                 self._collection(spec).insert_one(document)
         except pymongo.errors.DuplicateKeyError:
-            raise DuplicateKey(spec.unique_fields) from None
+            raise DuplicateKey(spec.unique_fields, spec.unique_among) from None
         except pymongo.errors.PyMongoError as exc:
             raise database_error(exc, self.database_name) from exc
         publish_local_change("insert" if replace_filter is None else "update", spec.slug, result["id"], result)

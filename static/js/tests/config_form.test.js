@@ -290,6 +290,14 @@ describe("config form: real collections", () => {
     assert.deepEqual([...found].sort(), TIMES);
   });
 
+  it("says that hostname and port are unique among the enabled hosts", () => {
+    const form = buildForm(collectionOf("hosts"), null);
+    const hint = (name) => form.el.querySelector(`[name=${name}]`).closest(".field").querySelector(".field__hint");
+    assert.match(hint("hostname").textContent, / · unique among enabled hosts/);
+    assert.match(hint("port").textContent, / · unique among enabled hosts/);
+    assert.doesNotMatch(hint("label").textContent, /unique/);
+  });
+
   it("uses the defaults for new documents", () => {
     const form = buildForm(collectionOf("hosts"), null);
     const { value, errors } = form.read();

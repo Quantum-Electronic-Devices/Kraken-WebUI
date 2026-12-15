@@ -93,7 +93,10 @@ def _repository_error_response(exc: RepositoryError) -> JsonResponse:
     if isinstance(exc, ValidationFailed):
         return error_response(str(exc), status=422, details=exc.errors)
     if isinstance(exc, DuplicateKey):
-        return error_response(str(exc), status=409, details={"fields": list(exc.fields)})
+        details: dict[str, Any] = {"fields": list(exc.fields)}
+        if exc.among:
+            details["among"] = exc.among
+        return error_response(str(exc), status=409, details=details)
     if isinstance(exc, RevisionMismatch):
         return error_response(str(exc), status=412, details={"document": exc.document, "changed_by": exc.changed_by})
     # UnknownCollection and DocumentNotFound
@@ -152,6 +155,7 @@ def schema(request: HttpRequest) -> HttpResponse:
                 "item": spec.item,
                 "description": spec.description,
                 "unique_fields": list(spec.unique_fields),
+                "unique_among": spec.unique_among,
                 "id_from_device": spec.id_from_device,
                 "form": describe_model(spec.model),
                 "json_schema": spec.model.model_json_schema(),
