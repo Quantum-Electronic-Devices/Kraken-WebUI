@@ -133,7 +133,7 @@ describe("config form: real collections", () => {
     assert.equal(channel.querySelector("label").textContent, "sid (key)");
     assert.equal(
       channel.querySelector("[name=interval]").closest(".field").querySelector(".field__hint").textContent,
-      "0 … 4 294 967.295",
+      "required · 0 … 4 294 967.295",
     );
     assert.equal(form.el.querySelector(".config-add").textContent, "+ Add channel");
     // Read-only fields are not part of the form
