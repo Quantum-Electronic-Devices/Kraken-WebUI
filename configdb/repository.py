@@ -590,6 +590,8 @@ class ConfigRepository:
         DatabaseRefused
         """
         spec = self.spec(slug)
+        # The id of a device is validated with the other fields (a UUID, see _validate) and checked for duplicates in
+        # _write. It need not belong to a device that is online: a config may be created before its device connects.
         given_id = data.get("id") if spec.id_from_device else None
         data = {key: value for key, value in data.items() if key not in SERVER_FIELDS}
         if given_id is not None:
