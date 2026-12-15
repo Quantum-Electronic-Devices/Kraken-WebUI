@@ -29,6 +29,7 @@ import {
   WIDE_FIELDS,
   fieldTitle,
   listLabels,
+  fieldUnit,
   liveHint,
   mapLabels,
 } from "./present.js";
@@ -86,6 +87,29 @@ const PARSERS = {
   datetime: (text) => (Number.isNaN(Date.parse(text)) ? [text, "Not a valid ISO 8601 date-time"] : [text, null]),
   text: (text, raw) => [raw, null],
 };
+
+/**
+ * A unit in the input box: "in <unit>" as the placeholder while it is empty, the unit behind the value otherwise (CSS,
+ * see .input-unit).
+ */
+function withUnit(widget, unit) {
+  widget.input.setAttribute("placeholder", `in ${unit}`);
+  const measure = h("span", { class: "input-unit__measure" });
+  const overlay = h(
+    "span",
+    { class: "input-unit__overlay", aria: { hidden: "true" } },
+    measure,
+    h("span", { class: "input-unit__suffix" }, ` ${unit}`),
+  );
+  const wrapper = h("span", { class: "input-unit" }, widget.input, overlay);
+  // The suffix follows the value: an invisible copy of the value pushes it to the right place
+  const follow = () => {
+    measure.textContent = widget.input.value;
+  };
+  follow();
+  widget.input.addEventListener("input", follow);
+  return { ...widget, wrapper };
+}
 
 function textInput(desc, value, opts) {
   const multiline = opts.topLevel && MULTILINE_FIELDS.has(desc.name);
@@ -267,7 +291,8 @@ function scalarWidget(desc, value, opts, ctx) {
   if (desc.widget === "json") {
     return jsonInput(desc, value, opts);
   }
-  return textInput(desc, value, opts);
+  const unit = fieldUnit(ctx.slug, desc);
+  return unit ? withUnit(textInput(desc, value, opts), unit) : textInput(desc, value, opts);
 }
 
 /** A single value: a label with title and hint, the input, the description and (later) an error message. */
