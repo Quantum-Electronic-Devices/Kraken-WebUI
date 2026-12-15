@@ -9,5 +9,6 @@ class ServiceConfig(AppConfig):
     name = "service"
 
     def ready(self) -> None:
-        """Connect the signal handlers that keep the settings cache up to date."""
-        from service import signals  # pylint: disable=import-outside-toplevel,unused-import  # noqa: F401
+        """Connect the signal handlers that keep the settings cache up to date and register the system checks."""
+        # pylint: disable-next=import-outside-toplevel,unused-import
+        from service import checks, signals  # noqa: F401
