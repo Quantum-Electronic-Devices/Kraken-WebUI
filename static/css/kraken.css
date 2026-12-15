@@ -46,6 +46,8 @@
   --kraken: var(--info);
   --kraken-tint: var(--info-tint);
   --ok: #4ade80;
+  --ok-tint: rgba(74, 222, 128, 0.1);
+  --ok-text: #86efac;
   --danger: #f87171;
   --danger-tint: rgba(239, 68, 68, 0.12);
   --danger-text: #fca5a5;
@@ -185,6 +187,15 @@ h2 {
   gap: 16px;
   font-size: 0.8rem;
   color: var(--muted);
+}
+.site-header__user {
+  color: var(--text-soft);
+  text-decoration: none;
+}
+.site-header__user:hover,
+.site-header__user[aria-current="page"] {
+  color: var(--text);
+  text-decoration: underline;
 }
 .site-header__logout {
   display: inline;
@@ -578,6 +589,11 @@ h2 {
 .alert--note {
   background: var(--disabled-bg);
   border-color: var(--border-grey);
+}
+.alert--success {
+  background: var(--ok-tint);
+  border-color: var(--ok);
+  color: var(--ok-text);
 }
 .alert[hidden] {
   display: none;

@@ -1,0 +1,6 @@
+{# A labelled input of a server-rendered form with its hint and errors: field, type, autocomplete and the optional hint #}
+<label class="field" for="{{ field.auto_id }}">{{ field.label }}
+    {% if hint %}<span class="field__hint">{{ hint }}</span>{% endif %}
+    <input class="input" id="{{ field.auto_id }}" type="{{ type|default:'text' }}" name="{{ field.html_name }}"{% if type != "password" %} value="{{ field.value|default:'' }}"{% endif %}{% if autocomplete %} autocomplete="{{ autocomplete }}"{% endif %}{% if type == "email" %} autocapitalize="none" spellcheck="false"{% endif %}{% if required %} required{% endif %}{% if field.errors %} aria-invalid="true"{% endif %}>
+    {% for error in field.errors %}<span class="field__error">{{ error }}</span>{% endfor %}
+</label>

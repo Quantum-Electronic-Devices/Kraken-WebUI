@@ -1,0 +1,41 @@
+{% extends "base.html" %}{% load static %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/pages/profile.css' %}">{% endblock %}
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>Profile</h1>
+        <p class="page-head__lead">Signed in as <strong>{{ user.get_username }}</strong> ({{ user_role }}). Only an admin can change the username and the role.</p>
+    </div>
+</div>
+{% for message in messages %}
+<div class="alert alert--success profile__message" role="status">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"></path></svg>
+    <span>{{ message }}</span>
+</div>
+{% endfor %}
+<div class="profile">
+    <form class="card card--accent profile__card" method="post" action="{% url 'profile' %}" aria-labelledby="profile-details-title" novalidate>
+        {% csrf_token %}
+        <input type="hidden" name="form" value="profile">
+        <h2 id="profile-details-title">Name and email</h2>
+        <div class="profile__names">
+            {% include "components/form_field.html" with field=profile_form.first_name autocomplete="given-name" %}
+            {% include "components/form_field.html" with field=profile_form.last_name autocomplete="family-name" %}
+        </div>
+        {% include "components/form_field.html" with field=profile_form.email type="email" autocomplete="email" hint="optional, can be used to sign in instead of the username. No other user may have it." %}
+        <button class="button button--primary profile__submit" type="submit">Save profile</button>
+    </form>
+    <form class="card card--accent profile__card" method="post" action="{% url 'profile' %}" aria-labelledby="profile-password-title">
+        {% csrf_token %}
+        <input type="hidden" name="form" value="password">
+        {# For password managers: the account whose password is changed #}
+        <input type="text" name="username" value="{{ user.get_username }}" autocomplete="username" hidden>
+        <h2 id="profile-password-title">Password</h2>
+        {% for error in password_form.non_field_errors %}<div class="alert alert--error" role="alert"><span>{{ error }}</span></div>{% endfor %}
+        {% include "components/form_field.html" with field=password_form.old_password type="password" autocomplete="current-password" required=True %}
+        {% include "components/form_field.html" with field=password_form.new_password1 type="password" autocomplete="new-password" hint="at least 8 characters, not a common password" required=True %}
+        {% include "components/form_field.html" with field=password_form.new_password2 type="password" autocomplete="new-password" required=True %}
+        <button class="button button--primary profile__submit" type="submit">Change password</button>
+    </form>
+</div>
+{% endblock %}
