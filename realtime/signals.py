@@ -8,7 +8,7 @@ from typing import Any
 from django.db import transaction
 from django.http import HttpRequest
 
-from realtime.consumers import check_user_connections
+from realtime.consumers import check_user_connections, user_profile_changed
 
 
 def user_logged_out(
@@ -22,7 +22,12 @@ def user_logged_out(
 def user_changed(sender: Any, instance: Any, **kwargs: Any) -> None:  # pylint: disable=unused-argument
     """
     Check the sessions of the connections of a changed or deleted user, once the change is committed: a deactivated
-    or deleted user or a new password ends the sessions.
+    or deleted user or a new password ends the sessions. The connections that are kept get the new profile.
     """
     user_pk = instance.pk
-    transaction.on_commit(lambda: check_user_connections(user_pk))
+
+    def changed() -> None:
+        check_user_connections(user_pk)
+        user_profile_changed(user_pk)
+
+    transaction.on_commit(changed)

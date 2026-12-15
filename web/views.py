@@ -26,7 +26,7 @@ from django.views.decorators.http import require_http_methods
 from configdb.schema import COLLECTIONS
 from service import effective
 from web.forms import ProfileForm
-from web.live_line import config_live_line
+from web.live_line import config_live_line, profile_live_line
 
 logger = logging.getLogger(__name__)
 
@@ -75,7 +75,7 @@ def profile(request: HttpRequest) -> HttpResponse:
     (see :class:`web.forms.ProfileForm`). The password is only changed if one of its fields is filled in: the new
     password needs the current one and must pass the password validators; changing it keeps the user signed in. Nothing
     is saved while a field is invalid. A successful save redirects back to the page, which shows the result next to the
-    save button.
+    save button. The page merges the changes saved meanwhile into its form (static/js/pages/profile.js).
     """
     user: Any = request.user  # Signed in, see login_required
     profile_form = ProfileForm(user)
@@ -109,6 +109,7 @@ def profile(request: HttpRequest) -> HttpResponse:
         "profile_form": profile_form,
         "password_form": password_form,
         "status": status,
+        "live": profile_live_line(),
         "breadcrumbs": [{"label": "Profile"}],
         "nav": "profile",
     }

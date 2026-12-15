@@ -373,6 +373,30 @@ class StreamTests(SocketTestCase):
             events.notify(events.SETTINGS)
             self.assertEqual((await self.receive(admin))["data"], change)
 
+    async def test_profile(self):
+        """The profile of the user of the connection, at once and whenever the user is saved, but not of other users."""
+        communicator = await self.login_and_connect()
+        await self.subscribe(communicator, "profile")
+        self.assertEqual(
+            await self.receive(communicator),
+            {"type": "update", "stream": "profile", "data": {"first_name": "", "last_name": "", "email": ""}},
+        )
+        other = await sync_to_async(get_user_model().objects.create_user)("bob", password="secret")
+
+        @sync_to_async
+        def save_other():
+            with self.captureOnCommitCallbacks(execute=True):
+                other.save()
+
+        await save_other()
+        self.assertTrue(await communicator.receive_nothing(0.2))
+        self.user.first_name = "Alice"
+        await self.save_user()
+        self.assertEqual(
+            (await self.receive(communicator))["data"], {"first_name": "Alice", "last_name": "", "email": ""}
+        )
+        self.assertEqual(await sync_to_async(snapshots.profile)(other.pk + 1), {})
+
     async def test_disconnect(self):
         """Closing the connection stops its updates and pending timers."""
         communicator = await self.login_and_connect()
@@ -405,6 +429,20 @@ class ConsumerUnitTests(SimpleTestCase):
         await consumer.check_session()  # Closed: nothing to check
         await consumer.close_unauthorized()  # Closed already
 
+    async def test_unsubscribed_while_reading(self):
+        """An update of a stream read from the database is dropped if the stream is unsubscribed meanwhile."""
+        consumer = consumers.LiveConsumer()
+        consumer.send = mock.AsyncMock()
+        consumer._streams["profile"] = consumers._Stream(1.0)  # pylint: disable=protected-access
+
+        async def read(name):
+            consumer.unsubscribe(name)
+            return {}
+
+        with mock.patch.object(consumer, "data", side_effect=read):
+            await consumer.push("profile", force=True)
+        consumer.send.assert_not_awaited()
+
     async def test_disconnect_cancels_tasks(self):
         """Updates still being sent when the connection closes are cancelled."""
         consumer = consumers.LiveConsumer()
@@ -424,6 +462,7 @@ class ConsumerUnitTests(SimpleTestCase):
     def test_parse_stream(self):
         """Stream names: the fixed streams and the logs of a node (normalized)."""
         self.assertEqual(consumers.parse_stream("status"), "status")
+        self.assertEqual(consumers.parse_stream("profile"), "profile")
         self.assertEqual(consumers.parse_stream(f"logs:{NODE.upper()}"), f"logs:{NODE}")
         for name in ("logs", "logs:", "logs:1", None, ["status"]):
             with self.assertRaises(ValueError):

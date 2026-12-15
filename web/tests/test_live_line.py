@@ -1,4 +1,4 @@
-"""Tests of the "Live" line under the title of the configuration lists and the service settings."""
+"""Tests of the "Live" line under the title of the configuration lists, the service settings and the profile."""
 
 from datetime import UTC, datetime
 from unittest import mock
@@ -11,11 +11,13 @@ from service.models import ServiceSettings
 from service.tests.helpers import isolate_settings
 from web.live_line import (
     CONFIG_HINT,
+    PROFILE_HINT,
     SETTINGS_HINT,
     UNAVAILABLE,
     config_live_line,
     last_change,
     live_line,
+    profile_live_line,
     settings_live_line,
 )
 
@@ -31,6 +33,10 @@ class LiveLineTests(SimpleTestCase):
         self.assertEqual(last_change(AT, "alice", outside=True), {"at": AT, "user": "alice", "outside": False})
         self.assertEqual(last_change(AT, None, outside=True), {"at": AT, "user": None, "outside": True})
         self.assertEqual(last_change(AT, None), {"at": AT, "user": None, "outside": False})
+
+    def test_profile(self):
+        """The profile page is live, without a last change."""
+        self.assertEqual(profile_live_line(), {"ok": True, "text": "Live", "title": PROFILE_HINT, "last": None})
 
     @override_settings(TIME_ZONE="Europe/Berlin")
     def test_text(self):

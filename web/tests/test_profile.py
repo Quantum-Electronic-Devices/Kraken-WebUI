@@ -80,6 +80,10 @@ class ProfileTests(ProfileTestCase):
         # One form, the values it was loaded with are the base of the three-way merge
         self.assertContains(response, "Save changes</button>", count=1)
         self.assertContains(response, 'name="base_email" value="alice@example.com"')
+        # The changes saved meanwhile are merged into the form live
+        self.assertContains(response, '<form id="profile-form"')
+        self.assertContains(response, 'id="live-line"')
+        self.assertContains(response, "js/pages/profile.js")
         self.assertContains(response, 'href="/accounts/profile/" title="Your profile" aria-current="page">alice</a>')
         self.assertNotContains(response, "aria-invalid")
         self.assertNotContains(response, "alert--")

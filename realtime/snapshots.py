@@ -6,6 +6,8 @@ WebSocket streams (:mod:`realtime.consumers`).
 from collections.abc import Iterable
 from typing import Any
 
+from django.contrib.auth import get_user_model
+
 from configdb import status as config_status
 from realtime.hub import get_hub
 from realtime.mqtt import get_listener_status, get_presence
@@ -53,6 +55,23 @@ def settings() -> dict[str, Any]:
         When and by whom the service settings were last changed, see :func:`service.effective.last_change`.
     """
     return effective.last_change()
+
+
+def profile(user_pk: Any) -> dict[str, Any]:
+    """
+    Parameters
+    ----------
+    user_pk: Any
+        The primary key of a user.
+
+    Returns
+    -------
+    dict
+        ``{"first_name": str, "last_name": str, "email": str}`` of the user, the fields of the profile page
+        (:class:`web.forms.ProfileForm`). Empty if there is no such user (anymore).
+    """
+    values = get_user_model().objects.filter(pk=user_pk).values("first_name", "last_name", "email").first()
+    return dict(values) if values is not None else {}
 
 
 def channels(topic_filters: Iterable[str] = ()) -> list[dict[str, Any]]:

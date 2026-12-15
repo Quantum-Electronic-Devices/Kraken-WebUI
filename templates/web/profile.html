@@ -1,9 +1,9 @@
-{% extends "base.html" %}{% load static %}
+{% extends "base.html" %}{% load modules static %}
 {% block page_class %} page--wide{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'css/pages/admin.css' %}"><link rel="stylesheet" href="{% static 'css/pages/profile.css' %}">{% endblock %}
 {% block content %}
-{# One form with one save button in the top right corner, like the admin page. The result is shown next to the button. #}
-<form class="admin-page profile" method="post" action="{% url 'profile' %}" novalidate>
+{# One form with one save button in the top right corner, like the admin page. The result is shown next to the button. Changes saved meanwhile are merged into the form live (static/js/pages/profile.js). #}
+<form id="profile-form" class="admin-page profile" method="post" action="{% url 'profile' %}" novalidate>
     {% csrf_token %}
     {# For password managers: the account whose password is changed #}
     <input type="text" name="username" value="{{ user.get_username }}" autocomplete="username" hidden>
@@ -12,6 +12,7 @@
     <div class="page-head">
         <div>
             <h1>Profile</h1>
+            {% include "components/live_line.html" %}
             <p class="page-head__lead">Your account. Only an admin can change the username and the role.</p>
         </div>
         <div class="tabbar__actions">
@@ -53,3 +54,4 @@
     </section>
 </form>
 {% endblock %}
+{% block scripts %}{{ block.super }}{% module_script 'js/pages/profile.js' %}{% endblock %}
