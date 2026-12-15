@@ -239,13 +239,17 @@ export function isEmptyGraph(graph) {
  * enabled host, even if disabled hosts are shown: the inactive nodes are dropped unless `inactive` is true, with
  * everything that hangs only off them (their hosts, the sensors of those hosts and their channels). A node with another
  * shown parent stays. "Any node" is always dropped if it has no shown host. With `unconfigured`, only the devices without
- * a config and the nodes above them (their hosts and Kraken nodes) are kept.
+ * a config and the nodes above them (their hosts and Kraken nodes) are kept; with `hideUnconfigured`, those devices are
+ * dropped.
  */
 export function filterGraph(
   { nodes, edges },
-  { channels = true, disabled = true, inactive = true, unconfigured = false } = {},
+  { channels = true, disabled = true, inactive = true, unconfigured = false, hideUnconfigured = false } = {},
 ) {
-  const visible = nodes.filter((node) => (channels || node.kind !== "channel") && (disabled || node.enabled));
+  const visible = nodes.filter(
+    (node) =>
+      (channels || node.kind !== "channel") && (disabled || node.enabled) && !(hideUnconfigured && node.unconfigured),
+  );
   const ids = new Set(visible.map((node) => node.id));
   const kept = edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target));
   const enabled = new Set(visible.filter((node) => node.enabled).map((node) => node.id));

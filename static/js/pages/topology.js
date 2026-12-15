@@ -62,6 +62,12 @@ export const DEFAULT_FILTERS = Object.freeze({
   disabled: true,
   hideInactive: true,
   unconfiguredOnly: false,
+  hideUnconfigured: true,
+});
+/** Filters that exclude each other: checking one unchecks the other. */
+export const EXCLUSIVE_FILTERS = Object.freeze({
+  unconfiguredOnly: "hideUnconfigured",
+  hideUnconfigured: "unconfiguredOnly",
 });
 /** The delay before the graph is reloaded after changes of the configuration database (ms). */
 export const RELOAD_DELAY = 500;
@@ -178,6 +184,7 @@ export async function mount(
         "Unconfigured only",
         "Show only the devices the hosts found without a sensor config, and the hosts that found them",
       ),
+      filterOption("hideUnconfigured", "Hide unconfigured", "Hide the devices the hosts found without a sensor config"),
     ),
   );
   const showFilterCount = () => {
@@ -537,6 +544,7 @@ export async function mount(
       disabled: state.disabled,
       inactive: !state.hideInactive,
       unconfigured: state.unconfiguredOnly,
+      hideUnconfigured: state.hideUnconfigured,
     });
     setKrakenCount(krakenCounts(state.prepared.nodes, filtered.nodes));
     const { matched, ...visible } = searchGraph(filtered, state.query);
@@ -649,7 +657,13 @@ export async function mount(
   });
   for (const input of toolbar.querySelectorAll("input[type='checkbox']")) {
     input.addEventListener("change", () => {
-      state[input.dataset.filter] = input.checked;
+      const name = input.dataset.filter;
+      state[name] = input.checked;
+      const other = EXCLUSIVE_FILTERS[name];
+      if (other && input.checked) {
+        state[other] = false;
+        toolbar.querySelector(`input[data-filter='${other}']`).checked = false;
+      }
       showFilterCount();
       renderStage();
     });

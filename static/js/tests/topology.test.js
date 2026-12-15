@@ -532,6 +532,20 @@ describe("devices without a config", () => {
     assert.deepEqual(filterGraph(prepareGraph(graph(), DEVICES), { unconfigured: true }), { nodes: [], edges: [] });
   });
 
+  it("drops them, if asked to", () => {
+    const all = prepared();
+    const filtered = filterGraph(all, { hideUnconfigured: true });
+    assert.equal(
+      filtered.nodes.some((node) => node.unconfigured),
+      false,
+    );
+    assert.equal(filtered.nodes.length, all.nodes.filter((node) => !node.unconfigured).length);
+    assert.equal(
+      filtered.edges.some((edge) => edge.target.startsWith("device:")),
+      false,
+    );
+  });
+
   it("renders them with a dashed outline, the UID and a hover text", () => {
     const byId = byIdOf(prepared());
     const temp = byId.get("device:d-temp");
@@ -1517,7 +1531,7 @@ describe("topology page", () => {
     assert.equal(filters.open, false);
     assert.equal(button.textContent, "Filters");
     assert.equal(count.hidden, true);
-    assert.equal(root.querySelectorAll(".topo-filters__panel input[type=checkbox]").length, 4);
+    assert.equal(root.querySelectorAll(".topo-filters__panel input[type=checkbox]").length, 5);
     const input = (name) => root.querySelector(`.topo-filters__option input[data-filter=${name}]`);
     const change = (name, checked) => {
       input(name).checked = checked;
@@ -1527,11 +1541,20 @@ describe("topology page", () => {
     assert.equal(count.hidden, false);
     assert.equal(count.textContent, "1");
     assert.equal(button.title, "1 filter changed");
+    // "Unconfigured only" and "Hide unconfigured" (on by default) exclude each other
+    assert.equal(input("hideUnconfigured").checked, true);
     change("unconfiguredOnly", true);
-    assert.equal(count.textContent, "2");
-    assert.equal(button.title, "2 filters changed");
+    assert.equal(input("hideUnconfigured").checked, false);
+    assert.equal(count.textContent, "3");
+    assert.equal(button.title, "3 filters changed");
+    change("hideUnconfigured", true);
+    assert.equal(input("unconfiguredOnly").checked, false);
+    assert.equal(count.textContent, "1");
+    // Unchecking one leaves the other as it is
+    change("hideUnconfigured", false);
+    assert.equal(input("unconfiguredOnly").checked, false);
+    change("hideUnconfigured", true);
     change("channels", true);
-    change("unconfiguredOnly", false);
     assert.equal(count.hidden, true);
     assert.equal(button.title, "");
     // A click inside keeps it open, a click outside closes it
