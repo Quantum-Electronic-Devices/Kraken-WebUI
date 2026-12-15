@@ -12,7 +12,8 @@ dependencies = [
     "aiomqtt~=2.5.1",
     # The WebSocket endpoint that pushes the live state to the browsers (realtime.consumers)
     "channels~=4.3.2",
-    "Django~=6.1.4",
+    # The argon2 extra installs argon2-cffi for the Argon2 password hasher (PASSWORD_HASHERS in config/settings.py)
+    "Django[argon2]~=6.1.4",
     "django-environ~=0.14.0",
     "pydantic~=2.14.4",
     "psycopg[binary,pool]~=3.3.9",

@@ -27,7 +27,7 @@ A web interface for the [LabKraken sensor daemon](https://github.com/PatrickBaus
   WebSocket (`/ws/live/`) whenever they change, so the pages do not poll the JSON API.
 - User accounts with three roles: _viewer_ (any active user, read-only), _editor_ (staff, may change the sensor
   configuration) and _admin_ (superuser, may additionally use the admin settings: connection settings and user
-  accounts). Users sign in with their username or their email address.
+  accounts). Users sign in with their username or their email address. Passwords are stored as Argon2 hashes.
 
 The web interface is a Django application served via ASGI by [uvicorn](https://www.uvicorn.org/). It runs as a single
 process, because the live data hub (MQTT subscription and history buffer) lives in the process. Its own SQLite
