@@ -59,7 +59,7 @@ export { RETRY_INTERVAL, isRetryable };
 /** The filters of the graph and their defaults: the options of the "Filters" dropdown. */
 export const DEFAULT_FILTERS = Object.freeze({
   channels: true,
-  disabled: true,
+  disabled: false,
   hideInactive: true,
   unconfiguredOnly: false,
   hideUnconfigured: true,

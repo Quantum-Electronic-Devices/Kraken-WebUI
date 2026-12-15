@@ -1322,6 +1322,12 @@ describe("topology page", () => {
     assert.equal(root.querySelector("#topology > p"), null);
     const tiles = [...root.querySelectorAll(".stat")].map((tile) => tile.textContent);
     assert.deepEqual(tiles, ["Kraken nodes1", "Hosts4", "Sensors6", "Channels5", "Receiving data2 / 5"]);
+    // The disabled entries are hidden by default
+    assert.equal(root.querySelectorAll(".topo-node").length, 11);
+    const disabled = root.querySelector(".topo-filters__option input[data-filter=disabled]");
+    assert.equal(disabled.checked, false);
+    disabled.checked = true;
+    disabled.dispatchEvent(new Event("change"));
     assert.equal(root.querySelectorAll(".topo-node").length, 18);
     assert.equal(root.querySelectorAll(".topo-node--discovery").length, 0);
     assert.equal(root.querySelectorAll(".topo-edges .topo-edge--runtime").length, 1);
