@@ -1538,6 +1538,10 @@ describe("topology page", () => {
     assert.equal(button.textContent, "Filters");
     assert.equal(count.hidden, true);
     assert.equal(root.querySelectorAll(".topo-filters__panel input[type=checkbox]").length, 5);
+    // Sorted by their labels
+    const labels = [...root.querySelectorAll(".topo-filters__label")].map((el) => el.textContent);
+    assert.deepEqual(labels, [...labels].sort());
+    assert.deepEqual(labels, ["Channels", "Disabled", "Hide inactive nodes", "Hide unconfigured", "Unconfigured only"]);
     const input = (name) => root.querySelector(`.topo-filters__option input[data-filter=${name}]`);
     const change = (name, checked) => {
       input(name).checked = checked;

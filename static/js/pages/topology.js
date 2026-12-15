@@ -56,13 +56,13 @@ import {
 } from "../topology/render.js";
 
 export { RETRY_INTERVAL, isRetryable };
-/** The filters of the graph and their defaults: the options of the "Filters" dropdown. */
+/** The filters of the graph and their defaults: the options of the "Filters" dropdown, sorted by their labels. */
 export const DEFAULT_FILTERS = Object.freeze({
   channels: true,
   disabled: false,
   hideInactive: true,
-  unconfiguredOnly: false,
   hideUnconfigured: true,
+  unconfiguredOnly: false,
 });
 /** Filters that exclude each other: checking one unchecks the other. */
 export const EXCLUSIVE_FILTERS = Object.freeze({
@@ -179,12 +179,12 @@ export async function mount(
         "Hide inactive nodes",
         "Hide the Kraken nodes without an enabled host, e.g. the nodes only seen on MQTT",
       ),
+      filterOption("hideUnconfigured", "Hide unconfigured", "Hide the devices the hosts found without a sensor config"),
       filterOption(
         "unconfiguredOnly",
         "Unconfigured only",
         "Show only the devices the hosts found without a sensor config, and the hosts that found them",
       ),
-      filterOption("hideUnconfigured", "Hide unconfigured", "Hide the devices the hosts found without a sensor config"),
     ),
   );
   const showFilterCount = () => {
