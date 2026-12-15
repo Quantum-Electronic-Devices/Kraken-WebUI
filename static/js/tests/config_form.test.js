@@ -161,10 +161,27 @@ describe("config form: real collections", () => {
     type(interval, "2.5");
     assert.equal(measure.textContent, "2.5");
     assert.equal(form.read().value.config["0"].interval, 2.5);
-    // Other fields and the intervals of other collections have no unit
     assert.equal(form.el.querySelector("[name=uid]").closest(".input-unit"), null);
-    const generic = buildForm(collectionOf("generic-sensors"), documentsOf("generic-sensors")[0]);
-    assert.equal(generic.el.querySelector("[name=interval]").closest(".input-unit"), null);
+  });
+
+  it("shows seconds in the input boxes of all intervals and timeouts, and no unit in the other boxes", () => {
+    const TIMES = ["interval", "reconnect_interval", "timeout"];
+    const found = new Set();
+    for (const collection of schema().collections) {
+      const doc = documentsOf(collection.slug)[0];
+      const form = buildForm(collection, doc, { references: { hosts: documentsOf("hosts") }, nodeIds: [NODE_ID] });
+      for (const input of form.el.querySelectorAll("input[name]:not([type=checkbox])")) {
+        const box = input.closest(".input-unit");
+        if (TIMES.includes(input.name)) {
+          found.add(input.name);
+          assert.equal(input.getAttribute("placeholder"), "in seconds", `${collection.slug} ${input.name}`);
+          assert.equal(box.querySelector(".input-unit__suffix").textContent, " s");
+        } else {
+          assert.equal(box, null, `${collection.slug} ${input.name}`);
+        }
+      }
+    }
+    assert.deepEqual([...found].sort(), TIMES);
   });
 
   it("uses the defaults for new documents", () => {
