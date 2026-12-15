@@ -61,7 +61,12 @@ export function unconfiguredNote(found, subkind, { configUrl, canEdit, open = fa
     h(
       "summary",
       {},
-      `${count} ${noun} ${count === 1 ? "was" : "were"} found without a config. ${count === 1 ? "It sends" : "They send"} no data until a config is created.`,
+      h(
+        "span",
+        {},
+        `${count} ${noun} ${count === 1 ? "was" : "were"} found without a config. ${count === 1 ? "It sends" : "They send"} no data until a config is created.`,
+      ),
+      icon("chevron-down"), // on the right, turned up while the list is open
     ),
     h(
       "ul",
