@@ -337,8 +337,8 @@ h11==0.16.0 \
     # via
     #   uvicorn
     #   wsproto
-kraken-config-models @ https://github.com/PatrickBaus/sensorDaemon/archive/refs/tags/5.4.0.tar.gz#subdirectory=models \
-    --hash=sha256:aa34ca3b5e6a4ee937378987dbefa19b76d88566c8a118ba05cd1d202c89a30e
+kraken-config-models @ https://github.com/PatrickBaus/sensorDaemon/archive/refs/tags/5.4.1.tar.gz#subdirectory=models \
+    --hash=sha256:223270658247456070f7e6c48997f63b2f700a9fda50af37dbb83710b8982df5
     # via kraken-webui (pyproject.toml)
 paho-mqtt==2.2.0 \
     --hash=sha256:3243630f7c2b05f71d1de8c6f59865eb04d3a59ae8c866e92377faed6753db4d \

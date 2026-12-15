@@ -18,7 +18,7 @@ dependencies = [
     # The models of the configuration database (configdb.schema), published by the sensor daemon. Pinned to a release
     # (git tag) of the daemon, scripts/update-config-models.sh moves it to a new release. A tarball instead of a
     # git+https URL: requirements.txt pins it by hash (pip cannot hash a git checkout) and the Docker build has no git.
-    "kraken-config-models @ https://github.com/PatrickBaus/sensorDaemon/archive/refs/tags/5.4.0.tar.gz#subdirectory=models",
+    "kraken-config-models @ https://github.com/PatrickBaus/sensorDaemon/archive/refs/tags/5.4.1.tar.gz#subdirectory=models",
     "pydantic~=2.14.4",
     "psycopg[binary,pool]~=3.3.9",
     "pymongo~=4.20.3",

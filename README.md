@@ -527,8 +527,7 @@ scripts/update-config-models.sh 5.4.0    # a given release
 ```
 
 It changes the tag in `pyproject.toml` and in the mypy hook of `.pre-commit-config.yaml`, and regenerates
-`requirements.txt`. The archives of daemon releases before `.git_archival.txt` was added have no version, so the
-installed package reports `0.0.0`; the tag in the URL is the version.
+`requirements.txt`.
 
 ## License
 
