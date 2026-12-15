@@ -1,4 +1,7 @@
-/** Building blocks of the users page (pages/admin_users.js): role cards, table rows and the "New user" panel. */
+/**
+ * Building blocks of the users page (pages/admin_users.js): role cards, table rows, the inline forms and the "New user"
+ * panel.
+ */
 
 import { h, icon, stateBadge } from "../lib/dom.js";
 import { formatDateTime } from "../lib/format.js";
@@ -66,6 +69,47 @@ export function singleAdminNotice(users, currentUserId) {
   return h("div", { class: "alert alert--warning admin-notice", role: "note" }, icon("warning"), h("span", {}, text));
 }
 
+/** A labelled field of a form with an optional hint and the error messages of the field below the control. */
+export function formField(name, label, control, hint = null) {
+  const error = h("span", { class: "field__error", hidden: true, dataset: { errorOf: name } });
+  const el = h(
+    "label",
+    { class: "field" },
+    label,
+    hint ? h("span", { class: "field__hint" }, hint) : null,
+    control,
+    error,
+  );
+  return { el, control, error };
+}
+
+/**
+ * Show the errors of the API on the fields of a form. `targets` maps the field names of the API to fields of
+ * `formField` (or `{error}` without a control); an error message string and the errors of other fields go to `alert`.
+ * `errors` is {field: [messages]} or a message string, {} clears all errors.
+ */
+export function showFieldErrors(targets, alert, errors) {
+  for (const target of new Set(Object.values(targets))) {
+    target.error.hidden = true;
+    target.error.textContent = "";
+    target.control?.removeAttribute("aria-invalid");
+  }
+  alert.hidden = true;
+  alert.textContent = "";
+  if (typeof errors === "string") {
+    alert.hidden = false;
+    alert.textContent = errors;
+    return;
+  }
+  for (const [key, messages] of Object.entries(errors)) {
+    const target = targets[key];
+    const el = target?.error ?? alert;
+    el.hidden = false;
+    el.textContent = [el.textContent, ...messages].filter(Boolean).join(" ");
+    target?.control?.setAttribute("aria-invalid", "true");
+  }
+}
+
 function actionButton(label, onClick, extra = null) {
   return h("button", { type: "button", class: ["link-button", "admin-action", extra], on: { click: onClick } }, label);
 }
@@ -74,9 +118,9 @@ function actionButton(label, onClick, extra = null) {
  * The table row of a user.
  *
  * `staged` is the staged role or undefined, `isSelf` marks the logged-in admin. The callbacks: `onRole(role)`,
- * `onPassword()`, `onActive(active)` and `onDelete()`.
+ * `onEdit()` (name and email), `onPassword()`, `onActive(active)` and `onDelete()`.
  */
-export function userRow(user, { staged, isSelf, onRole, onPassword, onActive, onDelete }) {
+export function userRow(user, { staged, isSelf, onRole, onEdit, onPassword, onActive, onDelete }) {
   const role = staged ?? user.role;
   const select = h(
     "select",
@@ -94,9 +138,11 @@ export function userRow(user, { staged, isSelf, onRole, onPassword, onActive, on
     ROLES.map((item) => h("option", { value: item.value, selected: item.value === role }, item.label)),
   );
   const name = fullName(user);
+  const edit = [actionButton("Edit", onEdit, "admin-action--edit"), " · "];
   const actions = isSelf
-    ? [actionButton("Change password", onPassword, "admin-action--password")]
+    ? [edit, actionButton("Change password", onPassword, "admin-action--password")]
     : [
+        edit,
         // A deactivated user cannot sign in, so its password is only reset after reactivating it.
         user.is_active ? [actionButton("Reset password", onPassword, "admin-action--password"), " · "] : null,
         actionButton(
@@ -117,6 +163,7 @@ export function userRow(user, { staged, isSelf, onRole, onPassword, onActive, on
       isSelf ? h("span", { class: "admin-you" }, "you") : null,
       name ? h("div", { class: "table__sub" }, name) : null,
     ),
+    h("td", { class: "admin-email" }, user.email || h("span", { class: "muted", title: "No email address" }, "–")),
     h("td", {}, h("label", { class: "visually-hidden", for: select.id }, `Role of ${user.username}`), select),
     h("td", {}, stateBadge(user.is_active)),
     h("td", { class: "admin-date" }, user.last_login ? formatDateTime(user.last_login) : "Never"),
@@ -129,7 +176,7 @@ export function detailRow(user, ...content) {
   return h(
     "tr",
     { class: "admin-detail", dataset: { detailOf: String(user.id) } },
-    h("td", { colspan: "5" }, ...content),
+    h("td", { colspan: "6" }, ...content),
   );
 }
 
@@ -172,24 +219,63 @@ export function passwordForm(user, { onSubmit, onCancel }) {
 }
 
 /**
+ * The inline form to change the full name and the email address of a user. `onSubmit(data)` sends the changes and
+ * returns null on success or the error, either {field: [messages]} or a message string.
+ */
+export function editForm(user, { onSubmit, onCancel }) {
+  const name = h("input", {
+    class: "input",
+    type: "text",
+    name: "full_name",
+    value: fullName(user),
+    autocomplete: "off",
+  });
+  const email = h("input", {
+    class: "input",
+    type: "email",
+    name: "email",
+    value: user.email,
+    autocomplete: "off",
+    spellcheck: "false",
+  });
+  const fields = {
+    name: formField("name", "Full name", name),
+    email: formField("email", "Email", email, "optional, can be used to sign in"),
+  };
+  const alert = h("span", { class: "field__error admin-edit__error", role: "alert", hidden: true });
+  const targets = { first_name: fields.name, last_name: fields.name, email: fields.email };
+  const submit = async () => {
+    const errors = await onSubmit({ ...splitName(name.value), email: email.value.trim() });
+    showFieldErrors(targets, alert, errors ?? {});
+    return errors;
+  };
+  const form = h(
+    "form",
+    {
+      class: "admin-password admin-edit",
+      novalidate: true,
+      aria: { label: `Name and email of ${user.username}` },
+      on: {
+        submit: (event) => {
+          event.preventDefault();
+          submit();
+        },
+      },
+    },
+    fields.name.el,
+    fields.email.el,
+    alert,
+    h("button", { type: "submit", class: "button button--primary button--small" }, "Save"),
+    h("button", { type: "button", class: "button button--small", on: { click: onCancel } }, "Cancel"),
+  );
+  return { el: form, inputs: { name, email }, alert, submit };
+}
+
+/**
  * The "New user" side panel. `onCreate(data)` sends the user and returns null on success or the error, either
  * {field: [messages]} or a message string.
  */
 export function createPanel({ onCreate }) {
-  const field = (name, label, control, hint = null) => {
-    const error = h("span", { class: "field__error", hidden: true, dataset: { errorOf: name } });
-    return {
-      error,
-      el: h(
-        "label",
-        { class: "field" },
-        label,
-        hint ? h("span", { class: "field__hint" }, hint) : null,
-        control,
-        error,
-      ),
-    };
-  };
   const username = h("input", {
     class: "input",
     type: "text",
@@ -198,56 +284,44 @@ export function createPanel({ onCreate }) {
     spellcheck: "false",
   });
   const name = h("input", { class: "input", type: "text", name: "full_name", autocomplete: "off" });
+  const email = h("input", { class: "input", type: "email", name: "email", autocomplete: "off", spellcheck: "false" });
   const password = h("input", { class: "input", type: "password", name: "password", autocomplete: "new-password" });
   const radios = ROLES.map((role) =>
     h("input", { type: "radio", name: "new-user-role", value: role.value, checked: role.value === "viewer" }),
   );
   const fields = {
-    username: field("username", "Username", username),
-    name: field("name", "Full name", name, "optional"),
-    password: field("password", "Initial password", password, PASSWORD_HINT),
+    username: formField("username", "Username", username),
+    name: formField("name", "Full name", name, "optional"),
+    email: formField("email", "Email", email, "optional, can be used to sign in"),
+    password: formField("password", "Initial password", password, PASSWORD_HINT),
   };
   const roleError = h("span", { class: "field__error", hidden: true });
   const alert = h("div", { class: "alert alert--error", role: "alert", hidden: true });
   const status = h("p", { class: "admin-created", role: "status" });
-  const errorTargets = {
-    username: fields.username.error,
-    password: fields.password.error,
-    first_name: fields.name.error,
-    last_name: fields.name.error,
-    role: roleError,
-  };
-
-  const showErrors = (errors) => {
-    for (const el of [...Object.values(errorTargets), alert]) {
-      el.hidden = true;
-      el.textContent = "";
-    }
-    if (typeof errors === "string") {
-      alert.hidden = false;
-      alert.textContent = errors;
-      return;
-    }
-    for (const [key, messages] of Object.entries(errors)) {
-      const target = errorTargets[key] ?? alert;
-      target.hidden = false;
-      target.textContent = [target.textContent, ...messages].filter(Boolean).join(" ");
-    }
+  const targets = {
+    username: fields.username,
+    password: fields.password,
+    first_name: fields.name,
+    last_name: fields.name,
+    email: fields.email,
+    role: { error: roleError },
   };
   const submit = async () => {
     status.textContent = "";
     const data = {
       username: username.value.trim(),
       ...splitName(name.value),
+      email: email.value.trim(),
       role: radios.find((radio) => radio.checked).value,
       password: password.value,
     };
     const errors = await onCreate(data);
-    showErrors(errors ?? {});
+    showFieldErrors(targets, alert, errors ?? {});
     if (errors === null) {
       status.textContent = `Created ${data.username}.`;
       username.value = "";
       name.value = "";
+      email.value = "";
       password.value = "";
       radios[0].checked = true;
     }
@@ -270,6 +344,7 @@ export function createPanel({ onCreate }) {
       h("h2", { id: "admin-create-title" }, "New user"),
       fields.username.el,
       fields.name.el,
+      fields.email.el,
       h(
         "fieldset",
         { class: "admin-radios" },
@@ -283,5 +358,5 @@ export function createPanel({ onCreate }) {
       status,
     ),
   );
-  return { el, inputs: { username, name, password, radios }, submit, alert, status };
+  return { el, inputs: { username, name, email, password, radios }, submit, alert, status };
 }

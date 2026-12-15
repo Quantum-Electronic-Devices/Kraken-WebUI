@@ -566,7 +566,7 @@
       "username": "mlab",
       "first_name": "Lab",
       "last_name": "technician",
-      "email": "",
+      "email": "lab@example.com",
       "role": "editor",
       "is_active": true,
       "last_login": "2026-11-30T14:17:58.451051+00:00",
@@ -588,7 +588,7 @@
       "username": "pbaus",
       "first_name": "Patrick",
       "last_name": "Baus",
-      "email": "",
+      "email": "p.baus@example.com",
       "role": "admin",
       "is_active": true,
       "last_login": "2026-12-02T14:17:58.861465+00:00",
@@ -649,6 +649,17 @@
       "details": {
         "password": [
           "This password is too short. It must contain at least 8 characters."
+        ]
+      }
+    }
+  },
+  "email_422": {
+    "status": 422,
+    "body": {
+      "error": "The user is invalid.",
+      "details": {
+        "email": [
+          "The email address is already used by 'mlab'."
         ]
       }
     }

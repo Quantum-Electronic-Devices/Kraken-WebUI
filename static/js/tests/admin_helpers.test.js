@@ -26,11 +26,14 @@ import {
   activeAdmins,
   createPanel,
   detailRow,
+  editForm,
+  formField,
   fullName,
   passwordForm,
   roleCards,
   roleLabel,
   roleTag,
+  showFieldErrors,
   singleAdminNotice,
   splitName,
   userRow,
@@ -767,6 +770,7 @@ describe("admin users helpers", () => {
       staged: undefined,
       isSelf: true,
       onRole: () => {},
+      onEdit: () => calls.push("edit"),
       onPassword: () => calls.push("password"),
       onActive: () => {},
       onDelete: () => {},
@@ -776,15 +780,18 @@ describe("admin users helpers", () => {
     assert.equal(row.querySelector("select").title, "You cannot change your own role");
     assert.equal(row.querySelector("label").textContent, "Role of pbaus");
     assert.equal(row.querySelector(".table__sub").textContent, "Patrick Baus");
-    assert.equal(row.querySelector(".table__actions").textContent, "Change password");
+    assert.equal(row.querySelector(".admin-email").textContent, "p.baus@example.com");
+    assert.equal(row.querySelector(".table__actions").textContent, "Edit · Change password");
+    click(row.querySelector(".admin-action--edit"));
     click(row.querySelector(".admin-action--password"));
-    assert.deepEqual(calls, ["password"]);
+    assert.deepEqual(calls, ["edit", "password"]);
   });
 
   it("renders staged roles and the actions of other users", () => {
     const calls = [];
     const callbacks = {
       onRole: (role) => calls.push(["role", role]),
+      onEdit: () => calls.push(["edit"]),
       onPassword: () => {},
       onActive: (active) => calls.push(["active", active]),
       onDelete: () => calls.push(["delete"]),
@@ -796,10 +803,14 @@ describe("admin users helpers", () => {
     assert.equal(select.title, "Changed from Viewer, not saved yet");
     select.value = "admin";
     select.dispatchEvent(new Event("change"));
+    click(row.querySelector(".admin-action--edit"));
     click(row.querySelector(".admin-action--active"));
     click(row.querySelector(".admin-action--delete"));
-    assert.deepEqual(calls, [["role", "admin"], ["active", false], ["delete"]]);
-    assert.equal(row.querySelector(".table__actions").textContent, "Reset password · Deactivate · Delete");
+    assert.deepEqual(calls, [["role", "admin"], ["edit"], ["active", false], ["delete"]]);
+    assert.equal(row.querySelector(".table__actions").textContent, "Edit · Reset password · Deactivate · Delete");
+    // Users without an email address show a dash
+    assert.equal(row.querySelector(".admin-email").textContent, "–");
+    assert.equal(row.querySelector(".admin-email span").title, "No email address");
     assert.equal(row.querySelector(".admin-date").textContent, "Never");
     const plain = userRow(userBy("mlab"), { staged: undefined, isSelf: false, ...callbacks });
     assert.equal(plain.querySelector("select").hasAttribute("title"), false);
@@ -809,10 +820,10 @@ describe("admin users helpers", () => {
     assert.equal(disabled.className, "is-disabled");
     assert.equal(disabled.querySelector(".table__sub"), null);
     assert.equal(disabled.querySelector(".state-icon").textContent, "No");
-    assert.equal(disabled.querySelector(".table__actions").textContent, "Reactivate · Delete");
+    assert.equal(disabled.querySelector(".table__actions").textContent, "Edit · Reactivate · Delete");
     click(disabled.querySelector(".admin-action--active"));
     assert.deepEqual(calls.at(-1), ["active", true]);
-    assert.equal(detailRow(userBy("mlab"), "x").querySelector("td").getAttribute("colspan"), "5");
+    assert.equal(detailRow(userBy("mlab"), "x").querySelector("td").getAttribute("colspan"), "6");
   });
 
   it("renders the password form", async () => {
@@ -839,20 +850,83 @@ describe("admin users helpers", () => {
     assert.equal(cancelled, 1);
   });
 
+  it("renders form fields and shows the errors of the API on them", () => {
+    const input = document.createElement("input");
+    const plain = formField("email", "Email", input);
+    assert.equal(plain.el.textContent, "Email");
+    assert.equal(plain.control, input);
+    assert.equal(plain.error.dataset.errorOf, "email");
+    const hinted = formField("name", "Name", document.createElement("input"), "optional");
+    assert.equal(hinted.el.querySelector(".field__hint").textContent, "optional");
+    const other = { error: document.createElement("span") };
+    const alert = document.createElement("div");
+    showFieldErrors({ email: plain, first_name: hinted, last_name: hinted, other }, alert, {
+      first_name: ["A."],
+      last_name: ["B."],
+      other: ["C."],
+      unknown: ["D."],
+      more: ["E."],
+    });
+    assert.equal(hinted.error.textContent, "A. B.");
+    assert.equal(hinted.control.getAttribute("aria-invalid"), "true");
+    assert.equal(other.error.textContent, "C.");
+    assert.equal(alert.textContent, "D. E.");
+    assert.equal(plain.error.hidden, true);
+    showFieldErrors({ email: plain, other }, alert, "Down.");
+    assert.equal(alert.textContent, "Down.");
+    assert.equal(other.error.hidden, true);
+  });
+
+  it("renders the form to change the name and email address", async () => {
+    let answer = { email: ["Taken."], last_name: ["Long."] };
+    const sent = [];
+    let cancelled = 0;
+    const form = editForm(userBy("pbaus"), {
+      onSubmit: async (value) => (sent.push(value), answer),
+      onCancel: () => cancelled++,
+    });
+    const { name, email } = form.inputs;
+    assert.equal(name.value, "Patrick Baus");
+    assert.equal(email.value, "p.baus@example.com");
+    assert.equal(form.el.getAttribute("aria-label"), "Name and email of pbaus");
+    name.value = " Patrick  Baus ";
+    email.value = " LAB@example.com ";
+    form.el.dispatchEvent(new Event("submit", { cancelable: true }));
+    await tick();
+    assert.deepEqual(sent, [{ first_name: "Patrick", last_name: "Baus", email: "LAB@example.com" }]);
+    const error = (field) => form.el.querySelector(`[data-error-of="${field}"]`);
+    assert.equal(error("email").textContent, "Taken.");
+    assert.equal(error("name").textContent, "Long.");
+    assert.equal(email.getAttribute("aria-invalid"), "true");
+    assert.equal(form.alert.hidden, true);
+    answer = "Server down";
+    assert.equal(await form.submit(), "Server down");
+    assert.equal(error("email").hidden, true);
+    assert.equal(email.hasAttribute("aria-invalid"), false);
+    assert.equal(form.alert.textContent, "Server down");
+    answer = null;
+    assert.equal(await form.submit(), null);
+    assert.equal(form.alert.hidden, true);
+    click(form.el.querySelector("button[type=button]"));
+    assert.equal(cancelled, 1);
+  });
+
   it("creates users and shows the errors", async () => {
     let answer = {
       username: ["A username is required."],
       password: ["Too short.", "Too common."],
       first_name: ["Long."],
       last_name: ["Longer."],
+      email: ["Taken."],
       other: ["Unknown."],
     };
     const sent = [];
     const panel = createPanel({ onCreate: async (value) => (sent.push(value), answer) });
     const error = (name) => panel.el.querySelector(`[data-error-of="${name}"]`);
-    const { username, name, password, radios } = panel.inputs;
+    const { username, name, email, password, radios } = panel.inputs;
     username.value = " newbie ";
     name.value = "New Bie";
+    email.value = " newbie@example.com ";
     password.value = "pw";
     radios[1].checked = true;
     panel.el.querySelector("form").dispatchEvent(new Event("submit", { cancelable: true }));
@@ -861,16 +935,21 @@ describe("admin users helpers", () => {
       username: "newbie",
       first_name: "New",
       last_name: "Bie",
+      email: "newbie@example.com",
       role: "editor",
       password: "pw",
     });
     assert.equal(error("username").textContent, "A username is required.");
     assert.equal(error("password").textContent, "Too short. Too common.");
     assert.equal(error("name").textContent, "Long. Longer.");
+    assert.equal(error("email").textContent, "Taken.");
+    assert.equal(email.getAttribute("aria-invalid"), "true");
+    assert.equal(username.getAttribute("aria-invalid"), "true");
     assert.equal(panel.alert.textContent, "Unknown.");
     answer = { role: ["Must be one of viewer, editor, admin."] };
     await panel.submit();
     assert.equal(error("username").hidden, true);
+    assert.equal(username.hasAttribute("aria-invalid"), false);
     assert.equal(panel.alert.hidden, true);
     assert.match(panel.el.querySelector(".admin-radios").textContent, /Must be one of/);
     answer = "Server down";
@@ -883,6 +962,7 @@ describe("admin users helpers", () => {
     assert.equal(panel.status.textContent, "Created newbie.");
     assert.equal(username.value, "");
     assert.equal(name.value, "");
+    assert.equal(email.value, "");
     assert.equal(password.value, "");
     assert.equal(radios[0].checked, true);
   });

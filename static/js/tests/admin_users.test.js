@@ -90,6 +90,14 @@ describe("admin users page", () => {
       [...root.querySelectorAll("tbody tr .table__title")].map((el) => el.textContent),
       ["mlab", "olduser", "pbaus", "student1"],
     );
+    assert.deepEqual(
+      [...root.querySelectorAll("tbody tr .admin-email")].map((el) => el.textContent),
+      ["lab@example.com", "–", "p.baus@example.com", "–"],
+    );
+    assert.equal(
+      [...root.querySelectorAll("thead th")].map((el) => el.textContent).join("|"),
+      "User|Email|Role|Active|Last sign-in|Actions",
+    );
     assert.equal(row(root, ADMIN_ID).querySelector(".admin-you").textContent, "you");
     assert.equal(select(root, ADMIN_ID).disabled, true);
     assert.equal(row(root, OLD_ID).className, "is-disabled");
@@ -233,6 +241,53 @@ describe("admin users page", () => {
     assert.ok(detail(root, ADMIN_ID).querySelector("form"));
     click(detail(root, ADMIN_ID).querySelector("button[type=button]"));
     assert.equal(detail(root, ADMIN_ID), null);
+  });
+
+  it("edits the name and email address inline", async () => {
+    const root = page();
+    const location = fakeLocation();
+    const taken = data().email_422;
+    let next = jsonResponse(taken.body, taken.status);
+    const fetchFn = api({ [`PATCH ${USERS_URL}${STUDENT_ID}/`]: () => next });
+    const state = await mount(root, deps(fetchFn, { location }));
+    // The edit and the password form of a user replace each other
+    click(row(root, STUDENT_ID).querySelector(".admin-action--password"));
+    click(row(root, STUDENT_ID).querySelector(".admin-action--edit"));
+    assert.equal(root.querySelector(".admin-password:not(.admin-edit)"), null);
+    const form = detail(root, STUDENT_ID).querySelector("form.admin-edit");
+    const [name, email] = form.querySelectorAll("input");
+    assert.equal(document.activeElement, name);
+    assert.equal(name.value, "Student One");
+    email.value = "LAB@example.com";
+    form.dispatchEvent(new Event("submit", { cancelable: true }));
+    await tick();
+    await tick();
+    assert.equal(
+      form.querySelector('[data-error-of="email"]').textContent,
+      "The email address is already used by 'mlab'.",
+    );
+    assert.equal(email.getAttribute("aria-invalid"), "true");
+    assert.deepEqual(fetchFn.calls.at(-1).body, { first_name: "Student", last_name: "One", email: "LAB@example.com" });
+    const student = state.users[3];
+    next = jsonResponse({ error: "The user is invalid." }, 422);
+    assert.equal(await state.saveDetails(student, {}), "The user is invalid.");
+    next = jsonResponse({ error: "Server error" }, 500);
+    assert.equal(await state.saveDetails(student, {}), "Server error");
+    next = jsonResponse({ error: "Authentication required." }, 401);
+    assert.deepEqual(await state.saveDetails(student, {}), {});
+    assert.equal(location.assigned.length, 1);
+    next = jsonResponse({ ...student, email: "student1@example.com" });
+    assert.equal(await state.saveDetails(student, { email: "student1@example.com" }), null);
+    assert.equal(detail(root, STUDENT_ID), null);
+    assert.equal(row(root, STUDENT_ID).querySelector(".admin-email").textContent, "student1@example.com");
+    assert.equal(state.status.textContent, "student1 saved");
+    // Opening the password form closes the edit form, cancelling closes it
+    state.openEdit(student);
+    state.openPassword(student);
+    assert.equal(root.querySelector(".admin-edit"), null);
+    state.openEdit(student);
+    click(detail(root, STUDENT_ID).querySelector("button[type=button]"));
+    assert.equal(detail(root, STUDENT_ID), null);
   });
 
   it("creates users", async () => {
