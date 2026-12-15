@@ -862,6 +862,12 @@ input[type="checkbox"] {
   min-height: 46px;
   font-size: 0.95rem;
 }
+.login__text {
+  margin: 0;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: var(--muted);
+}
 .login__note {
   margin: 0;
   font-size: 0.75rem;

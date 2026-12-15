@@ -106,6 +106,8 @@ AUTHENTICATION_BACKENDS = ["service.backends.UsernameOrEmailBackend"]
 LOGIN_URL = "login"
 LOGIN_REDIRECT_URL = "/"
 LOGOUT_REDIRECT_URL = "login"
+# The links that set a new password are valid for 30 minutes, see web.password_reset
+PASSWORD_RESET_TIMEOUT = 30 * 60
 
 # The sensor configuration database of the Kraken sensor daemon. Same variable names as the daemon.
 # KRAKEN_CONFIG_DATABASE and KRAKEN_MQTT are the environment/default layer only: administrators can override every

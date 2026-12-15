@@ -4,6 +4,7 @@ from django.contrib.auth.views import LogoutView
 from django.urls import include, path
 
 from core.views import health_check
+from web import password_reset
 from web.views import LoginView, confirm_email, profile, profile_api, profile_confirmation
 
 urlpatterns = [
@@ -12,6 +13,14 @@ urlpatterns = [
     path("accounts/logout/", LogoutView.as_view(), name="logout"),
     path("accounts/profile/", profile, name="profile"),
     path("accounts/confirm-email/<str:token>/", confirm_email, name="confirm-email"),
+    path("accounts/password-reset/", password_reset.password_reset, name="password-reset"),
+    path("accounts/password-reset/sent/", password_reset.password_reset_done, name="password-reset-done"),
+    path(
+        "accounts/reset/<uidb64>/<token>/",
+        password_reset.PasswordResetConfirmView.as_view(),
+        name="password-reset-confirm",
+    ),
+    path("accounts/reset/done/", password_reset.PasswordResetCompleteView.as_view(), name="password-reset-complete"),
     path("api/profile/", profile_api, name="profile-api"),
     path("api/profile/confirmation/", profile_confirmation, name="profile-confirmation"),
     path("api/config/", include("configdb.urls")),

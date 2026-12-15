@@ -188,6 +188,12 @@ valid for one day; the profile page can send it again, at most three emails per 
 admin, and those stored before the web interface could send emails, count as confirmed. The users page marks the
 addresses that are not confirmed yet.
 
+While the web interface can send emails (see [Email](#email)), the login page offers "Forgot your password?": a link
+mailed to the address sets a new password and signs out the other sessions. It is valid for 30 minutes and only once.
+It is only sent to an active user whose address is confirmed and belongs to no other user; the page answers the same
+way for any address, so it does not tell which addresses have an account. A client may ask for 3 links per hour, and
+an address gets at most 3 emails per hour. Admins may reset their own password this way, too.
+
 ### Email
 
 The web interface sends emails, e.g. the links that confirm an email address, through an SMTP server (`SMTP_*`
