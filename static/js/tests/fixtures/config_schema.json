@@ -125,6 +125,21 @@
       "widget": "number"
      },
      {
+      "name": "enumeration_interval",
+      "title": "Enumeration Interval",
+      "description": null,
+      "required": false,
+      "nullable": true,
+      "read_only": false,
+      "has_default": true,
+      "default": null,
+      "constraints": {
+       "exclusiveMinimum": 0
+      },
+      "type": "number",
+      "widget": "number"
+     },
+     {
       "name": "id",
       "title": "Id",
       "description": null,
@@ -246,9 +261,9 @@
       "title": "Sad"
      },
      "driver": {
+      "minLength": 1,
       "title": "Driver",
-      "type": "string",
-      "minLength": 1
+      "type": "string"
      },
      "node_id": {
       "anyOf": [
@@ -274,6 +289,19 @@
        }
       ],
       "title": "Reconnect Interval"
+     },
+     "enumeration_interval": {
+      "anyOf": [
+       {
+        "exclusiveMinimum": 0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Enumeration Interval"
      },
      "id": {
       "format": "uuid",

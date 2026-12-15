@@ -239,7 +239,7 @@ describe("config list: live updates", () => {
     timer.run(GRAPH_DELAY);
     await tick();
     assert.equal(graphCalls(), 2);
-    assert.equal(root.querySelector("tbody tr").cells[5].textContent, "1");
+    assert.equal(root.querySelector("tbody tr").cells[6].textContent, "1");
     // Other pages do not load the graph
     const other = await list("generic-sensors");
     other.source.emit("change", {

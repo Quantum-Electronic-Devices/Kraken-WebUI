@@ -15,6 +15,11 @@ dependencies = [
     # The argon2 extra installs argon2-cffi for the Argon2 password hasher (PASSWORD_HASHERS in config/settings.py)
     "Django[argon2]~=6.1.4",
     "django-environ~=0.14.0",
+    # The models of the configuration database (configdb.schema), published by the sensor daemon. Pinned to a release
+    # (git tag) of the daemon, bump the tag when the daemon changes its schema. A tarball instead of a git+https URL:
+    # requirements.txt pins it by hash (pip cannot hash a git checkout) and the Docker build has no git. The tarball
+    # has no git metadata, so the installed package reports the fallback version 0.0.0 of setuptools-scm.
+    "kraken-config-models @ https://github.com/PatrickBaus/sensorDaemon/archive/refs/tags/5.4.0.tar.gz#subdirectory=models",
     "pydantic~=2.14.4",
     "psycopg[binary,pool]~=3.3.9",
     "pymongo~=4.20.3",

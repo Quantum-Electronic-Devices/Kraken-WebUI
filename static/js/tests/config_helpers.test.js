@@ -263,7 +263,7 @@ describe("config list columns", () => {
     const columns = listColumns(collectionOf("hosts"));
     assert.deepEqual(
       columns.map((column) => column.title),
-      ["Driver", "Address", "Kraken node", "Reconnect interval", "Enabled", "Modified"],
+      ["Driver", "Address", "Kraken node", "Reconnect interval", "Enumeration interval", "Enabled", "Modified"],
     );
     const [dmm, , , unassigned] = documentsOf("hosts");
     assert.deepEqual(cells("hosts", dmm), {
@@ -271,6 +271,7 @@ describe("config list columns", () => {
       Address: "192.168.1.50:5025",
       "Kraken node": "a4777632",
       "Reconnect interval": "5",
+      "Enumeration interval": "–",
       Enabled: "Yes",
       Modified: "2026-11-28",
     });

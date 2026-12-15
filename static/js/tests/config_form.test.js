@@ -301,6 +301,7 @@ describe("config form: real collections", () => {
       driver: "",
       node_id: "00000000-0000-0000-0000-000000000000",
       reconnect_interval: null,
+      enumeration_interval: null,
       enabled: true,
       label: null,
       description: "",

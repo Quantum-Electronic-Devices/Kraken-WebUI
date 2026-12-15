@@ -1,39 +1,52 @@
 """
 The data models of the sensor configuration database of the Kraken sensor daemon.
 
-The models are a copy of ``database/models.py`` of the Kraken sensor daemon (LabKraken), converted from beanie documents
-to plain pydantic v2 models, so that the web interface does not depend on beanie or motor. Keep the models in sync with
-the daemon. The differences to the original are:
+The models of the daemon come from the package ``kraken-config-models`` (:mod:`kraken_config_models`), which the sensor
+daemon (LabKraken) publishes as plain pydantic models, without beanie or motor. The web interface validates the
+documents with them before writing them to the database, so it accepts the same fields, types, defaults, constraints
+and validators as the daemon. The version of the package is pinned to a release of the daemon in ``pyproject.toml``.
 
- * ``beanie.Document`` is replaced by ``pydantic.BaseModel``. The collection names and unique indexes, defined in the
-   ``Settings`` classes of the daemon, are kept in the :data:`COLLECTIONS` registry instead.
- * ``unit: PydanticObjectId | str`` is replaced by ``unit: str``.
- * The ``execute()`` method of :class:`FunctionCall` is omitted, the web interface does not talk to sensors.
+This module re-exports the models of the package and adds what only the web interface needs:
+
  * Every channel has a ``database`` section (:class:`DatabaseConfigModel`): the channels of Tinkerforge and LabNode
    sensors in ``config``, generic sensors (a single channel, sid 0) at the top level. It is the row of the channel in
-   the sensor data database (see :mod:`configdb.datadb`) and is not stored in the configuration database.
-
-Everything else (field names, types, defaults, constraints and validators) is identical, because the web interface
-validates the documents with these models before writing them to the database.
+   the sensor data database (see :mod:`configdb.datadb`) and is not stored in the configuration database. The channel
+   models and the sensor models that contain them are subclasses of the models of the package with this field.
+ * The :data:`COLLECTIONS` registry with the slugs used by the API and the texts of the user interface. The collection
+   names and unique indexes of the sensors are taken from the metadata of the package.
 """
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from typing import Any
-from uuid import UUID, uuid4
 
+import kraken_config_models as daemon
+from kraken_config_models import (
+    BaseDocument,
+    DeviceDocument,
+    FunctionCall,
+    HostBaseModel,
+    SensorHostModel,
+    TimeStampedDocument,
+)
 from pydantic import BaseModel, Field, ValidationInfo, field_validator
 
-
-class FunctionCall(BaseModel):
-    """
-    Abstracted function call that can be called on a sensor.
-    """
-
-    function: str = Field(min_length=1)
-    args: list | None = []
-    kwargs: dict | None = {}
-    timeout: float | None = Field(ge=0)
+__all__ = [
+    "BaseDocument",
+    "COLLECTIONS",
+    "CollectionSpec",
+    "DatabaseConfigModel",
+    "DeviceDocument",
+    "FunctionCall",
+    "GenericSensorModel",
+    "HostBaseModel",
+    "LabnodeSensorConfigModel",
+    "LabnodeSensorModel",
+    "SensorHostModel",
+    "TimeStampedDocument",
+    "TinkerforgeSensorConfigModel",
+    "TinkerforgeSensorModel",
+    "database_field",
+]
 
 
 class DatabaseConfigModel(BaseModel):
@@ -84,117 +97,46 @@ def database_field() -> Any:
     )
 
 
-class HostBaseModel(BaseModel):
-    """
-    The base model all network hosts must implement.
-    """
-
-    hostname: int | str
-    port: int = Field(ge=1, le=65535)
-    pad: int | None = Field(ge=0, le=30)
-    sad: int | None = None  # Validator below
-    driver: str = Field(min_length=1)
-    node_id: UUID | None = UUID("{00000000-0000-0000-0000-000000000000}")
-    reconnect_interval: float | None = Field(ge=0)
-
-    @field_validator("sad")
-    @classmethod
-    def validate_sad(cls, field_value: int | None) -> int | None:
-        """Make sure that the secondary address is either 0 or between 96 and 126. 0 means disabled."""
-        if field_value is None or field_value == 0 or 0x60 <= field_value <= 0x7E:
-            return field_value
-        raise ValueError("Invalid secondary address. Address must either be 0 or in the range (0x60, 0x7E)")
+# The subclasses below keep the names and docstrings of the daemon models: the JSON schema, and therefore the forms and
+# the API, use the class name as title and the docstring as description. The added fields come after the fields of the
+# daemon, overridden fields keep their position.
 
 
-class BaseDocument(BaseModel):
-    """The base model used by all database entries. It makes sure that the id is a universally/globally unique id"""
-
-    id: UUID = Field(default_factory=uuid4)
-
-
-class TimeStampedDocument(BaseDocument):
-    """
-    A base class that implements a minimal audit trail by recording the
-    creation date and the date of the last change.
-    """
-
-    date_created: datetime = Field(default_factory=lambda: datetime.now(UTC))
-    # A new document has not been modified yet, so both dates are the same instant. Two calls of datetime.now() would
-    # differ by a few microseconds. The factory gets the validated fields declared before date_modified.
-    date_modified: datetime = Field(default_factory=lambda data: data["date_created"])
-
-
-class DeviceDocument(TimeStampedDocument):
-    """The database base model used by device drivers."""
-
-    enabled: bool = True
-    label: str | None
-    description: str | None = ""
-
-
-class SensorHostModel(DeviceDocument, HostBaseModel):
-    """
-    An ethernet connected sensor host (inherited from the HostBaseModel).
-    """
-
-
-class TinkerforgeSensorConfigModel(BaseModel):
+class TinkerforgeSensorConfigModel(daemon.TinkerforgeSensorConfigModel):
     """
     The configuration of a sensor made by Tinkerforge GmbH.
     """
 
-    # The callback period in s. The devices store it as uint32 in ms.
-    interval: float = Field(ge=0, le=(2**32 - 1) / 1000)
-    trigger_only_on_change: bool | None = True
-    description: str | None = ""
-    topic: str = Field(min_length=1)
-    unit: str = ""
     database: DatabaseConfigModel = database_field()
 
 
-class TinkerforgeSensorModel(DeviceDocument):
+class TinkerforgeSensorModel(daemon.TinkerforgeSensorModel):
     """
     The configuration of a sensor node, which is called a stack by Tinkerforge.
     """
 
-    uid: int
-    config: dict[str, TinkerforgeSensorConfigModel]  # bson does not allow int keys
-    on_connect: list[FunctionCall] | list[None] = []
+    # The channels with the database section. dict is invariant, but pydantic validates the values as the subclass.
+    config: dict[str, TinkerforgeSensorConfigModel]  # type: ignore[assignment]  # bson does not allow int keys
 
 
-class LabnodeSensorConfigModel(BaseModel):
+class LabnodeSensorConfigModel(daemon.LabnodeSensorConfigModel):
     """
     The configuration of a LabNode sensor.
     """
 
-    interval: int = Field(ge=0, le=2**32 - 1)
-    description: str | None = ""
-    topic: str = Field(min_length=1)
-    unit: str = ""
-    timeout: float | None = Field(ge=0)
     database: DatabaseConfigModel = database_field()
 
 
-class LabnodeSensorModel(DeviceDocument):
+class LabnodeSensorModel(daemon.LabnodeSensorModel):
     """Labnode driver config"""
 
-    uid: int
-    config: dict[str, LabnodeSensorConfigModel]  # bson does not allow int keys
-    on_connect: list[FunctionCall] | list[None] = []
+    # The channels with the database section. dict is invariant, but pydantic validates the values as the subclass.
+    config: dict[str, LabnodeSensorConfigModel]  # type: ignore[assignment]  # bson does not allow int keys
 
 
-class GenericSensorModel(DeviceDocument):
+class GenericSensorModel(daemon.GenericSensorModel):
     """Generic driver config. Used by the GPIB/SCPI devices."""
 
-    host: UUID
-    driver: str = Field(min_length=1)
-    interval: float = Field(ge=0)
-    on_connect: list[FunctionCall] | list[None] = []
-    on_read: FunctionCall
-    on_after_read: list[FunctionCall] | list[None]
-    on_disconnect: list[FunctionCall] | list[None] = []
-    topic: str = Field(min_length=1)
-    unit: str = ""
     database: DatabaseConfigModel = database_field()
 
 
@@ -208,7 +150,7 @@ class CollectionSpec:  # pylint: disable=too-many-instance-attributes  # A plain
     slug: str
         The name used in the URLs of the API.
     collection: str
-        The name of the MongoDB collection (``Settings.name`` of the daemon model).
+        The name of the MongoDB collection (``name`` of the collection metadata of :mod:`kraken_config_models`).
     model: type[DeviceDocument]
         The pydantic model of the documents.
     label: str
@@ -239,7 +181,7 @@ COLLECTIONS: dict[str, CollectionSpec] = {
     for spec in (
         CollectionSpec(
             slug="hosts",
-            collection="SensorHost",
+            collection=daemon.SENSOR_HOST.name,
             model=SensorHostModel,
             label="Sensor hosts",
             item="sensor host",
@@ -248,30 +190,30 @@ COLLECTIONS: dict[str, CollectionSpec] = {
         ),
         CollectionSpec(
             slug="generic-sensors",
-            collection="GenericSensor",
+            collection=daemon.GENERIC_SENSOR.name,
             model=GenericSensorModel,
             label="Generic sensors",
             item="generic sensor",
             description="GPIB and SCPI instruments, read out through a sensor host.",
-            unique_fields=("host",),
+            unique_fields=daemon.GENERIC_SENSOR.unique_fields,
         ),
         CollectionSpec(
             slug="tinkerforge-sensors",
-            collection="TinkerforgeSensor",
+            collection=daemon.TINKERFORGE_SENSOR.name,
             model=TinkerforgeSensorModel,
             label="Tinkerforge sensors",
             item="Tinkerforge sensor",
             description="Tinkerforge bricklets, identified by their uid. Each sensor (sid) is configured separately.",
-            unique_fields=("uid",),
+            unique_fields=daemon.TINKERFORGE_SENSOR.unique_fields,
         ),
         CollectionSpec(
             slug="labnode-sensors",
-            collection="LabnodeSensor",
+            collection=daemon.LABNODE_SENSOR.name,
             model=LabnodeSensorModel,
             label="LabNode sensors",
             item="LabNode sensor",
             description="LabNode devices, identified by their uid. Each sensor id (sid) is configured separately.",
-            unique_fields=("uid",),
+            unique_fields=daemon.LABNODE_SENSOR.unique_fields,
             id_from_device=True,  # The daemon finds the config of a LabNode by the uuid of the LabNode
         ),
     )

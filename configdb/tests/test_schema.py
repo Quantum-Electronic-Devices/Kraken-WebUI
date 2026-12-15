@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
+import kraken_config_models
 from django.test import SimpleTestCase
 from pydantic import BaseModel, ValidationError
 
@@ -27,7 +28,7 @@ def field(descriptor: dict, name: str) -> dict:
 
 
 class SchemaTests(SimpleTestCase):
-    """The pydantic copies of the daemon models."""
+    """The models of the daemon (kraken-config-models) and the additions of the web interface."""
 
     def test_registry(self):
         """All collections of the daemon are registered under their slug."""
@@ -61,6 +62,22 @@ class SchemaTests(SimpleTestCase):
         self.assertEqual(first.node_id, UUID(int=0))
         self.assertTrue(first.enabled)
         self.assertIsNotNone(first.date_created.tzinfo)
+
+    def test_fields_of_the_daemon_are_kept(self):
+        """
+        The models come from the daemon (kraken-config-models), so a field the daemon added is validated and written
+        back instead of being dropped, e.g. the enumeration interval of Tinkerforge hosts.
+        """
+        self.assertEqual(SensorHostModel(**host_data(enumeration_interval=10)).model_dump()["enumeration_interval"], 10)
+        with self.assertRaises(ValidationError):
+            SensorHostModel(**host_data(enumeration_interval=0))
+
+    def test_channels_have_a_database_section(self):
+        """The web interface adds the database section to the channel models of the daemon."""
+        for model in (TinkerforgeSensorConfigModel, LabnodeSensorConfigModel, GenericSensorModel):
+            with self.subTest(model=model.__name__):
+                self.assertEqual(list(model.model_fields)[-1], "database")
+                self.assertTrue(issubclass(model, getattr(kraken_config_models, model.__name__)))
 
     def test_new_documents_are_created_and_modified_at_the_same_time(self):
         """date_modified defaults to date_created (as in the daemon), not to a second, slightly later now()."""
