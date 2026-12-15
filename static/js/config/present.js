@@ -81,6 +81,7 @@ const SECONDS = { name: "seconds", symbol: "s" };
  * takes all intervals and timeouts in seconds.
  */
 const FIELD_UNITS = {
+  enumeration_interval: SECONDS,
   interval: SECONDS,
   reconnect_interval: SECONDS,
   timeout: SECONDS,

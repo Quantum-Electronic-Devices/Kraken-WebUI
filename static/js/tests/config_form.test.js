@@ -271,7 +271,7 @@ describe("config form: real collections", () => {
   });
 
   it("shows seconds in the input boxes of all intervals and timeouts, and no unit in the other boxes", () => {
-    const TIMES = ["interval", "reconnect_interval", "timeout"];
+    const TIMES = ["enumeration_interval", "interval", "reconnect_interval", "timeout"];
     const found = new Set();
     for (const collection of schema().collections) {
       const doc = documentsOf(collection.slug)[0];
