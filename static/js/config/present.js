@@ -12,6 +12,7 @@ import { humanize } from "./descriptors.js";
 /** Field titles that read better than the ones derived from the field names. */
 export const FIELD_TITLES = {
   uid: "UID",
+  id: "UUID",
   node_id: "Kraken node",
   pad: "GPIB PAD",
   sad: "GPIB SAD",
