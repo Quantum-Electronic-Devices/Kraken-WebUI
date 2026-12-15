@@ -145,9 +145,14 @@ describe("config form: real collections", () => {
     const uid = form.el.querySelector("[name=uid]");
     const hint = uid.closest(".field").querySelector(".field__hint");
     assert.equal(hint.textContent, "integer · required · unique");
+    assert.equal(hint.querySelector(".field__required").textContent, "required");
     type(uid, "125633");
     assert.equal(hint.textContent, "integer · required · unique · base58 Dm6");
     assert.equal(hint.querySelector(".mono").textContent, "Dm6");
+    // "required" is marked (red), "optional" is not
+    assert.equal(hint.querySelector(".field__required").textContent, "required");
+    const label = form.el.querySelector("[name=label]").closest(".field").querySelector(".field__hint");
+    assert.equal(label.querySelector(".field__required"), null);
   });
 
   it("shows the unit of the Tinkerforge interval in the input box", () => {
