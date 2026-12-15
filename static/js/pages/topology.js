@@ -5,7 +5,8 @@
  * devices the hosts of the Kraken nodes see: runtime-matched sensors are linked to these hosts only), liveUrl,
  * configUrl (the configuration pages), nodeLogsUrl (the logs of the Kraken node with the zero UUID; the page puts in the id
  * of the selected node), documentUrl (the configdb JSON API, used for the "Modified" date) and streamUrl
- * (the change stream of the configuration database: the graph is reloaded after changes).
+ * (the change stream of the configuration database: the graph is reloaded after changes), and canEdit ("true" if the user
+ * may create configs, e.g. for a device without one).
  *
  * The live values, the devices and the Kraken nodes, and the logs of the node in the panel are loaded once and then
  * pushed by the server over the WebSocket of the page (lib/socket.js) whenever they change.
@@ -120,14 +121,15 @@ export async function mount(
     channels: true,
     disabled: true,
     hideInactive: true,
+    unconfiguredOnly: false,
     nodes: new Map(),
     edges: [],
     unwatchLogs: null,
   };
 
   const search = h("input", { class: "search-box__input", type: "search", placeholder: "Search label, topic, UID…" });
-  const toggle = (name, label, title = null) => {
-    const input = h("input", { type: "checkbox", checked: true, dataset: { filter: name } });
+  const toggle = (name, label, title = null, checked = true) => {
+    const input = h("input", { type: "checkbox", checked, dataset: { filter: name } });
     return h("label", { class: "topo-toggle", title }, input, label);
   };
   const toolbar = h(
@@ -144,6 +146,12 @@ export async function mount(
       "hideInactive",
       "Hide inactive nodes",
       "Hide the Kraken nodes without an enabled host, e.g. the nodes only seen on MQTT",
+    ),
+    toggle(
+      "unconfiguredOnly",
+      "Not configured only",
+      "Show only the devices the hosts found without a sensor config, and the hosts that found them",
+      false,
     ),
   );
   const body = h("div", { class: "topo-body" });
@@ -464,11 +472,13 @@ export async function mount(
       channels: state.channels,
       disabled: state.disabled,
       inactive: !state.hideInactive,
+      unconfigured: state.unconfiguredOnly,
     });
     setKrakenCount(krakenCounts(state.prepared.nodes, filtered.nodes));
     const { matched, ...visible } = searchGraph(filtered, state.query);
-    noMatch.hidden = visible.nodes.length > 0 || matched === null;
-    noMatch.textContent = `Nothing matches “${state.query.trim()}”.`;
+    noMatch.hidden = visible.nodes.length > 0 || (matched === null && !state.unconfiguredOnly);
+    noMatch.textContent =
+      matched === null ? "No device without a sensor config was found." : `Nothing matches “${state.query.trim()}”.`;
     const layout = layoutForest(buildForest(visible));
     stage.style.width = `${layout.width}px`;
     stage.style.height = `${layout.height}px`;

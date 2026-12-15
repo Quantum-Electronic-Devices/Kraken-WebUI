@@ -258,6 +258,14 @@
 .topo-node--disabled .topo-node__sub {
   color: var(--faint);
 }
+/* A device a host found without a sensor config: an outline only, it sends no data. */
+.topo-node--unconfigured {
+  background: transparent;
+  border-style: dashed;
+}
+.topo-node--unconfigured .topo-node__label {
+  color: var(--muted);
+}
 
 .topo-node__corner {
   position: absolute;
@@ -333,6 +341,10 @@
 .topo-legend__swatch--disabled {
   background: var(--disabled-bg);
   border-color: var(--border-grey);
+}
+.topo-legend__swatch--unconfigured {
+  border-color: var(--secondary);
+  border-style: dashed;
 }
 
 /* ---- Detail panel ---- */

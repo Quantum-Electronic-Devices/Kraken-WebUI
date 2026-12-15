@@ -152,6 +152,7 @@ def schema(request: HttpRequest) -> HttpResponse:
                 "item": spec.item,
                 "description": spec.description,
                 "unique_fields": list(spec.unique_fields),
+                "id_from_device": spec.id_from_device,
                 "form": describe_model(spec.model),
                 "json_schema": spec.model.model_json_schema(),
             }

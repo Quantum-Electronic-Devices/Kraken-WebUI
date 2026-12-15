@@ -4,9 +4,10 @@ import { copyButton } from "../lib/clipboard.js";
 import { h, icon, s, stateBadge, warningIcon } from "../lib/dom.js";
 import { formatDateTime, formatValue } from "../lib/format.js";
 import { MAX_PLOTTED } from "../live/channels.js";
+import { newConfigUrl } from "../config/unconfigured.js";
 import { COLUMNS, edgePath, sparklinePoints } from "./layout.js";
 import { knownNode, nodeDisplay, onlineText } from "../config/nodes.js";
-import { ANY_NODE_ID, RUNTIME_DRIVERS, formatUid } from "./model.js";
+import { ANY_NODE_ID, RUNTIME_DRIVERS, UNCONFIGURED_TEXT, formatUid } from "./model.js";
 
 export { ANY_NODE_ID };
 
@@ -42,6 +43,9 @@ export function nodeTitle(node) {
   }
   if (node.unseen) {
     return [node.label, UNSEEN_TEXT, node.data.node_id].join("\n"); // like a node that published its status
+  }
+  if (node.unconfigured) {
+    return [node.label, UNCONFIGURED_TEXT].join("\n");
   }
   const parts = [];
   if (node.kind === "orphans") {
@@ -86,6 +90,9 @@ export function nodeSubtitle(node) {
     case "orphans":
       return "host not found";
     default:
+      if (node.unconfigured) {
+        return data.uid === null ? "not configured" : `UID ${formatUid(data.uid, data.subkind)}`; // the dashed outline marks it
+      }
       if (data.subkind === "tinkerforge") {
         return `UID ${formatUid(data.uid, "tinkerforge")} · ${data.channels} ch`;
       }
@@ -179,6 +186,7 @@ export function renderNode(node, pos, { live, onSelect, now = null }) {
     onlineState(node) === false && "topo-node--offline",
     !node.enabled && node.kind !== "orphans" && "topo-node--disabled",
     corner && "topo-node--cornered",
+    node.unconfigured && "topo-node--unconfigured",
   ];
   const content =
     node.kind === "channel"
@@ -292,6 +300,7 @@ export function renderLegend() {
     swatch("sensor", "Sensor"),
     swatch("channel", "Channel"),
     swatch("disabled", "Disabled"),
+    swatch("unconfigured", "Not configured"),
   );
 }
 
@@ -330,7 +339,7 @@ export function kindLabel(node) {
     case "orphans":
       return "Missing host";
     case "sensor":
-      return `Sensor · ${SENSOR_KINDS[node.data.subkind]}`;
+      return `${node.unconfigured ? "Unconfigured sensor" : "Sensor"} · ${SENSOR_KINDS[node.data.subkind]}`;
     default:
       return "Channel (MQTT topic)";
   }
@@ -400,6 +409,14 @@ export function panelFields(node, parents) {
     case "orphans":
       return [];
     case "sensor":
+      if (node.unconfigured) {
+        return [
+          field("Type", text(data.driver)),
+          ...(data.uid === null ? [] : [field("UID", formatUid(data.uid, data.subkind), { mono: true })]),
+          field("Host", parents.map((parent) => parent.label).join(", ")),
+          ...(data.started ? [field("Found", formatDateTime(data.started))] : []),
+        ];
+      }
       return [
         uuid(),
         enabled,
@@ -429,6 +446,16 @@ export function panelAlerts(node) {
   const alerts = nodeWarnings(node).map((warning) =>
     h("div", { class: "alert alert--warning", role: "note" }, icon("warning"), h("span", {}, warning)),
   );
+  if (node.unconfigured) {
+    alerts.push(
+      h(
+        "div",
+        { class: "alert alert--note", role: "note" },
+        icon("runtime"),
+        h("span", {}, "A host found this device, but there is no sensor config for it, so it sends no data."),
+      ),
+    );
+  }
   if (node.kind === "orphans" || node.flags.includes("orphan")) {
     alerts.push(
       h(
@@ -508,6 +535,17 @@ export function renderPanel(node, { parents, channels, topics, editRef, live, ur
     topics.length ? plotButton(topics.length, `${urls.liveUrl}?${query}`) : null,
     editRef
       ? h("a", { class: "button", href: `${urls.configUrl}${editRef.collection}/${editRef.id}/` }, "Edit config")
+      : null,
+    // Only staff can create configs, like the "New" button of the configuration pages
+    node.unconfigured && urls.canEdit === "true"
+      ? h(
+          "a",
+          {
+            class: "button",
+            href: newConfigUrl(urls.configUrl, node.data.subkind, node.data.uid, node.data.device_uuid),
+          },
+          "Create config",
+        )
       : null,
     hasLogs
       ? h(

@@ -78,6 +78,56 @@
 .config-invalid .mono {
   font-size: 0.78rem;
 }
+/* Devices the hosts found without a config, above the table of their collection */
+.config-unconfigured details {
+  flex: 1; /* the full width of the note, so that the arrow is at its right edge */
+  min-width: 0;
+}
+.config-unconfigured summary {
+  cursor: pointer;
+  list-style: none; /* the arrow is on the right, see below */
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.config-unconfigured summary::-webkit-details-marker {
+  display: none;
+}
+.config-unconfigured summary .icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  transition: transform 0.15s;
+}
+.config-unconfigured details[open] summary .icon {
+  transform: rotate(180deg);
+}
+.config-unconfigured details[open] summary {
+  margin-bottom: 6px;
+}
+.config-unconfigured__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
+.config-unconfigured__list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  align-items: baseline;
+}
+.config-unconfigured__list .mono {
+  font-size: 0.78rem;
+}
+.config-unconfigured__host {
+  color: var(--muted);
+}
+.config-unconfigured__list a {
+  color: var(--info);
+}
 .count--current {
   background: rgba(255, 45, 33, 0.18);
   color: var(--accent-text);

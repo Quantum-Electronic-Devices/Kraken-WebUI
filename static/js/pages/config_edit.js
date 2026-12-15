@@ -38,6 +38,40 @@ import { fieldTitle } from "../config/present.js";
 import { clockTime, openConfigStream } from "../config/stream.js";
 import { collectionUrl } from "../config/urls.js";
 
+/**
+ * The values of a new document given in the query of the page: `uid` (the uid of a device without a config) and `id`
+ * (the uuid of the device, if the collection finds its documents by it), see config/unconfigured.js.
+ */
+export function prefillOf(collection, search) {
+  const query = new URLSearchParams(search);
+  const prefill = {};
+  if (/^\d+$/.test(query.get("uid") ?? "")) {
+    prefill.uid = Number(query.get("uid"));
+  }
+  const id = query.get("id");
+  if (collection.id_from_device && id) {
+    prefill.id = id;
+  }
+  return prefill;
+}
+
+/**
+ * The collection with an editable, required id, for a new document of a collection that finds its documents by the
+ * uuid of their device (`id_from_device`, e.g. a LabNode): the id must be the uuid of the device.
+ */
+export function withDeviceId(collection) {
+  const field = (desc) =>
+    desc.name === "id"
+      ? {
+          ...desc,
+          read_only: false,
+          required: true,
+          description: "The UUID of the device. The daemon finds the config by it.",
+        }
+      : desc;
+  return { ...collection, form: { ...collection.form, fields: collection.form.fields.map(field) } };
+}
+
 /** The side panel "Document": the read-only fields and the MongoDB collection. */
 export function documentPanel(collection, doc) {
   const rows = readOnlyFields(collection.form).map((field) => {
@@ -250,6 +284,10 @@ export async function mount(
     queue: [],
     stream: null,
   };
+  // The values of a new document given by the link that opened the page, e.g. for a device without a config
+  const prefill = state.doc ? {} : prefillOf(collection, location.search);
+  // The id of a new LabNode config is the uuid of the LabNode: it is entered (or given by the link) in the form
+  const formCollection = !state.doc && collection.id_from_device ? withDeviceId(collection) : collection;
   const thing = collection.item;
   const title = () => (state.doc ? state.doc.label || "(no label)" : `New ${thing}`);
   const heading = h("h1", {}, title());
@@ -365,11 +403,11 @@ export async function mount(
     updatePreview();
   };
   /** The form value of a document: compared with the current form value, defaults and normalisation apply alike. */
-  const normalize = (value) => buildForm(collection, value, formOptions()).read().value;
+  const normalize = (value) => buildForm(formCollection, value, formOptions()).read().value;
   const renderForm = (value) => {
-    state.form = buildForm(collection, value, { ...formOptions(), onChange: updatePreview });
+    state.form = buildForm(formCollection, value, { ...formOptions(), onChange: updatePreview });
     formSlot.replaceChildren(state.form.el);
-    panelSlot.replaceChildren(documentPanel(collection, state.doc));
+    panelSlot.replaceChildren(documentPanel(formCollection, state.doc));
     for (const key of live.conflicts.keys()) {
       attachConflict(key);
     }
@@ -839,7 +877,7 @@ export async function mount(
     rawError,
   );
 
-  renderForm(state.doc);
+  renderForm(state.doc ?? (Object.keys(prefill).length ? prefill : null));
   live.base = state.form.read().value;
   clear(root).append(
     h("div", { class: "page-head config-head" }, h("div", { class: "config-head__title" }, heading, liveNote), actions),

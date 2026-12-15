@@ -199,7 +199,7 @@ class GenericSensorModel(DeviceDocument):
 
 
 @dataclass(frozen=True)
-class CollectionSpec:
+class CollectionSpec:  # pylint: disable=too-many-instance-attributes  # A plain record
     """
     A collection of the configuration database.
 
@@ -219,6 +219,9 @@ class CollectionSpec:
         A short explanation shown in the user interface.
     unique_fields: tuple[str, ...]
         The fields of the unique index of the collection (``Settings.indexes`` of the daemon model).
+    id_from_device: bool
+        True if the daemon finds the document of a device by its id, i.e. the id is the uuid of the device and is given
+        when the document is created.
     """
 
     slug: str
@@ -228,6 +231,7 @@ class CollectionSpec:
     item: str
     description: str
     unique_fields: tuple[str, ...] = ()
+    id_from_device: bool = False
 
 
 COLLECTIONS: dict[str, CollectionSpec] = {
@@ -268,6 +272,7 @@ COLLECTIONS: dict[str, CollectionSpec] = {
             item="LabNode sensor",
             description="LabNode devices, identified by their uid. Each sensor id (sid) is configured separately.",
             unique_fields=("uid",),
+            id_from_device=True,  # The daemon finds the config of a LabNode by the uuid of the LabNode
         ),
     )
 }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { setKnownNodes } from "../config/nodes.js";
 import { afterEach, describe, it } from "node:test";
 
-import { autoMount, documentPanel, mount, summaryBox } from "../pages/config_edit.js";
+import { autoMount, documentPanel, mount, prefillOf, summaryBox, withDeviceId } from "../pages/config_edit.js";
 import {
   GENERIC_ID,
   HOST_ID,
@@ -446,6 +446,75 @@ describe("config editor: saving", () => {
     });
     assert.deepEqual(location.assigned, ["/config/hosts/11111111-2222-3333-4444-555555555555/"]);
     assert.equal(state.saveButton.disabled, false);
+  });
+
+  it("prefills a new config of a device without one and creates it with the uuid of the device", async () => {
+    const id = "7c2e1d4a-3b5f-4a6c-9d8e-0f1a2b3c4d66";
+    const root = page("labnode-sensors");
+    const location = { ...fakeLocation(), search: `?uid=1042&id=${id}` };
+    location.assign = (url) => location.assigned.push(url);
+    const created = { ...documentsOf("labnode-sensors")[0], id };
+    const fetchFn = fakeFetch(
+      routes({
+        "/api/config/labnode-sensors/": (requestUrl, init) =>
+          jsonResponse(init.method === "POST" ? created : data().documents["labnode-sensors"], 201),
+      }),
+    );
+    await mount(root, { fetchFn, location, document });
+    assert.equal(root.querySelector("[name=uid]").value, "1042");
+    assert.equal(root.querySelector("[name=id]").value, id);
+    // The id is a field of the form, not a read-only value of the document
+    assert.equal(root.querySelector(".config-panel dt").textContent, "Created");
+    click(root.querySelector(".config-save"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const post = JSON.parse(fetchFn.calls.find((call) => call.init.method === "POST").init.body);
+    assert.equal(post.id, id);
+    assert.equal(post.uid, 1042);
+    assert.deepEqual(location.assigned, [`/config/labnode-sensors/${id}/`]);
+  });
+
+  it("reads the prefill of a new document from the query", () => {
+    const tinkerforge = collectionOf("tinkerforge-sensors");
+    const labnode = collectionOf("labnode-sensors");
+    assert.deepEqual(prefillOf(tinkerforge, "?uid=125634&id=x"), { uid: 125634 }); // the id is created by the server
+    assert.deepEqual(prefillOf(labnode, "?uid=12a&id=x"), { id: "x" });
+    assert.deepEqual(prefillOf(labnode, ""), {});
+    const editable = withDeviceId(labnode).form.fields.find((field) => field.name === "id");
+    assert.equal(editable.read_only, false);
+    assert.equal(editable.required, true);
+    assert.equal(labnode.form.fields.find((field) => field.name === "id").read_only, true); // not changed
+    assert.equal(documentPanel(labnode, null).querySelector("dd").textContent, "Set when saved");
+  });
+
+  it("asks for the uuid of a new LabNode config, but not of other new configs or stored LabNode configs", async () => {
+    const root = page("labnode-sensors");
+    const fetchFn = fakeFetch(routes());
+    await mount(root, { fetchFn, location: fakeLocation(), document });
+    const input = root.querySelector("[name=id]");
+    assert.ok(input);
+    type(root.querySelector("[name=uid]"), "7");
+    click(root.querySelector(".config-save"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(
+      fetchFn.calls.some((call) => call.init.method === "POST"),
+      false,
+    );
+    assert.match(root.querySelector(".config-summary").textContent, /id: This field is required/);
+    type(input, "not-a-uuid");
+    click(root.querySelector(".config-save"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.match(root.querySelector(".config-summary").textContent, /id: Not a valid UUID/);
+
+    await mount(page("tinkerforge-sensors"), { fetchFn: fakeFetch(routes()), location: fakeLocation(), document });
+    assert.equal(document.querySelector("[name=id]"), null);
+    const stored = documentsOf("labnode-sensors")[0];
+    await mount(page("labnode-sensors", stored.id), {
+      fetchFn: fakeFetch(routes()),
+      location: fakeLocation(),
+      document,
+    });
+    assert.equal(document.querySelector("[name=id]"), null);
+    assert.equal(document.querySelector(".config-panel dd").textContent, stored.id);
   });
 
   it("checks cheap things on the client", async () => {
