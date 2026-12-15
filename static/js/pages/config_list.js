@@ -8,7 +8,7 @@
  */
 
 import { ApiError, getJSON, loginRedirect } from "../lib/api.js";
-import { clear, h, icon, warningIcon } from "../lib/dom.js";
+import { clear, h, icon, updateChildren, warningIcon } from "../lib/dom.js";
 import { findInSearchField, onPageRestore } from "../lib/page.js";
 import { sharedSocket } from "../lib/socket.js";
 import { connectionState, reportConnection } from "../lib/connection.js";
@@ -417,7 +417,9 @@ export async function mount(
         page.unconfiguredOpen = open;
       },
     });
-    root.replaceChildren(
+    // Unchanged parts stay, e.g. the table when only the devices without a config were pushed: a new table would make
+    // the hover outline of the row under the mouse flicker
+    updateChildren(root, [
       ...(note ? [note] : []),
       ...(invalid.length ? [invalidBanner(invalid, page.collection)] : []),
       renderTable(page.collection, documents, {
@@ -435,7 +437,7 @@ export async function mount(
         page.collection.description,
         " Columns and forms are generated from the daemon's schema.",
       ),
-    );
+    ]);
     applyFlash();
     setTabCounts(
       doc,

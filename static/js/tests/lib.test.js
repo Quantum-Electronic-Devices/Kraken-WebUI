@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 import { ApiError, csrfToken, getJSON, loginRedirect, loginUrl, sendJSON } from "../lib/api.js";
 import { CONNECTION_EVENT, connectionState, reportConnection } from "../lib/connection.js";
 import { COPY_FEEDBACK_MS, copyButton } from "../lib/clipboard.js";
-import { clear, h, icon, s, stateBadge, warningIcon } from "../lib/dom.js";
+import { clear, h, icon, s, stateBadge, updateChildren, warningIcon } from "../lib/dom.js";
 import { base58, formatDateTime, formatRate, formatValue } from "../lib/format.js";
 import { findInSearchField, onPageRestore } from "../lib/page.js";
 import { resetSharedSocket } from "../lib/socket.js";
@@ -177,6 +177,27 @@ describe("dom", () => {
     assert.equal(svg.namespaceURI, "http://www.w3.org/2000/svg");
     assert.equal(s("g").childNodes.length, 0);
     assert.equal(clear(svg).childNodes.length, 0);
+  });
+
+  it("keeps the unchanged children when it updates them", () => {
+    const parent = h("div", {}, h("p", {}, "note"), h("table", {}, h("tr", { class: "row" }, "a")));
+    const [note, table] = parent.children;
+    // Same content: nothing is replaced, so that the row under the mouse keeps its hover state
+    updateChildren(parent, [h("p", {}, "note"), h("table", {}, h("tr", { class: "row" }, "a"))]);
+    assert.equal(parent.children[0], note);
+    assert.equal(parent.children[1], table);
+    // Only the changed child is replaced
+    updateChildren(parent, [h("p", {}, "new note"), h("table", {}, h("tr", { class: "row" }, "a"))]);
+    assert.notEqual(parent.children[0], note);
+    assert.equal(parent.children[0].textContent, "new note");
+    assert.equal(parent.children[1], table);
+    // Another number of children, or text between them: all are replaced
+    updateChildren(parent, [h("table", {}, "b")]);
+    assert.equal(parent.innerHTML, "<table>b</table>");
+    parent.append("text");
+    const [replaced] = updateChildren(parent, [h("p"), h("table", {}, "b")]).children;
+    assert.equal(parent.innerHTML, "<p></p><table>b</table>");
+    assert.equal(replaced.tagName, "P");
   });
 
   it("renders icons", () => {
