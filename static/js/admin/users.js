@@ -239,7 +239,7 @@ export function editForm(user, { onSubmit, onCancel }) {
     spellcheck: "false",
   });
   const fields = {
-    name: formField("name", "Full name", name),
+    name: formField("name", "Full name", name, "first and last name"),
     email: formField("email", "Email", email, "optional, can be used to sign in"),
   };
   const alert = h("span", { class: "field__error admin-edit__error", role: "alert", hidden: true });
@@ -264,9 +264,20 @@ export function editForm(user, { onSubmit, onCancel }) {
     },
     fields.name.el,
     fields.email.el,
+    // Invisible copies of a label and a hint keep the buttons level with the inputs, also below an error
+    h(
+      "div",
+      { class: "field admin-edit__actions" },
+      h("span", { class: "admin-edit__spacer", aria: { hidden: "true" } }, "\u00a0"),
+      h("span", { class: "field__hint admin-edit__spacer", aria: { hidden: "true" } }, "\u00a0"),
+      h(
+        "div",
+        { class: "admin-edit__buttons" },
+        h("button", { type: "submit", class: "button button--primary button--small" }, "Save"),
+        h("button", { type: "button", class: "button button--small", on: { click: onCancel } }, "Cancel"),
+      ),
+    ),
     alert,
-    h("button", { type: "submit", class: "button button--primary button--small" }, "Save"),
-    h("button", { type: "button", class: "button button--small", on: { click: onCancel } }, "Cancel"),
   );
   return { el: form, inputs: { name, email }, alert, submit };
 }

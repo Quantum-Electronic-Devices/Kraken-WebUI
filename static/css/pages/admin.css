@@ -384,6 +384,21 @@
 .admin-edit .field {
   flex: 0 1 320px;
 }
+.admin-edit {
+  align-items: flex-start;
+}
+.admin-edit .admin-edit__actions {
+  flex: none;
+}
+.admin-edit__spacer {
+  visibility: hidden;
+}
+.admin-edit__buttons {
+  display: flex;
+  gap: 10px;
+  min-height: 38px;
+  align-items: center;
+}
 .admin-edit__error {
   flex: 1 0 100%;
   text-align: right;
