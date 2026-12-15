@@ -1,0 +1,7 @@
+{# A labelled input of a server-rendered form, laid out like the fields of the admin page (static/js/admin/fields.js): the label row, the input, then its hint and errors. Takes field, type, autocomplete, hint, required and wide (spans both columns of .admin-fields) #}
+<div class="field admin-field{% if wide %} admin-field--wide{% endif %}">
+    <span class="admin-field__label"><label for="{{ field.auto_id }}">{{ field.label }}</label></span>
+    <input class="input" id="{{ field.auto_id }}" type="{{ type|default:'text' }}" name="{{ field.html_name }}"{% if type != "password" %} value="{{ field.value|default:'' }}"{% endif %}{% if autocomplete %} autocomplete="{{ autocomplete }}"{% endif %}{% if type == "email" %} autocapitalize="none" spellcheck="false"{% endif %}{% if required %} required{% endif %}{% if field.errors %} aria-invalid="true"{% endif %}>
+    {% if hint %}<span class="field__hint">{{ hint }}</span>{% endif %}
+    {% for error in field.errors %}<span class="field__error">{{ error }}</span>{% endfor %}
+</div>

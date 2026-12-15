@@ -1,0 +1,333 @@
+"""Tests of the profile page: the name, the email address and the password of the signed-in user."""
+
+import json
+
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import User  # pylint: disable=imported-auth-user  # For the type hints
+from django.test import TestCase, override_settings
+from django.urls import reverse
+
+from service.tests.helpers import DEFAULT_WEB, isolate_settings
+
+PASSWORD = "Correct-Horse-42!"
+NEW_PASSWORD = "Another-Horse-17!"
+
+
+@override_settings(KRAKEN_WEB=DEFAULT_WEB)
+class ProfileTestCase(TestCase):
+    """Alice is signed in and sends the form of her profile page."""
+
+    # Created in setUpTestData()
+    alice: User
+    bob: User
+
+    @classmethod
+    def setUpTestData(cls):
+        users = get_user_model().objects
+        cls.alice = users.create_user("alice", email="alice@example.com", password=PASSWORD, first_name="Alice")
+        cls.bob = users.create_user("bob", email="Bob@Example.com", password=PASSWORD)
+
+    def setUp(self):
+        isolate_settings(self)
+        self.client.force_login(self.alice)
+        self.url = reverse("profile")
+
+    def save(self, base=None, **values):
+        """
+        Send the form with the values the page was loaded with (`base`, default: the stored ones) and return the
+        response.
+        """
+        base = base or {"first_name": "Alice", "last_name": "", "email": "alice@example.com"}
+        data = {**base, **values, **{f"base_{name}": value for name, value in base.items()}}
+        return self.client.post(self.url, data)
+
+    def change_password(self, **values):
+        """Send the form with a new password and return the response."""
+        passwords = {"old_password": PASSWORD, "new_password1": NEW_PASSWORD, "new_password2": NEW_PASSWORD}
+        return self.save(**{**passwords, **values})
+
+    def change_elsewhere(self, **values):
+        """Change the stored values, like an admin does while the page is open."""
+        get_user_model().objects.filter(pk=self.alice.pk).update(**values)
+
+
+class ProfileTests(ProfileTestCase):
+    """Users change their own name, email address and password."""
+
+    def test_requires_login(self):
+        """Anonymous users are sent to the login page."""
+        self.client.logout()
+        response = self.client.get(self.url)
+        self.assertRedirects(response, f"{reverse('login')}?next={self.url}", fetch_redirect_response=False)
+
+    def test_methods(self):
+        """Only GET and POST are allowed."""
+        self.assertEqual(self.client.put(self.url).status_code, 405)
+
+    def test_page(self):
+        """The page shows the current values; the username in the site header links to it."""
+        response = self.client.get(self.url)
+        self.assertContains(response, "<title>Profile | Kraken</title>")
+        self.assertContains(response, "Only an admin can change the username and the role.")
+        # The read-only account panel: the username, the role and the dates
+        self.assertContains(response, '<dt>Username</dt><dd class="mono">alice</dd>')
+        self.assertContains(response, '<span class="tag role-tag--viewer">viewer</span>')
+        self.assertContains(response, "<dt>Last sign-in</dt><dd>")
+        self.assertContains(response, "css/pages/admin.css")
+        self.assertContains(response, 'name="first_name" value="Alice" autocomplete="given-name"')
+        self.assertContains(response, 'name="last_name" value="" autocomplete="family-name"')
+        self.assertContains(response, 'type="email" name="email" value="alice@example.com" autocomplete="email"')
+        self.assertContains(response, 'name="old_password" autocomplete="current-password">')
+        self.assertContains(response, "css/pages/profile.css")
+        # One form, the values it was loaded with are the base of the three-way merge
+        self.assertContains(response, "Save changes</button>", count=1)
+        self.assertContains(response, 'name="base_email" value="alice@example.com"')
+        # The changes saved meanwhile are merged into the form live
+        self.assertContains(response, '<form id="profile-form"')
+        self.assertContains(response, 'id="live-line"')
+        self.assertContains(response, "js/pages/profile.js")
+        self.assertContains(response, 'href="/accounts/profile/" title="Your profile" aria-current="page">alice</a>')
+        self.assertNotContains(response, "aria-invalid")
+        self.assertNotContains(response, "alert--")
+        # Other pages link the username without marking it as the current page
+        response = self.client.get(reverse("web:topology"))
+        self.assertContains(response, 'href="/accounts/profile/" title="Your profile">alice</a>')
+
+    def test_save(self):
+        """The values are stripped and stored; the page confirms the change after the redirect."""
+        with self.assertLogs("web.views", "INFO") as logs:
+            response = self.save(first_name=" Alice ", last_name=" Liddell ", email=" ALICE@example.org ")
+        self.assertRedirects(response, self.url, fetch_redirect_response=False)
+        self.assertEqual(logs.output, ["INFO:web.views:web: alice changed their profile: last_name, email"])
+        self.alice.refresh_from_db()
+        self.assertEqual(
+            (self.alice.first_name, self.alice.last_name, self.alice.email), ("Alice", "Liddell", "ALICE@example.org")
+        )
+        response = self.client.get(self.url)
+        # The result is shown next to the save button, once
+        self.assertContains(response, '<span class="admin-status" role="status">Saved</span>')
+        self.assertNotContains(self.client.get(self.url), "Saved</span>")
+
+    def test_save_without_changes(self):
+        """Saving unchanged values changes nothing."""
+        with self.assertNoLogs("web.views", "INFO"):
+            response = self.save()
+        self.assertContains(self.client.get(response["Location"]), "No changes to save")
+
+    def test_email_is_optional(self):
+        """The email address can be removed."""
+        self.save(email="")
+        self.alice.refresh_from_db()
+        self.assertEqual(self.alice.email, "")
+
+    def test_own_email_in_another_case(self):
+        """Users may change the case of their own address."""
+        self.assertEqual(self.save(email="Alice@Example.COM").status_code, 302)
+
+    def test_email_of_another_user(self):
+        """The address of another user is refused, ignoring the case."""
+        response = self.save(email="bob@example.com", last_name="Liddell")
+        self.assertContains(response, "The email address is already used by &#x27;bob&#x27;.")
+        self.assertContains(response, 'value="bob@example.com" autocomplete="email" autocapitalize="none"')
+        self.assertContains(response, 'aria-invalid="true"', count=1)
+        self.alice.refresh_from_db()
+        self.assertEqual((self.alice.last_name, self.alice.email), ("", "alice@example.com"))
+
+    def test_invalid_values(self):
+        """The values are validated like those of the admin settings."""
+        response = self.save(email="not an address", first_name="x" * 151)
+        self.assertContains(response, "Enter a valid email address.")
+        self.assertContains(response, "At most 150 characters are allowed.")
+        self.assertContains(response, 'aria-invalid="true"', count=2)
+
+    def test_change_password(self):
+        """Changing the password keeps the user signed in."""
+        with self.assertLogs("web.views", "INFO") as logs:
+            response = self.change_password()
+        self.assertRedirects(response, self.url, fetch_redirect_response=False)
+        self.assertEqual(logs.output, ["INFO:web.views:web: alice changed their password"])
+        self.alice.refresh_from_db()
+        self.assertTrue(self.alice.check_password(NEW_PASSWORD))
+        response = self.client.get(self.url)
+        self.assertContains(response, "Saved, the password was changed")
+
+    def test_wrong_old_password(self):
+        """The current password is required."""
+        response = self.change_password(old_password="wrong")
+        self.assertContains(response, "Your old password was entered incorrectly.")
+        self.assertContains(response, "Not saved: correct the marked fields.")
+        self.alice.refresh_from_db()
+        self.assertTrue(self.alice.check_password(PASSWORD))
+
+    def test_nothing_is_saved_while_a_field_is_invalid(self):
+        """A wrong password keeps the name from being saved, and an invalid email the password."""
+        self.change_password(old_password="wrong", last_name="Liddell")
+        response = self.change_password(email="not an address")
+        self.assertContains(response, "Enter a valid email address.")
+        self.alice.refresh_from_db()
+        self.assertEqual(self.alice.last_name, "")
+        self.assertTrue(self.alice.check_password(PASSWORD))
+
+    def test_weak_or_mismatched_password(self):
+        """The new password must pass the password validators and be entered twice."""
+        response = self.change_password(new_password1="12345678", new_password2="12345678")
+        self.assertContains(response, "This password is too common.")
+        response = self.change_password(new_password2="something-else-42")
+        self.assertContains(response, "The two password fields didn’t match.")
+        # The values of the password fields are never sent back
+        self.assertNotContains(response, NEW_PASSWORD)
+
+    def test_passwords_are_hidden_from_error_reports(self):
+        """The password fields are marked as sensitive."""
+        response = self.change_password()
+        self.assertEqual(
+            response.wsgi_request.sensitive_post_parameters,  # type: ignore[attr-defined]
+            ("old_password", "new_password1", "new_password2"),
+        )
+
+
+class ProfileMergeTests(ProfileTestCase):
+    """The values are merged three-way with the changes someone else made while the page was open."""
+
+    def test_takes_changes_made_meanwhile(self):
+        """A field the user did not change takes the value someone else saved meanwhile; the user's changes are kept."""
+        self.change_elsewhere(last_name="Liddell")
+        response = self.save(first_name="Alicia")
+        self.alice.refresh_from_db()
+        self.assertEqual((self.alice.first_name, self.alice.last_name), ("Alicia", "Liddell"))
+        self.assertContains(
+            self.client.get(response["Location"]), "Saved · changed meanwhile by someone else: last name"
+        )
+
+    def test_same_change_meanwhile(self):
+        """The same value saved by someone else is no conflict."""
+        self.change_elsewhere(last_name="Liddell")
+        self.assertEqual(self.save(last_name="Liddell").status_code, 302)
+
+    def test_conflict(self):
+        """
+        A field both changed differently is not saved and names the current value; the page then sends the current
+        value as its base, so saving again keeps the user's value.
+        """
+        self.change_elsewhere(last_name="Liddell", email="")
+        response = self.save(last_name="Pleasance", email="alice@example.org")
+        self.assertContains(response, "Changed meanwhile to “Liddell”. Save again to replace it with your value.")
+        self.assertContains(response, "Changed meanwhile to empty. Save again to replace it with your value.")
+        self.assertContains(response, 'name="base_last_name" value="Liddell"')
+        self.alice.refresh_from_db()
+        self.assertEqual((self.alice.last_name, self.alice.email), ("Liddell", ""))
+        response = self.save(
+            base={"first_name": "Alice", "last_name": "Liddell", "email": ""},
+            last_name="Pleasance",
+            email="alice@example.org",
+        )
+        self.assertEqual(response.status_code, 302)
+        self.alice.refresh_from_db()
+        self.assertEqual((self.alice.last_name, self.alice.email), ("Pleasance", "alice@example.org"))
+
+    def test_conflict_shows_the_merged_values(self):
+        """While a conflict is shown, the fields that took a value changed meanwhile show it."""
+        self.change_elsewhere(first_name="Alicia", last_name="Liddell")
+        response = self.save(last_name="Pleasance")
+        self.assertContains(response, 'name="first_name" value="Alicia"')
+        self.assertContains(response, 'name="last_name" value="Pleasance"')
+
+    def test_without_base(self):
+        """A form without the values the page was loaded with is saved as it is."""
+        self.change_elsewhere(last_name="Liddell")
+        self.client.post(self.url, {"first_name": "Alice", "last_name": "", "email": "alice@example.com"})
+        self.alice.refresh_from_db()
+        self.assertEqual(self.alice.last_name, "")
+
+
+class ProfileApiTests(ProfileTestCase):
+    """The page saves the form with ``PATCH api/profile/`` without leaving the page."""
+
+    def setUp(self):
+        super().setUp()
+        self.api_url = reverse("profile-api")
+
+    def patch(self, body):
+        """Send the fields as JSON and return the response."""
+        return self.client.patch(self.api_url, json.dumps(body), content_type="application/json")
+
+    def fields(self, **values):
+        """The fields of the page loaded with the stored values, with `values` entered."""
+        base = {"first_name": "Alice", "last_name": "", "email": "alice@example.com"}
+        passwords = dict.fromkeys(("old_password", "new_password1", "new_password2"), "")
+        return {**base, **{f"base_{name}": value for name, value in base.items()}, **passwords, **values}
+
+    def test_save(self):
+        """The result and the current values, which include the changes made meanwhile."""
+        self.change_elsewhere(email="alice@example.org")
+        response = self.patch(self.fields(last_name="Liddell"))
+        self.assertEqual(
+            response.json(),
+            {
+                "message": "Saved · changed meanwhile by someone else: email",
+                "values": {"first_name": "Alice", "last_name": "Liddell", "email": "alice@example.org"},
+                "password_changed": False,
+            },
+        )
+        self.assertEqual(
+            self.patch(
+                self.fields(**response.json()["values"])
+                | {f"base_{name}": value for name, value in response.json()["values"].items()}
+            ).json()["message"],
+            "No changes to save",
+        )
+
+    def test_change_password(self):
+        """The password is changed and the session kept, with a new key."""
+        key = self.client.session.session_key
+        response = self.patch(
+            self.fields(old_password=PASSWORD, new_password1=NEW_PASSWORD, new_password2=NEW_PASSWORD)
+        )
+        self.assertEqual(response.json()["message"], "Saved, the password was changed")
+        self.assertTrue(response.json()["password_changed"])
+        self.assertNotEqual(self.client.session.session_key, key)
+        self.assertEqual(self.client.get(self.url).status_code, 200)
+
+    def test_errors(self):
+        """Nothing is saved; the errors per field, the values to show and the new base of the merge."""
+        self.change_elsewhere(last_name="Liddell", first_name="Alicia")
+        response = self.patch(
+            self.fields(first_name="Ally", email="bob@example.com", old_password="wrong", new_password1="x")
+        )
+        self.assertEqual(response.status_code, 422)
+        body = response.json()
+        self.assertEqual(body["error"], "Not saved: correct the marked fields.")
+        self.assertEqual(
+            body["details"],
+            {
+                "errors": {
+                    "old_password": ["Your old password was entered incorrectly. Please enter it again."],
+                    "new_password2": ["This field is required."],
+                    "first_name": ["Changed meanwhile to “Alicia”. Save again to replace it with your value."],
+                    "email": ["The email address is already used by 'bob'."],
+                },
+                "values": {"first_name": "Ally", "last_name": "Liddell", "email": "bob@example.com"},
+                "merged": ["last_name"],
+                "base": {"first_name": "Alicia", "last_name": "Liddell", "email": "alice@example.com"},
+            },
+        )
+        self.alice.refresh_from_db()
+        self.assertTrue(self.alice.check_password(PASSWORD))
+
+    def test_invalid_requests(self):
+        """Anonymous requests get 401, other methods 405, a body that is no JSON object 400."""
+        self.assertEqual(self.client.get(self.api_url).status_code, 405)
+        response = self.client.patch(self.api_url, "[]", content_type="application/json")
+        self.assertEqual(response.json(), {"error": "The request body must be a JSON object."})
+        # Values that are no strings are left out
+        self.assertEqual(self.patch(self.fields(last_name=5)).json()["message"], "No changes to save")
+        self.client.logout()
+        self.assertEqual(self.patch(self.fields()).status_code, 401)
+
+    def test_passwords_are_hidden_from_error_reports(self):
+        """The password fields are marked as sensitive."""
+        response = self.patch(self.fields())
+        self.assertEqual(
+            response.wsgi_request.sensitive_post_parameters,  # type: ignore[attr-defined]
+            ("old_password", "new_password1", "new_password2"),
+        )

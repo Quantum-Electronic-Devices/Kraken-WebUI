@@ -1,0 +1,7 @@
+/*
+ * The profile page (templates/web/profile.html). It is laid out like the service settings of the admin page and uses
+ * its sections and save controls (css/pages/admin.css); only the place of the save controls is its own.
+ */
+.profile .page-head .tabbar__actions {
+  padding-bottom: 0;
+}

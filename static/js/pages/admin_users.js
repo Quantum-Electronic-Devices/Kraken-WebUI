@@ -2,14 +2,23 @@
  * The users and roles page (templates/web/admin_users.html), admins only.
  *
  * Role changes are staged: a changed role select is marked and counted, "Save changes" sends one `PATCH` per changed
- * user. Creating a user, setting a password, (de)activating and deleting act immediately. Refusals of the server
+ * user. Creating a user, changing the name and email of a user, setting a password, (de)activating and deleting act
+ * immediately. Refusals of the server
  * (e.g. demoting the last admin, 409) are shown on the row of the user.
  */
 
 import { ApiError, getJSON, sendJSON } from "../lib/api.js";
 import { clear, h } from "../lib/dom.js";
 import { adminTabs, errorAlert, guardUnload, handleAuthError, plural } from "../admin/common.js";
-import { createPanel, detailRow, passwordForm, roleCards, singleAdminNotice, userRow } from "../admin/users.js";
+import {
+  createPanel,
+  detailRow,
+  editForm,
+  passwordForm,
+  roleCards,
+  singleAdminNotice,
+  userRow,
+} from "../admin/users.js";
 
 /** Load and render the page. Returns the page state (for tests) or null if loading failed. */
 export async function mount(
@@ -36,8 +45,8 @@ export async function mount(
     return null;
   }
 
-  // staged: id -> role, errors: id -> message, passwordFor: id of the user whose password form is open
-  const state = { users, staged: new Map(), errors: new Map(), passwordFor: null };
+  // staged: id -> role, errors: id -> message, passwordFor/editFor: id of the user whose password/edit form is open
+  const state = { users, staged: new Map(), errors: new Map(), passwordFor: null, editFor: null };
   const tabs = adminTabs({
     active: "users",
     settingsUrl: root.dataset.settingsPageUrl,
@@ -75,6 +84,7 @@ export async function mount(
           staged: state.staged.get(user.id),
           isSelf: user.id === currentUserId,
           onRole: (role) => stage(user, role),
+          onEdit: () => openEdit(user),
           onPassword: () => openPassword(user),
           onActive: (active) => setActive(user, active),
           onDelete: () => remove(user),
@@ -82,6 +92,10 @@ export async function mount(
       );
       if (state.errors.has(user.id)) {
         rows.push(detailRow(user, errorAlert(state.errors.get(user.id))));
+      }
+      if (state.editFor === user.id) {
+        const form = editForm(user, { onSubmit: (data) => saveDetails(user, data), onCancel: () => openEdit(null) });
+        rows.push(detailRow(user, form.el));
       }
       if (state.passwordFor === user.id) {
         const form = passwordForm(user, {
@@ -111,8 +125,33 @@ export async function mount(
 
   function openPassword(user) {
     state.passwordFor = user ? user.id : null;
+    state.editFor = null;
     render();
     tbody.querySelector(".admin-password input")?.focus();
+  }
+
+  function openEdit(user) {
+    state.editFor = user ? user.id : null;
+    state.passwordFor = null;
+    render();
+    tbody.querySelector(".admin-edit input")?.focus();
+  }
+
+  /** Change the name and the email address of a user. Returns null on success or the errors for the form. */
+  async function saveDetails(user, data) {
+    startAction(user);
+    try {
+      replaceUser(await sendJSON(userUrl(user.id), "PATCH", data, { fetchFn, doc }));
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 422) {
+        return error.details ?? error.message;
+      }
+      return failed(error) ?? {};
+    }
+    state.editFor = null;
+    render();
+    status.textContent = `${user.username} saved`;
+    return null;
   }
 
   /** Set the password of a user. Returns the error messages for the form (empty on success). */
@@ -238,6 +277,7 @@ export async function mount(
                 "tr",
                 {},
                 h("th", { scope: "col" }, "User"),
+                h("th", { scope: "col" }, "Email"),
                 h("th", { scope: "col" }, "Role"),
                 h("th", { scope: "col" }, "Active"),
                 h("th", { scope: "col" }, "Last sign-in"),
@@ -261,6 +301,8 @@ export async function mount(
     setPassword,
     remove,
     openPassword,
+    openEdit,
+    saveDetails,
     panel,
     tbody,
     status,

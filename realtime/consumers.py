@@ -6,6 +6,7 @@ Every page opens one connection and subscribes to the streams it shows. Messages
 From the browser::
 
     {"type": "subscribe", "streams": ["status", "datadb", "configdb", "devices", "channels", "logs:<node_id>"]}
+    {"type": "subscribe", "streams": ["profile"]}
     {"type": "unsubscribe", "streams": ["logs:<node_id>"]}
 
 From the server::
@@ -16,7 +17,8 @@ From the server::
 The ``data`` of an update is the document the JSON API returns for the stream: ``status`` as ``GET /api/live/status/``,
 ``datadb`` the status of the sensor data database (see :func:`service.datapool.make_status`), ``configdb`` the status
 of the configuration database (see :func:`configdb.status.make_status`),
-``devices`` as ``GET /api/live/devices/``, ``channels`` as ``GET /api/live/channels/`` and ``logs:<node_id>`` as
+``devices`` as ``GET /api/live/devices/``, ``channels`` as ``GET /api/live/channels/``, ``profile`` the name and the
+email address of the user of the connection (see :func:`realtime.snapshots.profile`) and ``logs:<node_id>`` as
 ``GET /api/live/nodes/<node_id>/logs/``. On subscribe, the current state is sent at once; after that, an update
 follows whenever the state changes (see :mod:`realtime.events`). Nothing is sent without a change. The channels change
 with every data point, so they are sent at most once per ``CHANNELS_INTERVAL``; the other streams at most once per
@@ -83,6 +85,8 @@ FIXED_STREAMS: dict[str, Callable[[], Any]] = {
 }
 # The streams only admins may subscribe to.
 ADMIN_STREAMS = frozenset({events.SETTINGS})
+# The streams of the user of the connection, read from the database (see LiveConsumer.data).
+USER_STREAMS: dict[str, Callable[[Any], Any]] = {events.PROFILE: snapshots.profile}
 
 
 async def watch_config_database(loop: asyncio.AbstractEventLoop) -> None:
@@ -122,7 +126,7 @@ def parse_stream(name: Any) -> str:
         If there is no such stream.
     """
     if isinstance(name, str):
-        if name in FIXED_STREAMS:
+        if name in FIXED_STREAMS or name in USER_STREAMS:
             return name
         if name.startswith(events.LOGS_PREFIX):
             try:
@@ -206,6 +210,21 @@ def check_user_connections(user_pk: Any, session_key: str | None = None) -> None
             consumer.call_threadsafe(consumer.check_session)
 
 
+def user_profile_changed(user_pk: Any) -> None:
+    """
+    Send the profile of a changed user to the connections of the user that follow it. Thread-safe.
+
+    Parameters
+    ----------
+    user_pk: Any
+        The primary key of the user.
+    """
+    with _connections_lock:
+        connections = [consumer for consumer in _connections if consumer.user_pk == user_pk]
+    for consumer in connections:
+        consumer.call_soon_threadsafe(consumer.on_change, events.PROFILE)
+
+
 class LiveConsumer(AsyncWebsocketConsumer):
     """One WebSocket connection of a page, see the module docstring."""
 
@@ -271,8 +290,21 @@ class LiveConsumer(AsyncWebsocketConsumer):
         coroutine_function: callable
             Called without arguments; returns the coroutine.
         """
+        self.call_soon_threadsafe(lambda: self._spawn(coroutine_function()))
+
+    def call_soon_threadsafe(self, callback: Callable[..., Any], *args: Any) -> None:
+        """
+        Call a function on the event loop of the consumer, from any thread.
+
+        Parameters
+        ----------
+        callback: callable
+            Called with `args`.
+        *args: Any
+            The arguments.
+        """
         if self._loop is not None and not self._loop.is_closed():
-            self._loop.call_soon_threadsafe(lambda: self._spawn(coroutine_function()))
+            self._loop.call_soon_threadsafe(callback, *args)
 
     async def schedule_session_check(self) -> None:
         """Check the session again when it expires."""
@@ -375,6 +407,22 @@ class LiveConsumer(AsyncWebsocketConsumer):
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
+    async def data(self, name: str) -> Any:
+        """
+        Parameters
+        ----------
+        name: str
+            A valid stream name, see :func:`parse_stream`.
+
+        Returns
+        -------
+        Any
+            The current state of the stream, for the user of the connection.
+        """
+        if name in USER_STREAMS:
+            return await database_sync_to_async(USER_STREAMS[name])(self.user_pk)
+        return snapshot(name)
+
     async def push(self, name: str, force: bool = False) -> None:
         """
         Send the current state of a stream.
@@ -389,7 +437,10 @@ class LiveConsumer(AsyncWebsocketConsumer):
         stream = self._streams.get(name)
         if stream is None or self._closed:
             return
-        message = json.dumps({"type": "update", "stream": name, "data": snapshot(name)}, allow_nan=False)
+        data = await self.data(name)
+        if name not in self._streams or self._closed:
+            return  # Unsubscribed or closed while reading the database
+        message = json.dumps({"type": "update", "stream": name, "data": data}, allow_nan=False)
         if not force and message == stream.last_message:
             return
         stream.last_message = message

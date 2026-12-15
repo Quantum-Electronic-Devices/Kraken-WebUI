@@ -137,9 +137,21 @@ Further users can be created by an admin on the users page of the admin settings
 
 Users sign in with their username or their email address in the same field. The input is looked up as a username
 first (case-sensitive); only if no user has this username is it looked up as an email address, ignoring the case.
-Inactive users cannot sign in. The users page of the admin settings keeps email addresses unique (ignoring the case),
+Inactive users cannot sign in. The web interface keeps email addresses unique (see [User accounts](#user-accounts)),
 but `createsuperuser` and `manage.py shell` do not check this: an email address shared by several active users cannot
 be used to sign in, those users sign in with their username.
+
+### User accounts
+
+Every user has a profile page at `/accounts/profile/` (the username in the site header links to it) to change their
+first and last name, their email address and their password. A new password needs the current one and must pass the
+password validators; changing it keeps the user signed in. Only an admin can change the username and the role. Admins
+also change the name and the email address of any user on the users page of the admin settings.
+
+Email addresses are optional, but no two users may have the same one, ignoring the case: the users page and the
+profile page refuse an address that belongs to another user. Addresses that several active users already share (e.g.
+created with `createsuperuser`) are reported by the system check `service.W001`, which runs with `manage.py migrate`
+(at every start of the Docker image) and `manage.py check --database default`.
 
 ### Environment Variables
 

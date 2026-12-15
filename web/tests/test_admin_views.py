@@ -64,7 +64,7 @@ class AdminPageTests(TestCase):
         self.assertContains(response, 'aria-current="page">Service settings')
         self.assertContains(response, "<title>Service settings | Admin | Kraken</title>")
         self.assertContains(response, 'href="/admin/" aria-current="page" data-label="Admin">Admin</a>')
-        self.assertContains(response, "carol · admin")
+        self.assertContains(response, 'title="Your profile">carol</a> · admin')
 
     def test_settings_page_live_line(self):
         """The settings page is rendered with the "Live" line and the last change of the settings."""
@@ -99,7 +99,7 @@ class AdminPageTests(TestCase):
         self.client.force_login(self.editor)
         response = self.client.get(reverse("web:topology"))
         self.assertNotContains(response, 'href="/admin/"')
-        self.assertContains(response, "bob · editor")
+        self.assertContains(response, "bob</a> · editor")
         self.client.force_login(self.viewer)
         response = self.client.get(reverse("web:topology"))
         self.assertNotContains(response, 'href="/admin/"')

@@ -326,7 +326,7 @@
 }
 
 .admin-users {
-  min-width: 760px;
+  min-width: 900px;
 }
 .admin-users td {
   vertical-align: middle;
@@ -356,6 +356,10 @@
   color: var(--muted);
   white-space: nowrap;
 }
+.admin-email {
+  color: var(--text-soft);
+  overflow-wrap: anywhere;
+}
 .admin-action {
   font-size: 0.82rem;
 }
@@ -376,8 +380,28 @@
   gap: 10px;
   justify-content: flex-end;
 }
-.admin-password__field {
+.admin-password__field,
+.admin-edit .field {
   flex: 0 1 320px;
+}
+.admin-edit {
+  align-items: flex-start;
+}
+.admin-edit .admin-edit__actions {
+  flex: none;
+}
+.admin-edit__spacer {
+  visibility: hidden;
+}
+.admin-edit__buttons {
+  display: flex;
+  gap: 10px;
+  min-height: 38px;
+  align-items: center;
+}
+.admin-edit__error {
+  flex: 1 0 100%;
+  text-align: right;
 }
 .admin-notice-slot:empty {
   display: none;
