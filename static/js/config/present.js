@@ -25,14 +25,21 @@ export const FIELD_TOOLTIPS = {
   trigger_only_on_change: "Uncheck, if you want evenly spaced data",
 };
 
-/** The units of number fields, by collection and field name: shown in the input box by name and symbol. */
+const SECONDS = { name: "seconds", symbol: "s" };
+
+/**
+ * The units of number fields by field name, in every collection: shown in the input box by name and symbol. The daemon
+ * takes all intervals and timeouts in seconds.
+ */
 const FIELD_UNITS = {
-  "tinkerforge-sensors": { interval: { name: "seconds", symbol: "s" } },
+  interval: SECONDS,
+  reconnect_interval: SECONDS,
+  timeout: SECONDS,
 };
 
-/** The unit {name, symbol} of a field of a collection, e.g. {name: "seconds", symbol: "s"}, or null. */
-export function fieldUnit(slug, desc) {
-  return FIELD_UNITS[slug]?.[desc.name] ?? null;
+/** The unit {name, symbol} of a field, e.g. {name: "seconds", symbol: "s"}, or null. */
+export function fieldUnit(desc) {
+  return Object.hasOwn(FIELD_UNITS, desc.name) ? FIELD_UNITS[desc.name] : null;
 }
 
 /** Top level fields shown first in the "General" fieldset of the editor. */

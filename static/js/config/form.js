@@ -291,7 +291,7 @@ function scalarWidget(desc, value, opts, ctx) {
   if (desc.widget === "json") {
     return jsonInput(desc, value, opts);
   }
-  const unit = fieldUnit(ctx.slug, desc);
+  const unit = fieldUnit(desc);
   return unit ? withUnit(textInput(desc, value, opts), unit) : textInput(desc, value, opts);
 }
 
