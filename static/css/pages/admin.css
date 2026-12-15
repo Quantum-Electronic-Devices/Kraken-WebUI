@@ -541,3 +541,25 @@ input[type="radio"] {
     flex-direction: column;
   }
 }
+
+/* ---- "Reset to default" of a value set on this page, next to its source tag ---- */
+.admin-reset {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.admin-reset:hover,
+.admin-reset:focus-visible {
+  color: var(--text);
+}
+.admin-reset[hidden] {
+  display: none;
+}
