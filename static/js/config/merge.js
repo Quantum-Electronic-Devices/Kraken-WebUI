@@ -56,6 +56,20 @@ export function threeWay(base, theirs, mine) {
   return result;
 }
 
+/** The status next to the save button when nothing changed: nothing is sent (pages/config_edit.js, pages/admin_settings.js). */
+export const NO_CHANGES = "No changes to save";
+
+/**
+ * The top level fields of `mine` that differ from `base`, the version the edits started from, for a partial update
+ * (`PATCH`): {changes: {field: value of mine}, removed: [fields of base that mine no longer has]}. A partial update keeps
+ * the fields it does not name, so it cannot remove fields.
+ */
+export function changedFields(base, mine) {
+  const changes = Object.fromEntries(Object.entries(mine).filter(([key, value]) => !sameValue(value, base[key])));
+  const removed = Object.keys(base).filter((key) => base[key] !== undefined && mine[key] === undefined);
+  return { changes, removed };
+}
+
 function plural(count, word) {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
 }

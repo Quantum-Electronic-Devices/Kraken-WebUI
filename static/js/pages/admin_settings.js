@@ -19,7 +19,7 @@ import { newerChange, readLast, showLive } from "../lib/live_line.js";
 import { sharedSocket } from "../lib/socket.js";
 import { adminTabs, errorAlert, guardUnload, handleAuthError, plural, setAlert } from "../admin/common.js";
 import { changedValues, displayText, sectionsOf, sourceLegend } from "../admin/fields.js";
-import { bannerSummary, displayValue, threeWay } from "../config/merge.js";
+import { NO_CHANGES, bannerSummary, displayValue, threeWay } from "../config/merge.js";
 import { clockTime } from "../config/stream.js";
 import { buildSection, startupPanel } from "../admin/sections.js";
 
@@ -274,7 +274,7 @@ export async function mount(
     resetMessages();
     const changes = changedValues(allControls());
     if (Object.keys(changes).length === 0) {
-      setStatus("No changes to save");
+      setStatus(NO_CHANGES);
       return null;
     }
     state.saving = true;
