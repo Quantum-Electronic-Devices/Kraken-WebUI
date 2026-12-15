@@ -90,7 +90,7 @@ exclude_also = [
 
 [dependency-groups]
 lock = [
-    "uv~=0.13.13",
+    "uv~=0.13.14",
 ]
 dev = [
     "pre_commit~=4.7.0",
