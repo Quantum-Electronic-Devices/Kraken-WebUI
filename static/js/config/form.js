@@ -305,7 +305,8 @@ function scalarControl(desc, value, opts, ctx) {
   const hint = h("span", { class: "field__hint" });
   const live = liveHint(ctx.slug, desc);
   const updateHint = () => {
-    const items = parts.map((part) => [part]);
+    // "required" in red, see .field__required
+    const items = parts.map((part) => [part === "required" ? h("span", { class: "field__required" }, part) : part]);
     const extra = live ? live(widget.input.value) : [];
     if (extra.length) {
       items.push(extra);

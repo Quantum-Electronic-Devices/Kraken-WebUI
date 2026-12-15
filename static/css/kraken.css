@@ -681,6 +681,9 @@ h2 {
   color: var(--muted);
   font-size: 0.75rem;
 }
+.field__required {
+  color: var(--accent);
+}
 .field__error {
   font-weight: 400;
   color: var(--danger);

@@ -65,7 +65,7 @@ export function typeLabel(desc) {
 
 /**
  * The parts of the hint of a field. `compact` (fields inside list items and map entries) leaves out the type of
- * scalars and "required", as in "0 … 4 294 967.295" or "optional".
+ * scalars, as in "required · 0 … 4 294 967.295" or "optional".
  */
 export function hintParts(desc, { compact = false, unique = false } = {}) {
   const parts = [];
@@ -75,7 +75,7 @@ export function hintParts(desc, { compact = false, unique = false } = {}) {
   const optional = !desc.required || desc.nullable;
   if (optional) {
     parts.push("optional");
-  } else if (!compact) {
+  } else {
     parts.push("required");
   }
   if (unique) {

@@ -195,7 +195,10 @@ describe("config hints", () => {
 
   it("builds the hint parts", () => {
     assert.deepEqual(hintParts(field("uid", "integer"), { unique: true }), ["integer", "required", "unique"]);
-    assert.deepEqual(hintParts(field("x", "number", { constraints: { minimum: 0 } }), { compact: true }), ["≥ 0"]);
+    assert.deepEqual(hintParts(field("x", "number", { constraints: { minimum: 0 } }), { compact: true }), [
+      "required",
+      "≥ 0",
+    ]);
     assert.deepEqual(hintParts(field("x", "number", { nullable: true }), { compact: true }), ["optional"]);
     assert.deepEqual(hintParts(field("x", "json", { type: "array", required: false }), { compact: true }), [
       "JSON list",
