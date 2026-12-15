@@ -16,9 +16,9 @@ The table, by the slug of the collection and the device type::
 
     {"tinkerforge-sensors": {2113: {"name": "Temperature Bricklet 2.0",
                                     "channels": [{"sid": 0, "name": "get_temperature"}],
-                                    "functions": [{"name": "get_chip_temperature", "signature": "()"}, ...]}},
+                                    "functions": [{"name": "set_heater_configuration", "signature": "(...)"}, ...]}},
      "labnode-sensors": {0: {"name": "PID Controller", "channels": [{"sid": -1, "name": "GET_INPUT"}, ...],
-                             "functions": [{"name": "get_active_connection_count", "signature": "()"}, ...]}}}
+                             "functions": [{"name": "reset_settings", "signature": "()"}, ...]}}}
 
 A Tinkerforge device type is the ``DEVICE_IDENTIFIER`` of its class, the name of a channel its getter (the method that
 reads it), or its callbacks if it has no getter. A LabNode device type is a ``DeviceIdentifier``, its channels are the
@@ -36,8 +36,21 @@ from labnode_async.devices import DeviceIdentifier as LabnodeIdentifier
 from labnode_async.labnode import Labnode
 from tinkerforge_async.device_factory import device_factory as tinkerforge_factory
 
-# The connection is managed by the daemon
-NOT_ON_CONNECT = frozenset({"connect", "disconnect"})
+# The functions that on_connect does not offer: the connection is managed by the daemon, the firmware, the bootloader
+# and the UID are not configured when a device connects, and reset() restarts the device it just configured.
+NOT_ON_CONNECT = frozenset(
+    {
+        "connect",
+        "disconnect",
+        "reset",
+        "set_bootloader_mode",
+        "set_write_firmware_pointer",
+        "write_firmware",
+        "write_uid",
+    }
+)
+# The readers: the daemon discards what an on_connect function returns, so they would only read the device.
+READER_PREFIXES = ("get_", "is_", "read_")
 
 
 class _Text(str):
@@ -78,13 +91,14 @@ def device_functions(device: Any) -> list[dict[str, str]]:
     Returns
     -------
     list of dict
-        ``[{"name": str, "signature": str}]``, the public coroutine methods of a device class but ``connect`` and
-        ``disconnect``, sorted by name: the functions that ``on_connect`` can call.
+        ``[{"name": str, "signature": str}]``, the public coroutine methods of a device class, that configure the
+        device, sorted by name: the functions that ``on_connect`` offers. Readers (``get_*``, ``is_*``, ``read_*``) and
+        the functions of ``NOT_ON_CONNECT`` are left out; the editor still accepts any name.
     """
     return [
         {"name": name, "signature": signature(function)}
         for name, function in inspect.getmembers(device, inspect.iscoroutinefunction)
-        if not name.startswith("_") and name not in NOT_ON_CONNECT
+        if not name.startswith(("_", *READER_PREFIXES)) and name not in NOT_ON_CONNECT
     ]
 
 

@@ -25,7 +25,7 @@ class Mode(Enum):
     FAST = "f"
 
 
-class FakeDevice:  # pylint: disable=missing-function-docstring  # Only the methods matter
+class FakeDevice:  # pylint: disable=missing-function-docstring,unused-argument  # Only the signatures matter
     """A fake device class: the public coroutine methods are its functions."""
 
     async def connect(self) -> None: ...
@@ -35,6 +35,16 @@ class FakeDevice:  # pylint: disable=missing-function-docstring  # Only the meth
     async def set_mode(self, mode: Mode | str = Mode.FAST, *, response_expected: bool = True) -> None: ...
 
     async def get_value(self, sid: int) -> None: ...
+
+    async def is_enabled(self) -> None: ...
+
+    async def read_uid(self) -> None: ...
+
+    async def reset(self) -> None: ...
+
+    async def write_firmware(self, data: bytes) -> None: ...
+
+    async def write_line(self, line: int, text: str) -> None: ...
 
     async def _private(self) -> None: ...
 
@@ -50,12 +60,15 @@ class FunctionTests(SimpleTestCase):
     """The functions of a device class, that on_connect can call."""
 
     def test_device_functions(self):
-        """Public coroutine methods but connect and disconnect, sorted by name, the signature without self."""
+        """
+        The public coroutine methods, that configure the device, sorted by name, the signature without self: no readers,
+        no connection, firmware or UID functions and no reset.
+        """
         self.assertEqual(
             module.device_functions(FakeDevice),
             [
-                {"name": "get_value", "signature": "(sid: int)"},
                 {"name": "set_mode", "signature": "(mode: Mode | str = Mode.FAST, *, response_expected: bool = True)"},
+                {"name": "write_line", "signature": "(line: int, text: str)"},
             ],
         )
 
@@ -88,8 +101,16 @@ class TinkerforgeTests(SimpleTestCase):
         )
         names = [function["name"] for function in temperature["functions"]]
         self.assertEqual(names, sorted(names))
-        self.assertNotIn("connect", names)
-        self.assertNotIn("disconnect", names)
+        for left_out in (
+            "connect",
+            "disconnect",
+            "reset",
+            "get_temperature",
+            "read_uid",
+            "write_uid",
+            "write_firmware",
+        ):
+            self.assertNotIn(left_out, names)
         # Ambient Light Bricklet: the getter, not its two callbacks
         self.assertEqual(types[21]["channels"][0], {"sid": 0, "name": "get_illuminance"})
         # Master Brick: no channel table, but the callbacks of its sids
