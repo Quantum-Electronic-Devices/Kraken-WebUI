@@ -1,0 +1,66 @@
+name: Update config models
+
+on:
+  # Daily, for new releases of the sensor daemon
+  schedule:
+    - cron: "43 2 * * *"
+  workflow_dispatch:
+
+# The branch is pushed and the pull request is opened with QED_BOT_PAT, so the
+# workflow's own GITHUB_TOKEN only needs to read the repository.
+permissions:
+  contents: read
+
+concurrency:
+  group: update-config-models
+  cancel-in-progress: false
+
+jobs:
+  update-config-models:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout source repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Find the latest release of the sensor daemon
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$(gh api repos/PatrickBaus/sensorDaemon/releases/latest --jq .tag_name)"
+          # The tag goes into a shell command and the pull request
+          if [[ ! "${tag}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Not a release tag of the daemon: '${tag}'"
+            exit 1
+          fi
+          echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
+
+      # kraken-config-models is pinned to the release tarball of the daemon, which Dependabot does not update. This moves
+      # the pin in pyproject.toml and in the mypy hook to the latest release and regenerates requirements.txt. One pull
+      # request (branch bot/update-config-models) is kept up to date with the result.
+      - name: Update kraken-config-models
+        uses: Quantum-Electronic-Devices/update-hash-pinned-requirements@450618f39f387c9edb67710b9b3fe8bbf02c971b # v2.0.0
+        with:
+          github-token: ${{ secrets.QED_BOT_PAT }}
+          python-version: "3.14"
+          command: scripts/update-config-models.sh "${{ steps.release.outputs.tag }}"
+          files: |
+            pyproject.toml
+            .pre-commit-config.yaml
+            requirements.txt
+          branch: bot/update-config-models
+          title: "[pip] Update kraken-config-models to ${{ steps.release.outputs.tag }}"
+          body: |
+            Moves `kraken-config-models`, the models of the configuration database, to release
+            [${{ steps.release.outputs.tag }}](https://github.com/PatrickBaus/sensorDaemon/releases/tag/${{ steps.release.outputs.tag }})
+            of the sensor daemon (`scripts/update-config-models.sh`).
+
+            CI checks that the forms, the schema and the tests still match the models of the daemon.
+
+            _Maintained automatically by the "Update config models" workflow._
+          labels: dependencies, python
+          commit-user-name: qed-bot
+          commit-user-id: 279461323

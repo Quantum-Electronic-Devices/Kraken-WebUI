@@ -518,10 +518,17 @@ The image build runs `pip check` and fails if `requirements.txt` does not satisf
 The models of the configuration database come from the package `kraken-config-models`, which the
 [sensor daemon](https://github.com/PatrickBaus/sensorDaemon) publishes in its `models` directory. It is not on PyPI:
 `pyproject.toml` pins it to the source archive of a release (git tag) of the daemon, and `requirements.txt` pins the
-hash of that archive. Neither Dependabot nor the "Update requirements" workflow moves it to a new release. When the
-daemon changes its configuration schema, change the tag in the URL in `pyproject.toml` (and in the mypy hook of
-`.pre-commit-config.yaml`) and regenerate `requirements.txt` as shown above. The archive has no git metadata, so the
-installed package reports the version `0.0.0`; the tag in the URL is the version.
+hash of that archive. Dependabot does not update such a pin. Instead, the "Update config models" workflow checks daily
+for a new release of the daemon and keeps a pull request open, that moves the pin to it. To do it by hand:
+
+```bash
+scripts/update-config-models.sh          # the latest release of the daemon
+scripts/update-config-models.sh 5.4.0    # a given release
+```
+
+It changes the tag in `pyproject.toml` and in the mypy hook of `.pre-commit-config.yaml`, and regenerates
+`requirements.txt`. The archives of daemon releases before `.git_archival.txt` was added have no version, so the
+installed package reports `0.0.0`; the tag in the URL is the version.
 
 ## License
 
