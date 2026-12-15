@@ -73,7 +73,7 @@ repos:
             "django",
             "django-environ",
             "django-stubs[compatible-mypy]",
-            "kraken-config-models @ https://github.com/PatrickBaus/sensorDaemon/archive/refs/tags/5.4.1.tar.gz#subdirectory=models",
+            "kraken-config-models @ https://github.com/PatrickBaus/sensorDaemon/archive/refs/tags/5.4.2.tar.gz#subdirectory=models",
             "mongomock",
             "psycopg[binary,pool]",
             "pydantic",
