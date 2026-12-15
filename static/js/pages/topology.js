@@ -134,7 +134,7 @@ export async function mount(
     "div",
     { class: "topo-toolbar" },
     h("label", { class: "search-box" }, searchIcon(), h("span", { class: "visually-hidden" }, "Search"), search),
-    toggle("channels", "Channels", "Show the channels (MQTT topics) the sensors publish to"),
+    toggle("channels", "Channels", "Show the channels (MQTT topics) sensors publish to"),
     toggle(
       "disabled",
       "Disabled",
