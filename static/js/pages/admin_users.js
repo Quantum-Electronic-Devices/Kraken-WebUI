@@ -5,20 +5,42 @@
  * user. Creating a user, changing the name and email of a user, setting a password, (de)activating and deleting act
  * immediately. Refusals of the server
  * (e.g. demoting the last admin, 409) are shown on the row of the user.
+ *
+ * The page follows the stream "users" of the WebSocket: the users saved elsewhere, e.g. by another admin or by a user
+ * on the profile page, and the times of their last sign-in. The rows are updated in place; a staged role that equals
+ * the new one is dropped. The name and email form of a user that is open while the user changes is merged three-way
+ * like the settings page (pages/admin_settings.js): fields the admin did not touch take the new value, fields only the
+ * admin changed are kept, and fields both changed are conflicts that block saving until the admin picks "Use theirs"
+ * or "Keep mine". The changes of this page's own requests arrive as well; they are applied once the request is done.
  */
 
 import { ApiError, getJSON, sendJSON } from "../lib/api.js";
 import { clear, h } from "../lib/dom.js";
+import { showLive } from "../lib/live_line.js";
+import { sharedSocket } from "../lib/socket.js";
+import { bannerSummary, displayValue, sameValue, threeWay } from "../config/merge.js";
+import { clockTime } from "../config/stream.js";
 import { adminTabs, errorAlert, guardUnload, handleAuthError, plural } from "../admin/common.js";
 import {
   createPanel,
   detailRow,
   editForm,
+  editValues,
   passwordForm,
   roleCards,
   singleAdminNotice,
   userRow,
 } from "../admin/users.js";
+
+/** The tooltip of the "Live" line while it is green. */
+export const LIVE_HINT =
+  "Changes saved elsewhere, e.g. by another admin or on the profile page, are shown here at once.";
+/** The reason shown while the WebSocket is disconnected. */
+export const LOST_REASON = "The connection to the server was lost, reconnecting …";
+/** Who changed a user, for the banner and the conflicts: the stream does not tell. */
+export const SOMEONE = "someone else";
+/** The labels of the fields of the edit form. */
+const EDIT_LABELS = { name: "the full name", email: "the email" };
 
 /** Load and render the page. Returns the page state (for tests) or null if loading failed. */
 export async function mount(
@@ -29,6 +51,8 @@ export async function mount(
     confirm = globalThis.confirm,
     document: doc = globalThis.document,
     window: win = globalThis.window,
+    socket = sharedSocket(root.ownerDocument),
+    now = () => new Date(),
   } = {},
 ) {
   const { usersUrl } = root.dataset;
@@ -45,8 +69,22 @@ export async function mount(
     return null;
   }
 
-  // staged: id -> role, errors: id -> message, passwordFor/editFor: id of the user whose password/edit form is open
-  const state = { users, staged: new Map(), errors: new Map(), passwordFor: null, editFor: null };
+  // staged: id -> role, errors: id -> message, passwordFor/editFor: id of the user whose password/edit form is open;
+  // edit/password: the open forms, kept while the rows are rendered again; busy: requests in flight; pending: the
+  // users that arrived meanwhile
+  const state = {
+    users,
+    staged: new Map(),
+    errors: new Map(),
+    passwordFor: null,
+    editFor: null,
+    edit: null,
+    password: null,
+    busy: 0,
+    pending: null,
+    live: { live: true },
+  };
+  const liveEl = root.ownerDocument.getElementById("live-line");
   const tabs = adminTabs({
     active: "users",
     settingsUrl: root.dataset.settingsPageUrl,
@@ -59,6 +97,7 @@ export async function mount(
   tabs.actions.append(status, unsaved, saveButton);
   const tbody = h("tbody", {});
   const noticeSlot = h("div", { class: "admin-notice-slot" });
+  const banner = h("div", { class: "alert alert--warning admin-banner", role: "alert", hidden: true });
 
   const failed = (error) => {
     if (!handleAuthError(error, location)) {
@@ -76,7 +115,47 @@ export async function mount(
     noticeSlot.replaceChildren(...[singleAdminNotice(state.users, currentUserId)].filter(Boolean));
   };
 
+  /** The open edit form, kept with the values it started from (base) and its conflicts. */
+  const editOf = (user) => {
+    if (state.edit?.id !== user.id) {
+      const form = editForm(user, { onSubmit: (data) => saveDetails(user, data), onCancel: () => openEdit(null) });
+      const box = h("div", { class: "admin-edit__theirs" });
+      state.edit = { id: user.id, form, box, base: editValues(user), conflicts: new Map() };
+      form.el.addEventListener("input", refreshEdit);
+    }
+    return state.edit;
+  };
+  const passwordOf = (user) => {
+    if (state.password?.id !== user.id) {
+      const form = passwordForm(user, {
+        onSubmit: (password) => setPassword(user, password),
+        onCancel: () => openPassword(null),
+      });
+      state.password = { id: user.id, form };
+    }
+    return state.password;
+  };
+  /** Save of the edit form is disabled while conflicts are unresolved. */
+  function refreshEdit() {
+    const edit = state.edit;
+    if (edit) {
+      edit.form.button.disabled = edit.conflicts.size > 0;
+    }
+    reviewButton.hidden = !edit?.conflicts.size;
+    dismissButton.hidden = Boolean(edit?.conflicts.size);
+  }
+
   const render = () => {
+    if (state.edit && state.edit.id !== state.editFor) {
+      state.edit = null;
+      banner.hidden = true;
+    }
+    if (state.password && state.password.id !== state.passwordFor) {
+      state.password = null;
+    }
+    // The rows are built again: keep the focus, e.g. while typing in a form when a change arrives
+    const active = doc?.activeElement;
+    const selection = active?.tagName === "INPUT" ? [active.selectionStart, active.selectionEnd] : null;
     const rows = [];
     for (const user of state.users) {
       rows.push(
@@ -94,19 +173,44 @@ export async function mount(
         rows.push(detailRow(user, errorAlert(state.errors.get(user.id))));
       }
       if (state.editFor === user.id) {
-        const form = editForm(user, { onSubmit: (data) => saveDetails(user, data), onCancel: () => openEdit(null) });
-        rows.push(detailRow(user, form.el));
+        const edit = editOf(user);
+        rows.push(detailRow(user, edit.form.el, edit.box));
       }
       if (state.passwordFor === user.id) {
-        const form = passwordForm(user, {
-          onSubmit: (password) => setPassword(user, password),
-          onCancel: () => openPassword(null),
-        });
-        rows.push(detailRow(user, form.el));
+        rows.push(detailRow(user, passwordOf(user).form.el));
       }
     }
     tbody.replaceChildren(...rows);
+    if (active && active !== doc.activeElement) {
+      const target = tbody.contains(active) ? active : active.id ? doc.getElementById(active.id) : null;
+      target?.focus();
+      if (target === active && selection) {
+        try {
+          active.setSelectionRange(...selection);
+        } catch {
+          // e.g. an email input has no selection
+        }
+      }
+    }
     updateCounts();
+    refreshEdit();
+  };
+  /** Send a request of this page. The changes that arrive meanwhile are applied with `flush()` once it is done. */
+  const send = async (url, method, body = undefined) => {
+    state.busy += 1;
+    try {
+      return await sendJSON(url, method, body, { fetchFn, doc });
+    } finally {
+      state.busy -= 1;
+    }
+  };
+  /** Apply the users that arrived while requests were in flight. */
+  const flush = () => {
+    const pending = state.pending;
+    if (!state.busy && pending) {
+      state.pending = null;
+      merge(pending);
+    }
   };
   const startAction = (user) => {
     status.textContent = "";
@@ -139,10 +243,15 @@ export async function mount(
 
   /** Change the name and the email address of a user. Returns null on success or the errors for the form. */
   async function saveDetails(user, data) {
+    const conflicts = state.edit?.conflicts.size ?? 0;
+    if (conflicts) {
+      return `Resolve ${plural(conflicts, "conflict")} to save`;
+    }
     startAction(user);
     try {
-      replaceUser(await sendJSON(userUrl(user.id), "PATCH", data, { fetchFn, doc }));
+      replaceUser(await send(userUrl(user.id), "PATCH", data));
     } catch (error) {
+      flush();
       if (error instanceof ApiError && error.status === 422) {
         return error.details ?? error.message;
       }
@@ -151,6 +260,7 @@ export async function mount(
     state.editFor = null;
     render();
     status.textContent = `${user.username} saved`;
+    flush();
     return null;
   }
 
@@ -158,24 +268,26 @@ export async function mount(
   async function setPassword(user, password) {
     startAction(user);
     try {
-      await sendJSON(userUrl(user.id), "PATCH", { password }, { fetchFn, doc });
+      await send(userUrl(user.id), "PATCH", { password });
     } catch (error) {
       if (error instanceof ApiError && error.status === 422 && error.details?.password) {
         return error.details.password;
       }
+      flush();
       const message = failed(error);
       return message === null ? [] : [message];
     }
     state.passwordFor = null;
     render();
     status.textContent = `Password of ${user.username} changed`;
+    flush();
     return [];
   }
 
   async function setActive(user, active) {
     startAction(user);
     try {
-      replaceUser(await sendJSON(userUrl(user.id), "PATCH", { is_active: active }, { fetchFn, doc }));
+      replaceUser(await send(userUrl(user.id), "PATCH", { is_active: active }));
       status.textContent = `${user.username} ${active ? "reactivated" : "deactivated"}`;
     } catch (error) {
       const message = failed(error);
@@ -184,6 +296,7 @@ export async function mount(
       }
     }
     render();
+    flush();
   }
 
   async function remove(user) {
@@ -193,7 +306,7 @@ export async function mount(
     startAction(user);
     let removed = false;
     try {
-      await sendJSON(userUrl(user.id), "DELETE", undefined, { fetchFn, doc });
+      await send(userUrl(user.id), "DELETE");
       state.users = state.users.filter((item) => item.id !== user.id);
       state.staged.delete(user.id);
       status.textContent = `${user.username} deleted`;
@@ -205,6 +318,7 @@ export async function mount(
       }
     }
     render();
+    flush();
     return removed;
   }
 
@@ -214,7 +328,7 @@ export async function mount(
     let saved = 0;
     for (const [id, role] of [...state.staged]) {
       try {
-        replaceUser(await sendJSON(userUrl(id), "PATCH", { role }, { fetchFn, doc }));
+        replaceUser(await send(userUrl(id), "PATCH", { role }));
         state.staged.delete(id);
         state.errors.delete(id);
         saved += 1;
@@ -230,6 +344,7 @@ export async function mount(
     if (saved) {
       status.textContent = `${plural(saved, "role")} saved`;
     }
+    flush();
     return saved;
   }
 
@@ -237,19 +352,172 @@ export async function mount(
     status.textContent = "";
     let user;
     try {
-      user = await sendJSON(usersUrl, "POST", data, { fetchFn, doc });
+      user = await send(usersUrl, "POST", data);
     } catch (error) {
       if (error instanceof ApiError && error.status === 422) {
         return error.details ?? error.message;
       }
+      flush();
       if (error instanceof ApiError && error.status === 409) {
         return { username: [error.message] };
       }
       return failed(error) ?? {};
     }
-    state.users = [...state.users, user].sort((a, b) => a.username.localeCompare(b.username));
+    state.users = [...state.users.filter((item) => item.id !== user.id), user].sort((a, b) =>
+      a.username.localeCompare(b.username),
+    );
     render();
+    flush();
     return null;
+  }
+
+  /** Tag a field of the edit form that took the new value. */
+  const markUpdated = (field) => {
+    field.el.classList.add("admin-updated");
+    field.el.querySelector(".admin-updated-tag") ??
+      field.el.insertBefore(h("span", { class: "admin-updated-tag" }, "updated"), field.el.childNodes[1]);
+  };
+  const resolve = (name) => {
+    const edit = state.edit;
+    edit.conflicts.get(name)?.remove();
+    edit.conflicts.delete(name);
+    edit.form.fields[name].el.classList.remove("admin-conflict");
+    // The banner was about the conflicts: it goes with the last one
+    banner.hidden ||= edit.conflicts.size === 0;
+    refreshEdit();
+  };
+  /** Show the new value of a field of the edit form both changed, below the form. */
+  const showConflict = (name, value) => {
+    const edit = state.edit;
+    const field = edit.form.fields[name];
+    const box = h(
+      "div",
+      { class: "admin-theirs" },
+      h(
+        "strong",
+        { class: "admin-theirs__who" },
+        `${SOMEONE.charAt(0).toUpperCase()}${SOMEONE.slice(1)} set ${EDIT_LABELS[name]}`,
+      ),
+      h("code", { class: "admin-theirs__value" }, value === "" ? "empty" : displayValue(value)),
+      h(
+        "span",
+        { class: "admin-theirs__actions" },
+        h(
+          "button",
+          {
+            type: "button",
+            class: "button button--small admin-use-theirs",
+            on: { click: () => ((field.control.value = value), resolve(name)) },
+          },
+          "Use theirs",
+        ),
+        h(
+          "button",
+          { type: "button", class: "button button--small admin-keep-mine", on: { click: () => resolve(name) } },
+          "Keep mine",
+        ),
+      ),
+    );
+    field.el.classList.add("admin-conflict");
+    // A conflict that changed again keeps its place
+    const previous = edit.conflicts.get(name);
+    if (previous) {
+      previous.replaceWith(box);
+    } else {
+      edit.box.append(box);
+    }
+    edit.conflicts.set(name, box);
+  };
+  /** Merge the new version of the user of the open edit form into it, see the module docstring. */
+  const mergeEdit = (user) => {
+    const edit = state.edit;
+    const theirs = editValues(user);
+    if (sameValue(edit.base, theirs)) {
+      return;
+    }
+    const { inputs, fields } = edit.form;
+    const mine = { name: inputs.name.value, email: inputs.email.value };
+    const result = threeWay(edit.base, theirs, mine);
+    edit.base = theirs;
+    for (const name of result.take) {
+      inputs[name].value = theirs[name];
+      markUpdated(fields[name]);
+    }
+    for (const name of result.same) {
+      resolve(name);
+    }
+    for (const name of result.conflicts) {
+      showConflict(name, theirs[name]);
+    }
+    if (result.dirty) {
+      banner.hidden = false;
+      banner.replaceChildren(
+        h(
+          "div",
+          { class: "admin-banner__body" },
+          h("strong", {}, `${user.username} was changed at ${clockTime(now().toISOString())} while you were editing.`),
+          " ",
+          bannerSummary(SOMEONE, { conflicts: edit.conflicts.size, taken: result.take.length }),
+        ),
+        h("div", { class: "admin-banner__actions" }, reviewButton, discardButton, dismissButton),
+      );
+    }
+    refreshEdit();
+  };
+  /** Show the new name and email in the edit form instead of the edits. */
+  const discard = () => {
+    const edit = state.edit;
+    for (const name of [...edit.conflicts.keys()]) {
+      resolve(name);
+    }
+    for (const [name, input] of Object.entries(edit.form.inputs)) {
+      input.value = edit.base[name];
+    }
+    banner.hidden = true;
+  };
+  const reviewButton = h(
+    "button",
+    {
+      type: "button",
+      class: "button button--small admin-review",
+      on: { click: () => state.edit.form.inputs[state.edit.conflicts.keys().next().value].focus() },
+    },
+    "Review conflicts",
+  );
+  const discardButton = h(
+    "button",
+    { type: "button", class: "button button--small admin-discard", on: { click: discard } },
+    "Discard mine, load theirs",
+  );
+  const dismissButton = h(
+    "button",
+    { type: "button", class: "button button--small admin-dismiss", on: { click: () => (banner.hidden = true) } },
+    "Dismiss",
+  );
+
+  /** Show the users saved elsewhere, see the module docstring. */
+  function merge(next) {
+    const ids = new Set(next.map((user) => user.id));
+    for (const user of state.users.filter((item) => !ids.has(item.id))) {
+      state.staged.delete(user.id);
+      state.errors.delete(user.id);
+      if (state.editFor === user.id || state.passwordFor === user.id) {
+        status.textContent = `${user.username} was deleted meanwhile`;
+        state.editFor = state.editFor === user.id ? null : state.editFor;
+        state.passwordFor = state.passwordFor === user.id ? null : state.passwordFor;
+      }
+    }
+    state.users = next;
+    for (const [id, role] of [...state.staged]) {
+      if (next.find((user) => user.id === id).role === role) {
+        state.staged.delete(id);
+      }
+    }
+    const edited = next.find((user) => user.id === state.edit?.id);
+    if (edited) {
+      mergeEdit(edited);
+    }
+    render();
   }
 
   saveButton.addEventListener("click", save);
@@ -263,6 +531,7 @@ export async function mount(
       h(
         "section",
         { class: "split__main", aria: { label: "Users" } },
+        banner,
         roleCards(),
         h(
           "div",
@@ -293,7 +562,13 @@ export async function mount(
     ),
   );
   const hasChanges = () => state.staged.size > 0;
+  if (socket) {
+    follow(socket);
+  }
   Object.assign(state, {
+    merge,
+    discard,
+    banner,
     save,
     create,
     stage,
@@ -313,6 +588,26 @@ export async function mount(
     unloadHandler: guardUnload(win, hasChanges),
   });
   return state;
+
+  /** Follow the users (the stream "users") and the connection of the WebSocket. */
+  function follow(liveSocket) {
+    let leaving = false;
+    win?.addEventListener("beforeunload", () => (leaving = true));
+    liveSocket.onState((connection) => {
+      // The socket is closed when the page is left: that is no lost connection (see pages/header.js)
+      if (leaving && connection === "lost") {
+        return;
+      }
+      state.live = connection === "open" ? { live: true } : { live: false, reason: LOST_REASON };
+      if (liveEl) {
+        showLive(liveEl, state.live, null, LIVE_HINT);
+      }
+    });
+    liveSocket.subscribe("users", (next) => {
+      state.pending = next;
+      flush();
+    });
+  }
 }
 
 export function autoMount(doc = globalThis.document) {

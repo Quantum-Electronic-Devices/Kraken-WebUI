@@ -1,16 +1,22 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { autoMount, mount } from "../pages/admin_users.js";
+import { LIVE_HINT, LOST_REASON, autoMount, mount } from "../pages/admin_users.js";
 import { ADMIN_ID, EDITOR_ID, USERS_URL, data } from "./admin_fixtures.js";
-import { jsonResponse, tick } from "./helpers.js";
+import { FakeLiveSocket, jsonResponse, tick } from "./helpers.js";
 
 const STUDENT_ID = 3;
 const OLD_ID = 4;
 
-/** The server-rendered mount element. */
-function page() {
+/** The server-rendered mount element, with the "Live" line if `line`. */
+function page(line = false) {
   document.body.replaceChildren();
+  if (line) {
+    const el = document.createElement("p");
+    el.id = "live-line";
+    el.textContent = "Live";
+    document.body.append(el);
+  }
   const root = document.createElement("div");
   root.id = "admin-users";
   Object.assign(root.dataset, {
@@ -356,5 +362,247 @@ describe("admin users page", () => {
     } finally {
       globalThis.fetch = original;
     }
+  });
+
+  describe("live", () => {
+    /** Mount with a fake socket and the real document (for the focus); `fetchFn` defaults to the fake API. */
+    async function live({ fetchFn = api(), line = false } = {}) {
+      const root = page(line);
+      const socket = new FakeLiveSocket();
+      const handlers = [];
+      const win = { addEventListener: (name, fn) => handlers.push([name, fn]) };
+      const state = await mount(
+        root,
+        deps(fetchFn, { socket, window: win, document, now: () => new Date("2026-12-15T13:05:00") }),
+      );
+      const leave = () => handlers.filter(([name]) => name === "beforeunload").forEach(([, fn]) => fn());
+      return { root, state, socket, leave, fetchFn };
+    }
+    /** The users of the fixture with `changes` applied to the user with `id`. */
+    const changed = (id, changes, users = data().users) =>
+      users.map((user) => (user.id === id ? { ...user, ...changes } : user));
+    const editInputs = (root, id) => detail(root, id).querySelectorAll("form.admin-edit input");
+    const type = (input, value) => {
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+
+    it("follows the stream and shows the connection on the live line", async () => {
+      const { socket, leave } = await live({ line: true });
+      assert.deepEqual(socket.streams, ["users"]);
+      const line = document.getElementById("live-line");
+      socket.setState("lost");
+      assert.equal(line.textContent, "Live updates unavailable");
+      assert.equal(line.title, LOST_REASON);
+      socket.setState("open");
+      assert.equal(line.title, LIVE_HINT);
+      leave();
+      socket.setState("lost");
+      assert.equal(line.textContent, "Live");
+      // Without the line
+      const other = await live();
+      other.socket.setState("lost");
+    });
+
+    it("updates the rows in place: changed, new and deleted users, and the staged roles", async () => {
+      const { root, state, socket } = await live();
+      choose(root, STUDENT_ID, "editor");
+      choose(root, OLD_ID, "admin");
+      const users = changed(STUDENT_ID, { role: "editor", email: "s1@example.com" }).filter(
+        (user) => user.id !== EDITOR_ID,
+      );
+      users.push({ ...users[0], id: 9, username: "zoe", role: "viewer", email: "" });
+      await socket.update("users", users);
+      assert.equal(row(root, EDITOR_ID), null);
+      assert.equal(row(root, STUDENT_ID).querySelector(".admin-email").textContent, "s1@example.com");
+      assert.ok(row(root, 9));
+      assert.equal(state.tabs.el.querySelector(".count").textContent, "4");
+      // The staged role that equals the new one is dropped, the other one is kept
+      assert.deepEqual([...state.staged], [[OLD_ID, "admin"]]);
+      assert.equal(state.unsaved.textContent, "1 unsaved change");
+    });
+
+    it("closes the forms of a user deleted meanwhile", async () => {
+      const { root, state, socket } = await live();
+      state.openEdit(state.users.find((user) => user.id === STUDENT_ID));
+      await socket.update(
+        "users",
+        data().users.filter((user) => user.id !== STUDENT_ID),
+      );
+      assert.equal(root.querySelector(".admin-edit"), null);
+      assert.equal(state.status.textContent, "student1 was deleted meanwhile");
+      state.openPassword(state.users.find((user) => user.id === EDITOR_ID));
+      state.errors.set(OLD_ID, "Refused");
+      await socket.update(
+        "users",
+        data().users.filter((user) => ![STUDENT_ID, EDITOR_ID, OLD_ID].includes(user.id)),
+      );
+      assert.equal(root.querySelector(".admin-password"), null);
+      assert.equal(state.status.textContent, "mlab was deleted meanwhile");
+      assert.equal(state.errors.size, 0);
+    });
+
+    it("takes the changes into an untouched edit form, keeping the focus", async () => {
+      const { root, state, socket } = await live();
+      state.openEdit(state.users.find((user) => user.id === STUDENT_ID));
+      const [name, email] = editInputs(root, STUDENT_ID);
+      name.setSelectionRange(2, 4);
+      await socket.update("users", changed(STUDENT_ID, { email: "s1@example.com" }));
+      assert.deepEqual([...editInputs(root, STUDENT_ID)], [name, email], "the same form");
+      assert.equal(document.activeElement, name);
+      assert.deepEqual([name.selectionStart, name.selectionEnd], [2, 4]);
+      await socket.update("users", changed(STUDENT_ID, { last_name: "Two", email: "s1@example.com" }));
+      assert.equal(name.value, "Student Two");
+      assert.equal(email.value, "s1@example.com");
+      assert.ok(name.closest(".field").classList.contains("admin-updated"));
+      assert.equal(name.closest(".field").querySelectorAll(".admin-updated-tag").length, 1);
+      assert.equal(document.activeElement, name);
+      assert.equal(state.banner.hidden, true);
+      // Again, and a change of the role only
+      await socket.update("users", changed(STUDENT_ID, { last_name: "Three", email: "s1@example.com" }));
+      assert.equal(name.closest(".field").querySelectorAll(".admin-updated-tag").length, 1);
+      email.focus();
+      await socket.update(
+        "users",
+        changed(STUDENT_ID, { last_name: "Three", email: "s1@example.com", role: "editor" }),
+      );
+      assert.equal(document.activeElement, email, "an email input has no selection to restore");
+    });
+
+    it("shows conflicts in the edit form, which block saving until resolved", async () => {
+      const { root, state, socket, fetchFn } = await live();
+      state.openEdit(state.users.find((user) => user.id === STUDENT_ID));
+      const [name, email] = editInputs(root, STUDENT_ID);
+      type(name, "Stu One");
+      type(email, "stu@example.com");
+      await socket.update("users", changed(STUDENT_ID, { first_name: "Studentin", email: "x@example.com" }));
+      // The detail row is built again with every change: the form and the boxes move into the new one
+      const form = {
+        querySelector: (q) => detail(root, STUDENT_ID).querySelector(q),
+        querySelectorAll: (q) => detail(root, STUDENT_ID).querySelectorAll(q),
+      };
+      const boxes = form.querySelectorAll(".admin-theirs");
+      assert.deepEqual(
+        [...boxes].map((box) => box.querySelector(".admin-theirs__who").textContent),
+        ["Someone else set the full name", "Someone else set the email"],
+      );
+      assert.equal(boxes[0].querySelector(".admin-theirs__value").textContent, "Studentin One");
+      assert.equal(boxes[1].querySelector(".admin-theirs__value").textContent, "x@example.com");
+      assert.ok(name.closest(".field").classList.contains("admin-conflict"));
+      assert.equal(form.querySelector("button[type=submit]").disabled, true);
+      assert.equal(state.banner.hidden, false);
+      assert.match(state.banner.textContent, /student1 was changed at 13:05:00 while you were editing\./);
+      assert.match(state.banner.textContent, /2 fields you changed were also changed by someone else/);
+      const calls = fetchFn.calls.length;
+      assert.equal(await state.saveDetails(state.users[3], {}), "Resolve 2 conflicts to save");
+      assert.equal(fetchFn.calls.length, calls);
+      state.banner.querySelector(".admin-review").click();
+      assert.equal(document.activeElement, name);
+      // The same change again: the conflicts stay
+      await socket.update("users", changed(STUDENT_ID, { first_name: "Studentin", email: "x@example.com" }));
+      assert.equal(form.querySelectorAll(".admin-theirs").length, 2);
+      // Changed again: the box shows the newer value
+      await socket.update("users", changed(STUDENT_ID, { first_name: "Stud", email: "x@example.com" }));
+      assert.equal(form.querySelectorAll(".admin-theirs").length, 2);
+      assert.equal(form.querySelector(".admin-theirs__value").textContent, "Stud One");
+      form.querySelector(".admin-use-theirs").click();
+      assert.equal(name.value, "Stud One");
+      assert.equal(state.banner.hidden, false);
+      form.querySelector(".admin-keep-mine").click();
+      assert.equal(email.value, "stu@example.com");
+      assert.equal(form.querySelector("button[type=submit]").disabled, false);
+      assert.equal(state.banner.hidden, true);
+    });
+
+    it("resolves a conflict both changed alike, and discards or dismisses", async () => {
+      const { root, state, socket } = await live();
+      state.openEdit(state.users.find((user) => user.id === STUDENT_ID));
+      const [name, email] = editInputs(root, STUDENT_ID);
+      type(name, "Stu One");
+      await socket.update("users", changed(STUDENT_ID, { first_name: "Studentin" }));
+      assert.equal(state.edit.conflicts.size, 1);
+      await socket.update("users", changed(STUDENT_ID, { first_name: "Stu" }));
+      assert.equal(state.edit.conflicts.size, 0);
+      assert.match(state.banner.textContent, /Your changes are kept/);
+      // Only mine changed, theirs elsewhere: kept, with the banner
+      type(email, "stu@example.com");
+      await socket.update("users", changed(STUDENT_ID, { first_name: "Stu", last_name: "Two" }));
+      assert.equal(name.value, "Stu Two");
+      assert.match(state.banner.textContent, /Your changes are kept/);
+      state.banner.querySelector(".admin-dismiss").click();
+      assert.equal(state.banner.hidden, true);
+      type(name, "Mine");
+      await socket.update("users", changed(STUDENT_ID, { first_name: "Theirs", last_name: "" }));
+      state.banner.querySelector(".admin-discard").click();
+      assert.equal(name.value, "Theirs");
+      assert.equal(email.value, "");
+      assert.equal(state.edit.conflicts.size, 0);
+      assert.equal(state.banner.hidden, true);
+      // Closing the form hides the banner
+      type(name, "Again");
+      await socket.update("users", changed(STUDENT_ID, { first_name: "Other", last_name: "" }));
+      state.openEdit(null);
+      assert.equal(state.banner.hidden, true);
+    });
+
+    it("applies the changes that arrive during a request of the page once it is done", async () => {
+      let release;
+      const fetchFn = api({
+        [`PATCH ${USERS_URL}${STUDENT_ID}/`]: (body) =>
+          new Promise((resolve) => {
+            release = () => resolve(jsonResponse({ ...data().users[3], ...body }));
+          }),
+        [`POST ${USERS_URL}`]: () => jsonResponse({ error: "Server error" }, 500),
+      });
+      const { root, state, socket } = await live({ fetchFn });
+      const student = state.users.find((user) => user.id === STUDENT_ID);
+      state.openEdit(student);
+      const saving = state.saveDetails(student, { first_name: "Stu", last_name: "One", email: "" });
+      // The own change, and a later one of someone else
+      await socket.update("users", changed(STUDENT_ID, { first_name: "Stu", email: "" }));
+      await socket.update("users", changed(STUDENT_ID, { first_name: "Stu", email: "", role: "editor" }));
+      assert.equal(state.pending[3].role, "editor");
+      release();
+      assert.equal(await saving, null);
+      assert.equal(state.pending, null);
+      assert.equal(state.users[3].role, "editor");
+      assert.equal(state.status.textContent, "student1 saved");
+      assert.equal(root.querySelector(".admin-edit"), null);
+      // A failed request applies them too
+      let failing;
+      const create = state.create({ username: "x" });
+      failing = changed(STUDENT_ID, { first_name: "Late" });
+      await socket.update("users", failing);
+      await create;
+      assert.equal(state.users[3].first_name, "Late");
+      // The focus on a role select is kept by its id, a link button loses it
+      select(root, EDITOR_ID).focus();
+      await socket.update("users", changed(STUDENT_ID, { first_name: "Later" }));
+      assert.equal(document.activeElement, select(root, EDITOR_ID));
+      row(root, EDITOR_ID).querySelector(".admin-action--edit").focus();
+      await socket.update("users", changed(STUDENT_ID, { first_name: "Latest" }));
+      assert.notEqual(document.activeElement?.closest?.("tr"), row(root, EDITOR_ID));
+    });
+
+    it("keeps an open password form and tells an emptied value, with the time of the browser", async () => {
+      const root = page();
+      const socket = new FakeLiveSocket();
+      const state = await mount(root, deps(api(), { socket, document }));
+      const student = state.users.find((user) => user.id === STUDENT_ID);
+      // Saving without an open form has no conflicts
+      assert.equal(await state.saveDetails(student, { email: "" }), null);
+      state.openPassword(student);
+      const input = detail(root, STUDENT_ID).querySelector(".admin-password input");
+      input.value = "typed";
+      await socket.update("users", changed(STUDENT_ID, { last_name: "Two" }));
+      assert.equal(detail(root, STUDENT_ID).querySelector(".admin-password input"), input);
+      assert.equal(input.value, "typed");
+      state.openEdit(state.users.find((user) => user.id === STUDENT_ID));
+      const [name] = editInputs(root, STUDENT_ID);
+      type(name, "Mine");
+      await socket.update("users", changed(STUDENT_ID, { first_name: "", last_name: "" }));
+      assert.equal(detail(root, STUDENT_ID).querySelector(".admin-theirs__value").textContent, "empty");
+      assert.match(state.banner.textContent, /was changed at \d\d:\d\d:\d\d while/);
+    });
   });
 });

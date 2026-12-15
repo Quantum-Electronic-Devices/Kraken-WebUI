@@ -14,11 +14,13 @@ from web.live_line import (
     PROFILE_HINT,
     SETTINGS_HINT,
     UNAVAILABLE,
+    USERS_HINT,
     config_live_line,
     last_change,
     live_line,
     profile_live_line,
     settings_live_line,
+    users_live_line,
 )
 
 AT = "2026-12-07T13:02:00.000Z"
@@ -37,6 +39,10 @@ class LiveLineTests(SimpleTestCase):
     def test_profile(self):
         """The profile page is live, without a last change."""
         self.assertEqual(profile_live_line(), {"ok": True, "text": "Live", "title": PROFILE_HINT, "last": None})
+
+    def test_users(self):
+        """The user accounts are live, without a last change."""
+        self.assertEqual(users_live_line(), {"ok": True, "text": "Live", "title": USERS_HINT, "last": None})
 
     @override_settings(TIME_ZONE="Europe/Berlin")
     def test_text(self):

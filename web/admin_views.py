@@ -17,7 +17,7 @@ from django.http import HttpRequest, HttpResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 
-from web.live_line import settings_live_line
+from web.live_line import settings_live_line, users_live_line
 
 
 def admin_page(view: Callable[..., HttpResponse]) -> Callable[..., HttpResponse]:
@@ -68,5 +68,6 @@ def settings_page(request: HttpRequest) -> HttpResponse:
 
 @admin_page
 def users_page(request: HttpRequest) -> HttpResponse:
-    """The user accounts and their roles."""
-    return render(request, "web/admin_users.html", _context("users", "Users and roles"))
+    """The user accounts and their roles, updated live (static/js/pages/admin_users.js)."""
+    context = _context("users", "Users and roles") | {"live": users_live_line()}
+    return render(request, "web/admin_users.html", context)

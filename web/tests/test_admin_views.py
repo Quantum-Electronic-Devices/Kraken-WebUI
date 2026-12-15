@@ -93,6 +93,9 @@ class AdminPageTests(TestCase):
         self.assertContains(response, 'data-settings-page-url="/admin/settings/"')
         self.assertContains(response, "js/pages/admin_users.js")
         self.assertContains(response, 'aria-current="page">Users and roles')
+        # The users are followed live
+        self.assertContains(response, 'role="status" title="Changes saved elsewhere, e.g. by another admin')
+        self.assertContains(response, '">Live</p>')
 
     def test_admin_navigation_only_for_admins(self):
         """The header shows the "Admin" item to admins only, and the role of editors and admins."""

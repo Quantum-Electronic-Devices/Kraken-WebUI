@@ -218,9 +218,15 @@ export function passwordForm(user, { onSubmit, onCancel }) {
   return { el: form, input, error, submit };
 }
 
+/** The values of the edit form of a user: {name, email}. */
+export function editValues(user) {
+  return { name: fullName(user), email: user.email };
+}
+
 /**
  * The inline form to change the full name and the email address of a user. `onSubmit(data)` sends the changes and
- * returns null on success or the error, either {field: [messages]} or a message string.
+ * returns null on success or the error, either {field: [messages]} or a message string. Returns the form with its
+ * `inputs` and `fields` ({name, email}) and its save `button`.
  */
 export function editForm(user, { onSubmit, onCancel }) {
   const name = h("input", {
@@ -243,6 +249,7 @@ export function editForm(user, { onSubmit, onCancel }) {
     email: formField("email", "Email", email, "optional, can be used to sign in"),
   };
   const alert = h("span", { class: "field__error admin-edit__error", role: "alert", hidden: true });
+  const button = h("button", { type: "submit", class: "button button--primary button--small" }, "Save");
   const targets = { first_name: fields.name, last_name: fields.name, email: fields.email };
   const submit = async () => {
     const errors = await onSubmit({ ...splitName(name.value), email: email.value.trim() });
@@ -273,13 +280,13 @@ export function editForm(user, { onSubmit, onCancel }) {
       h(
         "div",
         { class: "admin-edit__buttons" },
-        h("button", { type: "submit", class: "button button--primary button--small" }, "Save"),
+        button,
         h("button", { type: "button", class: "button button--small", on: { click: onCancel } }, "Cancel"),
       ),
     ),
     alert,
   );
-  return { el: form, inputs: { name, email }, alert, submit };
+  return { el: form, inputs: { name, email }, fields, button, alert, submit };
 }
 
 /**

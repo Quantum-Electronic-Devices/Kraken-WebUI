@@ -397,6 +397,33 @@ class StreamTests(SocketTestCase):
         )
         self.assertEqual(await sync_to_async(snapshots.profile)(other.pk + 1), {})
 
+    async def test_users(self):
+        """Only admins get the user accounts, at once and whenever a user is saved, created or deleted."""
+        communicator = await self.login_and_connect()
+        await self.subscribe(communicator, "users")
+        self.assertEqual(
+            await self.receive(communicator),
+            {"type": "error", "message": "Only admins may subscribe to 'users'.", "stream": "users"},
+        )
+        await communicator.disconnect()
+        self.user.is_superuser = True
+        await self.save_user()
+        admin = await self.login_and_connect()
+        await self.subscribe(admin, "users")
+        data = (await self.receive(admin))["data"]
+        self.assertEqual([(user["username"], user["role"]) for user in data], [("alice", "admin")])
+
+        @sync_to_async
+        def commit(change):
+            with self.captureOnCommitCallbacks(execute=True):
+                return change()
+
+        bob = await commit(lambda: get_user_model().objects.create_user("bob", password="secret", email="bob@lab"))
+        data = (await self.receive(admin))["data"]
+        self.assertEqual([(user["username"], user["email"]) for user in data], [("alice", ""), ("bob", "bob@lab")])
+        await commit(bob.delete)
+        self.assertEqual([user["username"] for user in (await self.receive(admin))["data"]], ["alice"])
+
     async def test_disconnect(self):
         """Closing the connection stops its updates and pending timers."""
         communicator = await self.login_and_connect()
@@ -463,6 +490,7 @@ class ConsumerUnitTests(SimpleTestCase):
         """Stream names: the fixed streams and the logs of a node (normalized)."""
         self.assertEqual(consumers.parse_stream("status"), "status")
         self.assertEqual(consumers.parse_stream("profile"), "profile")
+        self.assertEqual(consumers.parse_stream("users"), "users")
         self.assertEqual(consumers.parse_stream(f"logs:{NODE.upper()}"), f"logs:{NODE}")
         for name in ("logs", "logs:", "logs:1", None, ["status"]):
             with self.assertRaises(ValueError):

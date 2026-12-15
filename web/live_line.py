@@ -19,6 +19,7 @@ from service import effective
 UNAVAILABLE = "Live updates unavailable"
 CONFIG_HINT = "Changes are written to MongoDB. The running Kraken nodes pick them up immediately."
 SETTINGS_HINT = "Changes saved by other admins are shown here as soon as they are saved."
+USERS_HINT = "Changes saved elsewhere, e.g. by another admin or on the profile page, are shown here at once."
 PROFILE_HINT = "Changes saved elsewhere, e.g. by an admin, are merged into the form as soon as they are saved."
 
 
@@ -127,3 +128,15 @@ def profile_live_line() -> dict[str, Any]:
         See :func:`live_line`.
     """
     return live_line(True, None, None, PROFILE_HINT)
+
+
+def users_live_line() -> dict[str, Any]:
+    """
+    Return the "Live" line of the user accounts, which follow the changes saved elsewhere.
+
+    Returns
+    -------
+    dict
+        See :func:`live_line`.
+    """
+    return live_line(True, None, None, USERS_HINT)
