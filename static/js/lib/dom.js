@@ -58,6 +58,25 @@ export function s(tag, attrs = {}, ...children) {
   return append(apply(doc.createElementNS(SVG_NS, tag), attrs), children, doc);
 }
 
+/**
+ * Replace the children of `parent` with `children`, but keep each child that equals the new one at its place
+ * (Node.isEqualNode). An element that is replaced loses its :hover state and its transitions start again, so a
+ * repaint with unchanged content would flicker under the mouse, e.g. the hover outline of a table row.
+ */
+export function updateChildren(parent, children) {
+  const old = [...parent.children];
+  if (old.length !== children.length || parent.childNodes.length !== old.length) {
+    parent.replaceChildren(...children);
+    return parent;
+  }
+  children.forEach((child, index) => {
+    if (!old[index].isEqualNode(child)) {
+      old[index].replaceWith(child);
+    }
+  });
+  return parent;
+}
+
 /** Remove all children of an element. */
 export function clear(el) {
   el.replaceChildren();

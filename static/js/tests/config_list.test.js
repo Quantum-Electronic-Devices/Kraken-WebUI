@@ -396,6 +396,14 @@ describe("config list page", () => {
       devices: [],
     });
     assert.equal(cell().textContent, "Lab 1");
+    // The same nodes again keep the table, so the row under the mouse keeps its hover outline
+    const table = root.querySelector("table");
+    await socket.update("devices", {
+      nodes: [{ node_id: NODE_ID, online: true, label: "Lab 1", hostname: "lab1-pi", address: "192.168.1.23" }],
+      hosts: [],
+      devices: [],
+    });
+    assert.equal(root.querySelector("table"), table);
     await socket.update("devices", {
       nodes: [
         { node_id: NODE_ID, online: false, label: "Lab 1 (spare)", hostname: "lab1-pi", address: "192.168.1.23" },
