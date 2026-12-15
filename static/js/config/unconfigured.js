@@ -12,6 +12,12 @@ export const DISCOVERED_KINDS = { "tinkerforge-sensors": "tinkerforge", "labnode
 const KIND_NAMES = { tinkerforge: "Tinkerforge device", labnode: "LabNode" };
 
 /**
+ * The kind of devices a host finds, by the driver of the host. The daemon names its Tinkerforge driver "tinkerforge2",
+ * the plain name is accepted as well (see topology/graph.py).
+ */
+const HOST_KINDS = { tinkerforge: "tinkerforge", tinkerforge2: "tinkerforge", labnode: "labnode" };
+
+/**
  * The link to a new sensor config of a device without one. A config gets the UID (the serial number of a LabNode), a
  * LabNode config also the device UUID as its id, because a LabNode is matched by the id of its config.
  */
@@ -34,7 +40,7 @@ export function unconfiguredDevices({ devices = [], hosts = [] }, subkind) {
   return devices
     .filter((device) => device.configured === false)
     .map((device) => ({ device, host: byUuid.get(String(device.host_uuid).toLowerCase()) }))
-    .filter(({ host }) => host?.driver === subkind)
+    .filter(({ host }) => host !== undefined && HOST_KINDS[host.driver] === subkind)
     .sort((a, b) => label(a).localeCompare(label(b)) || uid(a) - uid(b));
 }
 

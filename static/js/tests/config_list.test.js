@@ -415,7 +415,7 @@ describe("config list page", () => {
     const found = {
       nodes: [],
       hosts: [
-        { host_uuid: "H-TF", label: "Tinkerforge lab", driver: "tinkerforge" },
+        { host_uuid: "H-TF", label: "Tinkerforge lab", driver: "tinkerforge2" },
         { host_uuid: "h-ln", label: "Labnode bus", driver: "labnode" },
       ],
       devices: [
@@ -471,10 +471,12 @@ describe("config list page", () => {
     });
     const list = {
       hosts: [
-        { host_uuid: "b", label: "B", driver: "tinkerforge" },
+        // The daemon names its Tinkerforge driver "tinkerforge2", the plain name is accepted too
+        { host_uuid: "b", label: "B", driver: "tinkerforge2" },
         { host_uuid: "a", label: null, driver: "tinkerforge" },
+        { host_uuid: "g", label: "GPIB", driver: "generic_ethernet2" },
       ],
-      devices: [device("b", 2), device("b", 1), device("a", null), device("a", 3), device("z", 4)],
+      devices: [device("b", 2), device("b", 1), device("a", null), device("a", 3), device("z", 4), device("g", 5)],
     };
     const found = unconfiguredDevices(list, "tinkerforge");
     assert.deepEqual(
