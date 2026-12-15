@@ -267,30 +267,6 @@ FIELDS: tuple[FieldSpec, ...] = (
         max_value=100_000,
         help_text="Number of data points kept in memory per channel.",
     ),
-    IntegerField(
-        name="session_days",
-        group=GROUP_WEB,
-        label="Session length (days)",
-        env_var="DJANGO_SESSION_DAYS",
-        key="session_days",
-        default=14,
-        min_value=1,
-        max_value=365,
-        help_text=(
-            'How long a login with "keep me signed in" lasts. Applies to future logins; existing sessions keep '
-            "their expiry. Without the box, the session ends when the browser is closed."
-        ),
-    ),
-    ChoiceField(
-        name="log_level",
-        group=GROUP_WEB,
-        label="Log level",
-        env_var="LOG_LEVEL",
-        key="log_level",
-        default="INFO",
-        choices=LOG_LEVELS,
-        help_text="Minimum level of the messages written to the log. Takes effect immediately.",
-    ),
     OptionalTextField(
         name="email_host",
         group=GROUP_EMAIL,
@@ -337,6 +313,30 @@ FIELDS: tuple[FieldSpec, ...] = (
         key="timeout",
         default=10.0,
         help_text="Timeout of the connection to the SMTP server in seconds.",
+    ),
+    IntegerField(
+        name="session_days",
+        group=GROUP_WEB,
+        label="Session length (days)",
+        env_var="DJANGO_SESSION_DAYS",
+        key="session_days",
+        default=14,
+        min_value=1,
+        max_value=365,
+        help_text=(
+            'How long a login with "keep me signed in" lasts. Applies to future logins; existing sessions keep '
+            "their expiry. Without the box, the session ends when the browser is closed."
+        ),
+    ),
+    ChoiceField(
+        name="log_level",
+        group=GROUP_WEB,
+        label="Log level",
+        env_var="LOG_LEVEL",
+        key="log_level",
+        default="INFO",
+        choices=LOG_LEVELS,
+        help_text="Minimum level of the messages written to the log. Takes effect immediately.",
     ),
 )
 FIELDS_BY_NAME: dict[str, FieldSpec] = {spec.name: spec for spec in FIELDS}

@@ -42,8 +42,6 @@ MATRIX = {
     "mqtt_password": ("env-pw", "env-pw", "ui-pw", "ui-pw", None),
     "mqtt_topics": ("a/#, b", ["a/#", "b"], "c/+,d", ["c/+", "d"], None),
     "realtime_history_size": ("50", 50, 60, 60, None),
-    "session_days": ("30", 30, 7, 7, None),
-    "log_level": (" debug ", "DEBUG", "WARNING", "WARNING", None),
     "email_host": ("smtp.env", "smtp.env", "smtp.ui", "smtp.ui", None),
     "email_port": ("2525", 2525, 465, 465, None),
     "email_security": (" ssl ", "SSL", "NONE", "NONE", None),
@@ -51,6 +49,8 @@ MATRIX = {
     "email_password": ("env-mail-pw", "env-mail-pw", "ui-mail-pw", "ui-mail-pw", None),
     "email_from": ("Kraken <env@example.com>", "Kraken <env@example.com>", "ui@example.com", "ui@example.com", None),
     "email_timeout": ("3", 3.0, 7.5, 7.5, None),
+    "session_days": ("30", 30, 7, 7, None),
+    "log_level": (" debug ", "DEBUG", "WARNING", "WARNING", None),
 }
 MASKED = "mongodb://kraken:********@db:27017/sensors"
 DEFAULTS = {
@@ -69,8 +69,6 @@ DEFAULTS = {
     "mqtt_password": None,
     "mqtt_topics": ["#"],
     "realtime_history_size": 1000,
-    "session_days": 14,
-    "log_level": "INFO",
     "email_host": None,
     "email_port": 587,
     "email_security": "STARTTLS",
@@ -78,6 +76,8 @@ DEFAULTS = {
     "email_password": None,
     "email_from": None,
     "email_timeout": 10.0,
+    "session_days": 14,
+    "log_level": "INFO",
 }
 
 
