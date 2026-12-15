@@ -40,7 +40,8 @@ A web interface for the [LabKraken sensor daemon](https://github.com/PatrickBaus
 
 - **Configuration editor**: edit the sensor hosts and sensors (generic SCPI/GPIB devices, Tinkerforge bricks and
   bricklets, LabNodes) stored in the MongoDB configuration database of the daemon. The forms are generated from the
-  database schema of the daemon, so the editor validates the same fields the daemon does. The daemon watches the
+  database models of the daemon (the package `kraken-config-models`, see [Dependencies](#dependencies)), so the
+  editor validates the same fields the daemon does. The daemon watches the
   database (change streams) and applies changes immediately. The web interface watches it too: changes made by other
   users, the daemon or mongosh show up live in every open window (Server-Sent Events at `/api/config/stream/`).
   Every document carries a revision (`_revision`, also sent as `ETag`); changes must send it in the `If-Match` header
@@ -513,6 +514,20 @@ scripts/update-requirements.sh
 ```
 
 The image build runs `pip check` and fails if `requirements.txt` does not satisfy `pyproject.toml`.
+
+The models of the configuration database come from the package `kraken-config-models`, which the
+[sensor daemon](https://github.com/PatrickBaus/sensorDaemon) publishes in its `models` directory. It is not on PyPI:
+`pyproject.toml` pins it to the source archive of a release (git tag) of the daemon, and `requirements.txt` pins the
+hash of that archive. Dependabot does not update such a pin. Instead, the "Update config models" workflow checks daily
+for a new release of the daemon and keeps a pull request open, that moves the pin to it. To do it by hand:
+
+```bash
+scripts/update-config-models.sh          # the latest release of the daemon
+scripts/update-config-models.sh 5.4.0    # a given release
+```
+
+It changes the tag in `pyproject.toml` and in the mypy hook of `.pre-commit-config.yaml`, and regenerates
+`requirements.txt`.
 
 ## License
 

@@ -77,7 +77,18 @@ describe("config list page", () => {
     await mount(root, { fetchFn, document });
     assert.deepEqual(
       [...root.querySelectorAll("th")].map((th) => th.textContent),
-      ["Label", "Driver", "Address", "Kraken node", "Reconnect interval", "Sensors", "Enabled", "Modified", "Actions"],
+      [
+        "Label",
+        "Driver",
+        "Address",
+        "Kraken node",
+        "Reconnect interval",
+        "Enumeration interval",
+        "Sensors",
+        "Enabled",
+        "Modified",
+        "Actions",
+      ],
     );
     const labels = rows(root).map((row) => row.querySelector(".table__title").textContent);
     assert.deepEqual(labels, ["DMM lab 101", "LabNode bus", "Prologix GPIB", "Tinkerforge lab 101"]);
@@ -94,15 +105,15 @@ describe("config list page", () => {
     assert.equal(bus.querySelector(".tag").className, "tag tag--disabled");
     assert.equal(bus.cells[3].textContent, "Any node");
     assert.match(bus.cells[3].querySelector(".warning-icon").title, /^Unassigned/);
-    assert.equal(bus.cells[6].textContent, "No");
+    assert.equal(bus.cells[7].textContent, "No");
     // Sensors: a generic host counts its sensors, Tinkerforge and LabNode hosts match them by UID
     const tinkerforge = rows(root)[3];
     assert.deepEqual(
-      rows(root).map((row) => row.cells[5].textContent),
+      rows(root).map((row) => row.cells[6].textContent),
       ["1", "by UID", "0", "by UID"],
     );
-    assert.equal(bus.cells[5].querySelector(".muted").title, "Sensors are matched by UID at runtime");
-    assert.equal(tinkerforge.cells[5].className, "config-sensors");
+    assert.equal(bus.cells[6].querySelector(".muted").title, "Sensors are matched by UID at runtime");
+    assert.equal(tinkerforge.cells[6].className, "config-sensors");
     assert.equal(dmm.querySelector(".tag").className, "tag");
     const actions = [...dmm.querySelectorAll(".table__actions a")];
     assert.deepEqual(
@@ -341,7 +352,7 @@ describe("config list page", () => {
     let root = page("hosts");
     await mount(root, { fetchFn: fakeFetch(routes({ "/api/config/hosts/": { documents: [] } })), document });
     assert.equal(root.querySelector(".config-empty").textContent, "No sensor hosts yet.");
-    assert.equal(root.querySelector(".config-empty").getAttribute("colspan"), "9");
+    assert.equal(root.querySelector(".config-empty").getAttribute("colspan"), "10");
     root = page("hosts");
     const hosts = documentsOf("hosts").map((host, index) => ({
       ...host,

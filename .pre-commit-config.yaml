@@ -65,6 +65,7 @@ repos:
     rev: ad26ebfa797fcb9b8f83275937c1c1d6e126719c # frozen: v2.4.1
     hooks:
       - id: mypy
+        # kraken-config-models: the pinned release from pyproject.toml
         additional_dependencies:
           [
             "aiomqtt",
@@ -72,6 +73,7 @@ repos:
             "django",
             "django-environ",
             "django-stubs[compatible-mypy]",
+            "kraken-config-models @ https://github.com/PatrickBaus/sensorDaemon/archive/refs/tags/5.4.1.tar.gz#subdirectory=models",
             "mongomock",
             "psycopg[binary,pool]",
             "pydantic",
