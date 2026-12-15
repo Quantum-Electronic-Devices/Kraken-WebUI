@@ -1,11 +1,15 @@
-"""Tests of the middleware that forbids caching the API."""
+"""Tests of the middleware shared by all apps: no caching of the API, no compression of the event streams."""
 
+import asyncio
+import gzip
+
+from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.http import HttpResponse
+from django.http import HttpResponse, StreamingHttpResponse
 from django.http.response import HttpResponseBase
 from django.test import RequestFactory, SimpleTestCase, TestCase
 
-from core.middleware import NeverCacheApiMiddleware
+from core.middleware import NeverCacheApiMiddleware, NoStreamGZipMiddleware
 
 
 class NeverCacheApiMiddlewareTests(SimpleTestCase):
@@ -34,6 +38,39 @@ class NeverCacheApiMiddlewareTests(SimpleTestCase):
         self.assertFalse(self.process("/config/hosts/", HttpResponse()).has_header("Cache-Control"))
 
 
+class NoStreamGZipMiddlewareTests(SimpleTestCase):
+    """The responses are compressed, but not the event streams (Django ticket #37066)."""
+
+    def process(self, response: HttpResponseBase) -> HttpResponseBase:
+        """Run a response for a request that accepts gzip through the middleware."""
+        request = RequestFactory().get("/api/", headers={"accept-encoding": "gzip"})
+        result = NoStreamGZipMiddleware(lambda request: response)(request)
+        assert isinstance(result, HttpResponseBase)  # The middleware is synchronous here
+        return result
+
+    def test_responses_are_compressed(self):
+        """A response that is large enough is compressed."""
+        response = self.process(HttpResponse(b"x" * 1000))
+        self.assertEqual(response["Content-Encoding"], "gzip")
+        assert isinstance(response, HttpResponse)
+        self.assertEqual(gzip.decompress(response.content), b"x" * 1000)
+
+    def test_streams_are_not_compressed(self):
+        """The content of a streaming response is passed on as it is, so there is no gzip file to finalize."""
+
+        async def events():
+            yield b"data: x\n\n"
+
+        response = self.process(StreamingHttpResponse(events(), content_type="text/event-stream"))
+        self.assertFalse(response.has_header("Content-Encoding"))
+        assert isinstance(response, StreamingHttpResponse)
+
+        async def read():
+            return [part async for part in response]
+
+        self.assertEqual(asyncio.run(read()), [b"data: x\n\n"])
+
+
 class NeverCacheApiSettingsTests(TestCase):
     """The middleware is installed."""
 
@@ -44,3 +81,8 @@ class NeverCacheApiSettingsTests(TestCase):
         user = get_user_model().objects.create_user("viewer", password="pw")
         self.client.force_login(user)
         self.assertIn("no-store", self.client.get("/api/config/schema/")["Cache-Control"])
+
+    def test_streams_are_not_compressed_by_the_server(self):
+        """Only the compression that leaves out the streams is installed."""
+        self.assertIn("core.middleware.NoStreamGZipMiddleware", settings.MIDDLEWARE)
+        self.assertNotIn("django.middleware.gzip.GZipMiddleware", settings.MIDDLEWARE)
