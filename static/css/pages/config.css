@@ -325,6 +325,21 @@
   right: 32px;
   pointer-events: none;
 }
+/* The function of a function call on connect: the select of the functions of the device, the name in "Other…" below,
+   then the parameters of the chosen function. */
+.config-function {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.config-function select[hidden],
+.config-signature[hidden] {
+  display: none;
+}
+.config-signature {
+  font-family: var(--mono);
+  overflow-wrap: anywhere;
+}
 .config-uid {
   color: var(--secondary-text);
 }

@@ -807,6 +807,121 @@ describe("config form: lists and keyed maps", () => {
     });
   });
 
+  describe("function names", () => {
+    const SIGNATURE = "(moving_average_length_humidity: int = 5, moving_average_length_temperature: int = 5)";
+    const HUMIDITY = {
+      name: "Humidity Bricklet 2.0",
+      channels: [],
+      functions: [
+        { name: "reset", signature: "()" },
+        { name: "set_moving_average_configuration", signature: SIGNATURE },
+      ],
+    };
+    const named = (type, extra = {}) =>
+      buildForm(tf(), documentsOf("tinkerforge-sensors")[0], { channelNames: true, channels: type, ...extra });
+    const options = (el) => [...el.options].map((option) => option.textContent);
+    const note = (form) => form.el.querySelector(".config-function-note").textContent;
+    const fieldOf = (el) => el.closest(".field");
+    const signatureOf = (el) => fieldOf(el).querySelector(".config-signature");
+    const calls = (form) => form.read().value.on_connect.map((call) => call.function);
+
+    it("chooses the functions by name while the device type is known", () => {
+      const form = named(HUMIDITY);
+      globalThis.document.body.append(form.el);
+      const [choice] = form.el.querySelectorAll("[name='function.choice']");
+      const [input] = form.el.querySelectorAll("[name=function]");
+      assert.equal(note(form), "The functions of the Humidity Bricklet 2.0.");
+      assert.deepEqual(options(choice), ["reset", "set_moving_average_configuration", "Other…"]);
+      assert.equal(choice.value, "set_moving_average_configuration");
+      assert.equal(input.closest(".config-node-field").hidden, true);
+      assert.equal(fieldOf(choice).querySelector("label").htmlFor, choice.id);
+      assert.ok(fieldOf(choice).classList.contains("config-span-2"));
+      // The parameters of the chosen function
+      assert.equal(signatureOf(choice).textContent, `set_moving_average_configuration${SIGNATURE}`);
+      assert.equal(signatureOf(choice).hidden, false);
+      select(choice, "reset");
+      assert.deepEqual(calls(form), ["reset"]);
+      assert.equal(signatureOf(choice).textContent, "reset()");
+      // "Other…" shows the name to enter another one, its parameters while it is listed
+      select(choice, "__other__");
+      assert.equal(input.closest(".config-node-field").hidden, false);
+      assert.equal(fieldOf(choice).querySelector("label").htmlFor, input.id);
+      type(input, "write");
+      assert.equal(signatureOf(choice).hidden, true);
+      assert.deepEqual(calls(form), ["write"]);
+      // A new call: "Select …" until a function is chosen, which is required
+      click(form.el.querySelector(".config-groups .config-group:last-child .config-add"));
+      const second = form.el.querySelectorAll("[name='function.choice']")[1];
+      assert.equal(globalThis.document.activeElement, second);
+      assert.deepEqual(options(second), ["Select …", "reset", "set_moving_average_configuration", "Other…"]);
+      assert.equal(signatureOf(second).hidden, true);
+      assert.ok(form.read().errors.some((error) => error.message === "This field is required"));
+      select(second, "reset");
+      assert.deepEqual(calls(form), ["write", "reset"]);
+      form.el.remove();
+    });
+
+    it("updates the functions live, keeping the names", () => {
+      const form = named(null);
+      globalThis.document.body.append(form.el);
+      const [choice] = form.el.querySelectorAll("[name='function.choice']");
+      const [input] = form.el.querySelectorAll("[name=function]");
+      // Without a known type, the names are entered
+      assert.equal(note(form), "The functions are listed while the device is online.");
+      assert.equal([choice.hidden, input.closest(".config-node-field").hidden].join(), "true,false");
+      assert.equal(fieldOf(choice).querySelector("label").htmlFor, input.id);
+      assert.equal(signatureOf(choice).hidden, true);
+      // A new call focuses the name
+      click(form.el.querySelector(".config-groups .config-group:last-child .config-add"));
+      assert.equal(globalThis.document.activeElement, form.el.querySelectorAll("[name=function]")[1]);
+      click(form.el.querySelectorAll("[aria-label='Remove function call']")[1]);
+      form.setChannels(HUMIDITY);
+      assert.equal([choice.hidden, choice.value].join(), "false,set_moving_average_configuration");
+      assert.equal(signatureOf(choice).hidden, false);
+      // A name the device type does not list stays selectable, unless it is being entered in "Other…"
+      select(choice, "__other__");
+      type(input, "write");
+      form.setChannels({ ...HUMIDITY });
+      assert.equal(choice.value, "__other__");
+      assert.deepEqual(options(choice), ["reset", "set_moving_average_configuration", "Other…"]);
+      form.setChannels(null);
+      form.setChannels({ ...HUMIDITY });
+      assert.equal(choice.value, "write");
+      assert.deepEqual(options(choice), ["reset", "set_moving_average_configuration", "write", "Other…"]);
+      // An empty name in "Other…" stays there
+      select(choice, "__other__");
+      type(input, "");
+      form.setChannels({ ...HUMIDITY });
+      assert.equal(choice.value, "__other__");
+      // A device type without functions (or from an older server): the names are entered
+      form.setChannels({ name: "ESP32 Brick", channels: [] });
+      assert.equal(note(form), "The device library lists no functions of the ESP32 Brick: enter the names.");
+      assert.equal(choice.hidden, true);
+      assert.equal(signatureOf(choice).hidden, true);
+      form.el.remove();
+    });
+
+    it("marks and focuses the visible name", () => {
+      const form = named(HUMIDITY);
+      globalThis.document.body.append(form.el);
+      const [choice] = form.el.querySelectorAll("[name='function.choice']");
+      const control = form.locate(["on_connect", 0, "function"]);
+      control.invalid("Unknown function");
+      control.focus();
+      assert.equal(globalThis.document.activeElement, choice);
+      assert.equal(choice.getAttribute("aria-invalid"), "true");
+      select(choice, "__other__");
+      control.focus();
+      assert.equal(globalThis.document.activeElement.name, "function");
+      form.el.remove();
+    });
+
+    it("lists the functions only of the sensors whose channels are named", () => {
+      const form = buildForm(tf(), documentsOf("tinkerforge-sensors")[0], { channels: HUMIDITY });
+      assert.equal(form.el.querySelector("[name='function.choice'], .config-function-note"), null);
+    });
+  });
+
   it("supports lists of scalars and nullable composites", () => {
     const tags = { ...field("tags", "list", { nullable: true }), items: field(null, "integer", { title: "Number" }) };
     const map = { ...field("extra", "keyed-map", { nullable: true }), values: field(null, "text", { title: "Value" }) };

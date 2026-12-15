@@ -18,7 +18,7 @@
  */
 
 import { h, warningIcon } from "../lib/dom.js";
-import { CHANNEL_MAP, channelLabel } from "./channels.js";
+import { CHANNEL_MAP, FUNCTION_FIELD, FUNCTION_LIST, channelLabel, functionText } from "./channels.js";
 import { SCALAR_WIDGETS, editableFields, initialValue, isComposite } from "./descriptors.js";
 import { hintParts } from "./hints.js";
 import { UNASSIGNED_WARNING, isUnassigned, nodeDisplay } from "./nodes.js";
@@ -80,7 +80,8 @@ function inputText(value) {
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-// ---- Scalar widgets: each returns {input, read() -> [value, error or null]} and optionally wrapper, extra, target() ----
+// ---- Scalar widgets: each returns {input, read() -> [value, error or null]} and optionally wrapper, extra, target(),
+// wide (spans two cells in a list item or map entry) and bindLabel(label) (the widget points the label to its input) ----
 
 const PARSERS = {
   integer: (text) => (/^[-+]?\d+$/.test(text) ? [Number(text), null] : [text, "Not an integer"]),
@@ -294,6 +295,74 @@ function deviceInput(desc, value, opts, ctx) {
   return { input: select, wrapper: h("span", { class: "config-node-field" }, select), extra: otherBox, read, target };
 }
 
+/**
+ * The function of a function call of `on_connect` (`opts.deviceFunction`, see config/channels.js): a text input, or a
+ * select of the functions of the device type while it is known (`ctx.channels`). The text input stays the value: the
+ * select writes to it, its "Other…" shows it to enter another name. A name the device type does not list stays
+ * selectable. The parameters of the chosen function are shown below, for the args and kwargs.
+ */
+function functionInput(desc, value, opts, ctx) {
+  const text = textInput(desc, value, opts);
+  const { input } = text;
+  const select = h("select", { id: nextId(), class: "input input--mono", name: `${opts.path}.choice` });
+  const inputBox = h("span", { class: "config-node-field" }, input);
+  const signature = h("span", { class: "field__hint config-signature" });
+  let label = null;
+  const functions = () => ctx.channels?.functions ?? [];
+  const target = () => (select.hidden || select.value === OTHER ? input : select);
+  const showSignature = () => {
+    const found = select.hidden ? null : functionText(input.value.trim(), functions());
+    signature.hidden = !found;
+    signature.textContent = found ?? "";
+  };
+  const sync = () => {
+    inputBox.hidden = target() === select;
+    if (label) {
+      label.htmlFor = target().id;
+    }
+    showSignature();
+  };
+  /**
+   * Show the select while the functions are listed, choosing the current name ("Select …" while it is empty, "Other…"
+   * while another one is entered).
+   */
+  const refresh = (wasOther) => {
+    const names = functions().map((item) => item.name);
+    select.hidden = names.length === 0;
+    const current = input.value.trim();
+    const empty = current === "" && !wasOther;
+    // A name the device type does not list stays selectable, unless it is being entered in "Other…"
+    const extra = current !== "" && !names.includes(current) && !wasOther ? [current] : [];
+    select.replaceChildren(
+      ...(empty ? [h("option", { value: "" }, "Select …")] : []),
+      ...[...names, ...extra].map((name) => h("option", { value: name }, name)),
+      h("option", { value: OTHER }, "Other…"),
+    );
+    select.value = empty || names.includes(current) || extra.length ? current : OTHER;
+    sync();
+  };
+  select.addEventListener("change", () => {
+    if (select.value !== OTHER) {
+      input.value = select.value;
+    }
+    sync();
+  });
+  input.addEventListener("input", showSignature);
+  refresh(false);
+  ctx.functionFields.add({ el: select, refresh: () => refresh(!select.hidden && select.value === OTHER) });
+  return {
+    ...text,
+    wrapper: h("span", { class: "config-function" }, select, inputBox),
+    extra: signature,
+    target,
+    wide: true,
+    bindLabel: (element) => {
+      label = element;
+      sync();
+    },
+  };
+}
+
 function jsonInput(desc, value, opts) {
   const multiline = opts.topLevel;
   const attrs = { id: opts.id, class: "input input--mono", name: opts.path, spellcheck: "false" };
@@ -331,6 +400,9 @@ function checkboxControl(desc, value, opts) {
 }
 
 function scalarWidget(desc, value, opts, ctx) {
+  if (opts.deviceFunction) {
+    return functionInput(desc, value, opts, ctx);
+  }
   if (desc.hint === "kraken-node-id") {
     return nodeInput(desc, value, opts, ctx);
   }
@@ -376,7 +448,7 @@ function scalarControl(desc, value, opts, ctx) {
   if (live) {
     widget.input.addEventListener("input", updateHint);
   }
-  const wide = WIDE_FIELDS.has(desc.name) || (opts.topLevel && desc.widget === "json");
+  const wide = widget.wide || WIDE_FIELDS.has(desc.name) || (opts.topLevel && desc.widget === "json");
   const wideClass = wide && (opts.topLevel ? "form-grid__wide" : "config-span-2");
   const label = h(
     "label",
@@ -385,6 +457,7 @@ function scalarControl(desc, value, opts, ctx) {
     " ",
     hint,
   );
+  widget.bindLabel?.(label);
   const description = desc.description ? h("span", { class: "field__hint" }, desc.description) : null;
   const el = h(
     "div",
@@ -448,9 +521,9 @@ const BLOCK_WIDGETS = new Set(["fieldset", "list", "keyed-map"]);
 
 /**
  * The fields of an object descriptor, appended to `grid`. Returns {read, locate}; errors that do not match a field are
- * located at `owner`.
+ * located at `owner`. `call` tells that the object is a function call on the device (see functionInput()).
  */
-function objectFields(desc, value, grid, ctx, owner) {
+function objectFields(desc, value, grid, ctx, owner, call = false) {
   const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
   const children = new Map();
   // Values that cannot be null first (required ones, or an optional unit next to its topic), then the other values,
@@ -462,7 +535,7 @@ function objectFields(desc, value, grid, ctx, owner) {
       field,
       Object.hasOwn(source, field.name) ? source[field.name] : initialValue(field),
       ctx,
-      { parent: desc },
+      { parent: desc, deviceFunction: call && field.name === FUNCTION_FIELD },
     );
     children.set(field.name, control);
     grid.append(control.el);
@@ -662,6 +735,11 @@ function fieldsetControl(desc, value, ctx) {
   return control;
 }
 
+/** The first input below `el` that is not hidden (the select of a function call is hidden while it lists nothing). */
+function firstVisible(el) {
+  return [...el.querySelectorAll(FOCUSABLE)].find((input) => !input.closest("[hidden]"));
+}
+
 function toolButton(label, title, onClick) {
   return h(
     "button",
@@ -701,6 +779,16 @@ function channelNote(type) {
   return type.channels.length
     ? `The channels of the ${type.name}.`
     : `The device library lists no channels of the ${type.name}: enter the sids.`;
+}
+
+/** The note above the function calls of a sensor whose functions may be listed (see functionInput()). */
+function functionNote(type) {
+  if (!type) {
+    return "The functions are listed while the device is online.";
+  }
+  return type.functions?.length
+    ? `The functions of the ${type.name}.`
+    : `The device library lists no functions of the ${type.name}: enter the names.`;
 }
 
 /**
@@ -767,10 +855,13 @@ function collectionControl(desc, entries, ctx, { labels, childDesc, keyed }) {
   const head = legend(labels.legend, labels.sub, fieldTooltip(desc));
   // The channels of a Tinkerforge device or LabNode are named by the type of the device, see config/channels.js
   const named = keyed && ctx.channelNames && desc.name === CHANNEL_MAP;
-  const note = named ? h("p", { class: "field__hint config-channel-note" }) : null;
+  // and the functions of its function calls on connect
+  const calls = !keyed && ctx.channelNames && desc.name === FUNCTION_LIST && childDesc.widget === "fieldset";
+  const note = named || calls ? h("p", { class: `field__hint config-${named ? "channel" : "function"}-note` }) : null;
   if (note) {
-    ctx.channelNotes.add({ el: note, refresh: () => (note.textContent = channelNote(ctx.channels)) });
-    note.textContent = channelNote(ctx.channels);
+    const refresh = () => (note.textContent = (named ? channelNote : functionNote)(ctx.channels));
+    ctx.typeNotes.add({ el: note, refresh });
+    refresh();
   }
   const body = h("div", { class: "config-group__body" }, note, itemsEl);
   const el = h("fieldset", { class: "fieldset config-group form-grid__wide" }, head, body);
@@ -810,7 +901,7 @@ function collectionControl(desc, entries, ctx, { labels, childDesc, keyed }) {
       item.el.classList.add("fieldset--invalid");
       grid.prepend(h("p", { class: "field__error config-group-error config-span-all" }, message));
     };
-    item.control = { el: item.el, invalid, focus: () => item.el.querySelector(FOCUSABLE).focus() };
+    item.control = { el: item.el, invalid, focus: () => firstVisible(item.el).focus() };
     if (keyed) {
       const field = keyField({ ...labels, name: desc.name }, key, ctx, named);
       item.keyInput = field.input;
@@ -819,7 +910,7 @@ function collectionControl(desc, entries, ctx, { labels, childDesc, keyed }) {
       grid.append(field.control.el);
     }
     if (childDesc.widget === "fieldset") {
-      item.body = objectFields(childDesc, value, grid, ctx, item.control);
+      item.body = objectFields(childDesc, value, grid, ctx, item.control, calls);
     } else {
       item.body = buildControl(childDesc, value, ctx);
       grid.append(item.body.el);
@@ -908,9 +999,10 @@ function mapControl(desc, value, ctx) {
 
 /**
  * Build the control of any descriptor. Widgets unknown to this version fall back to JSON editing. `parent` is the
- * fieldset descriptor of a field of an object, it selects the tooltip (see fieldTooltip()).
+ * fieldset descriptor of a field of an object, it selects the tooltip (see fieldTooltip()). `deviceFunction` marks the
+ * function of a function call on the device (see functionInput()).
  */
-export function buildControl(desc, value, ctx, { topLevel = false, parent = null } = {}) {
+export function buildControl(desc, value, ctx, { topLevel = false, parent = null, deviceFunction = false } = {}) {
   if (desc.widget === "fieldset") {
     return fieldsetControl(desc, value, ctx);
   }
@@ -924,7 +1016,7 @@ export function buildControl(desc, value, ctx, { topLevel = false, parent = null
   return scalarControl(
     known ? desc : { ...desc, widget: "json" },
     value,
-    { topLevel, parent, id: nextId(), path: desc.name ?? "value" },
+    { topLevel, parent, deviceFunction, id: nextId(), path: desc.name ?? "value" },
     ctx,
   );
 }
@@ -944,7 +1036,8 @@ function generalRank(field) {
  * `collection` is an entry of `GET schema/`, `doc` the document (null for a new one, then the defaults are used) and
  * `options` the context {readOnly, references: {slug: [documents]}, nodeIds: [uuid], dataDb, settingsUrl, channelNames,
  * channels, onChange()}. `channelNames` tells that the channels (the keys of the `config` map) are named by the type of
- * the device, `channels` is that type {name, channels: [{sid, name}]} while it is known (see config/channels.js).
+ * the device and the functions of `on_connect` are listed, `channels` is that type {name, channels: [{sid, name}],
+ * functions: [{name, signature}]} while it is known (see config/channels.js).
  * `settingsUrl` is the admin settings page, null if the user is no admin. `dataDb` is the status of the sensor data
  * database (see DATA_DB_AVAILABLE): while it is unavailable, the database sections of the channels are greyed out and
  * left out of the value. `setDataDb(status)` changes it in place, keeping the values of the sections.
@@ -972,7 +1065,8 @@ export function buildForm(collection, doc, options = {}) {
     nodeSelects: new Set(),
     deviceSelects: new Set(),
     channelKeys: new Set(),
-    channelNotes: new Set(),
+    functionFields: new Set(),
+    typeNotes: new Set(),
     onDevice: (device) => {
       chosenDevice = device;
       lockDeviceUid();
@@ -1061,15 +1155,15 @@ export function buildForm(collection, doc, options = {}) {
       }
     },
     /**
-     * Change the device type that names the channels (`channels`, see buildForm()), keeping the keys and the other
-     * values. Does nothing if it did not change.
+     * Change the device type that names the channels and lists the functions (`channels`, see buildForm()), keeping
+     * the keys, the functions and the other values. Does nothing if it did not change.
      */
     setChannels(channels) {
       if (channels === ctx.channels) {
         return;
       }
       ctx.channels = channels;
-      for (const set of [ctx.channelKeys, ctx.channelNotes]) {
+      for (const set of [ctx.channelKeys, ctx.functionFields, ctx.typeNotes]) {
         for (const entry of set) {
           if (el.contains(entry.el)) {
             entry.refresh();

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { channelLabel, deviceTypeOf, liveDevice } from "../config/channels.js";
+import { channelLabel, deviceTypeOf, functionText, liveDevice } from "../config/channels.js";
 
 const LABNODE_ID = "5a8c3e1f-7b2d-4c9a-9e0f-3b6d8a2c1e55";
 const PID = { name: "PID Controller", channels: [{ sid: -1, name: "GET_INPUT" }] };
@@ -15,6 +15,18 @@ describe("config channels", () => {
     assert.equal(channelLabel("-1", PID.channels), "GET_INPUT (-1)");
     assert.equal(channelLabel(5, TEMPERATURE.channels), "(5)");
     assert.equal(channelLabel(5), "(5)");
+  });
+
+  it("shows a function with its parameters", () => {
+    const functions = [
+      { name: "set_status_led_config", signature: "(config: LedConfig | int = LedConfig.SHOW_STATUS)" },
+    ];
+    assert.equal(
+      functionText("set_status_led_config", functions),
+      "set_status_led_config(config: LedConfig | int = LedConfig.SHOW_STATUS)",
+    );
+    assert.equal(functionText("write", functions), null);
+    assert.equal(functionText("write"), null);
   });
 
   it("finds the live device of a document", () => {
