@@ -13,6 +13,7 @@ from realtime.hub import get_hub
 from realtime.mqtt import get_listener_status, get_presence
 from realtime.presence import LOG_KINDS
 from service import datapool, effective
+from service.users import last_change as users_last_change
 from service.users import user_dict
 
 
@@ -75,7 +76,7 @@ def profile(user_pk: Any) -> dict[str, Any]:
     return dict(values) if values is not None else {}
 
 
-def users(user_pk: Any = None) -> list[dict[str, Any]]:  # pylint: disable=unused-argument
+def users(user_pk: Any = None) -> dict[str, Any]:  # pylint: disable=unused-argument
     """
     Parameters
     ----------
@@ -84,11 +85,13 @@ def users(user_pk: Any = None) -> list[dict[str, Any]]:  # pylint: disable=unuse
 
     Returns
     -------
-    list of dict
-        The user accounts ordered by username, as ``GET /api/service/users/`` returns them (see
-        :func:`service.users.user_dict`).
+    dict
+        ``{"users": [...], "updated_at": str or None, "updated_by": str or None}``: the user accounts ordered by
+        username, as ``GET /api/service/users/`` returns them (see :func:`service.users.user_dict`), and when and by
+        whom they were last changed (see :func:`service.users.last_change`).
     """
-    return [user_dict(user) for user in get_user_model().objects.order_by("username")]
+    accounts = [user_dict(user) for user in get_user_model().objects.order_by("username")]
+    return {"users": accounts} | users_last_change()
 
 
 def channels(topic_filters: Iterable[str] = ()) -> list[dict[str, Any]]:

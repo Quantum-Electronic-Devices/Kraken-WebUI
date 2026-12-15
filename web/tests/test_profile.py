@@ -8,6 +8,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from service.tests.helpers import DEFAULT_WEB, isolate_settings
+from service.users import last_change
 
 PASSWORD = "Correct-Horse-42!"
 NEW_PASSWORD = "Another-Horse-17!"
@@ -107,6 +108,13 @@ class ProfileTests(ProfileTestCase):
         # The result is shown next to the save button, once
         self.assertContains(response, '<span class="admin-status" role="status">Saved</span>')
         self.assertNotContains(self.client.get(self.url), "Saved</span>")
+
+    def test_last_change_of_the_accounts(self):
+        """A saved profile or password counts as a change of the user accounts, saving nothing does not."""
+        self.save()
+        self.assertIsNone(last_change()["updated_at"])
+        self.save(last_name="Liddell")
+        self.assertEqual(last_change()["updated_by"], "alice")
 
     def test_save_without_changes(self):
         """Saving unchanged values changes nothing."""

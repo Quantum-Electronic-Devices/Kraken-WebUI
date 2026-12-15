@@ -16,7 +16,7 @@
 
 import { ApiError, getJSON, sendJSON } from "../lib/api.js";
 import { clear, h } from "../lib/dom.js";
-import { showLive } from "../lib/live_line.js";
+import { newerChange, readLast, showLive } from "../lib/live_line.js";
 import { sharedSocket } from "../lib/socket.js";
 import { bannerSummary, displayValue, sameValue, threeWay } from "../config/merge.js";
 import { clockTime } from "../config/stream.js";
@@ -41,6 +41,11 @@ export const LOST_REASON = "The connection to the server was lost, reconnecting 
 export const SOMEONE = "someone else";
 /** The labels of the fields of the edit form. */
 const EDIT_LABELS = { name: "the full name", email: "the email" };
+
+/** The last change (lib/live_line.js) of `{updated_at, updated_by}`, or null. */
+export function lastChange(body) {
+  return body.updated_at ? { at: body.updated_at, user: body.updated_by ?? null, outside: false } : null;
+}
 
 /** Load and render the page. Returns the page state (for tests) or null if loading failed. */
 export async function mount(
@@ -83,8 +88,13 @@ export async function mount(
     busy: 0,
     pending: null,
     live: { live: true },
+    last: null,
   };
   const liveEl = root.ownerDocument.getElementById("live-line");
+  // The last change the server rendered the line with
+  state.last = readLast(liveEl);
+  /** Show the connection and the last change on the "Live" line. */
+  const showLine = () => liveEl && showLive(liveEl, state.live, state.last, LIVE_HINT);
   const tabs = adminTabs({
     active: "users",
     settingsUrl: root.dataset.settingsPageUrl,
@@ -599,12 +609,12 @@ export async function mount(
         return;
       }
       state.live = connection === "open" ? { live: true } : { live: false, reason: LOST_REASON };
-      if (liveEl) {
-        showLive(liveEl, state.live, null, LIVE_HINT);
-      }
+      showLine();
     });
     liveSocket.subscribe("users", (next) => {
-      state.pending = next;
+      state.last = newerChange(state.last, lastChange(next));
+      showLine();
+      state.pending = next.users;
       flush();
     });
   }

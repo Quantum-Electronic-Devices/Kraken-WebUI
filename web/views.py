@@ -28,6 +28,7 @@ from django.views.decorators.http import require_http_methods
 from configdb.schema import COLLECTIONS
 from core.api import api_login_required, error_response, parse_json_body
 from service import effective
+from service.users import record_change
 from web.forms import PROFILE_FIELDS, ProfileForm
 from web.live_line import config_live_line, profile_live_line
 
@@ -109,15 +110,19 @@ def save_profile(request: HttpRequest, data: Any) -> ProfileSave:
     valid = [profile_form.is_valid(), password_form.is_valid() if wants_password else True]
     if not all(valid):
         return ProfileSave(profile_form, password_form, None)
-    changed = profile_form.save()
+    # One transaction: the WebSocket connections check the session and the admins get the users once it is committed
+    # (realtime.signals), with the new session key and the last change of the user accounts
+    with transaction.atomic():
+        changed = profile_form.save()
+        if wants_password:
+            password_form.save()
+            update_session_auth_hash(request, password_form.user)  # Changing the password must not log out
+        if changed or wants_password:
+            record_change(user)
     if changed:
         logger.info("web: %s changed their profile: %s", user.get_username(), ", ".join(changed))
     result = "Saved" if changed else "No changes to save"
     if wants_password:
-        # One transaction: the WebSocket connections check the session once the user is saved (realtime.signals)
-        with transaction.atomic():
-            password_form.save()
-            update_session_auth_hash(request, password_form.user)  # Changing the password must not log out
         logger.info("web: %s changed their password", user.get_username())
         result = "Saved, the password was changed"
     if profile_form.merged:

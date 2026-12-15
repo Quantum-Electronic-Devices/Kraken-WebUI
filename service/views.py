@@ -38,6 +38,7 @@ from service.users import (
     clean_user_data,
     email_in_use,
     guard_admin_change,
+    record_change,
     user_dict,
 )
 from service.validation import InvalidValuesError, LockedFieldsError, clean_values
@@ -222,6 +223,7 @@ def _create_user(request: HttpRequest) -> HttpResponse:
     try:
         with transaction.atomic():
             user.save()
+            record_change(request.user)
     except IntegrityError:
         return error_response(f"A user named {cleaned['username']!r} already exists.", status=409)
     _log_user_change(request, user, ["created", *sorted(data)])
@@ -266,7 +268,9 @@ def _update_user(request: HttpRequest, user: Any) -> HttpResponse:
         if (response := _password_errors(password, user)) is not None:
             return response
         user.set_password(password)
-    user.save()
+    with transaction.atomic():
+        user.save()
+        record_change(request.user)
     if password is not None and user.pk == request.user.pk:
         update_session_auth_hash(request, user)  # Changing the own password must not log out
     if data:
@@ -293,6 +297,8 @@ def user_detail(request: HttpRequest, user_id: int) -> HttpResponse:
     reason = guard_admin_change(request.user, user, delete=True)
     if reason is not None:
         return error_response(reason, status=409)
-    user.delete()
+    with transaction.atomic():
+        user.delete()
+        record_change(request.user)
     _log_user_change(request, user, ["deleted"])
     return HttpResponse(status=204)

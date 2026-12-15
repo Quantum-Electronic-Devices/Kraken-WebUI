@@ -15,16 +15,16 @@ From the server::
     {"type": "error", "message": "...", "stream": "..."}
 
 The ``data`` of an update is the document the JSON API returns for the stream: ``status`` as ``GET /api/live/status/``,
-``datadb`` the status of the sensor data database (see :func:`service.datapool.make_status`), ``configdb`` the status
-of the configuration database (see :func:`configdb.status.make_status`),
-``devices`` as ``GET /api/live/devices/``, ``channels`` as ``GET /api/live/channels/``, ``profile`` the name and the
-email address of the user of the connection (see :func:`realtime.snapshots.profile`), ``users`` (admins only) as
-``GET /api/service/users/`` and ``logs:<node_id>`` as
-``GET /api/live/nodes/<node_id>/logs/``. On subscribe, the current state is sent at once; after that, an update
-follows whenever the state changes (see :mod:`realtime.events`). Nothing is sent without a change. The channels change
-with every data point, so they are sent at most once per ``CHANNELS_INTERVAL``; the other streams at most once per
-``UPDATE_INTERVAL``, which merges bursts, e.g. when the nodes announce themselves again. An update that would repeat
-the last one of its stream is not sent. ``error`` messages answer an invalid request; the connection stays open.
+``datadb`` the status of the sensor data database (see :func:`service.datapool.make_status`), ``configdb`` the status of
+the configuration database (see :func:`configdb.status.make_status`), ``devices`` as ``GET /api/live/devices/``,
+``channels`` as ``GET /api/live/channels/``, ``profile`` the name and the email address of the user of the connection
+(see :func:`realtime.snapshots.profile`), ``users`` (admins only) the list of ``GET /api/service/users/`` with its last
+change (see :func:`realtime.snapshots.users`) and ``logs:<node_id>`` as ``GET /api/live/nodes/<node_id>/logs/``. On
+subscribe, the current state is sent at once; after that, an update follows whenever the state changes (see
+:mod:`realtime.events`). Nothing is sent without a change. The channels change with every data point, so they are sent
+at most once per ``CHANNELS_INTERVAL``; the other streams at most once per ``UPDATE_INTERVAL``, which merges bursts,
+e.g. when the nodes announce themselves again. An update that would repeat the last one of its stream is not sent.
+``error`` messages answer an invalid request; the connection stays open.
 
 Anonymous connections are accepted and closed at once with the code ``UNAUTHORIZED`` (4401), the WebSocket counterpart
 of the 401 of the JSON API: a browser cannot read the HTTP status of a refused handshake, but it can read the close

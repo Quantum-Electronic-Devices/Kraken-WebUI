@@ -15,6 +15,7 @@ from django.utils.dateparse import parse_datetime
 from configdb import status as config_status
 from configdb.changes import stream_state
 from service import effective
+from service.users import last_change as users_last_change
 
 UNAVAILABLE = "Live updates unavailable"
 CONFIG_HINT = "Changes are written to MongoDB. The running Kraken nodes pick them up immediately."
@@ -132,11 +133,12 @@ def profile_live_line() -> dict[str, Any]:
 
 def users_live_line() -> dict[str, Any]:
     """
-    Return the "Live" line of the user accounts, which follow the changes saved elsewhere.
+    Return the "Live" line of the user accounts, which follow the changes saved elsewhere, with their last change.
 
     Returns
     -------
     dict
         See :func:`live_line`.
     """
-    return live_line(True, None, None, USERS_HINT)
+    change = users_last_change()
+    return live_line(True, None, last_change(change["updated_at"], change["updated_by"]), USERS_HINT)

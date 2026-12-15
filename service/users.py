@@ -6,7 +6,9 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AbstractUser
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
+from django.utils import timezone
 
+from service.models import SINGLETON_PK, AccountsChange
 from service.roles import ROLES, role_of
 
 USER_FIELDS = ("username", "password", "role", "first_name", "last_name", "email", "is_active")
@@ -197,3 +199,35 @@ def guard_admin_change(
     ):
         return f"Cannot {action} {target.get_username()!r}: it is the last active administrator."
     return None
+
+
+def record_change(by: Any) -> None:
+    """
+    Record that the user accounts were changed now, see :class:`service.models.AccountsChange`. Call it in the
+    transaction of the change, so that the admins get the list of users with the change (realtime.signals).
+
+    Parameters
+    ----------
+    by: User
+        The user who made the change.
+    """
+    AccountsChange(updated_at=timezone.now(), updated_by=by).save()
+
+
+def last_change() -> dict[str, Any]:
+    """
+    Return when and by whom the user accounts were last changed.
+
+    Returns
+    -------
+    dict
+        ``{"updated_at": str or None, "updated_by": str or None}``, the time in ISO 8601 format. The user is None if
+        unknown, e.g. deleted since.
+    """
+    change = AccountsChange.objects.select_related("updated_by").filter(pk=SINGLETON_PK).first()
+    updated_at = change.updated_at if change is not None else None
+    updated_by = change.updated_by if change is not None else None
+    return {
+        "updated_at": updated_at.isoformat() if updated_at is not None else None,
+        "updated_by": updated_by.get_username() if updated_by is not None else None,
+    }
