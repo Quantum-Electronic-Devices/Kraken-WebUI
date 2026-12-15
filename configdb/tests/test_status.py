@@ -69,11 +69,16 @@ class StatusTests(SimpleTestCase):
                     "whole replica set: add ?replicaSet=rs0 to the host and remove directConnection=true.",
                 ),
             )
-        refused = topology(servers=[server(), server(error=ConnectionRefusedError("refused")), server(error="later")])
+        refused = topology(servers=[server(error=ConnectionRefusedError("refused")), server(error="later")])
         self.assertEqual(status.status_of(refused), (status.DISCONNECTED, "refused"))
         no_primary = topology(servers=[server(known=True)])
         self.assertEqual(status.status_of(no_primary), (status.DISCONNECTED, status.NO_PRIMARY_REASON))
-        self.assertEqual(status.status_of(topology(servers=[server()])), (status.CONNECTING, None))
+        # Some answered, none accepts writes, the others failed: no primary
+        no_primary = topology(servers=[server(known=True), server(error="refused")])
+        self.assertEqual(status.status_of(no_primary), (status.DISCONNECTED, status.NO_PRIMARY_REASON))
+        # Not every server answered or failed yet: still connecting, e.g. a secondary answered before the primary
+        for servers in ([server()], [server(known=True), server()], [server(error="refused"), server()], []):
+            self.assertEqual(status.status_of(topology(servers=servers)), (status.CONNECTING, None))
         self.assertEqual(
             status.make_status(status.CONNECTED), {"state": "connected", "connected": True, "reason": None}
         )
@@ -104,6 +109,18 @@ class StatusTests(SimpleTestCase):
         self.assertEqual(self.notified, [])
         loop.run_until_complete(asyncio.sleep(0))  # The changes are handed over to the loop
         self.assertEqual(self.notified, [events.CONFIG_DB] * 3)
+
+    def test_replica_set_at_the_start(self):
+        """The driver reports a secondary before the primary it names: no offline warning while connecting."""
+        monitor = status.new_monitor()
+        secondary = server(known=True, primary=("db1", 27017), replica_set="rs0")
+        with self.assertNoLogs("configdb.status", "WARNING"):
+            monitor.description_changed(changed(topology(servers=[secondary, server()])))
+            self.assertEqual(status.get_status(), status.make_status(status.CONNECTING))
+            monitor.description_changed(
+                changed(topology(writable=True, servers=[secondary, server(known=True, writable=True)]))
+            )
+        self.assertEqual(status.get_status()["state"], status.CONNECTED)
 
     def test_replaced_monitor(self):
         """The reports of the monitor of a replaced client are ignored."""

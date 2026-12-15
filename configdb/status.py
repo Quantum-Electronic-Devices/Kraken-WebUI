@@ -6,7 +6,8 @@ driver checks them in the background and reports every change of the topology. A
 registered with that client and turns these reports into a status (see :func:`make_status`):
 
 ``connecting``
-    The client has not reached a server yet, e.g. right after the start or after the settings were changed.
+    The client has not heard from every server yet, e.g. right after the start or after the settings were changed. The
+    driver checks the servers one by one: a replica set may report a secondary before its primary.
 ``connected``
     A server accepts writes (a standalone server or the primary of a replica set).
 ``read-only``
@@ -183,12 +184,14 @@ def status_of(description: Any) -> tuple[str, str | None]:
             primary = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
             return READ_ONLY, PRIMARY_REASON.format(primary=primary, replica_set=replica_set)
         return READ_ONLY, READ_ONLY_REASON.format(replica_set=replica_set)
+    # The driver reports the servers one by one, e.g. a secondary before the primary it names: until every server
+    # answered or failed, the client is still connecting
+    if not servers or any(not server.is_server_type_known and not server.error for server in servers):
+        return CONNECTING, None
     errors = [str(server.error) for server in servers if server.error]
-    if errors:
+    if errors and not any(server.is_server_type_known for server in servers):
         return DISCONNECTED, errors[0]
-    if any(server.is_server_type_known for server in servers):
-        return DISCONNECTED, NO_PRIMARY_REASON
-    return CONNECTING, None
+    return DISCONNECTED, NO_PRIMARY_REASON
 
 
 class TopologyMonitor(monitoring.TopologyListener):
