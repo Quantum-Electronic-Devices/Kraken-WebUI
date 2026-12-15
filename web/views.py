@@ -212,8 +212,9 @@ def _spec_or_404(slug: str) -> Any:
 
 @login_required
 def topology(request: HttpRequest) -> HttpResponse:
-    """The sensor topology graph."""
-    return render(request, "web/topology.html", {"nav": "topology", "breadcrumbs": [{"label": "Topology"}]})
+    """The sensor topology graph, built from the configuration, with the "Live" line of the configuration lists."""
+    context = {"nav": "topology", "breadcrumbs": [{"label": "Topology"}], "live": config_live_line()}
+    return render(request, "web/topology.html", context)
 
 
 @login_required

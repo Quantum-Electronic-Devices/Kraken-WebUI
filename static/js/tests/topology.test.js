@@ -46,6 +46,8 @@ import {
 } from "../topology/render.js";
 import { RELOAD_DELAY, RETRY_INTERVAL, autoMount, graphErrorMessage, isRetryable, mount } from "../pages/topology.js";
 import { ApiError } from "../lib/api.js";
+import { LIVE_HINT } from "../config/stream.js";
+import { formatDateTime } from "../lib/format.js";
 import { h } from "../lib/dom.js";
 import { setKnownNodes } from "../config/nodes.js";
 import { FakeEventSource, FakeLiveSocket, fakeFetch, jsonResponse, tick } from "./helpers.js";
@@ -2002,6 +2004,68 @@ describe("topology page", () => {
     // Without the device types, too
     const failed = await mountWith(() => jsonResponse({ error: "Down" }, 503));
     assert.deepEqual(channelTexts(failed), ["sid 0 · lab/humidity", "sid 1 · lab/temp"]);
+  });
+
+  it("shows the Live line of the configuration under the title and follows the change stream", async () => {
+    // The server renders the line with the current state (components/live_line.html)
+    const line = h("p", {
+      id: "live-line",
+      class: "live-line status-dot status-dot--ok",
+      title: LIVE_HINT,
+      dataset: { lastAt: "2026-12-15T13:02:00Z", lastUser: "bob" },
+    });
+    const root = h("div", { id: "topology", dataset: { ...URLS, streamUrl: "/stream/" } }, line);
+    document.body.replaceChildren(root);
+    const fetchFn = fakeFetch({ "/g": graph(), "/c": LIVE });
+    const controller = await mount(root, {
+      fetchFn,
+      EventSourceClass: FakeEventSource,
+      socket: null,
+      setTimeoutFn: () => 0,
+      clearTimeoutFn: () => {},
+      now: () => Date.parse("2026-12-15T14:30:00Z"),
+    });
+    const head = root.querySelector(".page-head > div");
+    assert.equal(head.querySelector("h1").textContent, "Sensor topology");
+    assert.equal(head.querySelector("#live-line"), line, "the line of the server is kept");
+    assert.equal(root.querySelector(".page-head__lead"), null);
+    const source = FakeEventSource.instances.at(-1);
+    source.emit("status", { live: false, reason: "The change stream is down." });
+    assert.equal(line.textContent, "Live updates unavailable");
+    assert.equal(line.title, "The change stream is down.");
+    assert.ok(line.classList.contains("status-dot--error"));
+    source.emit("status", { live: true });
+    source.emit("change", {
+      op: "update",
+      slug: "hosts",
+      id: "h1",
+      document: {},
+      user: "alice",
+      time: "2026-12-15T14:02:00Z",
+    });
+    assert.equal(line.textContent, `Live · last change ${formatDateTime("2026-12-15T14:02:00Z")} by alice`);
+    assert.equal(line.title, LIVE_HINT);
+    // A change without a time or a user, e.g. made with mongosh
+    source.emit("change", { op: "delete", slug: "hosts", id: "h1", document: null });
+    assert.equal(
+      line.textContent,
+      `Live · last change ${formatDateTime("2026-12-15T14:30:00.000Z")} outside the web UI`,
+    );
+    controller.stop();
+    document.body.replaceChildren();
+  });
+
+  it("creates the Live line if the server did not render it", async () => {
+    const root = h("div", { id: "topology", dataset: URLS });
+    const controller = await mount(root, {
+      fetchFn: fakeFetch({ "/g": graph(), "/c": LIVE }),
+      socket: null,
+      setTimeoutFn: () => 0,
+      clearTimeoutFn: () => {},
+    });
+    const line = root.querySelector(".page-head h1 + #live-line");
+    assert.equal(line.textContent, "Live");
+    controller.stop();
   });
 
   it("reloads the graph after changes of the configuration, debounced", async () => {

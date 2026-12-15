@@ -62,6 +62,9 @@ class PageTests(TestCase):
         self.client.force_login(self.user)
         response = self.client.get(reverse("web:topology"))
         self.assertContains(response, 'data-graph-url="/api/topology/graph/"')
+        # The "Live" line of the configuration, rendered with the page, instead of a lead
+        self.assertContains(response, '<p id="live-line" class="live-line status-dot ')
+        self.assertNotContains(response, "page-head__lead")
         self.assertContains(response, 'data-stream-url="/api/config/stream/"')
         self.assertContains(response, 'data-node-logs-url="/api/live/nodes/00000000-0000-0000-0000-000000000000/logs/"')
         self.assertContains(response, 'aria-current="page">Topology')

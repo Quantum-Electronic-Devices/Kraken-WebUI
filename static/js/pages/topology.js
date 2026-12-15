@@ -18,10 +18,11 @@ import { connectionState, reportConnection } from "../lib/connection.js";
 import { clear, h, icon } from "../lib/dom.js";
 import { RETRY_INTERVAL, errorAlert, isRetryable, unavailableMessage } from "../lib/retry.js";
 import { formatDateTime } from "../lib/format.js";
+import { readLast, showLive } from "../lib/live_line.js";
 import { findInSearchField } from "../lib/page.js";
 import { sharedSocket } from "../lib/socket.js";
 import { ZERO_UUID, knownNodeIds, setKnownNodes } from "../config/nodes.js";
-import { debounce, openConfigStream } from "../config/stream.js";
+import { LIVE_HINT, debounce, openConfigStream } from "../config/stream.js";
 import { layoutForest } from "../topology/layout.js";
 import {
   buildForest,
@@ -57,9 +58,6 @@ import {
 export { RETRY_INTERVAL, isRetryable };
 /** The delay before the graph is reloaded after changes of the configuration database (ms). */
 export const RELOAD_DELAY = 500;
-
-const LEAD =
-  "Kraken nodes → hosts → sensors → data channels, built from the config database. Click a node for details.";
 
 /** A human-readable message for a failed graph request. */
 export function graphErrorMessage(error) {
@@ -157,6 +155,16 @@ export async function mount(
     ),
   );
   const body = h("div", { class: "topo-body" });
+  // The "Live" line of the configuration under the title, rendered by the server with the current state
+  // (components/live_line.html), like on the configuration lists: the change stream keeps it up to date
+  const liveEl =
+    root.ownerDocument.getElementById("live-line") ??
+    h("p", { id: "live-line", class: "live-line status-dot status-dot--ok", role: "status" }, "Live");
+  const liveLine = {
+    status: { live: !liveEl.classList.contains("status-dot--error"), reason: liveEl.title },
+    last: readLast(liveEl),
+  };
+  const updateLiveLine = () => showLive(liveEl, liveLine.status, liveLine.last, LIVE_HINT);
   // Floats in the upper right corner of the graph while a node is selected.
   const panel = h("aside", {
     class: "card card--accent topo-panel",
@@ -167,12 +175,7 @@ export async function mount(
     h(
       "section",
       { class: "split__main" },
-      h(
-        "div",
-        { class: "page-head" },
-        h("div", {}, h("h1", {}, "Sensor topology"), h("p", { class: "page-head__lead" }, LEAD)),
-        toolbar,
-      ),
+      h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "Sensor topology"), liveEl), toolbar),
       body,
     ),
   );
@@ -528,7 +531,19 @@ export async function mount(
     }
   };
   const graphChanged = debounce(reloadGraph, RELOAD_DELAY, { setTimeoutFn, clearTimeoutFn });
-  const stream = openConfigStream(urls.streamUrl, { EventSourceClass, onChange: graphChanged, onReset: graphChanged });
+  const stream = openConfigStream(urls.streamUrl, {
+    EventSourceClass,
+    onStatus: (status) => {
+      liveLine.status = status;
+      updateLiveLine();
+    },
+    onChange: (change) => {
+      liveLine.last = { at: change.time ?? new Date(now()).toISOString(), user: change.user ?? null, outside: true };
+      updateLiveLine();
+      graphChanged();
+    },
+    onReset: graphChanged,
+  });
 
   const subscriptions = [];
   const stop = () => {

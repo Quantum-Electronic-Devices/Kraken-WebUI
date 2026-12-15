@@ -20,7 +20,7 @@ import { loadKnownNodes, setKnownNodes } from "../config/nodes.js";
 import { collectionUrl } from "../config/urls.js";
 import { DISCOVERED_KINDS, unconfiguredDevices, unconfiguredNote } from "../config/unconfigured.js";
 import { hostSensors, withSensorsColumn } from "../config/sensors.js";
-import { applyChange, debounce, openConfigStream } from "../config/stream.js";
+import { LIVE_HINT, applyChange, debounce, openConfigStream } from "../config/stream.js";
 import { newerChange, readLast, showLive } from "../lib/live_line.js";
 
 /** "config.0.interval: Input should be ..." of the first validation error of an invalid document. */
@@ -297,8 +297,8 @@ export const FLASH_TIME = 1500;
 /** The delay before the topology graph (sensors column) is reloaded after changes (ms). */
 export const GRAPH_DELAY = 500;
 
-/** The hint on the live indicator while it is green. */
-export const LIVE_HINT = "Changes are written to MongoDB. The running Kraken nodes pick them up immediately.";
+/** The hint on the live indicator while it is green (config/stream.js). */
+export { LIVE_HINT };
 
 /**
  * The newest modification of the loaded documents as a last change (lib/live_line.js), or null. Who made it is not

@@ -11,6 +11,8 @@
  * reconnect is reported like a `reset`.
  */
 
+/** The tooltip of the "Live" line of the configuration and topology pages while it is green. */
+export const LIVE_HINT = "Changes are written to MongoDB. The running Kraken nodes pick them up immediately.";
 /** The reason shown while the stream is disconnected. */
 export const LOST_REASON = "the connection to the server was lost, reconnecting …";
 /** The reason shown once the browser gave up (e.g. the session expired). */
