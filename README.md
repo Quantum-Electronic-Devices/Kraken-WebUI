@@ -10,6 +10,32 @@ A web interface for the [LabKraken sensor daemon](https://github.com/PatrickBaus
 > **Status:** the backend (JSON API for the config database, topology graph and live data stream) is complete. The
 > browser frontend is being designed and has not been implemented yet.
 
+<!-- START doctoc generated TOC please keep comment here to allow auto update -->
+<!-- DON'T EDIT THIS SECTION, INSTEAD RE-RUN doctoc TO UPDATE -->
+
+- [Features](#features)
+- [Project Structure](#project-structure)
+- [Deployment](#deployment)
+  - [Creating the first admin user](#creating-the-first-admin-user)
+  - [Signing in](#signing-in)
+  - [Environment Variables](#environment-variables)
+    - [Credentials in the database host](#credentials-in-the-database-host)
+    - [The sensor data database](#the-sensor-data-database)
+      - [Privileges of the database user](#privileges-of-the-database-user)
+  - [Admin Settings](#admin-settings)
+  - [Generating `DJANGO_SECRET_KEY`](#generating-django_secret_key)
+- [Local Development](#local-development)
+  - [With Docker Compose](#with-docker-compose)
+  - [Without Docker](#without-docker)
+  - [Tests and Linters](#tests-and-linters)
+- [Sync GitHub Assets](#sync-github-assets)
+  - [Private Repositories](#private-repositories)
+- [Docker Image](#docker-image)
+- [Dependencies](#dependencies)
+- [License](#license)
+
+<!-- END doctoc -->
+
 ## Features
 
 - **Configuration editor**: edit the sensor hosts and sensors (generic SCPI/GPIB devices, Tinkerforge bricks and
@@ -126,7 +152,7 @@ be used to sign in, those users sign in with their username.
 
 ### Environment Variables
 
-All secrets (marked with *) can also be passed as a file, following the Docker secrets convention: append `_FILE` to
+All secrets (marked with \*) can also be passed as a file, following the Docker secrets convention: append `_FILE` to
 the name and pass the path of the file, e.g. `SENSORS_DATABASE_PASSWORD_FILE=/run/secrets/db_password`. The names
 of the daemon settings are the same as for the daemon, so both can share an environment file.
 
@@ -142,30 +168,30 @@ is ignored by git and not copied into the Docker image; with Docker Compose use 
 
 | Variable                      | Default                     | Description                                                                                                                                   |
 | ----------------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DJANGO_SECRET_KEY`*          | random key at each start    | Signs the sessions. Without a fixed key every restart logs out all users. See [Generating `DJANGO_SECRET_KEY`](#generating-django_secret_key) |
+| `DJANGO_SECRET_KEY`\*         | random key at each start    | Signs the sessions. Without a fixed key every restart logs out all users. See [Generating `DJANGO_SECRET_KEY`](#generating-django_secret_key) |
 | `DJANGO_ALLOWED_HOSTS`        | `localhost,127.0.0.1`       | Comma-separated host names the web interface is served under                                                                                  |
 | `DJANGO_CSRF_TRUSTED_ORIGINS` | (empty)                     | Comma-separated origins, e.g. `https://kraken.example.com`. Required behind a TLS-terminating reverse proxy                                   |
 | `DJANGO_DEBUG`                | `false`                     | Debug mode. Never enable it in production                                                                                                     |
 | `DJANGO_SECURE_COOKIES`       | `true` (unless debug)       | Send the session and CSRF cookies only via HTTPS. Set to `false` when testing the image without TLS on another host than localhost            |
-| `DJANGO_DATABASE_PATH`*       | `/data/webui.sqlite3`       | The SQLite database with the user accounts and sessions                                                                                       |
-| `SENSORS_DATABASE_HOST`*      | `mongodb://localhost:27017` | MongoDB connection string of the daemon configuration database. May contain the credentials, see [below](#credentials-in-the-database-host)   |
-| `SENSORS_DATABASE_USERNAME`*  | (none)                      | MongoDB user name. Ignored if the host contains credentials                                                                                   |
-| `SENSORS_DATABASE_PASSWORD`*  | (none)                      | MongoDB password. Ignored if the host contains credentials                                                                                    |
-| `SENSORS_DATABASE_NAME`*      | `sensor_config`             | Name of the configuration database. The daemon uses `sensor_config`                                                                           |
-| `SENSORS_DATABASE_TIMEOUT`*   | `2.0`                       | Server selection timeout of the configuration database in seconds                                                                             |
-| `DATABASE_HOST`*              | (none)                      | PostgreSQL sensor data database: `hostname[:port]` or a URL, see [below](#the-sensor-data-database). Required to store the data of sensors    |
-| `DATABASE_USER`*              | (none)                      | PostgreSQL user name. Ignored if the URL in `DATABASE_HOST` contains a user                                                                   |
-| `DATABASE_PASSWORD`*          | (none)                      | PostgreSQL password. Ignored if the URL in `DATABASE_HOST` contains a password                                                                |
-| `DATABASE_NAME`*              | `sensors`                   | Name of the sensor data database. Ignored if the URL in `DATABASE_HOST` contains a database name                                              |
-| `DATABASE_TIMEOUT`*           | `5.0`                       | Timeout of the connection and of every statement on the sensor data database in seconds (0.1 to 60)                                           |
-| `MQTT_HOST`*                  | `localhost`                 | The MQTT broker(s) the daemon publishes to, `host[:port]`, comma-separated                                                                    |
-| `MQTT_CLIENT_USER`*           | (none)                      | MQTT user name. It must be allowed to publish to `nodes/announce`, which asks the Kraken nodes to publish their status again                  |
-| `MQTT_CLIENT_PASSWORD`*       | (none)                      | MQTT password                                                                                                                                 |
+| `DJANGO_DATABASE_PATH`\*      | `/data/webui.sqlite3`       | The SQLite database with the user accounts and sessions                                                                                       |
+| `SENSORS_DATABASE_HOST`\*     | `mongodb://localhost:27017` | MongoDB connection string of the daemon configuration database. May contain the credentials, see [below](#credentials-in-the-database-host)   |
+| `SENSORS_DATABASE_USERNAME`\* | (none)                      | MongoDB user name. Ignored if the host contains credentials                                                                                   |
+| `SENSORS_DATABASE_PASSWORD`\* | (none)                      | MongoDB password. Ignored if the host contains credentials                                                                                    |
+| `SENSORS_DATABASE_NAME`\*     | `sensor_config`             | Name of the configuration database. The daemon uses `sensor_config`                                                                           |
+| `SENSORS_DATABASE_TIMEOUT`\*  | `2.0`                       | Server selection timeout of the configuration database in seconds                                                                             |
+| `DATABASE_HOST`\*             | (none)                      | PostgreSQL sensor data database: `hostname[:port]` or a URL, see [below](#the-sensor-data-database). Required to store the data of sensors    |
+| `DATABASE_USER`\*             | (none)                      | PostgreSQL user name. Ignored if the URL in `DATABASE_HOST` contains a user                                                                   |
+| `DATABASE_PASSWORD`\*         | (none)                      | PostgreSQL password. Ignored if the URL in `DATABASE_HOST` contains a password                                                                |
+| `DATABASE_NAME`\*             | `sensors`                   | Name of the sensor data database. Ignored if the URL in `DATABASE_HOST` contains a database name                                              |
+| `DATABASE_TIMEOUT`\*          | `5.0`                       | Timeout of the connection and of every statement on the sensor data database in seconds (0.1 to 60)                                           |
+| `MQTT_HOST`\*                 | `localhost`                 | The MQTT broker(s) the daemon publishes to, `host[:port]`, comma-separated                                                                    |
+| `MQTT_CLIENT_USER`\*          | (none)                      | MQTT user name. It must be allowed to publish to `nodes/announce`, which asks the Kraken nodes to publish their status again                  |
+| `MQTT_CLIENT_PASSWORD`\*      | (none)                      | MQTT password                                                                                                                                 |
 | `MQTT_SUBSCRIBE_TOPICS`       | `#`                         | Comma-separated topics (wildcards allowed) the live data view subscribes to                                                                   |
-| `REALTIME_HISTORY_SIZE`*      | `1000`                      | Number of data points kept in memory per channel                                                                                              |
-| `LOG_LEVEL`*                  | `INFO`                      | Log level (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`)                                                                                   |
-| `DJANGO_SESSION_DAYS`*        | `14`                        | Lifetime in days (1 to 365) of a login with "keep me signed in". Without it, the session ends when the browser is closed                      |
-| `TZ`*                         | `UTC`                       | Time zone used to display dates                                                                                                               |
+| `REALTIME_HISTORY_SIZE`\*     | `1000`                      | Number of data points kept in memory per channel                                                                                              |
+| `LOG_LEVEL`\*                 | `INFO`                      | Log level (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`)                                                                                   |
+| `DJANGO_SESSION_DAYS`\*       | `14`                        | Lifetime in days (1 to 365) of a login with "keep me signed in". Without it, the session ends when the browser is closed                      |
+| `TZ`\*                        | `UTC`                       | Time zone used to display dates                                                                                                               |
 | `FORWARDED_ALLOW_IPS`         | `127.0.0.1`                 | Read by uvicorn: comma-separated addresses of reverse proxies whose `X-Forwarded-*` headers are trusted                                       |
 | `UVICORN_PORT`                | `8000`                      | Read by uvicorn: the port the web interface listens on inside the container. The health check follows it                                      |
 | `UVICORN_HOST`                | `0.0.0.0`                   | Read by uvicorn: the address the web interface listens on inside the container                                                                |
