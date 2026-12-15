@@ -247,6 +247,52 @@ function nodeInput(desc, value, opts, ctx) {
   return { input: select, wrapper: selectBox, extra: otherBox, read, target };
 }
 
+/**
+ * The UUID of the device of a new config (`hint: "device-uuid"`, e.g. a LabNode): one of the devices found without a
+ * config (`ctx.devices`, [{uuid, uid, text}]) or "Other…" with a free UUID. A listed device gives the UID as well, see
+ * lockDeviceUid().
+ */
+function deviceInput(desc, value, opts, ctx) {
+  const select = h("select", { id: opts.id, class: "input", name: opts.path });
+  const fill = () => {
+    const options = ctx.devices.map((device) => h("option", { value: device.uuid }, `${device.text} · ${device.uuid}`));
+    select.replaceChildren(h("option", { value: "" }, "Select …"), ...options, h("option", { value: OTHER }, "Other…"));
+  };
+  const other = h("input", {
+    type: "text",
+    class: "input input--mono",
+    placeholder: "UUID of the device",
+    aria: { label: `${fieldTitle(desc)} UUID` },
+  });
+  const otherBox = h("span", { class: "config-node-field" }, other);
+  const find = (uuid) => ctx.devices.find((device) => device.uuid.toLowerCase() === uuid.toLowerCase());
+  /** Choose `uuid`: from the list if it is listed, typed into "Other…" otherwise. */
+  const choose = (uuid, wasOther) => {
+    fill();
+    const listed = uuid === "" ? undefined : find(uuid);
+    select.value = listed ? listed.uuid : uuid !== "" || wasOther ? OTHER : "";
+    other.value = listed ? "" : uuid;
+    otherBox.hidden = select.value !== OTHER;
+    ctx.onDevice(listed ?? null);
+  };
+  choose(typeof value === "string" ? value : "", false);
+  select.addEventListener("change", () => {
+    otherBox.hidden = select.value !== OTHER;
+    ctx.onDevice(select.value === OTHER || select.value === "" ? null : find(select.value));
+  });
+  const read = () => {
+    if (select.value === "") {
+      return ["", "This field is required"];
+    }
+    return select.value === OTHER ? PARSERS.uuid(other.value.trim()) : [select.value, null];
+  };
+  const target = () => (select.value === OTHER ? other : select);
+  // The devices changed: keep the chosen one; it moves to "Other…" when it is no longer listed
+  const refresh = () => choose(select.value === OTHER ? other.value.trim() : select.value, select.value === OTHER);
+  ctx.deviceSelects.add({ el: select, refresh });
+  return { input: select, wrapper: h("span", { class: "config-node-field" }, select), extra: otherBox, read, target };
+}
+
 function jsonInput(desc, value, opts) {
   const multiline = opts.topLevel;
   const attrs = { id: opts.id, class: "input input--mono", name: opts.path, spellcheck: "false" };
@@ -286,6 +332,9 @@ function checkboxControl(desc, value, opts) {
 function scalarWidget(desc, value, opts, ctx) {
   if (desc.hint === "kraken-node-id") {
     return nodeInput(desc, value, opts, ctx);
+  }
+  if (desc.hint === "device-uuid") {
+    return deviceInput(desc, value, opts, ctx);
   }
   if (desc.widget === "select") {
     return choiceInput(desc, value, opts);
@@ -838,6 +887,7 @@ export function buildForm(collection, doc, options = {}) {
     nodeIds: [],
     dataDb: DATA_DB_AVAILABLE,
     settingsUrl: null,
+    devices: [],
     onChange: () => {},
     ...options,
     slug: collection.slug,
@@ -845,6 +895,33 @@ export function buildForm(collection, doc, options = {}) {
     uniqueAmong: collection.unique_among ?? "",
     dataDbSections: new Set(),
     nodeSelects: new Set(),
+    deviceSelects: new Set(),
+    onDevice: (device) => {
+      chosenDevice = device;
+      lockDeviceUid();
+    },
+  };
+  let chosenDevice = null;
+  let uidLocked = false;
+  /**
+   * The UID of a device chosen from the list of devices without a config is given by the device: it is filled in and
+   * locked. It is unlocked again (keeping the value) for "Other…".
+   */
+  const lockDeviceUid = () => {
+    const input = children.get("uid")?.el.querySelector("input");
+    if (!input || (!chosenDevice && !uidLocked)) {
+      return;
+    }
+    uidLocked = Boolean(chosenDevice);
+    input.readOnly = uidLocked;
+    input.classList.toggle("input--locked", uidLocked);
+    if (chosenDevice) {
+      input.value = String(chosenDevice.uid);
+      input.title = "Given by the selected device";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    } else {
+      input.removeAttribute("title");
+    }
   };
   const fields = editableFields(collection.form);
   const value = doc ?? Object.fromEntries(fields.map((field) => [field.name, initialValue(field)]));
@@ -863,6 +940,7 @@ export function buildForm(collection, doc, options = {}) {
       groups.append(control.el);
     }
   }
+  lockDeviceUid(); // the uid may come after the device
   const scalars = fields.filter((field) => !isComposite(field)).sort((a, b) => generalRank(a) - generalRank(b));
   general.append(...scalars.map((field) => children.get(field.name).el));
   const generalSet = scalars.length
@@ -896,6 +974,13 @@ export function buildForm(collection, doc, options = {}) {
         } else {
           ctx.dataDbSections.delete(section); // replaced by a newer version of the document
         }
+      }
+    },
+    /** Change the devices without a config to choose from (`devices`, see buildForm()), keeping the chosen one. */
+    setDevices(devices) {
+      ctx.devices = devices;
+      for (const device of ctx.deviceSelects) {
+        device.refresh();
       }
     },
     /** Change the Kraken nodes to choose from (`nodeIds`, see buildForm()), keeping the chosen nodes. */

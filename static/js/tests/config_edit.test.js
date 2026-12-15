@@ -2,7 +2,15 @@ import assert from "node:assert/strict";
 import { setKnownNodes } from "../config/nodes.js";
 import { afterEach, describe, it } from "node:test";
 
-import { autoMount, documentPanel, mount, prefillOf, summaryBox, withDeviceId } from "../pages/config_edit.js";
+import {
+  autoMount,
+  deviceChoices,
+  documentPanel,
+  mount,
+  prefillOf,
+  summaryBox,
+  withDeviceId,
+} from "../pages/config_edit.js";
 import {
   GENERIC_ID,
   HOST_ID,
@@ -463,7 +471,9 @@ describe("config editor: saving", () => {
     );
     await mount(root, { fetchFn, location, document });
     assert.equal(root.querySelector("[name=uid]").value, "1042");
-    assert.equal(root.querySelector("[name=id]").value, id);
+    // Not in the list of devices without a config (none loaded here): typed into "Other…"
+    assert.equal(root.querySelector("[name=id]").value, "__other__");
+    assert.equal(root.querySelector("[aria-label='UUID UUID']").value, id);
     // The id is a field of the form, not a read-only value of the document
     assert.equal(root.querySelector(".config-panel dt").textContent, "Created");
     click(root.querySelector(".config-save"));
@@ -472,6 +482,94 @@ describe("config editor: saving", () => {
     assert.equal(post.id, id);
     assert.equal(post.uid, 1042);
     assert.deepEqual(location.assigned, [`/config/labnode-sensors/${id}/`]);
+  });
+
+  it("lists the LabNodes without a config for a new LabNode config, and takes the UID from the chosen one", async () => {
+    const [found, other] = ["7c2e1d4a-3b5f-4a6c-9d8e-0f1a2b3c4d66", "1d2e3f4a-5b6c-4d7e-8f90-a1b2c3d4e5f6"];
+    const gateway = { host_uuid: "11111111-2222-4333-8444-555555555555", driver: "labnode", label: "LabNode bus" };
+    const devices = (uuids) => ({
+      nodes: [],
+      hosts: [gateway, { host_uuid: "99999999-2222-4333-8444-555555555555", driver: "tinkerforge2", label: "TF" }],
+      devices: [
+        ...uuids.map((uuid, index) => ({
+          device_uuid: uuid,
+          uid: 1042 + index,
+          driver: "LabNode",
+          host_uuid: gateway.host_uuid,
+          configured: false,
+        })),
+        { device_uuid: "22222222-2222-4333-8444-555555555555", uid: 7, host_uuid: gateway.host_uuid, configured: true },
+        { uid: 9, host_uuid: gateway.host_uuid, configured: false }, // no uuid (yet): cannot be chosen
+        { uid: 125634, driver: "Temperature", host_uuid: "99999999-2222-4333-8444-555555555555", configured: false },
+      ],
+    });
+    const root = page("labnode-sensors");
+    root.dataset.devicesUrl = "/api/live/devices/";
+    const location = { ...fakeLocation(), search: `?uid=1042&id=${found}` };
+    const socket = new FakeLiveSocket();
+    const fetchFn = fakeFetch(routes({ "/api/live/devices/": devices([found]) }));
+    await mount(root, { fetchFn, location, document, socket });
+    const select = root.querySelector("[name=id]");
+    const uid = root.querySelector("[name=uid]");
+    const otherInput = root.querySelector("[aria-label='UUID UUID']");
+    assert.deepEqual(
+      [...select.options].map((option) => option.textContent),
+      ["Select …", `LabNode · UID 1042 · LabNode bus · ${found}`, "Other…"],
+    );
+    // The link of the device selects it, its UID is given by the device
+    assert.equal(select.value, found);
+    assert.equal(otherInput.closest(".config-node-field").hidden, true);
+    assert.equal(uid.value, "1042");
+    assert.equal(uid.readOnly, true);
+    assert.equal(uid.title, "Given by the selected device");
+    assert.equal(uid.classList.contains("input--locked"), true);
+    // A new LabNode is listed live, choosing it takes its UID
+    socket.update("devices", devices([found, other]));
+    assert.equal(select.options.length, 4);
+    assert.equal(select.value, found);
+    select.value = other;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    assert.equal(uid.value, "1043");
+    // "Other…" unlocks the UID, keeping it
+    select.value = "__other__";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    assert.equal(otherInput.closest(".config-node-field").hidden, false);
+    assert.equal([uid.value, uid.readOnly, uid.hasAttribute("title")].join(), "1043,false,false");
+    type(otherInput, other);
+    // A typed UUID is picked from the list once it is listed, a chosen device that is gone moves to "Other…"
+    socket.update("devices", devices([other]));
+    assert.equal(select.value, other);
+    assert.equal(uid.readOnly, true);
+    socket.update("devices", devices([]));
+    assert.equal(select.value, "__other__");
+    assert.equal(otherInput.value, other);
+    assert.equal(uid.readOnly, false);
+    // "Select …" has no device either
+    select.value = "";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    assert.equal(uid.readOnly, false);
+    socket.update("devices", devices([]));
+    assert.equal(select.value, "");
+  });
+
+  it("names the devices to choose from by type, UID and host", () => {
+    const host = { host_uuid: "11111111-2222-4333-8444-555555555555", driver: "labnode" };
+    const device = { device_uuid: "7c2e1d4a-3b5f-4a6c-9d8e-0f1a2b3c4d66", uid: 3, host_uuid: host.host_uuid };
+    assert.deepEqual(
+      deviceChoices(collectionOf("labnode-sensors"), { hosts: [host], devices: [{ ...device, configured: false }] }),
+      [{ uuid: device.device_uuid, uid: 3, text: `Unknown device · UID 3 · ${host.host_uuid}` }],
+    );
+  });
+
+  it("offers no devices if the list of devices cannot be loaded", async () => {
+    const root = page("labnode-sensors");
+    root.dataset.devicesUrl = "/api/live/devices/";
+    const fetchFn = fakeFetch(routes({ "/api/live/devices/": () => jsonResponse({ error: "Down" }, 503) }));
+    await mount(root, { fetchFn, location: fakeLocation(), document });
+    assert.deepEqual(
+      [...root.querySelector("[name=id]").options].map((option) => option.value),
+      ["", "__other__"],
+    );
   });
 
   it("reads the prefill of a new document from the query", () => {
@@ -491,8 +589,8 @@ describe("config editor: saving", () => {
     const root = page("labnode-sensors");
     const fetchFn = fakeFetch(routes());
     await mount(root, { fetchFn, location: fakeLocation(), document });
-    const input = root.querySelector("[name=id]");
-    assert.ok(input);
+    const select = root.querySelector("[name=id]");
+    assert.equal(select.value, "");
     type(root.querySelector("[name=uid]"), "7");
     click(root.querySelector(".config-save"));
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -501,7 +599,9 @@ describe("config editor: saving", () => {
       false,
     );
     assert.match(root.querySelector(".config-summary").textContent, /id: This field is required/);
-    type(input, "not-a-uuid");
+    select.value = "__other__";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    type(root.querySelector("[aria-label='UUID UUID']"), "not-a-uuid");
     click(root.querySelector(".config-save"));
     await new Promise((resolve) => setTimeout(resolve, 0));
     assert.match(root.querySelector(".config-summary").textContent, /id: Not a valid UUID/);

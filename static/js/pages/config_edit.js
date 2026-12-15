@@ -35,6 +35,8 @@ import {
 import { bannerSummary, displayValue, sameValue, threeWay } from "../config/merge.js";
 import { knownNodeIds, krakenNodeIds, loadKnownNodes, setKnownNodes } from "../config/nodes.js";
 import { fieldTitle } from "../config/present.js";
+import { DISCOVERED_KINDS, unconfiguredDevices } from "../config/unconfigured.js";
+import { formatUid } from "../topology/model.js";
 import { clockTime, openConfigStream } from "../config/stream.js";
 import { collectionUrl } from "../config/urls.js";
 
@@ -66,6 +68,7 @@ export function withDeviceId(collection) {
           ...desc,
           read_only: false,
           required: true,
+          hint: "device-uuid",
           description: "The UUID of the device. The daemon finds the config by it.",
         }
       : desc;
@@ -165,6 +168,33 @@ function nodeChoices(graphIds) {
   return [...graphIds, ...knownNodeIds().filter((id) => !seen.has(id.toLowerCase()))];
 }
 
+/**
+ * The devices of the kind of `collection` that a host found without a config, to choose the device of a new config
+ * from (see deviceInput() of config/form.js): [{uuid, uid, text}].
+ */
+export function deviceChoices(collection, data) {
+  const subkind = DISCOVERED_KINDS[collection.slug];
+  return unconfiguredDevices(data, subkind)
+    .filter(({ device }) => device.device_uuid)
+    .map(({ device, host }) => ({
+      uuid: device.device_uuid,
+      uid: device.uid,
+      text: `${device.driver || "Unknown device"} · UID ${formatUid(device.uid, subkind)} · ${host.label || host.host_uuid}`,
+    }));
+}
+
+/** Load the devices without a config, for a new config of a collection that finds its documents by the device uuid. */
+async function loadDevices(collection, root, fetchFn, isNew) {
+  if (!isNew || !collection.id_from_device || !root.dataset.devicesUrl) {
+    return [];
+  }
+  try {
+    return deviceChoices(collection, await getJSON(root.dataset.devicesUrl, { fetchFn }));
+  } catch {
+    return []; // "Other…" still takes the UUID
+  }
+}
+
 /** Load the ids of the Kraken nodes of the hosts in the graph, and the names of the nodes as well. */
 async function loadGraphNodeIds(collection, root, fetchFn) {
   if (!hasHint(collection.form, "kraken-node-id")) {
@@ -221,6 +251,7 @@ export async function mount(
   let documentData = null;
   let references;
   let graphNodeIds;
+  let devices;
   // While the configuration database or the server is unavailable, the load is retried (lib/retry.js)
   let attempt = 0;
   const loaded = await loadWithRetry(
@@ -232,9 +263,10 @@ export async function mount(
         throw new ApiError(error.message, 404); // not retried
       }
       documentData = docUrl ? await getJSON(docUrl, { fetchFn }) : null;
-      [references, graphNodeIds] = await Promise.all([
+      [references, graphNodeIds, devices] = await Promise.all([
         loadReferences(collection, root, fetchFn),
         loadGraphNodeIds(collection, root, fetchFn),
+        loadDevices(collection, root, fetchFn, !docUrl),
       ]);
       return true;
     },
@@ -379,6 +411,7 @@ export async function mount(
     readOnly: !canEdit,
     references,
     nodeIds: nodeChoices(graphNodeIds),
+    devices,
     dataDb: dataDbStatus(),
     settingsUrl,
   });
@@ -918,6 +951,13 @@ export async function mount(
     socket.subscribe("datadb", onDataDb);
   }
   // The names of the Kraken nodes and new nodes are updated live, keeping the chosen node
+  // The devices without a config to choose the device of a new config from are updated live, keeping the chosen one
+  if (socket && !state.doc && collection.id_from_device) {
+    socket.subscribe("devices", (data) => {
+      devices = deviceChoices(collection, data);
+      state.form.setDevices(devices);
+    });
+  }
   if (socket && hasHint(collection.form, "kraken-node-id")) {
     socket.subscribe("devices", (data) => {
       setKnownNodes(data.nodes);
