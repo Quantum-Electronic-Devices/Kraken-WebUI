@@ -1377,7 +1377,7 @@ describe("topology page", () => {
   it("hides channels and disabled nodes and keeps the selection", async () => {
     const { root, controller } = await setup();
     await controller.select(TF);
-    const [channels, disabled] = root.querySelectorAll(".topo-toggle input");
+    const [channels, disabled] = root.querySelectorAll(".topo-filters__option input");
     channels.checked = false;
     channels.dispatchEvent(new Event("change"));
     assert.equal(root.querySelectorAll(".topo-node--channel").length, 0);
@@ -1415,13 +1415,15 @@ describe("topology page", () => {
     await push();
     assert.equal(krakenTile(), "1 (+1)");
     assert.equal(tile().title, "1 drawn, 1 hidden");
-    const [, , inactive] = root.querySelectorAll(".topo-toggle input");
+    const [, , inactive] = root.querySelectorAll(".topo-filters__option input");
     assert.equal(inactive.checked, true);
-    assert.equal(inactive.parentElement.textContent, "Hide inactive nodes");
-    const [channels, disabled] = root.querySelectorAll(".topo-toggle");
-    assert.equal(channels.title, "Show the channels (MQTT topics) sensors publish to");
-    assert.match(disabled.title, /^Show disabled hosts, sensors and channels/);
-    assert.match(inactive.parentElement.title, /^Hide the Kraken nodes without an enabled host/);
+    // Each option of the "Filters" dropdown is described below its label
+    const description = (option) => option.querySelector(".field__hint").textContent;
+    const [channels, disabled] = root.querySelectorAll(".topo-filters__option");
+    assert.equal(inactive.closest("label").querySelector(".topo-filters__label").textContent, "Hide inactive nodes");
+    assert.equal(description(channels), "Show the channels (MQTT topics) sensors publish to");
+    assert.match(description(disabled), /^Show disabled hosts, sensors and channels/);
+    assert.match(description(inactive.closest("label")), /^Hide the Kraken nodes without an enabled host/);
     assert.equal(controller.state.hideInactive, true);
     assert.equal(nodeEl(root, `kraken:${MQTT}`), null);
     assert.ok(nodeEl(root, KRAKEN));
@@ -1506,11 +1508,65 @@ describe("topology page", () => {
     root.remove();
   });
 
+  it("puts the filters into a Filters dropdown with the number of changed ones on its button", async () => {
+    const { root, controller } = await setup();
+    document.body.replaceChildren(root);
+    const filters = root.querySelector(".topo-toolbar details.topo-filters");
+    const button = filters.querySelector("summary");
+    const count = button.querySelector(".topo-filters__count");
+    assert.equal(filters.open, false);
+    assert.equal(button.textContent, "Filters");
+    assert.equal(count.hidden, true);
+    assert.equal(root.querySelectorAll(".topo-filters__panel input[type=checkbox]").length, 4);
+    const input = (name) => root.querySelector(`.topo-filters__option input[data-filter=${name}]`);
+    const change = (name, checked) => {
+      input(name).checked = checked;
+      input(name).dispatchEvent(new Event("change"));
+    };
+    change("channels", false);
+    assert.equal(count.hidden, false);
+    assert.equal(count.textContent, "1");
+    assert.equal(button.title, "1 filter changed");
+    change("unconfiguredOnly", true);
+    assert.equal(count.textContent, "2");
+    assert.equal(button.title, "2 filters changed");
+    change("channels", true);
+    change("unconfiguredOnly", false);
+    assert.equal(count.hidden, true);
+    assert.equal(button.title, "");
+    // A click inside keeps it open, a click outside closes it
+    filters.open = true;
+    input("disabled").dispatchEvent(new Event("click", { bubbles: true }));
+    assert.equal(filters.open, true);
+    root.querySelector(".topo-stage").dispatchEvent(new Event("click", { bubbles: true }));
+    assert.equal(filters.open, false);
+    root.ownerDocument.dispatchEvent(new Event("click"));
+    assert.equal(filters.open, false);
+    // Escape closes it first and gives the focus back to its button; the selected node stays selected
+    controller.select(TF);
+    filters.open = true;
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    assert.equal(filters.open, false);
+    assert.equal(document.activeElement, button);
+    assert.equal(controller.state.selected, TF);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    assert.equal(controller.state.selected, null);
+    // Stopped: clicks outside no longer reach it
+    controller.stop();
+    filters.open = true;
+    root.querySelector(".topo-stage").dispatchEvent(new Event("click", { bubbles: true }));
+    assert.equal(filters.open, true);
+    document.body.replaceChildren();
+  });
+
   it("shows only the devices without a config, if asked to", async () => {
     const { root, push, setDevices } = await setup();
-    const toggle = root.querySelector(".topo-toggle input[data-filter=unconfiguredOnly]");
+    const toggle = root.querySelector(".topo-filters__option input[data-filter=unconfiguredOnly]");
     assert.equal(toggle.checked, false);
-    assert.match(toggle.parentElement.title, /^Show only the devices the hosts found without a sensor config/);
+    assert.match(
+      toggle.parentElement.querySelector(".field__hint").textContent,
+      /^Show only the devices the hosts found without a sensor config/,
+    );
     const shown = () => [...root.querySelectorAll(".topo-node")].map((el) => el.dataset.id);
     const noMatch = root.querySelector(".topo-no-match");
     toggle.checked = true;
