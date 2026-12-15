@@ -696,6 +696,117 @@ describe("config form: lists and keyed maps", () => {
     assert.equal(form.el.querySelectorAll("[name='config.key']").length, 2);
   });
 
+  describe("channel names", () => {
+    const TEMPERATURE = {
+      name: "Temperature Bricklet 2.0",
+      channels: [
+        { sid: 0, name: "TEMPERATURE · get_temperature" },
+        { sid: 2, name: "" },
+        { sid: 3, name: "HUMIDITY" },
+      ],
+    };
+    const named = (channels, extra = {}) =>
+      buildForm(tf(), documentsOf("tinkerforge-sensors")[0], { channelNames: true, channels, ...extra });
+    const options = (el) => [...el.options].map((option) => option.textContent);
+    const note = (form) => form.el.querySelector(".config-channel-note").textContent;
+
+    it("chooses the channels by name while the device type is known", () => {
+      const form = named(TEMPERATURE);
+      globalThis.document.body.append(form.el);
+      const [first, second] = form.el.querySelectorAll("[name='config.channel']");
+      assert.equal(note(form), "The channels of the Temperature Bricklet 2.0.");
+      // A sid the device type does not list stays selectable
+      assert.deepEqual(options(first), ["TEMPERATURE · get_temperature (0)", "(2)", "HUMIDITY (3)", "Other…"]);
+      assert.deepEqual(options(second), ["TEMPERATURE · get_temperature (0)", "(2)", "HUMIDITY (3)", "(1)", "Other…"]);
+      assert.deepEqual([first.value, second.value], ["0", "1"]);
+      const label = first.closest(".field").querySelector("label");
+      assert.equal(label.htmlFor, first.id);
+      assert.equal(first.closest(".field").querySelector(".config-node-field").hidden, true);
+      assert.equal(first.title, "TEMPERATURE · get_temperature (0)");
+      assert.ok(first.closest(".field").classList.contains("config-span-2"));
+      // Choosing a channel changes the key
+      select(second, "3");
+      assert.deepEqual(Object.keys(form.read().value.config), ["0", "3"]);
+      // "Other…" shows the sid to enter another one
+      select(second, "__other__");
+      const input = second.closest(".field").querySelector("[name='config.key']");
+      assert.equal(input.closest(".config-node-field").hidden, false);
+      assert.equal(second.closest(".field").querySelector("label").htmlFor, input.id);
+      type(input, "7");
+      assert.deepEqual(Object.keys(form.read().value.config), ["0", "7"]);
+      // A new entry gets the first unused channel
+      click(form.el.querySelector(".config-groups .config-add"));
+      const third = form.el.querySelectorAll("[name='config.channel']")[2];
+      assert.equal(third.value, "2");
+      assert.equal(globalThis.document.activeElement, third);
+      form.el.remove();
+    });
+
+    it("updates the channels live, keeping the keys", () => {
+      const form = named(null);
+      globalThis.document.body.append(form.el);
+      const [first, second] = form.el.querySelectorAll("[name='config.channel']");
+      const [key] = form.el.querySelectorAll("[name='config.key']");
+      // Without a known type, the sids are entered
+      assert.equal(note(form), "The channels are named while the device is online.");
+      assert.equal([first.hidden, key.closest(".config-node-field").hidden].join(), "true,false");
+      assert.equal(first.closest(".field").querySelector("label").htmlFor, key.id);
+      type(key, "3");
+      form.setChannels(TEMPERATURE);
+      assert.equal([first.hidden, first.value, key.closest(".config-node-field").hidden].join(), "false,3,true");
+      assert.deepEqual(options(second), ["TEMPERATURE · get_temperature (0)", "(2)", "HUMIDITY (3)", "(1)", "Other…"]);
+      // A sid being entered in "Other…" stays there, unless the type lists it
+      select(second, "__other__");
+      form.setChannels({ ...TEMPERATURE });
+      assert.equal(second.value, "__other__");
+      assert.deepEqual(options(second), ["TEMPERATURE · get_temperature (0)", "(2)", "HUMIDITY (3)", "Other…"]);
+      type(second.closest(".field").querySelector("[name='config.key']"), "0");
+      form.setChannels({ ...TEMPERATURE });
+      assert.equal(second.value, "0");
+      // An empty key in "Other…"
+      select(second, "__other__");
+      type(second.closest(".field").querySelector("[name='config.key']"), "");
+      form.setChannels({ ...TEMPERATURE, channels: [{ sid: 0, name: "TEMPERATURE" }] });
+      assert.equal(second.value, "__other__");
+      // A device type without channels: the sids are entered
+      form.setChannels({ name: "ESP32 Brick", channels: [] });
+      assert.equal(note(form), "The device library lists no channels of the ESP32 Brick: enter the sids.");
+      assert.equal(first.hidden, true);
+      assert.deepEqual(Object.keys(form.read().value.config), ["3", ""]);
+      // A new entry gets the next integer, entries and replaced maps are forgotten
+      click(form.el.querySelector(".config-groups .config-add"));
+      assert.equal(globalThis.document.activeElement, form.el.querySelectorAll("[name='config.key']")[2]);
+      click(form.el.querySelector("[aria-label='Remove channel']"));
+      form.replace("config", { 5: documentsOf("tinkerforge-sensors")[0].config["0"] });
+      form.setChannels(TEMPERATURE);
+      form.setChannels(TEMPERATURE); // no change
+      assert.deepEqual(options(form.el.querySelector("[name='config.channel']")).at(-2), "(5)");
+      form.el.remove();
+    });
+
+    it("marks and focuses the visible key", () => {
+      const form = named(TEMPERATURE);
+      globalThis.document.body.append(form.el);
+      const [, second] = form.el.querySelectorAll("[name='config.key']");
+      type(second, "0"); // a duplicate, entered in the hidden input
+      const { errors } = form.read();
+      const duplicate = errors.find((error) => error.message === "Duplicate key");
+      applyClientErrors([duplicate]);
+      duplicate.control.focus();
+      assert.equal(globalThis.document.activeElement.name, "config.channel");
+      assert.equal(globalThis.document.activeElement.getAttribute("aria-invalid"), "true");
+      select(form.el.querySelectorAll("[name='config.channel']")[1], "__other__");
+      duplicate.control.focus();
+      assert.equal(globalThis.document.activeElement, second);
+      form.el.remove();
+    });
+
+    it("names only the channels of the config map", () => {
+      const form = buildForm(tf(), documentsOf("tinkerforge-sensors")[0], { channels: TEMPERATURE });
+      assert.equal(form.el.querySelector("[name='config.channel'], .config-channel-note"), null);
+    });
+  });
+
   it("supports lists of scalars and nullable composites", () => {
     const tags = { ...field("tags", "list", { nullable: true }), items: field(null, "integer", { title: "Number" }) };
     const map = { ...field("extra", "keyed-map", { nullable: true }), values: field(null, "text", { title: "Value" }) };

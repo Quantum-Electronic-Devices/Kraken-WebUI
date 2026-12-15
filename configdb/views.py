@@ -2,7 +2,8 @@
 The JSON API of the configuration database.
 
 ``GET schema/``
-    All collections with their label, description, form descriptors (see :mod:`configdb.schema_ui`) and JSON schema.
+    All collections with their label, description, form descriptors (see :mod:`configdb.schema_ui`), JSON schema and
+    the channels of their device types (see :mod:`configdb.device_types`, null for collections without device types).
 ``GET stream/``
     The changes of all collections as Server-Sent Events, see :func:`stream`.
 ``GET <slug>/``, ``POST <slug>/``
@@ -53,6 +54,7 @@ from core.shutdown import install_shutdown_handlers
 from service import mongo_uri
 
 from .changes import STATUS, StreamEvent, get_change_hub, status_event
+from .device_types import device_types
 from .repository import (
     DatabaseRefused,
     DatabaseUnavailable,
@@ -159,6 +161,8 @@ def schema(request: HttpRequest) -> HttpResponse:
                 "id_from_device": spec.id_from_device,
                 "form": describe_model(spec.model),
                 "json_schema": spec.model.model_json_schema(),
+                # The names of the channels (the keys of the `config` map) by the type of the device of a document
+                "device_types": device_types().get(spec.slug),
             }
             for spec in COLLECTIONS.values()
         ]

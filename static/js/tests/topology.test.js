@@ -75,7 +75,48 @@ const DEVICES = [
   },
 ];
 
+// The device types of GET /api/config/schema/ (a small part of them), by collection
+const DEVICE_TYPES = {
+  "tinkerforge-sensors": {
+    283: { name: "Humidity Bricklet 2.0", channels: [{ sid: 0, name: "HUMIDITY · get_humidity" }] },
+  },
+  "labnode-sensors": { 0: { name: "PID Controller", channels: [{ sid: -1, name: "GET_INPUT" }] } },
+  "generic-sensors": null,
+};
+
 describe("topology model", () => {
+  it("names the channels of the devices whose type is known", () => {
+    const devices = [
+      { ...DEVICES[0], uid: 125633, device_type: 283 },
+      { host_uuid: "H-LN", device_uuid: "s-ln", uid: 3, device_type: 0 },
+    ];
+    const withLost = graph();
+    // A publisher whose sensor is not in the graph
+    withLost.nodes
+      .find((node) => node.id === "channel:lab/dmm")
+      .data.publishers.push({ sensor: "x", node: "x", sid: "1" });
+    const byId = byIdOf(prepareGraph(withLost, devices, [], [], DEVICE_TYPES));
+    assert.equal(byId.get("channel:lab/humidity").channelName, "HUMIDITY · get_humidity (0)");
+    assert.deepEqual(byId.get("channel:lab/humidity").publisherNames, [
+      "Humidity bricklet · HUMIDITY · get_humidity (0)",
+    ]);
+    // A sid the device type does not list
+    assert.equal(byId.get("channel:lab/temp").channelName, "(1)");
+    assert.equal(byId.get("channel:lab/pid").channelName, "(0)");
+    // Generic sensors have no sid, unknown publishers no device
+    assert.equal(byId.get("channel:lab/dmm").channelName, null);
+    assert.deepEqual(byId.get("channel:lab/dmm").publisherNames, ["HP 3458A DMM", "Lost DMM", "x (sid 1)"]);
+    assert.equal(byId.get(TF).channelName, null);
+    // Without the type, the sids are shown
+    const plain = byIdOf(prepareGraph(graph(), devices));
+    assert.equal(plain.get("channel:lab/humidity").channelName, null);
+    assert.deepEqual(plain.get("channel:lab/humidity").publisherNames, ["Humidity bricklet (sid 0)"]);
+    // A channel without publishers
+    const empty = graph();
+    empty.nodes.find((node) => node.id === "channel:lab/old").data.publishers = [];
+    assert.equal(byIdOf(prepareGraph(empty, devices, [], [], DEVICE_TYPES)).get("channel:lab/old").channelName, null);
+  });
+
   it("replaces discovery groups by runtime edges to the hosts that see the sensor and annotates nodes", () => {
     const prepared = prepareGraph(graph(), DEVICES);
     assert.equal(
@@ -1933,6 +1974,36 @@ describe("topology page", () => {
     } finally {
       run.root.remove();
     }
+  });
+
+  it("names the channels of the devices whose type is known", async () => {
+    const schemaOf = (types) => ({
+      collections: Object.entries(types).map(([slug, deviceTypes]) => ({ slug, device_types: deviceTypes })),
+    });
+    const channelTexts = (root) =>
+      [...root.querySelectorAll(".topo-panel__channel-head .mono:first-child")].map((el) => el.textContent);
+    const mountWith = async (schemaRoute, socket = null) => {
+      const root = h("div", { id: "topology", dataset: { ...URLS, schemaUrl: "/schema/" } });
+      const fetchFn = fakeFetch({
+        "/g": graph(),
+        "/c": LIVE,
+        "/dev": { nodes: [], devices: [{ ...DEVICES[0], uid: 125633, device_type: 283 }] },
+        "/schema/": schemaRoute,
+        "/doc/tinkerforge-sensors/s-tf/": { id: "s-tf" },
+      });
+      await mount(root, { fetchFn, socket, query: "?collection=tinkerforge-sensors&id=s-tf" });
+      return root;
+    };
+    const socket = new FakeLiveSocket();
+    const root = await mountWith(schemaOf(DEVICE_TYPES), socket);
+    assert.deepEqual(channelTexts(root), ["HUMIDITY · get_humidity (0) · lab/humidity", "(1) · lab/temp"]);
+    // The device went offline: the sids are shown
+    await socket.update("devices", { nodes: [], devices: [{ ...DEVICES[0], uid: 125633 }] });
+    await tick();
+    assert.deepEqual(channelTexts(root), ["sid 0 · lab/humidity", "sid 1 · lab/temp"]);
+    // Without the device types, too
+    const failed = await mountWith(() => jsonResponse({ error: "Down" }, 503));
+    assert.deepEqual(channelTexts(failed), ["sid 0 · lab/humidity", "sid 1 · lab/temp"]);
   });
 
   it("reloads the graph after changes of the configuration, debounced", async () => {

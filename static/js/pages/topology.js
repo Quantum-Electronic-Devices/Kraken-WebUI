@@ -5,8 +5,9 @@
  * devices the hosts of the Kraken nodes see: runtime-matched sensors are linked to these hosts only), liveUrl,
  * configUrl (the configuration pages), nodeLogsUrl (the logs of the Kraken node with the zero UUID; the page puts in the id
  * of the selected node), documentUrl (the configdb JSON API, used for the "Modified" date) and streamUrl
- * (the change stream of the configuration database: the graph is reloaded after changes), and canEdit ("true" if the user
- * may create configs, e.g. for a device without one).
+ * (the change stream of the configuration database: the graph is reloaded after changes), schemaUrl (the schema of the
+ * collections, for the names of the channels of the device types, see config/channels.js) and canEdit ("true" if the
+ * user may create configs, e.g. for a device without one).
  *
  * The live values, the devices and the Kraken nodes, and the logs of the node in the panel are loaded once and then
  * pushed by the server over the WebSocket of the page (lib/socket.js) whenever they change.
@@ -115,6 +116,7 @@ export async function mount(
     logs: null,
     logsKey: null,
     devices: [],
+    deviceTypes: {},
     krakens: [],
     hosts: [],
     query: "",
@@ -225,16 +227,27 @@ export async function mount(
       hosts: data.hosts ?? [],
     }));
   const current = () => ({ devices: state.devices, nodes: state.krakens, hosts: state.hosts });
-  ({ devices: state.devices, nodes: state.krakens, hosts: state.hosts } = await fetchDevices().catch(current));
+  // The device types of the sensor collections name the channels of the devices that are online. Without them, the
+  // sids are shown.
+  const fetchDeviceTypes = async () => {
+    const schema = urls.schemaUrl ? await getJSON(urls.schemaUrl, { fetchFn }) : { collections: [] };
+    return Object.fromEntries(schema.collections.map((collection) => [collection.slug, collection.device_types]));
+  };
+  let devicesData;
+  [devicesData, state.deviceTypes] = await Promise.all([
+    fetchDevices().catch(current),
+    fetchDeviceTypes().catch(() => ({})),
+  ]);
+  ({ devices: state.devices, nodes: state.krakens, hosts: state.hosts } = devicesData);
   const devicesKey = ({ devices, nodes, hosts }) =>
     JSON.stringify([
-      devices.map((device) => [device.host_uuid, device.device_uuid]).sort(),
+      devices.map((device) => [device.host_uuid, device.device_uuid, device.device_type ?? null]).sort(),
       nodes.map((node) => [node.node_id, node.online, node.label, node.hostname, node.address, node.version]),
       hosts.map((host) => [host.node_id, host.host_uuid, host.online]),
     ]);
   const prepare = () => {
     setKnownNodes(state.krakens);
-    state.prepared = prepareGraph(graph, state.devices, knownNodeIds(), state.hosts);
+    state.prepared = prepareGraph(graph, state.devices, knownNodeIds(), state.hosts, state.deviceTypes);
     state.stats = graph.stats;
     state.byId = new Map(state.prepared.nodes.map((node) => [node.id, node]));
   };

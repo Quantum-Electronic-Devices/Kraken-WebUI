@@ -21,13 +21,16 @@ are published as well. All timestamps are Unix timestamps.
 ``nodes/<node_id>/hosts/<host_uuid>/online``
     ``true`` while the transport of the host is connected, else ``false``.
 ``nodes/<node_id>/hosts/<host_uuid>/devices/<device_uuid>/info``
-    ``{"label": str, "driver": str, "enabled": bool, "uid": int | null, "configured": bool, "started": <timestamp>,
-    "node_started": <timestamp>}``. ``driver`` is the type of the device, e.g. "Humidity Bricklet 2.0" for a
-    Tinkerforge device, the full ``*IDN?`` reply of a SCPI instrument or the name of its driver. ``started`` is the time
-    the device was found. ``uid`` is the uid of a Tinkerforge device, which its sensor config refers to (null for other
-    devices). ``configured`` is false for a device without a sensor config: a LabNode is published by its own uuid, the
-    id its config will have, a Tinkerforge device by ``uuid5(<namespace>, "tinkerforge:<uid>")``. Daemons before these
-    two fields only publish configured devices.
+    ``{"label": str, "driver": str, "enabled": bool, "uid": int | null, "device_type": int | null, "configured": bool,
+    "started": <timestamp>, "node_started": <timestamp>}``. ``driver`` is the type of the device, e.g. "Humidity
+    Bricklet 2.0" for a Tinkerforge device, the full ``*IDN?`` reply of a SCPI instrument or the name of its driver.
+    ``started`` is the time the device was found. ``uid`` is the uid of a Tinkerforge device, which its sensor config
+    refers to (null for other devices). ``configured`` is false for a device without a sensor config: a LabNode is
+    published by its own uuid, the id its config will have, a Tinkerforge device by ``uuid5(<namespace>,
+    "tinkerforge:<uid>")``. Daemons before these two fields only publish configured devices. ``device_type`` is the
+    numeric type of a Tinkerforge device (the ``DEVICE_IDENTIFIER`` of its class in tinkerforge_async) or a LabNode (its
+    ``DeviceIdentifier`` in labnode_async), null for other devices. It names the channels of the device, see
+    :mod:`configdb.device_types`. Older daemons do not publish it.
 ``nodes/<node_id>/hosts/<host_uuid>/devices/<device_uuid>/online``
     ``true`` while the host sees the device. A device lost by an error becomes ``false``, its info is kept.
 ``nodes/<node_id>/logs/<level>``
@@ -153,6 +156,7 @@ class Device:  # pylint: disable=too-many-instance-attributes
     started: float | None
     uid: int | None = None  # The uid of a Tinkerforge device, which its sensor config refers to
     configured: bool = True  # False if the device has no sensor config yet
+    device_type: int | None = None  # The type of a Tinkerforge device or LabNode, see configdb.device_types
 
     def as_dict(self) -> dict[str, Any]:
         """
@@ -160,8 +164,8 @@ class Device:  # pylint: disable=too-many-instance-attributes
         -------
         dict
             The JSON-encodable representation (without ``node_started``). ``started`` is the time the device was
-            found, ``uid`` the uid of a Tinkerforge device and ``configured`` false if the device has no sensor config
-            yet.
+            found, ``uid`` the uid of a Tinkerforge device, ``configured`` false if the device has no sensor config
+            yet and ``device_type`` the type of a Tinkerforge device or LabNode (None if unknown).
         """
         return {
             "node_id": self.node_id,
@@ -173,6 +177,7 @@ class Device:  # pylint: disable=too-many-instance-attributes
             "started": self.started,
             "uid": self.uid,
             "configured": self.configured,
+            "device_type": self.device_type,
         }
 
 
@@ -220,6 +225,15 @@ def _uid(payload: dict[str, Any], key: str) -> int | None:
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         raise InvalidPresenceError(f"'{key}' must be an unsigned integer.")
     return value
+
+
+def _device_type(payload: dict[str, Any]) -> int | None:
+    """
+    The type of a device. Older daemons do not publish it and only the types of the device libraries are of use, so
+    anything but an integer is ignored instead of rejecting the device. 0 is a valid type (a LabNode PID controller).
+    """
+    value = payload.get("device_type")
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
 def _online(data: Any) -> bool | None:
@@ -442,6 +456,7 @@ class PresenceRegistry:  # pylint: disable=too-many-instance-attributes
             uid=_uid(data, "uid"),
             # Older daemons only publish configured devices
             configured=_flag(data, "configured") is not False,
+            device_type=_device_type(data),
         )
 
     def nodes(self) -> list[NodeStatus]:

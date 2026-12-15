@@ -102,6 +102,11 @@ class SchemaViewTests(ApiTestCase):
         self.assertEqual(hosts["form"]["widget"], "fieldset")
         self.assertEqual(hosts["json_schema"]["title"], "SensorHostModel")
         self.assertTrue(hosts["label"] and hosts["description"])
+        # The channel names of the device types, keyed by the device type as a JSON string
+        self.assertIsNone(hosts["device_types"])
+        temperature = collections["tinkerforge-sensors"]["device_types"]["2113"]
+        self.assertEqual(temperature["channels"], [{"sid": 0, "name": "TEMPERATURE · get_temperature"}])
+        self.assertEqual(collections["labnode-sensors"]["device_types"]["0"]["name"], "PID Controller")
 
 
 class CollectionViewTests(ApiTestCase):
