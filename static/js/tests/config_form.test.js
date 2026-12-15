@@ -150,6 +150,23 @@ describe("config form: real collections", () => {
     assert.equal(hint.querySelector(".mono").textContent, "Dm6");
   });
 
+  it("shows the unit of the Tinkerforge interval in the input box", () => {
+    const form = buildForm(collectionOf("tinkerforge-sensors"), documentsOf("tinkerforge-sensors")[0]);
+    const interval = form.el.querySelector(".config-item [name=interval]");
+    const box = interval.closest(".input-unit");
+    assert.equal(interval.getAttribute("placeholder"), "in seconds");
+    assert.equal(box.querySelector(".input-unit__suffix").textContent, " s");
+    const measure = box.querySelector(".input-unit__measure");
+    assert.equal(measure.textContent, interval.value);
+    type(interval, "2.5");
+    assert.equal(measure.textContent, "2.5");
+    assert.equal(form.read().value.config["0"].interval, 2.5);
+    // Other fields and the intervals of other collections have no unit
+    assert.equal(form.el.querySelector("[name=uid]").closest(".input-unit"), null);
+    const generic = buildForm(collectionOf("generic-sensors"), documentsOf("generic-sensors")[0]);
+    assert.equal(generic.el.querySelector("[name=interval]").closest(".input-unit"), null);
+  });
+
   it("uses the defaults for new documents", () => {
     const form = buildForm(collectionOf("hosts"), null);
     const { value, errors } = form.read();

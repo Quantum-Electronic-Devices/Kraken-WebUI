@@ -25,6 +25,16 @@ export const FIELD_TOOLTIPS = {
   trigger_only_on_change: "Uncheck, if you want evenly spaced data",
 };
 
+/** The units of number fields, by collection and field name: shown in the input box by name and symbol. */
+const FIELD_UNITS = {
+  "tinkerforge-sensors": { interval: { name: "seconds", symbol: "s" } },
+};
+
+/** The unit {name, symbol} of a field of a collection, e.g. {name: "seconds", symbol: "s"}, or null. */
+export function fieldUnit(slug, desc) {
+  return FIELD_UNITS[slug]?.[desc.name] ?? null;
+}
+
 /** Top level fields shown first in the "General" fieldset of the editor. */
 export const FIRST_FIELDS = ["label"];
 

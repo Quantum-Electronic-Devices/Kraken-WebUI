@@ -704,6 +704,38 @@ textarea.input {
   font-family: var(--mono);
   font-size: 0.82rem;
 }
+/* A number with a unit (config/form.js withUnit): "in seconds" while empty, "s" behind the value otherwise. An
+   invisible copy of the value places the unit right behind it. */
+.input-unit {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+.input-unit .input::placeholder,
+.input-unit__suffix {
+  color: var(--muted);
+  opacity: 1;
+}
+.input-unit__overlay {
+  position: absolute;
+  left: 11px;
+  right: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  overflow: hidden;
+  white-space: pre;
+  pointer-events: none;
+}
+.input-unit .input--mono + .input-unit__overlay {
+  font-family: var(--mono);
+  font-size: 0.82rem;
+}
+.input-unit__measure {
+  visibility: hidden;
+}
+.input-unit .input:placeholder-shown + .input-unit__overlay {
+  display: none;
+}
 .input[aria-invalid="true"] {
   border: 2px solid var(--danger);
 }
