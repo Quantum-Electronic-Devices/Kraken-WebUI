@@ -10,6 +10,11 @@
  * `If-Match` with the revision the editor started from (`state.doc._revision`). When someone else changes the document,
  * the fields the user did not touch are updated in place, fields both changed are shown as conflicts that must be
  * resolved before saving, and a banner explains what happened. A 412 on save is handled like such a change.
+ *
+ * Saving works like on the settings page (pages/admin_settings.js): only the top level fields that differ from the
+ * version the edits started from are sent, as a `PATCH`, and nothing is sent if nothing changed. The whole document is
+ * sent (`PUT`) only if a field was removed, which a `PATCH` cannot do, or if the stored document is invalid: the form
+ * shows it repaired. A new document is created with all its fields (`POST`).
  */
 
 import { ApiError, getJSON, loginRedirect, sendJSON } from "../lib/api.js";
@@ -32,7 +37,7 @@ import {
   markControl,
   withoutDataDb,
 } from "../config/form.js";
-import { bannerSummary, displayValue, sameValue, threeWay } from "../config/merge.js";
+import { NO_CHANGES, bannerSummary, changedFields, displayValue, sameValue, threeWay } from "../config/merge.js";
 import { knownNodeIds, krakenNodeIds, loadKnownNodes, setKnownNodes } from "../config/nodes.js";
 import { fieldTitle } from "../config/present.js";
 import { DISCOVERED_KINDS, unconfiguredDevices } from "../config/unconfigured.js";
@@ -842,13 +847,25 @@ export async function mount(
       errors[0].control.focus();
       return null;
     }
+    let update = null;
+    if (state.doc) {
+      const { changes, removed } = changedFields(live.base, value);
+      if (removed.length || state.doc._invalid) {
+        update = ["PUT", value];
+      } else if (Object.keys(changes).length) {
+        update = ["PATCH", changes];
+      } else {
+        setStatus(NO_CHANGES);
+        return null;
+      }
+    }
     live.saving = true;
     refresh();
     let saved = null;
     let stale = false;
     try {
-      saved = state.doc
-        ? await sendJSON(docUrl, "PUT", value, { fetchFn, doc, headers: ifMatch() })
+      saved = update
+        ? await sendJSON(docUrl, update[0], update[1], { fetchFn, doc, headers: ifMatch() })
         : await sendJSON(root.dataset.collectionUrl, "POST", value, { fetchFn, doc });
     } catch (error) {
       live.saving = false;

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 
 import { buildForm } from "../config/form.js";
-import { canonical, sameValue, threeWay } from "../config/merge.js";
+import { canonical, changedFields, sameValue, threeWay } from "../config/merge.js";
 import { CLOSED_REASON, LOST_REASON, applyChange, clockTime, debounce, openConfigStream } from "../config/stream.js";
 import { collectionOf, documentsOf } from "./config_fixtures.js";
 import { FakeEventSource } from "./helpers.js";
@@ -142,6 +142,15 @@ describe("three-way merge", () => {
       dirty: true,
     });
     assert.equal(threeWay(base, theirs, base).dirty, false);
+  });
+
+  it("finds the fields to save", () => {
+    const base = { a: 1, b: { c: 1, d: 2 }, e: 1, f: undefined };
+    assert.deepEqual(changedFields(base, { b: { d: 2, c: 1 }, e: 2, g: null }), {
+      changes: { e: 2, g: null },
+      removed: ["a"],
+    });
+    assert.deepEqual(changedFields(base, base), { changes: {}, removed: [] });
   });
 });
 

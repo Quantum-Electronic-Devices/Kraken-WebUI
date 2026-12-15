@@ -3,6 +3,7 @@ import { afterEach, describe, it } from "node:test";
 
 import { OUTSIDE, bannerSummary, capitalize, displayValue, mount } from "../pages/config_edit.js";
 import { clockTime } from "../config/stream.js";
+import { NO_CHANGES } from "../config/merge.js";
 import { HOST_ID, data, schema } from "./config_fixtures.js";
 import { FakeEventSource, fakeFetch, jsonResponse, tick } from "./helpers.js";
 
@@ -35,7 +36,7 @@ function page({ stream = true } = {}) {
   return root;
 }
 
-/** Mount the editor of the DMM host. `doc` answers GET of the document, `put` (function) answers PUT and DELETE. */
+/** Mount the editor of the DMM host. `doc` answers GET of the document, `put` (function) answers the writes. */
 async function editor({
   doc = () => jsonResponse(host()),
   put = null,
@@ -146,8 +147,9 @@ describe("config editor: live updates", () => {
 
   it("merges a change into an edited form and shows the conflicts", async () => {
     let body = null;
+    let stored = host();
     const { root, source, state, fetchFn } = await editor({
-      put: (url, init) => jsonResponse((body = { ...host(), ...JSON.parse(init.body), _revision: "r3" })),
+      put: (url, init) => jsonResponse((body = { ...stored, ...JSON.parse(init.body), _revision: "r3" })),
     });
     type(input(root, "label"), "DMM lab 101 (bench 2)");
     type(input(root, "port"), "5026");
@@ -160,6 +162,7 @@ describe("config editor: live updates", () => {
       reconnect_interval: 10,
       hostname: "10.0.0.9",
     });
+    stored = theirs;
     source.emit("change", change(theirs));
 
     // The field nobody else touched is updated, both changed the same: no conflict
@@ -205,10 +208,11 @@ describe("config editor: live updates", () => {
     assert.equal(state.saveButton.disabled, false);
     assert.equal(state.banner.hidden, true);
 
-    // The save is a normal save on top of theirs
+    // The save is a normal save on top of theirs: only the fields that differ from theirs are sent
     await state.save();
-    const put = fetchFn.calls.find((call) => call.init.method === "PUT");
-    assert.equal(put.init.headers["If-Match"], '"r2"');
+    const patch = fetchFn.calls.find((call) => call.init.method === "PATCH");
+    assert.equal(patch.init.headers["If-Match"], '"r2"');
+    assert.deepEqual(JSON.parse(patch.init.body), { port: 5026, description: "Mine" });
     assert.deepEqual(
       [body.label, body.port, body.reconnect_interval, body.description],
       ["DMM lab 101 – recalibrated", 5026, 10, "Mine"],
@@ -365,7 +369,7 @@ describe("config editor: conditional writes", () => {
     });
     type(input(root, "port"), "5026");
     assert.equal(await state.save(), null);
-    assert.equal(fetchFn.calls.find((call) => call.init.method === "PUT").init.headers["If-Match"], '"r1"');
+    assert.equal(fetchFn.calls.find((call) => call.init.method === "PATCH").init.headers["If-Match"], '"r1"');
     assert.equal(state.alert.hidden, true);
     assert.match(
       state.banner.textContent,
@@ -385,18 +389,49 @@ describe("config editor: conditional writes", () => {
   });
 
   it("shows a 412 without document as an error", async () => {
-    const { state } = await editor({ put: () => jsonResponse({ error: "Precondition failed." }, 412) });
+    const { root, state } = await editor({ put: () => jsonResponse({ error: "Precondition failed." }, 412) });
+    type(input(root, "label"), "Mine");
     await state.save();
     assert.equal(state.alert.textContent, "Precondition failed.");
   });
 
   it("sends no If-Match for documents without revision", async () => {
-    const { state, fetchFn } = await editor({
+    const { root, state, fetchFn } = await editor({
       doc: () => jsonResponse(host({ _revision: undefined })),
       put: (url, init) => jsonResponse({ ...host(), ...JSON.parse(init.body) }),
     });
+    type(input(root, "label"), "Mine");
     await state.save();
-    assert.equal("If-Match" in fetchFn.calls.find((call) => call.init.method === "PUT").init.headers, false);
+    assert.equal("If-Match" in fetchFn.calls.find((call) => call.init.method === "PATCH").init.headers, false);
+  });
+
+  it("sends nothing if nothing changed, like the settings page", async () => {
+    const { root, state, fetchFn } = await editor({ put: () => assert.fail("nothing to send") });
+    assert.equal(await state.save(), null);
+    assert.equal(state.status.textContent, NO_CHANGES);
+    assert.equal(state.status.className, "config-status");
+    // Changed and changed back: nothing to save either
+    type(input(root, "label"), "Mine");
+    type(input(root, "label"), host().label);
+    assert.equal(await state.save(), null);
+    assert.equal(fetchFn.calls.filter((call) => call.init.method).length, 0);
+  });
+
+  it("replaces the document with PUT if a field was removed", async () => {
+    const { root, state, fetchFn } = await editor({
+      put: (url, init) => jsonResponse({ ...JSON.parse(init.body), id: HOST_ID, _revision: "r2" }),
+    });
+    // A field the form does not show, removed in the raw JSON: a PATCH would keep it
+    state.live.base = { ...state.live.base, extra: "x" };
+    type(input(root, "label"), "Mine");
+    await state.save();
+    const put = fetchFn.calls.find((call) => call.init.method);
+    assert.equal(put.init.method, "PUT");
+    assert.equal(put.init.headers["If-Match"], '"r1"');
+    assert.equal("extra" in JSON.parse(put.init.body), false);
+    assert.equal(JSON.parse(put.init.body).label, "Mine");
+    assert.equal(JSON.parse(put.init.body).port, host().port);
+    assert.equal(state.status.textContent, "Saved");
   });
 
   it("deletes with If-Match and shows a 412 like a change", async () => {
@@ -610,7 +645,7 @@ describe("config editor: reset and raw JSON", () => {
   it("queues a reset while saving", async () => {
     let release;
     let response = host();
-    const { source, state, fetchFn } = await editor({
+    const { root, source, state, fetchFn } = await editor({
       doc: () => jsonResponse(response),
       put: (url, init) =>
         new Promise(
@@ -618,6 +653,7 @@ describe("config editor: reset and raw JSON", () => {
             (release = () => resolve(jsonResponse({ ...host(), ...JSON.parse(init.body), _revision: "r2" }))),
         ),
     });
+    type(input(root, "label"), "Mine");
     const saving = state.save();
     await tick();
     source.emit("reset", {});
