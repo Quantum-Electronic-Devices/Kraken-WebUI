@@ -206,7 +206,7 @@ describe("config form: real collections", () => {
     });
     assert.deepEqual(
       errors.map((error) => error.path),
-      [["hostname"], ["port"]],
+      [["hostname"], ["port"], ["driver"]],
     );
   });
 
@@ -310,6 +310,17 @@ describe("config form: scalar widgets", () => {
     assert.equal(readOne(field("t", "text", { nullable: true }), "").value, null);
     assert.equal(readOne(field("t", "text", { nullable: true, has_default: true, default: "" }), "").value, "");
     assert.equal(readOne(field("t", "text", { required: false }), null).value, undefined);
+    // A text with a minimum length (a topic) must not be empty, not even blank
+    for (const text of ["", "  "]) {
+      const topic = readOne(field("topic", "text", { constraints: { minLength: 1 } }), text);
+      assert.deepEqual(
+        topic.errors.map((error) => error.message),
+        ["This field is required"],
+      );
+    }
+    // An optional text with an empty default (a unit) stays empty, so that the document does not change
+    const unit = field("unit", "text", { required: false, has_default: true, default: "" });
+    assert.equal(readOne(unit, "").value, "");
     assert.equal(readOne(field("description", "text"), "x", {}).input.tagName, "INPUT");
     assert.equal(
       buildControl(field("description", "text"), "x", ctx(), { topLevel: true }).el.querySelector("textarea").value,
@@ -555,6 +566,7 @@ describe("config form: lists and keyed maps", () => {
         ["config.", "The key is required"],
         ["config.0", "Duplicate key"],
         ["config.0.interval", "This field is required"],
+        ["config.0.topic", "This field is required"],
       ],
     );
     assert.deepEqual(Object.keys(value.config), ["0", ""]);

@@ -11,6 +11,7 @@ from configdb.schema import (
     COLLECTIONS,
     GenericSensorModel,
     HostBaseModel,
+    LabnodeSensorConfigModel,
     SensorHostModel,
     TinkerforgeSensorConfigModel,
     TinkerforgeSensorModel,
@@ -74,6 +75,25 @@ class SchemaTests(SimpleTestCase):
         self.assertEqual(TinkerforgeSensorConfigModel(interval=0.25, topic="t", unit="K").interval, 0.25)
         with self.assertRaises(ValidationError):
             TinkerforgeSensorConfigModel(interval=4294967.296, topic="t", unit="K")
+
+    def test_a_channel_needs_a_topic_but_may_have_no_unit(self):
+        """An empty topic cannot be published to (as in the daemon). The unit is optional, e.g. for a PID output."""
+        for model in (TinkerforgeSensorConfigModel, LabnodeSensorConfigModel):
+            with self.subTest(model=model.__name__):
+                self.assertEqual(model.model_validate({"interval": 1, "topic": "t", "timeout": None}).unit, "")
+                with self.assertRaisesRegex(ValidationError, "topic"):
+                    model.model_validate({"interval": 1, "topic": "", "unit": "K", "timeout": None})
+
+    def test_drivers_and_functions_must_not_be_empty(self):
+        """The driver of a host or a generic sensor and the functions called on a sensor are names, never empty."""
+        host_id = "7e3b0f6c-6f9d-4c8e-9b8a-2a1f5b9d3c11"
+        for name, create in (
+            ("driver", lambda: HostBaseModel(**host_data(driver=""))),
+            ("driver", lambda: GenericSensorModel(**generic_data(host_id, driver=""))),
+            ("function", lambda: GenericSensorModel(**generic_data(host_id, on_read={"function": "", "timeout": 1}))),
+        ):
+            with self.subTest(name=name), self.assertRaisesRegex(ValidationError, name):
+                create()
 
     def test_sensor_models(self):
         """The fixtures are valid documents."""

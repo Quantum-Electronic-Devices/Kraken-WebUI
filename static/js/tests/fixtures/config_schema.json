@@ -90,7 +90,9 @@
       "nullable": false,
       "read_only": false,
       "has_default": false,
-      "constraints": {},
+      "constraints": {
+       "minLength": 1
+      },
       "type": "string",
       "widget": "text"
      },
@@ -245,7 +247,8 @@
      },
      "driver": {
       "title": "Driver",
-      "type": "string"
+      "type": "string",
+      "minLength": 1
      },
      "node_id": {
       "anyOf": [
@@ -445,7 +448,9 @@
       "nullable": false,
       "read_only": false,
       "has_default": false,
-      "constraints": {},
+      "constraints": {
+       "minLength": 1
+      },
       "type": "string",
       "widget": "text"
      },
@@ -495,7 +500,9 @@
          "nullable": false,
          "read_only": false,
          "has_default": false,
-         "constraints": {},
+         "constraints": {
+          "minLength": 1
+         },
          "type": "string",
          "widget": "text"
         },
@@ -562,7 +569,9 @@
         "nullable": false,
         "read_only": false,
         "has_default": false,
-        "constraints": {},
+        "constraints": {
+         "minLength": 1
+        },
         "type": "string",
         "widget": "text"
        },
@@ -639,7 +648,9 @@
          "nullable": false,
          "read_only": false,
          "has_default": false,
-         "constraints": {},
+         "constraints": {
+          "minLength": 1
+         },
          "type": "string",
          "widget": "text"
         },
@@ -718,7 +729,9 @@
          "nullable": false,
          "read_only": false,
          "has_default": false,
-         "constraints": {},
+         "constraints": {
+          "minLength": 1
+         },
          "type": "string",
          "widget": "text"
         },
@@ -773,7 +786,9 @@
       "nullable": false,
       "read_only": false,
       "has_default": false,
-      "constraints": {},
+      "constraints": {
+       "minLength": 1
+      },
       "type": "string",
       "widget": "text"
      },
@@ -781,13 +796,14 @@
       "name": "unit",
       "title": "Unit",
       "description": null,
-      "required": true,
+      "required": false,
       "nullable": false,
       "read_only": false,
-      "has_default": false,
+      "has_default": true,
       "constraints": {},
       "type": "string",
-      "widget": "text"
+      "widget": "text",
+      "default": ""
      }
     ]
    },
@@ -798,7 +814,8 @@
       "properties": {
        "function": {
         "title": "Function",
-        "type": "string"
+        "type": "string",
+        "minLength": 1
        },
        "args": {
         "anyOf": [
@@ -899,7 +916,8 @@
      },
      "driver": {
       "title": "Driver",
-      "type": "string"
+      "type": "string",
+      "minLength": 1
      },
      "interval": {
       "minimum": 0,
@@ -964,11 +982,13 @@
      },
      "topic": {
       "title": "Topic",
-      "type": "string"
+      "type": "string",
+      "minLength": 1
      },
      "unit": {
       "title": "Unit",
-      "type": "string"
+      "type": "string",
+      "default": ""
      }
     },
     "required": [
@@ -978,8 +998,7 @@
      "interval",
      "on_read",
      "on_after_read",
-     "topic",
-     "unit"
+     "topic"
     ],
     "title": "GenericSensorModel",
     "type": "object"
@@ -1165,7 +1184,9 @@
          "nullable": false,
          "read_only": false,
          "has_default": false,
-         "constraints": {},
+         "constraints": {
+          "minLength": 1
+         },
          "type": "string",
          "widget": "text"
         },
@@ -1173,13 +1194,14 @@
          "name": "unit",
          "title": "Unit",
          "description": null,
-         "required": true,
+         "required": false,
          "nullable": false,
          "read_only": false,
-         "has_default": false,
+         "has_default": true,
          "constraints": {},
          "type": "string",
-         "widget": "text"
+         "widget": "text",
+         "default": ""
         }
        ]
       }
@@ -1216,7 +1238,9 @@
          "nullable": false,
          "read_only": false,
          "has_default": false,
-         "constraints": {},
+         "constraints": {
+          "minLength": 1
+         },
          "type": "string",
          "widget": "text"
         },
@@ -1272,7 +1296,8 @@
       "properties": {
        "function": {
         "title": "Function",
-        "type": "string"
+        "type": "string",
+        "minLength": 1
        },
        "args": {
         "anyOf": [
@@ -1355,17 +1380,18 @@
        },
        "topic": {
         "title": "Topic",
-        "type": "string"
+        "type": "string",
+        "minLength": 1
        },
        "unit": {
         "title": "Unit",
-        "type": "string"
+        "type": "string",
+        "default": ""
        }
       },
       "required": [
        "interval",
-       "topic",
-       "unit"
+       "topic"
       ],
       "title": "TinkerforgeSensorConfigModel",
       "type": "object"
@@ -1622,7 +1648,9 @@
          "nullable": false,
          "read_only": false,
          "has_default": false,
-         "constraints": {},
+         "constraints": {
+          "minLength": 1
+         },
          "type": "string",
          "widget": "text"
         },
@@ -1630,13 +1658,14 @@
          "name": "unit",
          "title": "Unit",
          "description": null,
-         "required": true,
+         "required": false,
          "nullable": false,
          "read_only": false,
-         "has_default": false,
+         "has_default": true,
          "constraints": {},
          "type": "string",
-         "widget": "text"
+         "widget": "text",
+         "default": ""
         },
         {
          "name": "timeout",
@@ -1687,7 +1716,9 @@
          "nullable": false,
          "read_only": false,
          "has_default": false,
-         "constraints": {},
+         "constraints": {
+          "minLength": 1
+         },
          "type": "string",
          "widget": "text"
         },
@@ -1743,7 +1774,8 @@
       "properties": {
        "function": {
         "title": "Function",
-        "type": "string"
+        "type": "string",
+        "minLength": 1
        },
        "args": {
         "anyOf": [
@@ -1814,11 +1846,13 @@
        },
        "topic": {
         "title": "Topic",
-        "type": "string"
+        "type": "string",
+        "minLength": 1
        },
        "unit": {
         "title": "Unit",
-        "type": "string"
+        "type": "string",
+        "default": ""
        },
        "timeout": {
         "anyOf": [
@@ -1836,7 +1870,6 @@
       "required": [
        "interval",
        "topic",
-       "unit",
        "timeout"
       ],
       "title": "LabnodeSensorConfigModel",

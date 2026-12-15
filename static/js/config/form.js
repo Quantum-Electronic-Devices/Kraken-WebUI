@@ -12,8 +12,8 @@
  *     }
  *
  * `read()` returns `undefined` for an empty optional field that does not accept null: the key is left out and the
- * server applies the default. Client-side checks are cheap only: required values (an empty string is a valid string),
- * number, UUID, date and JSON syntax.
+ * server applies the default. Client-side checks are cheap only: required values (an empty string is a valid string,
+ * unless the field has a minimum length, e.g. a topic), number, UUID, date and JSON syntax.
  * Nothing in here knows individual fields, apart from the hints of the presentation map (present.js).
  */
 
@@ -54,7 +54,8 @@ function emptyResult(desc) {
     return [desc.has_default && desc.default === "" ? "" : null, null];
   }
   if (!desc.required) {
-    return [undefined, null];
+    // An empty string default (an empty unit) is kept as it is, so that the document does not change
+    return [desc.has_default && desc.default === "" ? "" : undefined, null];
   }
   return ["", "This field is required"];
 }
@@ -130,8 +131,11 @@ function textInput(desc, value, opts) {
     if (input.value.trim() !== "") {
       return PARSERS[desc.widget](input.value.trim(), input.value);
     }
-    // An empty string is a valid value of a required string
-    return desc.widget === "text" && desc.required && !desc.nullable ? [input.value, null] : emptyResult(desc);
+    // An empty string is a valid value of a required string, unless it must not be empty (a topic, a driver)
+    const mayBeEmpty = !(desc.constraints?.minLength > 0);
+    return desc.widget === "text" && desc.required && !desc.nullable && mayBeEmpty
+      ? [input.value, null]
+      : emptyResult(desc);
   };
   return { input, read };
 }
@@ -384,10 +388,10 @@ const BLOCK_WIDGETS = new Set(["fieldset", "list", "keyed-map"]);
 function objectFields(desc, value, grid, ctx, owner) {
   const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
   const children = new Map();
-  // Required values first, then the other values, checkboxes and the nested groups (spanning the whole row), each in the
-  // order of the schema
+  // Values that cannot be null first (required ones, or an optional unit next to its topic), then the other values,
+  // checkboxes and the nested groups (spanning the whole row), each in the order of the schema
   const rank = (field) =>
-    BLOCK_WIDGETS.has(field.widget) ? 3 : field.widget === "checkbox" ? 2 : field.required && !field.nullable ? 0 : 1;
+    BLOCK_WIDGETS.has(field.widget) ? 3 : field.widget === "checkbox" ? 2 : field.nullable ? 1 : 0;
   for (const field of editableFields(desc).sort((a, b) => rank(a) - rank(b))) {
     const control = buildControl(
       field,

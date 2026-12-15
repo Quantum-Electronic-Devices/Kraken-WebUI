@@ -81,7 +81,9 @@ export function hintParts(desc, { compact = false, unique = false } = {}) {
   if (unique) {
     parts.push("unique");
   }
-  const constraints = constraintText(desc.constraints);
+  // "required" already says that a required text must not be empty: "length ≥ 1" would repeat it
+  const { minLength, ...others } = desc.constraints ?? {};
+  const constraints = constraintText(!optional && minLength === 1 ? others : desc.constraints);
   if (constraints) {
     parts.push(constraints);
   }
