@@ -58,41 +58,57 @@ class LoginView(auth_views.LoginView):
         return response
 
 
-@sensitive_post_parameters("old_password", "new_password1", "new_password2")
+# The fields of the password change, see PasswordChangeForm
+PASSWORD_FIELDS = ("old_password", "new_password1", "new_password2")
+# The names of the profile fields in the messages of the page
+FIELD_NAMES = {"first_name": "first name", "last_name": "last name", "email": "email"}
+
+
+@sensitive_post_parameters(*PASSWORD_FIELDS)
 @require_http_methods(["GET", "POST"])
 @login_required
 def profile(request: HttpRequest) -> HttpResponse:
     """
     The profile of the signed-in user: the name and the email address, and a new password.
 
-    The page has two forms, told apart by the ``form`` field of the ``POST`` (``"profile"`` or ``"password"``). The
-    email address must not belong to another user (see :class:`web.forms.ProfileForm`). The new password needs the
-    current one and must pass the password validators; changing it keeps the user signed in. A successful change
-    redirects back to the page, which shows a confirmation.
+    The page is one form with one save button, like the admin page. The email address must not belong to another user
+    (see :class:`web.forms.ProfileForm`). The password is only changed if one of its fields is filled in: the new
+    password needs the current one and must pass the password validators; changing it keeps the user signed in. Nothing
+    is saved while a field is invalid. A successful save redirects back to the page, which shows the result next to the
+    save button.
     """
     user: Any = request.user  # Signed in, see login_required
     profile_form = ProfileForm(user)
     password_form = PasswordChangeForm(user)
+    status = None
     if request.method == "POST":
-        if request.POST.get("form") == "password":
+        profile_form = ProfileForm(user, request.POST)
+        wants_password = any(request.POST.get(name) for name in PASSWORD_FIELDS)
+        if wants_password:
             password_form = PasswordChangeForm(user, request.POST)
-            if password_form.is_valid():
+        # Validate both forms, so that all errors are shown at once
+        valid = [profile_form.is_valid(), password_form.is_valid() if wants_password else True]
+        if all(valid):
+            changed = profile_form.save()
+            if changed:
+                logger.info("web: %s changed their profile: %s", user.get_username(), ", ".join(changed))
+            result = "Saved." if changed else "Nothing changed."
+            if wants_password:
                 password_form.save()
                 update_session_auth_hash(request, password_form.user)  # Changing the password must not log out
                 logger.info("web: %s changed their password", user.get_username())
-                messages.success(request, "Your password was changed.")
-                return redirect("profile")
-        else:
-            profile_form = ProfileForm(user, request.POST)
-            if profile_form.is_valid():
-                changed = profile_form.save()
-                if changed:
-                    logger.info("web: %s changed their profile: %s", user.get_username(), ", ".join(changed))
-                messages.success(request, "Your profile was saved." if changed else "Nothing changed.")
-                return redirect("profile")
+                result = "Saved, the password was changed."
+            if profile_form.merged:
+                # The values changed by someone else since the page was loaded are shown now
+                merged = ", ".join(FIELD_NAMES[name] for name in profile_form.merged)
+                result += f" Changed meanwhile by someone else: {merged}."
+            messages.success(request, result)
+            return redirect("profile")
+        status = "Not saved: correct the marked fields."
     context = {
         "profile_form": profile_form,
         "password_form": password_form,
+        "status": status,
         "breadcrumbs": [{"label": "Profile"}],
         "nav": "profile",
     }

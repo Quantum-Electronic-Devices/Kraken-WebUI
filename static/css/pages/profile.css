@@ -1,8 +1,7 @@
 /*
  * The profile page (templates/web/profile.html). It is laid out like the service settings of the admin page and uses
- * its sections (css/pages/admin.css); only the submit buttons in the section heads are its own.
+ * its sections and save controls (css/pages/admin.css); only the place of the save controls is its own.
  */
-.profile__submit {
-  white-space: nowrap;
-  flex: none;
+.profile .page-head .tabbar__actions {
+  padding-bottom: 0;
 }

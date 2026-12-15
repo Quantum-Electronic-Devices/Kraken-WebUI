@@ -2,49 +2,45 @@
 {% block page_class %} page--wide{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'css/pages/admin.css' %}"><link rel="stylesheet" href="{% static 'css/pages/profile.css' %}">{% endblock %}
 {% block content %}
-<div class="page-head">
-    <div>
-        <h1>Profile</h1>
-        <p class="page-head__lead">Your account. Only an admin can change the username and the role.</p>
+{# One form with one save button in the top right corner, like the admin page. The result is shown next to the button. #}
+<form class="admin-page profile" method="post" action="{% url 'profile' %}" novalidate>
+    {% csrf_token %}
+    {# For password managers: the account whose password is changed #}
+    <input type="text" name="username" value="{{ user.get_username }}" autocomplete="username" hidden>
+    {# The values the page was loaded with: the base of the three-way merge, see web.forms.ProfileForm #}
+    {% for name, value in profile_form.base.items %}<input type="hidden" name="base_{{ name }}" value="{{ value }}">{% endfor %}
+    <div class="page-head">
+        <div>
+            <h1>Profile</h1>
+            <p class="page-head__lead">Your account. Only an admin can change the username and the role.</p>
+        </div>
+        <div class="tabbar__actions">
+            {% for message in messages %}<span class="admin-status" role="status">{{ message }}</span>{% empty %}{% if status %}<span class="admin-status admin-status--warning" role="status">{{ status }}</span>{% endif %}{% endfor %}
+            <button class="button button--primary admin-save" type="submit">Save changes</button>
+        </div>
     </div>
-</div>
-<div class="admin-page profile">
-    {% for message in messages %}
-    <div class="alert alert--success" role="status">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"></path></svg>
-        <span>{{ message }}</span>
-    </div>
-    {% endfor %}
     <div class="admin-grid">
-        <form class="card admin-section" method="post" action="{% url 'profile' %}" aria-labelledby="profile-details-title" novalidate>
-            {% csrf_token %}
-            <input type="hidden" name="form" value="profile">
+        <section class="card admin-section" aria-labelledby="profile-details-title">
             <div class="admin-section__head">
                 <h2 id="profile-details-title">Name and email<span class="admin-section__sub">shown to the admins</span></h2>
-                <button class="button button--primary profile__submit" type="submit">Save profile</button>
             </div>
             <div class="admin-fields">
                 {% include "components/form_field.html" with field=profile_form.first_name autocomplete="given-name" %}
                 {% include "components/form_field.html" with field=profile_form.last_name autocomplete="family-name" %}
                 {% include "components/form_field.html" with field=profile_form.email type="email" autocomplete="email" wide=True hint="Optional. Can be used to sign in instead of the username. No other user may have it." %}
             </div>
-        </form>
-        <form class="card admin-section" method="post" action="{% url 'profile' %}" aria-labelledby="profile-password-title">
-            {% csrf_token %}
-            <input type="hidden" name="form" value="password">
-            {# For password managers: the account whose password is changed #}
-            <input type="text" name="username" value="{{ user.get_username }}" autocomplete="username" hidden>
+        </section>
+        <section class="card admin-section" aria-labelledby="profile-password-title">
             <div class="admin-section__head">
-                <h2 id="profile-password-title">Password<span class="admin-section__sub">needs the current password</span></h2>
-                <button class="button button--primary profile__submit" type="submit">Change password</button>
+                <h2 id="profile-password-title">Password<span class="admin-section__sub">leave empty to keep it</span></h2>
             </div>
             {% for error in password_form.non_field_errors %}<div class="alert alert--error" role="alert"><span>{{ error }}</span></div>{% endfor %}
             <div class="admin-fields">
-                {% include "components/form_field.html" with field=password_form.old_password type="password" autocomplete="current-password" required=True wide=True %}
-                {% include "components/form_field.html" with field=password_form.new_password1 type="password" autocomplete="new-password" hint="At least 8 characters, not a common password." required=True %}
-                {% include "components/form_field.html" with field=password_form.new_password2 type="password" autocomplete="new-password" required=True %}
+                {% include "components/form_field.html" with field=password_form.old_password type="password" autocomplete="current-password" wide=True %}
+                {% include "components/form_field.html" with field=password_form.new_password1 type="password" autocomplete="new-password" hint="At least 8 characters, not a common password." %}
+                {% include "components/form_field.html" with field=password_form.new_password2 type="password" autocomplete="new-password" %}
             </div>
-        </form>
+        </section>
     </div>
     <section class="admin-startup" aria-labelledby="profile-account-title">
         <h2 id="profile-account-title">Account<span class="admin-section__sub">read-only · changed by an admin</span></h2>
@@ -55,5 +51,5 @@
             <div><dt>Member since</dt><dd>{{ user.date_joined|date:"Y-m-d" }}</dd></div>
         </dl>
     </section>
-</div>
+</form>
 {% endblock %}
