@@ -360,6 +360,7 @@ export async function mount(
     store: {},
     graph: null,
     devices: { devices: [], hosts: [] },
+    unconfiguredOpen: false, // the list of the devices without a config is opened by the user
     flashing: new Set(),
     status,
     last: readLast(liveEl),
@@ -410,6 +411,11 @@ export async function mount(
     const note = unconfiguredNote(found, subkind, {
       configUrl: root.dataset.configUrl,
       canEdit: root.dataset.canEdit === "true",
+      // Collapsed by default; a repaint (e.g. a device found) keeps the list open if the user opened it
+      open: page.unconfiguredOpen,
+      onToggle: (open) => {
+        page.unconfiguredOpen = open;
+      },
     });
     root.replaceChildren(
       ...(note ? [note] : []),

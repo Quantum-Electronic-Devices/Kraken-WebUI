@@ -46,42 +46,40 @@ export function unconfiguredDevices({ devices = [], hosts = [] }, subkind) {
 
 /**
  * The note above the table of a sensor collection that lists the devices without a config, with a link to create one
- * for each, if the user may (`canEdit`). Null if there are none.
+ * for each, if the user may (`canEdit`). The list is collapsed unless `open`; `onToggle(open)` is called when the user
+ * opens or closes it, so that a repaint keeps the state. Null if there are none.
  */
-export function unconfiguredNote(found, subkind, { configUrl, canEdit }) {
+export function unconfiguredNote(found, subkind, { configUrl, canEdit, open = false, onToggle = () => {} }) {
   if (!found.length) {
     return null;
   }
   const count = found.length;
   const noun = `${KIND_NAMES[subkind]}${count === 1 ? "" : "s"}`;
-  return h(
-    "div",
-    { class: "alert alert--info config-unconfigured", role: "status" },
-    icon("runtime"),
+  const details = h(
+    "details",
+    { class: "config-unconfigured__body", open },
     h(
-      "div",
-      { class: "config-unconfigured__body" },
-      h(
-        "p",
-        {},
-        `${count} ${noun} ${count === 1 ? "was" : "were"} found without a config. ${count === 1 ? "It sends" : "They send"} no data until a config is created.`,
-      ),
-      h(
-        "ul",
-        { class: "config-unconfigured__list" },
-        found.map(({ device, host }) =>
-          h(
-            "li",
-            {},
-            h("span", {}, device.driver || "Unknown device"),
-            h("span", { class: "mono" }, `UID ${formatUid(device.uid, subkind)}`),
-            h("span", { class: "config-unconfigured__host" }, host.label || host.host_uuid),
-            canEdit
-              ? h("a", { href: newConfigUrl(configUrl, subkind, device.uid, device.device_uuid) }, "Create config")
-              : null,
-          ),
+      "summary",
+      {},
+      `${count} ${noun} ${count === 1 ? "was" : "were"} found without a config. ${count === 1 ? "It sends" : "They send"} no data until a config is created.`,
+    ),
+    h(
+      "ul",
+      { class: "config-unconfigured__list" },
+      found.map(({ device, host }) =>
+        h(
+          "li",
+          {},
+          h("span", {}, device.driver || "Unknown device"),
+          h("span", { class: "mono" }, `UID ${formatUid(device.uid, subkind)}`),
+          h("span", { class: "config-unconfigured__host" }, host.label || host.host_uuid),
+          canEdit
+            ? h("a", { href: newConfigUrl(configUrl, subkind, device.uid, device.device_uuid) }, "Create config")
+            : null,
         ),
       ),
     ),
   );
+  details.addEventListener("toggle", () => onToggle(details.open));
+  return h("div", { class: "alert alert--info config-unconfigured", role: "status" }, icon("runtime"), details);
 }

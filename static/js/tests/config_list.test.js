@@ -438,6 +438,17 @@ describe("config list page", () => {
     assert.equal(root.firstElementChild, note());
     assert.match(note().textContent, /^1 Tinkerforge device was found without a config\. It sends no data/);
     assert.equal(note().querySelector("a").getAttribute("href"), "/config/tinkerforge-sensors/new/?uid=125634");
+    // The list is collapsed until the user opens it, and stays open when the devices are pushed again
+    const details = () => note().querySelector("details");
+    assert.equal(details().open, false);
+    details().open = true;
+    details().dispatchEvent(new Event("toggle"));
+    await socket.update("devices", { ...found });
+    assert.equal(details().open, true);
+    details().open = false;
+    details().dispatchEvent(new Event("toggle"));
+    await socket.update("devices", { ...found });
+    assert.equal(details().open, false);
     // The device got a config
     await socket.update("devices", { ...found, devices: found.devices.slice(1) });
     assert.equal(note(), null);
@@ -492,6 +503,11 @@ describe("config list page", () => {
     );
     assert.match(note.textContent, /^3 Tinkerforge devices were found without a config\. They send no data/);
     assert.equal(note.querySelector("li").textContent, "Unknown deviceUID –aCreate config");
+    // Collapsed by default, open if asked; toggling without a callback does nothing
+    assert.equal(note.querySelector("details").open, false);
+    note.querySelector("details").dispatchEvent(new Event("toggle"));
+    const open = unconfiguredNote(found, "tinkerforge", { configUrl: "/config/", canEdit: true, open: true });
+    assert.equal(open.querySelector("details").open, true);
   });
 
   it("shows a dash for the sensors if the topology graph fails, and only fetches it for hosts", async () => {

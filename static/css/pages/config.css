@@ -79,8 +79,11 @@
   font-size: 0.78rem;
 }
 /* Devices the hosts found without a config, above the table of their collection */
-.config-unconfigured p {
-  margin: 0 0 6px;
+.config-unconfigured summary {
+  cursor: pointer;
+}
+.config-unconfigured details[open] summary {
+  margin-bottom: 6px;
 }
 .config-unconfigured__list {
   margin: 0;
