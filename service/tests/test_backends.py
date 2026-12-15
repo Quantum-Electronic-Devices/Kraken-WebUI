@@ -5,6 +5,7 @@ from unittest import mock
 from asgiref.sync import async_to_sync
 from django.contrib.auth import authenticate
 from django.contrib.auth.base_user import AbstractBaseUser
+from django.contrib.auth.hashers import make_password
 from django.contrib.auth.models import User  # pylint: disable=imported-auth-user  # The default user model
 from django.test import TestCase
 
@@ -34,6 +35,18 @@ class BackendTests(TestCase):
         user = self.login("alice")
         self.assertEqual(user, self.alice)
         self.assertEqual(user.backend, "service.backends.UsernameOrEmailBackend")
+
+    def test_passwords_are_hashed_with_argon2(self):
+        """New passwords are stored as Argon2 hashes."""
+        self.assertTrue(self.alice.password.startswith("argon2$argon2id$"), self.alice.password)
+
+    def test_a_pbkdf2_hash_is_upgraded_to_argon2_on_sign_in(self):
+        """A password hashed before the switch to Argon2 still works and is rehashed with Argon2 at the next sign in."""
+        User.objects.filter(pk=self.bob.pk).update(password=make_password("Bobs-Secret-77", hasher="pbkdf2_sha256"))
+        self.assertEqual(self.login("bob", "Bobs-Secret-77"), self.bob)
+        self.bob.refresh_from_db()
+        self.assertTrue(self.bob.password.startswith("argon2$argon2id$"), self.bob.password)
+        self.assertEqual(self.login("bob", "Bobs-Secret-77"), self.bob)
 
     def test_username(self):
         """The username works as before: it is case-sensitive."""
