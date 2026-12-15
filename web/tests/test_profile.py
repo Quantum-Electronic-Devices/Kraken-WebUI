@@ -54,7 +54,12 @@ class ProfileTests(TestCase):
         """The page shows the current values; the username in the site header links to it."""
         response = self.client.get(self.url)
         self.assertContains(response, "<title>Profile | Kraken</title>")
-        self.assertContains(response, "Signed in as <strong>alice</strong> (viewer).")
+        self.assertContains(response, "Only an admin can change the username and the role.")
+        # The read-only account panel: the username, the role and the dates
+        self.assertContains(response, '<dt>Username</dt><dd class="mono">alice</dd>')
+        self.assertContains(response, '<span class="tag role-tag--viewer">viewer</span>')
+        self.assertContains(response, "<dt>Last sign-in</dt><dd>")
+        self.assertContains(response, "css/pages/admin.css")
         self.assertContains(response, 'name="first_name" value="Alice" autocomplete="given-name"')
         self.assertContains(response, 'name="last_name" value="" autocomplete="family-name"')
         self.assertContains(response, 'type="email" name="email" value="alice@example.com" autocomplete="email"')

@@ -1,27 +1,8 @@
-/* The profile page (templates/web/profile.html): two cards, the name and email, and the password. */
-.profile {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 20px;
-  align-items: flex-start;
-}
-.profile__card {
-  flex: 1 1 340px;
-  max-width: 480px;
-  padding: 22px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-.profile__names {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: 14px;
-}
+/*
+ * The profile page (templates/web/profile.html). It is laid out like the service settings of the admin page and uses
+ * its sections (css/pages/admin.css); only the submit buttons in the section heads are its own.
+ */
 .profile__submit {
-  align-self: flex-start;
-  min-height: 40px;
-}
-.profile__message {
-  max-width: 980px;
+  white-space: nowrap;
+  flex: none;
 }

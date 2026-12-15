@@ -1,6 +1,6 @@
-{# A labelled input of a server-rendered form with its hint and errors: field, type, autocomplete and the optional hint #}
-<label class="field" for="{{ field.auto_id }}">{{ field.label }}
-    {% if hint %}<span class="field__hint">{{ hint }}</span>{% endif %}
+{# A labelled input of a server-rendered form, laid out like the fields of the admin page: the label, the input, then its hint and errors. Takes field, type, autocomplete, hint, required and wide (spans both columns of .admin-fields) #}
+<label class="field admin-field{% if wide %} admin-field--wide{% endif %}" for="{{ field.auto_id }}">{{ field.label }}
     <input class="input" id="{{ field.auto_id }}" type="{{ type|default:'text' }}" name="{{ field.html_name }}"{% if type != "password" %} value="{{ field.value|default:'' }}"{% endif %}{% if autocomplete %} autocomplete="{{ autocomplete }}"{% endif %}{% if type == "email" %} autocapitalize="none" spellcheck="false"{% endif %}{% if required %} required{% endif %}{% if field.errors %} aria-invalid="true"{% endif %}>
+    {% if hint %}<span class="field__hint">{{ hint }}</span>{% endif %}
     {% for error in field.errors %}<span class="field__error">{{ error }}</span>{% endfor %}
 </label>
