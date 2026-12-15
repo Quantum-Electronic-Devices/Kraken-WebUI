@@ -191,6 +191,11 @@
   color: var(--muted);
 }
 /* The database section of a channel without a sensor data database: greyed out, with a note */
+/* A value given by something else, e.g. the UID of the chosen LabNode (config/form.js lockDeviceUid) */
+.input--locked {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
 .config-group--unavailable > legend,
 .config-group--unavailable > .form-grid {
   opacity: 0.5;

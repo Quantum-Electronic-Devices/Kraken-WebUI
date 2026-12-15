@@ -303,6 +303,14 @@ describe("config form: a new field of every widget renders without code changes"
 });
 
 describe("config form: scalar widgets", () => {
+  it("chooses the device of a new config, also without a uuid yet", () => {
+    const chosen = [];
+    const context = ctx({ devices: [], deviceSelects: new Set(), onDevice: (device) => chosen.push(device) });
+    const control = buildControl(field("id", "uuid", { hint: "device-uuid" }), null, context);
+    assert.equal(control.el.querySelector("select").value, "");
+    assert.deepEqual(chosen, [null]);
+  });
+
   it("reads text", () => {
     assert.equal(readOne(field("t", "text"), "a").value, "a");
     const required = readOne(field("t", "text"), "");
