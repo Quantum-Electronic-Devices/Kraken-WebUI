@@ -199,7 +199,7 @@ class GenericSensorModel(DeviceDocument):
 
 
 @dataclass(frozen=True)
-class CollectionSpec:
+class CollectionSpec:  # pylint: disable=too-many-instance-attributes  # A plain record
     """
     A collection of the configuration database.
 
