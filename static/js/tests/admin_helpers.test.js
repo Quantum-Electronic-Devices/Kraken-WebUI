@@ -877,6 +877,14 @@ describe("admin users helpers", () => {
     assert.equal(plain.querySelector("select").hasAttribute("title"), false);
     assert.doesNotMatch(plain.querySelector("select").className, /changed/);
     assert.match(plain.querySelector(".admin-date").textContent, /^2026-/);
+    assert.equal(plain.querySelector(".admin-unconfirmed"), null);
+    // An address the user has not confirmed yet is marked
+    const unconfirmed = userRow(
+      { ...userBy("mlab"), email_verified: false },
+      { staged: undefined, isSelf: false, ...callbacks },
+    );
+    assert.equal(unconfirmed.querySelector(".admin-email").textContent, "lab@example.comnot confirmed");
+    assert.match(unconfirmed.querySelector(".admin-unconfirmed").title, /has not opened the link/);
     const disabled = userRow(userBy("olduser"), { staged: undefined, isSelf: false, ...callbacks });
     assert.equal(disabled.className, "is-disabled");
     assert.equal(disabled.querySelector(".table__sub"), null);

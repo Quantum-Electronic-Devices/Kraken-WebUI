@@ -1,0 +1,92 @@
+"""Tests of the confirmation of email addresses (service.verification)."""
+
+import time
+from unittest import mock
+
+from django.contrib.auth import get_user_model
+from django.core import mail as django_mail
+from django.test import RequestFactory, TestCase, override_settings
+
+from service import verification
+from service.tests.helpers import DEFAULT_EMAIL, isolate_settings
+from service.tests.test_mail import CONFIGURED, run_now
+
+
+@override_settings(KRAKEN_EMAIL=CONFIGURED, KRAKEN_BASE_URL="https://kraken.example.com")
+class VerificationTests(TestCase):
+    """Addresses count as confirmed unless a user entered them and has not opened the link yet."""
+
+    def setUp(self):
+        isolate_settings(self)
+        verification.MAILS_PER_ADDRESS.reset()
+        self.addCleanup(verification.MAILS_PER_ADDRESS.reset)
+        django_mail.outbox.clear()
+        self.user = get_user_model().objects.create_user("alice", email="Alice@Example.com", first_name="Alice")
+        patcher = mock.patch("service.mail.run_in_background", side_effect=run_now)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_flag(self):
+        """Without a profile the address counts as confirmed; the flag is stored."""
+        self.assertTrue(verification.is_verified(self.user))
+        verification.set_verified(self.user, False)
+        self.assertFalse(verification.is_verified(self.user))
+        self.assertFalse(verification.is_verified(get_user_model().objects.get(pk=self.user.pk)))
+        verification.set_verified(self.user, True)
+        self.assertTrue(verification.is_verified(get_user_model().objects.get(pk=self.user.pk)))
+        self.assertEqual(str(self.user.kraken_profile), "Profile of alice")
+
+    def test_confirm(self):
+        """A valid link confirms the address, also a second time."""
+        verification.set_verified(self.user, False)
+        token = verification.make_token(self.user)
+        self.assertEqual(verification.confirm(token), self.user)
+        self.assertTrue(verification.is_verified(get_user_model().objects.get(pk=self.user.pk)))
+        self.assertEqual(verification.confirm(token), self.user)
+
+    def test_void_links(self):
+        """Forged, expired and outdated links, and links of inactive users confirm nothing."""
+        verification.set_verified(self.user, False)
+        token = verification.make_token(self.user)
+        self.assertIsNone(verification.confirm(token + "x"))
+        self.assertIsNone(verification.confirm("garbage"))
+        later = time.time() + verification.CONFIRMATION_MAX_AGE + 1
+        with mock.patch("django.core.signing.time.time", return_value=later):
+            self.assertIsNone(verification.confirm(token))
+        self.user.email = "other@example.com"
+        self.user.save()
+        self.assertIsNone(verification.confirm(token))
+        self.user.email = ""
+        self.user.save()
+        self.assertIsNone(verification.confirm(token))
+        self.user.email = "alice@example.com"  # Another case of the same address
+        self.user.is_active = False
+        self.user.save()
+        self.assertIsNone(verification.confirm(token))
+        self.assertFalse(verification.is_verified(get_user_model().objects.get(pk=self.user.pk)))
+
+    def test_send_confirmation(self):
+        """The link is mailed to the address, at most three times per hour."""
+        request = RequestFactory().get("/")
+        self.assertTrue(verification.send_confirmation(request, self.user))
+        (sent,) = django_mail.outbox
+        self.assertEqual((sent.to, sent.subject), (["Alice@example.com"], verification.CONFIRMATION_SUBJECT))
+        self.assertIn("Hello Alice,", sent.body)
+        url = "https://kraken.example.com/accounts/confirm-email/" + verification.make_token(self.user) + "/"
+        self.assertIn(url, sent.body)
+        self.assertTrue(verification.send_confirmation(request, self.user))
+        self.assertTrue(verification.send_confirmation(request, self.user))
+        with self.assertLogs("service.verification", "WARNING") as logs:
+            self.assertFalse(verification.send_confirmation(request, self.user))
+        self.assertEqual(
+            logs.output,
+            ["WARNING:service.verification:Not sending another email to Alice@example.com within the hour."],
+        )
+        self.assertEqual(len(django_mail.outbox), 3)
+
+    def test_send_without_settings(self):
+        """Without an SMTP server, no link is sent and nothing is counted."""
+        with override_settings(KRAKEN_EMAIL=DEFAULT_EMAIL):
+            self.assertFalse(verification.send_confirmation(RequestFactory().get("/"), self.user))
+        self.assertEqual(django_mail.outbox, [])
+        self.assertTrue(verification.allow_mail("alice@example.com"))

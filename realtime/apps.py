@@ -16,8 +16,12 @@ class RealtimeConfig(AppConfig):
         from django.db.models.signals import post_delete, post_save
 
         from realtime import signals
+        from service.models import UserProfile
 
         user_model = get_user_model()
         user_logged_out.connect(signals.user_logged_out, dispatch_uid="realtime.user_logged_out")
         post_save.connect(signals.user_changed, sender=user_model, dispatch_uid="realtime.user_saved")
+        post_save.connect(
+            signals.email_verification_changed, sender=UserProfile, dispatch_uid="realtime.email_verification_saved"
+        )
         post_delete.connect(signals.user_changed, sender=user_model, dispatch_uid="realtime.user_deleted")

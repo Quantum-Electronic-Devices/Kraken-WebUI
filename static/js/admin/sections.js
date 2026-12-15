@@ -16,11 +16,13 @@ export function testResult(result) {
 }
 
 /**
- * One settings group as a card. `onTest(section)` is called by "Test connection" (only for testable groups).
+ * One settings group as a card. `onTest(section)` is called by "Test connection" (only for testable groups),
+ * `onTestEmail(section)` by "Send test email" (only for the group of the SMTP server).
  *
- * Returns {el, group, controls, setResult(result | null), setTesting(bool)}.
+ * Returns {el, group, controls, setResult(result | null), setTesting(bool, button = "test")}: while testing, both
+ * buttons are disabled and the one clicked ("test" or "email") tells what is going on.
  */
-export function buildSection(section, { onTest }) {
+export function buildSection(section, { onTest, onTestEmail }) {
   const controls = section.fields.map(fieldControl);
   linkHostCredentials(controls);
   const titleId = `admin-section-${section.group}`;
@@ -28,16 +30,24 @@ export function buildSection(section, { onTest }) {
   const testButton = section.testable
     ? h("button", { type: "button", class: "button button--small admin-test" }, "Test connection")
     : null;
+  const emailButton = section.testEmail
+    ? h("button", { type: "button", class: "button button--small admin-test-email" }, "Send test email")
+    : null;
   const result = {
     group: section.group,
     controls,
     setResult: (value) => resultSlot.replaceChildren(...(value ? [testResult(value)] : [])),
-    setTesting: (testing) => {
+    setTesting: (testing, button = "test") => {
       testButton.disabled = testing;
-      testButton.textContent = testing ? "Testing …" : "Test connection";
+      testButton.textContent = testing && button === "test" ? "Testing …" : "Test connection";
+      if (emailButton) {
+        emailButton.disabled = testing;
+        emailButton.textContent = testing && button === "email" ? "Sending …" : "Send test email";
+      }
     },
   };
   testButton?.addEventListener("click", () => onTest(result));
+  emailButton?.addEventListener("click", () => onTestEmail(result));
   const grid = h(
     "div",
     { class: "admin-fields" },
@@ -55,7 +65,7 @@ export function buildSection(section, { onTest }) {
         section.title,
         section.subtitle ? h("span", { class: "admin-section__sub" }, section.subtitle) : null,
       ),
-      testButton,
+      emailButton || testButton ? h("span", { class: "admin-section__actions" }, emailButton, testButton) : null,
     ),
     resultSlot,
     grid,

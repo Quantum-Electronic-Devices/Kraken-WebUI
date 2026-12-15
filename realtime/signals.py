@@ -33,3 +33,17 @@ def user_changed(sender: Any, instance: Any, **kwargs: Any) -> None:  # pylint: 
         users_changed()
 
     transaction.on_commit(changed)
+
+
+def email_verification_changed(sender: Any, instance: Any, **kwargs: Any) -> None:  # pylint: disable=unused-argument
+    """
+    Send the profile of a user whose email address was confirmed (or not) to the connections of the user, and the
+    users to the admins.
+    """
+    user_pk = instance.pk
+
+    def changed() -> None:
+        user_profile_changed(user_pk)
+        users_changed()  # The users page shows whether the address is confirmed
+
+    transaction.on_commit(changed)

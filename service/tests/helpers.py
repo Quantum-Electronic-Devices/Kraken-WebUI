@@ -16,6 +16,15 @@ DEFAULT_CONFIG_DATABASE = {
 DEFAULT_DATA_DATABASE = {"host": None, "username": None, "password": None, "database": "sensors", "timeout": 5.0}
 DEFAULT_MQTT = {"hosts": "default-broker", "username": None, "password": None, "topics": ["#"], "history_size": 1000}
 DEFAULT_WEB = {"session_days": 14, "log_level": "INFO"}
+DEFAULT_EMAIL = {
+    "host": None,
+    "port": 587,
+    "security": "STARTTLS",
+    "username": None,
+    "password": None,
+    "sender": None,
+    "timeout": 10.0,
+}
 
 ENV_VARS = tuple(name for spec in effective.FIELDS for name in (spec.env_var, f"{spec.env_var}_FILE"))
 

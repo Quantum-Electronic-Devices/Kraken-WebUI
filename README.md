@@ -183,6 +183,23 @@ profile page refuse an address that belongs to another user. Addresses that seve
 created with `createsuperuser`) are reported by the system check `service.W001`, which runs with `manage.py migrate`
 (at every start of the Docker image) and `manage.py check --database default`.
 
+An address a user enters on the profile page is not confirmed until the user opens the link mailed to it, which is
+valid for one day; the profile page can send it again, at most three emails per hour and address. Addresses set by an
+admin, and those stored before the web interface could send emails, count as confirmed. The users page marks the
+addresses that are not confirmed yet.
+
+### Email
+
+The web interface sends emails, e.g. the links that confirm an email address, through an SMTP server (`EMAIL_*`
+below, or the "Email" section of the admin settings). Without a server and a sender it sends none. The emails are
+sent in the background, so a page never waits for the server; failures are logged. "Test connection" signs in to the
+server, "Send test email" sends an email to the admin's own address, both with the values entered on the page before
+they are saved.
+
+The links in the emails start with `KRAKEN_BASE_URL`, e.g. `https://kraken.example.com`. Without it, they use the host
+of the request, which must be one of `DJANGO_ALLOWED_HOSTS`. Set it behind a reverse proxy that changes the host or
+the scheme.
+
 ### Environment Variables
 
 All secrets (marked with \*) can also be passed as a file, following the Docker secrets convention: append `_FILE` to
@@ -224,6 +241,14 @@ is ignored by git and not copied into the Docker image; with Docker Compose use 
 | `REALTIME_HISTORY_SIZE`\*     | `1000`                      | Number of data points kept in memory per channel                                                                                              |
 | `LOG_LEVEL`\*                 | `INFO`                      | Log level (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`)                                                                                   |
 | `DJANGO_SESSION_DAYS`\*       | `14`                        | Lifetime in days (1 to 365) of a login with "keep me signed in". Without it, the session ends when the browser is closed                      |
+| `EMAIL_HOST`\*                | (none)                      | SMTP server that sends the emails, see [Email](#email). Without it, no emails are sent                                                        |
+| `EMAIL_PORT`\*                | `587`                       | Port of the SMTP server, usually 587 with STARTTLS, 465 with SSL and 25 without encryption                                                    |
+| `EMAIL_SECURITY`\*            | `STARTTLS`                  | Encryption of the connection to the SMTP server: `NONE`, `STARTTLS` or `SSL`                                                                  |
+| `EMAIL_HOST_USER`\*           | (none)                      | User name on the SMTP server. Without it, Kraken does not sign in                                                                             |
+| `EMAIL_HOST_PASSWORD`\*       | (none)                      | Password on the SMTP server                                                                                                                   |
+| `EMAIL_FROM`\*                | (none)                      | Sender of the emails, e.g. `Kraken <kraken@example.com>`. Without it, no emails are sent                                                      |
+| `EMAIL_TIMEOUT`\*             | `10.0`                      | Timeout of the connection to the SMTP server in seconds (0.1 to 60)                                                                           |
+| `KRAKEN_BASE_URL`             | (none)                      | The address of the web interface for the links in emails, e.g. `https://kraken.example.com`. Default: the host of the request                 |
 | `TZ`\*                        | `UTC`                       | Time zone used to display dates                                                                                                               |
 | `FORWARDED_ALLOW_IPS`         | `127.0.0.1`                 | Read by uvicorn: comma-separated addresses of reverse proxies whose `X-Forwarded-*` headers are trusted                                       |
 | `UVICORN_PORT`                | `8000`                      | Read by uvicorn: the port the web interface listens on inside the container. The health check follows it                                      |
@@ -353,8 +378,8 @@ settings page reports missing privileges.
 ### Admin Settings
 
 Admins can override the connection settings of the configuration database (`CONFIG_DATABASE_*`), of the sensor data
-database (`DATABASE_*`) and of the MQTT broker (`MQTT_*`, `REALTIME_HISTORY_SIZE`), the session length
-(`DJANGO_SESSION_DAYS`) and the log level (`LOG_LEVEL`) in the web interface (JSON API under `/api/service/`). For
+database (`DATABASE_*`), of the MQTT broker (`MQTT_*`, `REALTIME_HISTORY_SIZE`) and of the SMTP server (`EMAIL_*`), the
+session length (`DJANGO_SESSION_DAYS`) and the log level (`LOG_LEVEL`) in the web interface (JSON API under `/api/service/`). For
 every setting, an environment variable set to a non-empty value (or its `_FILE` secret) wins and locks the setting in
 the web interface; otherwise the value stored in the web interface is used, otherwise the default above. The stored
 values, including the passwords, are kept in the SQLite database, so protect it like the environment file.

@@ -5,6 +5,7 @@ import { LIVE_HINT, LOST_REASON, NO_CHANGES, autoMount, mount } from "../pages/p
 import { FakeLiveSocket, fakeFetch, jsonResponse } from "./helpers.js";
 
 const API_URL = "/api/profile/";
+const CONFIRMATION_URL = "/api/profile/confirmation/";
 
 const BASE = { first_name: "Alice", last_name: "Smith", email: "alice@example.com" };
 
@@ -16,7 +17,15 @@ function field(name, value, errors = []) {
 }
 
 /** The server-rendered page (templates/web/profile.html): `status` is the text next to the button, if any. */
-function page({ values = BASE, base = BASE, status = null, warning = false, errors = {}, line = true } = {}) {
+function page({
+  values = BASE,
+  base = BASE,
+  status = null,
+  warning = false,
+  errors = {},
+  line = true,
+  verified = null,
+} = {}) {
   document.body.innerHTML = `
     <form id="profile-form" class="admin-page profile" method="post" data-api-url="${API_URL}">
       ${Object.entries(base)
@@ -29,7 +38,11 @@ function page({ values = BASE, base = BASE, status = null, warning = false, erro
       </div>
       <section><div class="admin-fields">${Object.entries(values)
         .map(([name, value]) => field(name, value, errors[name]))
-        .join("")}</div></section>
+        .join("")}${
+        verified === null
+          ? ""
+          : `<p id="email-verification" data-url="${CONFIRMATION_URL}" data-verified="${verified}"></p>`
+      }</div></section>
       <section><div class="admin-fields">${["old_password", "new_password1", "new_password2"]
         .map((name) => field(name, "", errors[name]))
         .join("")}</div></section>
@@ -56,11 +69,11 @@ function fakeWindow() {
 const NOW = () => new Date("2026-12-15T13:05:00");
 
 /** Mount the page with a fake socket; returns {form, state, socket, win, fetchFn, location}. */
-function live({ api = {}, ...options } = {}) {
+function live({ api = {}, confirmation, ...options } = {}) {
   const form = page(options);
   const socket = new FakeLiveSocket();
   const win = fakeWindow();
-  const fetchFn = fakeFetch({ [API_URL]: api });
+  const fetchFn = fakeFetch({ [API_URL]: api, [CONFIRMATION_URL]: confirmation ?? {} });
   const location = { pathname: "/accounts/profile/", search: "", assigned: [] };
   location.assign = (url) => location.assigned.push(url);
   const state = mount(form, { socket, window: win, now: NOW, fetchFn, location });
@@ -351,5 +364,53 @@ describe("profile page", () => {
     assert.equal(state.status.textContent, "Server error");
     assert.ok(state.status.classList.contains("admin-status--warning"));
     assert.equal(value(form, "first_name"), "Ally");
+  });
+
+  it("shows whether the stored email address is confirmed and mails the link again", async () => {
+    let answer = jsonResponse({ message: "Sent the link to alice@example.com" });
+    const { state, location } = live({ verified: "false", confirmation: () => answer });
+    const verification = document.getElementById("email-verification");
+    assert.equal(verification.hidden, false);
+    assert.equal(
+      verification.textContent,
+      "Not confirmed yet: open the link sent to alice@example.com.Send the link again",
+    );
+    const button = verification.querySelector(".profile-verification__resend");
+    button.click();
+    assert.equal(button.disabled, true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(button.disabled, false);
+    assert.equal(state.status.textContent, "Sent the link to alice@example.com");
+    answer = jsonResponse({ error: "Cannot send the link now. Try again later or ask an admin." }, 409);
+    await state.resend();
+    assert.equal(state.status.textContent, "Cannot send the link now. Try again later or ask an admin.");
+    assert.ok(state.status.classList.contains("admin-status--warning"));
+    answer = jsonResponse({ error: "Authentication required." }, 401);
+    await state.resend();
+    assert.deepEqual(location.assigned, ["/accounts/login/?next=%2Faccounts%2Fprofile%2F"]);
+    // Confirmed in another tab: the stream tells
+    state.update({ ...BASE, email_verified: true });
+    assert.equal(verification.textContent, "Confirmed");
+    assert.ok(verification.classList.contains("profile-verification--ok"));
+    // Without an address there is nothing to confirm; a change without the flag leaves it alone
+    state.update({ ...BASE, email: "", email_verified: true });
+    assert.equal(verification.hidden, true);
+    state.update({ ...BASE, last_name: "Jones" });
+    assert.equal(verification.hidden, true);
+  });
+
+  it("shows the state of a saved address", async () => {
+    const values = { ...BASE, email: "new@example.com" };
+    const { form, state } = live({
+      verified: "true",
+      api: { message: "Saved · open the link sent to new@example.com to confirm it", values, email_verified: false },
+    });
+    assert.equal(document.getElementById("email-verification").textContent, "Confirmed");
+    type(form, "email", "new@example.com");
+    await state.save();
+    assert.equal(
+      document.getElementById("email-verification").textContent,
+      "Not confirmed yet: open the link sent to new@example.com.Send the link again",
+    );
   });
 });

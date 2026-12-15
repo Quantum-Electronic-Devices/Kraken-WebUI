@@ -21,6 +21,8 @@ export const GROUPS = {
   data_db: { title: "Sensor data", subtitle: "PostgreSQL", testable: true },
   mqtt: { title: "MQTT broker", subtitle: "live data source", testable: true },
   web: { title: "Web interface", subtitle: "sessions and logging", testable: false },
+  // testEmail: a button sends a test email to the admin's own address
+  email: { title: "Email", subtitle: "SMTP server", testable: true, testEmail: true },
 };
 
 /** Shown instead of a password, like service.uri_credentials.MASK. */
@@ -112,6 +114,7 @@ export function sectionsOf(fields) {
         title: known?.title ?? field.group_label ?? field.group,
         subtitle: known?.subtitle ?? null,
         testable: known?.testable ?? false,
+        testEmail: known?.testEmail ?? false,
         fields: [],
       });
     }

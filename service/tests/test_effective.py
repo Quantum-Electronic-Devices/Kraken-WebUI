@@ -18,6 +18,7 @@ from service.roles import role_of, set_role
 from service.tests.helpers import (
     DEFAULT_CONFIG_DATABASE,
     DEFAULT_DATA_DATABASE,
+    DEFAULT_EMAIL,
     DEFAULT_MQTT,
     DEFAULT_WEB,
     isolate_settings,
@@ -43,6 +44,13 @@ MATRIX = {
     "realtime_history_size": ("50", 50, 60, 60, None),
     "session_days": ("30", 30, 7, 7, None),
     "log_level": (" debug ", "DEBUG", "WARNING", "WARNING", None),
+    "email_host": ("smtp.env", "smtp.env", "smtp.ui", "smtp.ui", None),
+    "email_port": ("2525", 2525, 465, 465, None),
+    "email_security": (" ssl ", "SSL", "NONE", "NONE", None),
+    "email_username": ("env-mailer", "env-mailer", "ui-mailer", "ui-mailer", None),
+    "email_password": ("env-mail-pw", "env-mail-pw", "ui-mail-pw", "ui-mail-pw", None),
+    "email_from": ("Kraken <env@example.com>", "Kraken <env@example.com>", "ui@example.com", "ui@example.com", None),
+    "email_timeout": ("3", 3.0, 7.5, 7.5, None),
 }
 MASKED = "mongodb://kraken:********@db:27017/sensors"
 DEFAULTS = {
@@ -63,6 +71,13 @@ DEFAULTS = {
     "realtime_history_size": 1000,
     "session_days": 14,
     "log_level": "INFO",
+    "email_host": None,
+    "email_port": 587,
+    "email_security": "STARTTLS",
+    "email_username": None,
+    "email_password": None,
+    "email_from": None,
+    "email_timeout": 10.0,
 }
 
 
@@ -71,6 +86,7 @@ DEFAULTS = {
     KRAKEN_DATA_DATABASE=DEFAULT_DATA_DATABASE,
     KRAKEN_MQTT=DEFAULT_MQTT,
     KRAKEN_WEB=DEFAULT_WEB,
+    KRAKEN_EMAIL=DEFAULT_EMAIL,
 )
 class PrecedenceTests(TestCase):
     """Environment > settings page > default, for every field."""

@@ -1,6 +1,9 @@
 """Tests of the connection tests with fake clients."""
 
 import asyncio
+import functools
+import smtplib
+import ssl
 from unittest import mock
 
 import aiomqtt
@@ -8,6 +11,7 @@ import psycopg
 import pymongo.errors
 from django.test import SimpleTestCase
 
+from service import connection
 from service.connection import check_config_database, check_data_database, check_mqtt
 from service.tests.fake_postgres import FakeServer
 
@@ -407,3 +411,116 @@ class MqttTests(SimpleTestCase):
         self.assertEqual(result["ok"], False)
         self.assertIn("not a valid hostname", result["message"])
         self.assertEqual(FakeMqttClient.instances, [])
+
+
+class FakeSmtp:  # pylint: disable=missing-function-docstring,unused-argument
+    """An SMTP client that records its calls; `error` is raised by the step named in `fail`."""
+
+    instances: list["FakeSmtp"] = []
+
+    def __init__(
+        self, host, port, timeout, context=None, fail=None, error=None
+    ):  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        self.host, self.port, self.timeout, self.context = host, port, timeout, context
+        self.fail, self.error = fail, error
+        self.calls: list[tuple] = []
+        FakeSmtp.instances.append(self)
+        self._step("connect")
+
+    def _step(self, name, *args):
+        self.calls.append((name, *args))
+        if self.fail == name:
+            raise self.error
+
+    def starttls(self, context):
+        self._step("starttls")
+
+    def login(self, username, password):
+        self._step("login", username, password)
+
+    def close(self):
+        self.calls.append(("close",))
+
+
+SMTP_CONFIG = {
+    "host": "smtp.example.com",
+    "port": 587,
+    "security": "STARTTLS",
+    "username": "mailer",
+    "password": "pw",
+    "sender": "kraken@example.com",
+    "timeout": 30.0,
+}
+
+
+class EmailTests(SimpleTestCase):
+    """The connection test of the SMTP server."""
+
+    def setUp(self):
+        FakeSmtp.instances.clear()
+
+    def check(self, fail=None, error=None, **config):
+        """Run the test with a fake client."""
+        factory = functools.partial(FakeSmtp, fail=fail, error=error)
+        return connection.check_email(SMTP_CONFIG | config, smtp_factory=factory)
+
+    def test_starttls(self):
+        """Connect, upgrade, sign in and close; the timeout is capped."""
+        result = self.check()
+        self.assertEqual(result["message"], "Connected to smtp.example.com:587 with STARTTLS, signed in as mailer.")
+        self.assertTrue(result["ok"])
+        client = FakeSmtp.instances[0]
+        self.assertEqual(client.timeout, connection.MAX_TEST_TIMEOUT)
+        self.assertEqual([call[0] for call in client.calls], ["connect", "starttls", "login", "close"])
+        self.assertEqual(client.calls[2], ("login", "mailer", "pw"))
+
+    def test_ssl_without_login(self):
+        """SSL gets a TLS context; without a username, nobody signs in."""
+        result = self.check(security="SSL", port=465, username=None, password=None, timeout=3.0)
+        self.assertEqual(result["message"], "Connected to smtp.example.com:465 with SSL.")
+        client = FakeSmtp.instances[0]
+        self.assertIsInstance(client.context, ssl.SSLContext)
+        self.assertEqual(client.timeout, 3.0)
+        self.assertEqual([call[0] for call in client.calls], ["connect", "close"])
+
+    def test_plain(self):
+        """Without encryption, the connection is not upgraded."""
+        result = self.check(security="NONE", port=25, password=None)
+        self.assertEqual(result["message"], "Connected to smtp.example.com:25 without encryption, signed in as mailer.")
+        self.assertEqual(FakeSmtp.instances[0].calls[1], ("login", "mailer", ""))
+
+    def test_failures(self):
+        """No host, refused credentials, a reply of the server and other errors."""
+        self.assertEqual(self.check(host=None), {"ok": False, "message": "No SMTP server is set.", "latency_ms": None})
+        refused = smtplib.SMTPAuthenticationError(535, b"5.7.8 Bad credentials")
+        result = self.check(fail="login", error=refused)
+        self.assertEqual(
+            result["message"],
+            "Connected, but the SMTP server refused the username or password: 535 5.7.8 Bad credentials",
+        )
+        self.assertEqual(FakeSmtp.instances[-1].calls[-1], ("close",))
+        reply = smtplib.SMTPResponseException(454, "TLS not available")
+        self.assertEqual(
+            self.check(fail="starttls", error=reply)["message"],
+            "Cannot connect to the SMTP server smtp.example.com:587: 454 TLS not available",
+        )
+        self.assertEqual(
+            self.check(fail="connect", error=ConnectionRefusedError(111, "Connection refused"))["message"],
+            "Cannot connect to the SMTP server smtp.example.com:587: "
+            "ConnectionRefusedError: [Errno 111] Connection refused",
+        )
+        self.assertEqual(
+            self.check(fail="connect", error=TimeoutError())["message"],
+            "Cannot connect to the SMTP server smtp.example.com:587: TimeoutError",
+        )
+
+    def test_default_clients(self):
+        """Without a factory, smtplib connects."""
+        with (
+            mock.patch("service.connection.smtplib.SMTP_SSL") as ssl_client,
+            mock.patch("service.connection.smtplib.SMTP") as plain,
+        ):
+            connection.check_email(SMTP_CONFIG | {"security": "SSL"})
+            connection.check_email(SMTP_CONFIG)
+        ssl_client.assert_called_once()
+        plain.assert_called_once_with("smtp.example.com", 587, timeout=connection.MAX_TEST_TIMEOUT)

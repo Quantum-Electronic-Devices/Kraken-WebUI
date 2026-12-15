@@ -151,6 +151,25 @@ LOG_LEVEL = env.str("LOG_LEVEL", default="INFO").strip().upper()
 KRAKEN_WEB = {"session_days": SESSION_DAYS, "log_level": LOG_LEVEL}
 SESSION_COOKIE_AGE = SESSION_DAYS * 24 * 60 * 60
 
+# The SMTP server that sends the emails, e.g. the links to confirm an email address (see service.mail). Every setting
+# can be overridden on the admin settings page, unless given in the environment. Without a host and a sender, Kraken
+# sends no emails.
+KRAKEN_EMAIL = {
+    "host": env("EMAIL_HOST", cast=optional_text, default=None),
+    "port": env.int("EMAIL_PORT", default=587),
+    # NONE, STARTTLS or SSL
+    "security": env.str("EMAIL_SECURITY", default="STARTTLS").strip().upper(),
+    "username": env("EMAIL_HOST_USER", cast=optional_text, default=None),
+    "password": env("EMAIL_HOST_PASSWORD", cast=optional_text, default=None),
+    # e.g. "Kraken <kraken@example.com>"
+    "sender": env("EMAIL_FROM", cast=optional_text, default=None),
+    "timeout": env.float("EMAIL_TIMEOUT", default=10.0),
+}
+# The address of the web interface as the users open it, e.g. https://kraken.example.com, for the links in emails.
+# Without it, the links use the host of the request, which is checked against ALLOWED_HOSTS. Set it behind a reverse
+# proxy that changes the host or the scheme.
+KRAKEN_BASE_URL = env("KRAKEN_BASE_URL", cast=optional_text, default=None)
+
 LANGUAGE_CODE = "en"
 TIME_ZONE = env.str("TZ", default="UTC")
 USE_I18N = True
