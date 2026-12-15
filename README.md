@@ -13,23 +13,13 @@ A web interface for the [LabKraken sensor daemon](https://github.com/PatrickBaus
 <!-- START doctoc generated TOC please keep comment here to allow auto update -->
 <!-- DON'T EDIT THIS SECTION, INSTEAD RE-RUN doctoc TO UPDATE -->
 
+## Contents
+
 - [Features](#features)
 - [Project Structure](#project-structure)
 - [Deployment](#deployment)
-  - [Creating the first admin user](#creating-the-first-admin-user)
-  - [Signing in](#signing-in)
-  - [Environment Variables](#environment-variables)
-    - [Credentials in the database host](#credentials-in-the-database-host)
-    - [The sensor data database](#the-sensor-data-database)
-      - [Privileges of the database user](#privileges-of-the-database-user)
-  - [Admin Settings](#admin-settings)
-  - [Generating `DJANGO_SECRET_KEY`](#generating-django_secret_key)
 - [Local Development](#local-development)
-  - [With Docker Compose](#with-docker-compose)
-  - [Without Docker](#without-docker)
-  - [Tests and Linters](#tests-and-linters)
 - [Sync GitHub Assets](#sync-github-assets)
-  - [Private Repositories](#private-repositories)
 - [Docker Image](#docker-image)
 - [Dependencies](#dependencies)
 - [License](#license)
