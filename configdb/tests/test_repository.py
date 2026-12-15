@@ -224,7 +224,7 @@ class RepositoryTests(SimpleTestCase):
 
     def test_collection_without_unique_index(self):
         """Collections without a unique index accept identical documents."""
-        spec = CollectionSpec("copies", "Copies", SensorHostModel, "Copies", "No unique index")
+        spec = CollectionSpec("copies", "Copies", SensorHostModel, "Copies", "copy", "No unique index")
         with mock.patch.dict(COLLECTIONS, {"copies": spec}):
             self.repository.create("copies", host_data())
             self.repository.create("copies", host_data())

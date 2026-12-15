@@ -161,6 +161,7 @@ class PageTests(TestCase):
         response = self.client.get(reverse("web:config-list", args=["tinkerforge-sensors"]))
         self.assertContains(response, 'data-can-edit="true"')
         self.assertContains(response, reverse("web:config-new", args=["tinkerforge-sensors"]))
+        self.assertContains(response, "New Tinkerforge sensor</a>")  # a brand name keeps its capital
         self.assertContains(response, "· editor")
 
     def test_config_edit_data_db(self):

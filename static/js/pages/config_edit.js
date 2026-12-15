@@ -38,11 +38,6 @@ import { fieldTitle } from "../config/present.js";
 import { clockTime, openConfigStream } from "../config/stream.js";
 import { collectionUrl } from "../config/urls.js";
 
-/** "Tinkerforge sensors" -> "tinkerforge sensor" */
-export function singular(label) {
-  return label.toLowerCase().replace(/s$/, "");
-}
-
 /** The side panel "Document": the read-only fields and the MongoDB collection. */
 export function documentPanel(collection, doc) {
   const rows = readOnlyFields(collection.form).map((field) => {
@@ -255,7 +250,7 @@ export async function mount(
     queue: [],
     stream: null,
   };
-  const thing = singular(collection.label);
+  const thing = collection.item;
   const title = () => (state.doc ? state.doc.label || "(no label)" : `New ${thing}`);
   const heading = h("h1", {}, title());
   const liveNote = h("p", { class: "config-live-note", hidden: true });

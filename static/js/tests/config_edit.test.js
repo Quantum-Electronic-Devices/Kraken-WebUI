@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { setKnownNodes } from "../config/nodes.js";
 import { afterEach, describe, it } from "node:test";
 
-import { autoMount, documentPanel, mount, singular, summaryBox } from "../pages/config_edit.js";
+import { autoMount, documentPanel, mount, summaryBox } from "../pages/config_edit.js";
 import {
   GENERIC_ID,
   HOST_ID,
@@ -215,7 +215,7 @@ describe("config editor: loading", () => {
   it("renders a new document with the defaults", async () => {
     const root = page("tinkerforge-sensors");
     const state = await mount(root, { fetchFn: fakeFetch(routes()), document });
-    assert.equal(state.heading.textContent, "New tinkerforge sensor");
+    assert.equal(state.heading.textContent, "New Tinkerforge sensor");
     assert.equal(crumb(), "New");
     assert.equal(document.title, "New | Tinkerforge sensors | Configuration | Kraken");
     assert.equal(root.querySelector(".config-delete"), null);
@@ -692,9 +692,14 @@ describe("config editor: raw JSON", () => {
 });
 
 describe("config editor: helpers", () => {
-  it("makes labels singular", () => {
-    assert.equal(singular("Sensor hosts"), "sensor host");
-    assert.equal(singular("Data"), "data");
+  it("names a new document by the item name of its collection, keeping brand names", async () => {
+    for (const [slug, title] of [
+      ["hosts", "New sensor host"],
+      ["labnode-sensors", "New LabNode sensor"],
+    ]) {
+      const state = await mount(page(slug), { fetchFn: fakeFetch(routes()), location: fakeLocation(), document });
+      assert.equal(state.heading.textContent, title);
+    }
   });
 
   it("shows missing read-only values", () => {

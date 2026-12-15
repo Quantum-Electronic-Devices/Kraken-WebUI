@@ -4,6 +4,7 @@
    "slug": "hosts",
    "collection": "SensorHost",
    "label": "Sensor hosts",
+   "item": "sensor host",
    "description": "Ethernet connected hosts, e.g. GPIB or SCPI gateways, that generic sensors are attached to.",
    "unique_fields": [
     "hostname",
@@ -330,6 +331,7 @@
    "slug": "generic-sensors",
    "collection": "GenericSensor",
    "label": "Generic sensors",
+   "item": "generic sensor",
    "description": "GPIB and SCPI instruments, read out through a sensor host.",
    "unique_fields": [
     "host"
@@ -985,6 +987,7 @@
    "slug": "tinkerforge-sensors",
    "collection": "TinkerforgeSensor",
    "label": "Tinkerforge sensors",
+   "item": "Tinkerforge sensor",
    "description": "Tinkerforge bricklets, identified by their uid. Each sensor (sid) is configured separately.",
    "unique_fields": [
     "uid"
@@ -1453,6 +1456,7 @@
    "slug": "labnode-sensors",
    "collection": "LabnodeSensor",
    "label": "LabNode sensors",
+   "item": "LabNode sensor",
    "description": "LabNode devices, identified by their uid. Each sensor id (sid) is configured separately.",
    "unique_fields": [
     "uid"
