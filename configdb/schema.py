@@ -213,6 +213,8 @@ class CollectionSpec:
         The pydantic model of the documents.
     label: str
         A human readable name.
+    item: str
+        The human readable name of one document, as used in a sentence, e.g. "New Tinkerforge sensor".
     description: str
         A short explanation shown in the user interface.
     unique_fields: tuple[str, ...]
@@ -223,6 +225,7 @@ class CollectionSpec:
     collection: str
     model: type[DeviceDocument]
     label: str
+    item: str
     description: str
     unique_fields: tuple[str, ...] = ()
 
@@ -235,6 +238,7 @@ COLLECTIONS: dict[str, CollectionSpec] = {
             collection="SensorHost",
             model=SensorHostModel,
             label="Sensor hosts",
+            item="sensor host",
             description="Ethernet connected hosts, e.g. GPIB or SCPI gateways, that generic sensors are attached to.",
             unique_fields=("hostname", "port"),
         ),
@@ -243,6 +247,7 @@ COLLECTIONS: dict[str, CollectionSpec] = {
             collection="GenericSensor",
             model=GenericSensorModel,
             label="Generic sensors",
+            item="generic sensor",
             description="GPIB and SCPI instruments, read out through a sensor host.",
             unique_fields=("host",),
         ),
@@ -251,6 +256,7 @@ COLLECTIONS: dict[str, CollectionSpec] = {
             collection="TinkerforgeSensor",
             model=TinkerforgeSensorModel,
             label="Tinkerforge sensors",
+            item="Tinkerforge sensor",
             description="Tinkerforge bricklets, identified by their uid. Each sensor (sid) is configured separately.",
             unique_fields=("uid",),
         ),
@@ -259,6 +265,7 @@ COLLECTIONS: dict[str, CollectionSpec] = {
             collection="LabnodeSensor",
             model=LabnodeSensorModel,
             label="LabNode sensors",
+            item="LabNode sensor",
             description="LabNode devices, identified by their uid. Each sensor id (sid) is configured separately.",
             unique_fields=("uid",),
         ),
