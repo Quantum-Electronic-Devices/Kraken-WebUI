@@ -21,9 +21,15 @@ export const FIELD_TITLES = {
   args: "args",
 };
 
-/** Tooltips of fields, shown when the mouse is over the field. */
+/**
+ * Tooltips of fields, shown when the mouse is over the field (over the legend of a group). "{name}" is replaced by the
+ * current value of the top level field `name`, see fillTooltip().
+ */
 export const FIELD_TOOLTIPS = {
   trigger_only_on_change: "Uncheck, if you want evenly spaced data",
+  on_connect: "Run once when the device is initialized",
+  on_read: "Run every {interval} seconds. The return value is published.",
+  on_after_read: "Run after every read attempt",
 };
 
 /**
@@ -57,6 +63,14 @@ export function fieldTooltip(desc, parent) {
     return FUNCTION_CALL_TOOLTIPS[desc.name];
   }
   return Object.hasOwn(FIELD_TOOLTIPS, desc.name) ? FIELD_TOOLTIPS[desc.name] : undefined;
+}
+
+/**
+ * Replace "{name}" in a tooltip by `valueOf(name)`, or by the name itself while the field is empty or missing:
+ * "Run every {interval} seconds" -> "Run every 0.5 seconds".
+ */
+export function fillTooltip(text, valueOf) {
+  return text.replace(/\{(\w+)\}/g, (match, name) => valueOf(name)?.trim() || name);
 }
 
 const SECONDS = { name: "seconds", symbol: "s" };

@@ -28,6 +28,7 @@ import {
   WIDE_FIELDS,
   fieldTitle,
   fieldTooltip,
+  fillTooltip,
   listLabels,
   fieldUnit,
   liveHint,
@@ -354,8 +355,18 @@ function scalarControl(desc, value, opts, ctx) {
 
 // ---- Composite widgets ----
 
-function legend(title, sub) {
-  return h("legend", {}, title, sub ? h("span", { class: "config-legend__sub" }, sub) : null);
+function legend(title, sub, tooltip) {
+  const head = h("legend", {}, title, sub ? h("span", { class: "config-legend__sub" }, sub) : null);
+  if (tooltip) {
+    // Filled in when the mouse enters, so that e.g. the interval is the current one
+    const fill = () => {
+      const form = head.closest("form");
+      head.title = fillTooltip(tooltip, (name) => form?.elements.namedItem(name)?.value);
+    };
+    fill();
+    head.addEventListener("mouseenter", fill);
+  }
+  return head;
 }
 
 /** A nullable fieldset, list or map gets a "set" checkbox in its legend. Returns isSet() (always true otherwise). */
@@ -530,7 +541,7 @@ export function keepDataDb(theirs, current) {
 
 function fieldsetControl(desc, value, ctx) {
   const grid = h("div", { class: "form-grid" });
-  const head = legend(fieldTitle(desc), desc.description);
+  const head = legend(fieldTitle(desc), desc.description, fieldTooltip(desc));
   const el = h("fieldset", { class: "fieldset config-group form-grid__wide" }, head, grid);
   // The database section of a channel is greyed out and left out of the document while the database is unavailable.
   // It is also left out while it is unchanged, so its row is kept as it is (its label may be empty): only an edited
@@ -623,7 +634,7 @@ function nextKey(items) {
  */
 function collectionControl(desc, entries, ctx, { labels, childDesc, keyed }) {
   const itemsEl = h("div", { class: "config-items" });
-  const head = legend(labels.legend, labels.sub);
+  const head = legend(labels.legend, labels.sub, fieldTooltip(desc));
   const body = h("div", { class: "config-group__body" }, itemsEl);
   const el = h("fieldset", { class: "fieldset config-group form-grid__wide" }, head, body);
   const isSet = nullToggle(desc, entries, head, body);

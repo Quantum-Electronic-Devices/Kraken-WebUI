@@ -173,6 +173,32 @@ describe("config form: real collections", () => {
     assert.equal(form.el.querySelector("[name=driver]").closest(".field").hasAttribute("title"), false);
   });
 
+  it("explains when the function calls of a generic sensor run, with the current interval", () => {
+    const form = buildForm(collectionOf("generic-sensors"), documentsOf("generic-sensors")[0], {
+      references: { hosts: documentsOf("hosts") },
+    });
+    document.body.append(form.el);
+    const legends = Object.fromEntries(
+      [...form.el.querySelectorAll("legend")].map((item) => [item.firstChild.textContent, item]),
+    );
+    assert.equal(legends["On connect"].title, "Run once when the device is initialized");
+    assert.equal(legends["On after read"].title, "Run after every read attempt");
+    assert.equal(legends["On disconnect"].hasAttribute("title"), false);
+    // The interval is filled in when the mouse enters, the interval field's name while it is empty
+    const onRead = legends["On read"];
+    const interval = form.el.querySelector("[name=interval]");
+    type(interval, "2.5");
+    onRead.dispatchEvent(new Event("mouseenter"));
+    assert.equal(onRead.title, "Run every 2.5 seconds. The return value is published.");
+    type(interval, " ");
+    onRead.dispatchEvent(new Event("mouseenter"));
+    assert.equal(onRead.title, "Run every interval seconds. The return value is published.");
+    form.el.remove();
+    // Outside of a form there is no interval
+    const alone = buildControl(field("on_read", "fieldset", { fields: [field("function", "text")] }), {}, ctx());
+    assert.equal(alone.el.querySelector("legend").title, "Run every interval seconds. The return value is published.");
+  });
+
   it("shows the function call tooltips in the on_connect calls of a Tinkerforge sensor", () => {
     const control = buildControl(
       collectionOf("tinkerforge-sensors").form.fields.find((item) => item.name === "on_connect"),
@@ -180,6 +206,16 @@ describe("config form: real collections", () => {
       ctx(),
     );
     assert.equal(control.el.querySelector("[name=function]").closest(".field").title, FUNCTION_CALL_TOOLTIPS.function);
+  });
+
+  it("explains on_connect of Tinkerforge and LabNode sensors as well", () => {
+    for (const slug of ["tinkerforge-sensors", "labnode-sensors"]) {
+      const form = buildForm(collectionOf(slug), documentsOf(slug)[0]);
+      const legend = [...form.el.querySelectorAll("legend")].find(
+        (item) => item.firstChild.textContent === "On connect",
+      );
+      assert.equal(legend.title, "Run once when the device is initialized", slug);
+    }
   });
 
   it("gives the function call tooltips only to the fields of a function call", () => {
