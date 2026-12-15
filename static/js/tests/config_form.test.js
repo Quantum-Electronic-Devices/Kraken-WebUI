@@ -13,7 +13,7 @@ import {
   markControl,
   withoutDataDb,
 } from "../config/form.js";
-import { fieldTitle } from "../config/present.js";
+import { FIELD_TOOLTIPS, FUNCTION_CALL_TOOLTIPS, fieldTitle, fieldTooltip } from "../config/present.js";
 import { NODE_ID, collectionOf, data, documentsOf, fakeCollection, field, schema } from "./config_fixtures.js";
 
 const SERVER_FIELDS = ["id", "date_created", "date_modified"];
@@ -138,6 +138,61 @@ describe("config form: real collections", () => {
     assert.equal(form.el.querySelector(".config-add").textContent, "+ Add channel");
     // Read-only fields are not part of the form
     assert.equal(form.el.querySelector("[name=id], [name=date_created]"), null);
+  });
+
+  it("explains the fields of the function calls of a generic sensor in tooltips, with an example", () => {
+    const form = buildForm(collectionOf("generic-sensors"), documentsOf("generic-sensors")[0], {
+      references: { hosts: documentsOf("hosts") },
+    });
+    const tooltip = (name) => {
+      const titles = [...form.el.querySelectorAll(`[name=${name}]`)].map((input) => input.closest(".field").title);
+      // on_connect (two calls), on_read, on_after_read and on_disconnect (empty) share them
+      assert.equal(titles.length, 3);
+      assert.equal(new Set(titles).size, 1);
+      return titles[0];
+    };
+    for (const name of ["function", "args", "kwargs"]) {
+      assert.equal(tooltip(name), FUNCTION_CALL_TOOLTIPS[name]);
+      assert.match(tooltip(name), /\n\nExample: function "query_number", args \["READ\?"\] and kwargs \{\} result in/);
+    }
+    assert.match(tooltip("function"), /^The name of the method that is called on the sensor/);
+    assert.match(tooltip("args"), /^The positional arguments of the call, as a JSON list/);
+    assert.match(tooltip("kwargs"), /query_number\("READ\?", scpi_terminator="\\r\\n"\)/);
+    // The other fields of a function call and of the sensor have none
+    assert.equal(form.el.querySelector("[name=timeout]").closest(".field").hasAttribute("title"), false);
+    assert.equal(form.el.querySelector("[name=driver]").closest(".field").hasAttribute("title"), false);
+  });
+
+  it("shows the function call tooltips in the on_connect calls of a Tinkerforge sensor", () => {
+    const control = buildControl(
+      collectionOf("tinkerforge-sensors").form.fields.find((item) => item.name === "on_connect"),
+      [{ function: "set_moving_average_configuration", args: [5, 5], kwargs: {}, timeout: 1 }],
+      ctx(),
+    );
+    assert.equal(control.el.querySelector("[name=function]").closest(".field").title, FUNCTION_CALL_TOOLTIPS.function);
+  });
+
+  it("gives the function call tooltips only to the fields of a function call", () => {
+    const call = field("call", "fieldset", {
+      fields: [field("function", "text"), field("args", "json"), field("kwargs", "json")],
+    });
+    const other = field("other", "fieldset", {
+      fields: [field("function", "text"), field("trigger_only_on_change", "checkbox"), field("constructor", "text")],
+    });
+    assert.equal(fieldTooltip(field("args", "json"), call), FUNCTION_CALL_TOOLTIPS.args);
+    assert.equal(fieldTooltip(field("function", "text"), other), undefined);
+    assert.equal(fieldTooltip(field("function", "text")), undefined);
+    assert.equal(fieldTooltip(field("constructor", "text"), other), undefined);
+    assert.equal(
+      fieldTooltip(field("trigger_only_on_change", "checkbox"), call),
+      FIELD_TOOLTIPS.trigger_only_on_change,
+    );
+    const control = buildControl(other, { function: "f" }, ctx());
+    assert.equal(control.el.querySelector("[name=function]").closest(".field").hasAttribute("title"), false);
+    assert.equal(
+      control.el.querySelector("[name=trigger_only_on_change]").closest("label").title,
+      FIELD_TOOLTIPS.trigger_only_on_change,
+    );
   });
 
   it("updates the base58 hint while typing", () => {

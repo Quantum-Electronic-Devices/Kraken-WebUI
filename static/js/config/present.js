@@ -26,6 +26,49 @@ export const FIELD_TOOLTIPS = {
   trigger_only_on_change: "Uncheck, if you want evenly spaced data",
 };
 
+/** A typical function call, shown in the tooltips of all its fields. The methods are those of the daemon's drivers. */
+const FUNCTION_CALL_EXAMPLE =
+  'Example: function "query_number", args ["READ?"] and kwargs {} result in the call query_number("READ?"): ' +
+  "an SCPI device is sent the command READ? and the number it answers is the value of the sensor.";
+
+/**
+ * Tooltips of the fields of a function call (FunctionCall of configdb/schema.py: on_connect, on_read, on_after_read
+ * and on_disconnect). The daemon calls getattr(sensor, function)(*args, **kwargs).
+ */
+export const FUNCTION_CALL_TOOLTIPS = {
+  function:
+    'The name of the method that is called on the sensor, e.g. "write" or "query_number" of an SCPI device, or ' +
+    '"set_moving_average_configuration" of a Tinkerforge bricklet. It is called as function(*args, **kwargs).\n\n' +
+    FUNCTION_CALL_EXAMPLE,
+  args:
+    'The positional arguments of the call, as a JSON list in the order of the method\'s parameters, e.g. ["READ?"] ' +
+    "for the command of query_number or [5, 5] for set_moving_average_configuration. Leave it empty ([]) for none." +
+    "\n\n" +
+    FUNCTION_CALL_EXAMPLE,
+  kwargs:
+    'The keyword arguments of the call, as a JSON object of parameter name → value, e.g. {"scpi_terminator": "\\r\\n"} ' +
+    'results in query_number("READ?", scpi_terminator="\\r\\n") for a device that ends its lines with CR LF. ' +
+    "Leave it empty ({}) for none.\n\n" +
+    FUNCTION_CALL_EXAMPLE,
+};
+
+/** Whether a fieldset descriptor is a function call: it has the fields function, args and kwargs. */
+function isFunctionCall(parent) {
+  const names = new Set(parent.fields.map((field) => field.name));
+  return ["function", "args", "kwargs"].every((name) => names.has(name));
+}
+
+/**
+ * The tooltip of a field, or undefined. `parent` is the fieldset descriptor the field belongs to (if any): the fields of
+ * a function call have their own tooltips, a field named "function" elsewhere does not get them.
+ */
+export function fieldTooltip(desc, parent) {
+  if (parent && isFunctionCall(parent) && Object.hasOwn(FUNCTION_CALL_TOOLTIPS, desc.name)) {
+    return FUNCTION_CALL_TOOLTIPS[desc.name];
+  }
+  return Object.hasOwn(FIELD_TOOLTIPS, desc.name) ? FIELD_TOOLTIPS[desc.name] : undefined;
+}
+
 const SECONDS = { name: "seconds", symbol: "s" };
 
 /**

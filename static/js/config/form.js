@@ -22,12 +22,12 @@ import { SCALAR_WIDGETS, editableFields, initialValue, isComposite } from "./des
 import { hintParts } from "./hints.js";
 import { UNASSIGNED_WARNING, isUnassigned, nodeDisplay } from "./nodes.js";
 import {
-  FIELD_TOOLTIPS,
   FIRST_FIELDS,
   MONO_FIELDS,
   MULTILINE_FIELDS,
   WIDE_FIELDS,
   fieldTitle,
+  fieldTooltip,
   listLabels,
   fieldUnit,
   liveHint,
@@ -266,7 +266,7 @@ function checkboxControl(desc, value, opts) {
   const el = h(
     "div",
     { class: "config-field config-field--checkbox" },
-    h("label", { class: "checkbox", for: opts.id, title: FIELD_TOOLTIPS[desc.name] }, input, fieldTitle(desc)),
+    h("label", { class: "checkbox", for: opts.id, title: fieldTooltip(desc, opts.parent) }, input, fieldTitle(desc)),
   );
   const control = {
     el,
@@ -329,7 +329,7 @@ function scalarControl(desc, value, opts, ctx) {
   const description = desc.description ? h("span", { class: "field__hint" }, desc.description) : null;
   const el = h(
     "div",
-    { class: ["field", "config-field", wideClass] },
+    { class: ["field", "config-field", wideClass], title: fieldTooltip(desc, opts.parent) },
     label,
     widget.wrapper ?? widget.input,
     widget.extra,
@@ -393,6 +393,7 @@ function objectFields(desc, value, grid, ctx, owner) {
       field,
       Object.hasOwn(source, field.name) ? source[field.name] : initialValue(field),
       ctx,
+      { parent: desc },
     );
     children.set(field.name, control);
     grid.append(control.el);
@@ -766,8 +767,11 @@ function mapControl(desc, value, ctx) {
   return collectionControl(desc, entries, ctx, { labels: mapLabels(desc), childDesc: desc.values, keyed: true });
 }
 
-/** Build the control of any descriptor. Widgets unknown to this version fall back to JSON editing. */
-export function buildControl(desc, value, ctx, { topLevel = false } = {}) {
+/**
+ * Build the control of any descriptor. Widgets unknown to this version fall back to JSON editing. `parent` is the
+ * fieldset descriptor of a field of an object, it selects the tooltip (see fieldTooltip()).
+ */
+export function buildControl(desc, value, ctx, { topLevel = false, parent = null } = {}) {
   if (desc.widget === "fieldset") {
     return fieldsetControl(desc, value, ctx);
   }
@@ -781,7 +785,7 @@ export function buildControl(desc, value, ctx, { topLevel = false } = {}) {
   return scalarControl(
     known ? desc : { ...desc, widget: "json" },
     value,
-    { topLevel, id: nextId(), path: desc.name ?? "value" },
+    { topLevel, parent, id: nextId(), path: desc.name ?? "value" },
     ctx,
   );
 }
