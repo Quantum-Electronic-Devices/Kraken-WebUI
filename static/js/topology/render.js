@@ -91,7 +91,7 @@ export function nodeSubtitle(node) {
       return "host not found";
     default:
       if (node.unconfigured) {
-        return data.uid === null ? "not configured" : `UID ${formatUid(data.uid, data.subkind)}`; // the dashed outline marks it
+        return data.uid === null ? "unconfigured" : `UID ${formatUid(data.uid, data.subkind)}`; // the dashed outline marks it
       }
       if (data.subkind === "tinkerforge") {
         return `UID ${formatUid(data.uid, "tinkerforge")} · ${data.channels} ch`;
@@ -300,7 +300,7 @@ export function renderLegend() {
     swatch("sensor", "Sensor"),
     swatch("channel", "Channel"),
     swatch("disabled", "Disabled"),
-    swatch("unconfigured", "Not configured"),
+    swatch("unconfigured", "Unconfigured"),
   );
 }
 

@@ -537,10 +537,10 @@ describe("devices without a config", () => {
     const temp = byId.get("device:d-temp");
     assert.equal(nodeSubtitle(temp), "UID 125634 (Dm7)");
     assert.equal(nodeSubtitle(byId.get("device:d-pid")), "UID 1042");
-    assert.equal(nodeSubtitle({ ...temp, data: { ...temp.data, uid: null } }), "not configured");
+    assert.equal(nodeSubtitle({ ...temp, data: { ...temp.data, uid: null } }), "unconfigured");
     assert.equal(
       nodeTitle(temp),
-      "Temperature Bricklet 2.0\nNot configured: the device was found, but it has no sensor config and sends no data",
+      "Temperature Bricklet 2.0\nUnconfigured: the device was found, but it has no sensor config and sends no data",
     );
     assert.equal(kindLabel(temp), "Unconfigured sensor · Tinkerforge");
     const el = renderNode(temp, { x: 0, y: 0 }, { live: new Map(), onSelect: () => {} });
@@ -893,7 +893,7 @@ describe("topology rendering", () => {
       ],
     );
     const legend = renderLegend();
-    assert.equal(legend.textContent, "Kraken nodeHostSensorChannelDisabledNot configured");
+    assert.equal(legend.textContent, "Kraken nodeHostSensorChannelDisabledUnconfigured");
     assert.ok(legend.querySelector(".topo-legend__swatch--disabled"));
     assert.equal(statTile("Hosts", "3").className, "stat");
     assert.equal(statTile("Receiving data", "1 / 2", true).className, "stat stat--accent");

@@ -520,6 +520,11 @@ h2 {
   border-radius: 0;
   background: #2a2a2a;
 }
+/* The count of the current tab or of the active filters */
+.count--current {
+  background: rgba(255, 45, 33, 0.18);
+  color: var(--accent-text);
+}
 .state-icon {
   display: inline-flex;
   align-items: center;

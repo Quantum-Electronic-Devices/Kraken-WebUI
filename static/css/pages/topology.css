@@ -56,10 +56,6 @@
 .topo-filters__count[hidden] {
   display: none;
 }
-.topo-filters__count {
-  color: var(--text);
-  background: var(--accent);
-}
 .topo-filters__panel {
   position: absolute;
   top: calc(100% + 6px);

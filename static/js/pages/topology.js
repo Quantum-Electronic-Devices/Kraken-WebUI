@@ -147,7 +147,7 @@ export async function mount(
       ),
     );
   };
-  const filterCount = h("span", { class: "count topo-filters__count", hidden: true });
+  const filterCount = h("span", { class: "count count--current topo-filters__count", hidden: true });
   const filtersButton = h(
     "summary",
     { class: "topo-toggle topo-filters__button" },
@@ -175,7 +175,7 @@ export async function mount(
       ),
       filterOption(
         "unconfiguredOnly",
-        "Not configured only",
+        "Unconfigured only",
         "Show only the devices the hosts found without a sensor config, and the hosts that found them",
       ),
     ),

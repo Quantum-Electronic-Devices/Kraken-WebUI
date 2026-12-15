@@ -35,7 +35,7 @@ export const RUNTIME_DRIVERS = { tinkerforge: "Tinkerforge", labnode: "Labnode" 
 export const MQTT_ONLY_TEXT = "Seen on MQTT only: no host in the configuration database is assigned to this node";
 
 /** The text of a device without a sensor config. */
-export const UNCONFIGURED_TEXT = "Not configured: the device was found, but it has no sensor config and sends no data";
+export const UNCONFIGURED_TEXT = "Unconfigured: the device was found, but it has no sensor config and sends no data";
 
 /** The key of a device seen by a host: the host node id and the sensor document id, both compared lower-cased. */
 const deviceKey = (hostId, sensorId) => `${hostId.toLowerCase()}\n${String(sensorId).toLowerCase()}`;
