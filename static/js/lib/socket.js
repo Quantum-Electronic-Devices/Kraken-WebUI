@@ -10,6 +10,7 @@
  * server closed it with UNAUTHORIZED: the session is gone, no reconnect). After a reconnect the streams are subscribed
  * again, so the server sends their current state again. `reconnect()` connects at once, e.g. when the browser is
  * online again; it also tries an expired connection again, as the user may have logged in again in another tab.
+ * `renew()` replaces the connection at once, e.g. when the session key changed.
  */
 
 /** The close code of the server for a connection without a valid session (the 401 of the JSON API). */
@@ -143,6 +144,19 @@ export class LiveSocket {
     if (this.state !== "open" && this.state !== "connecting" && this.state !== "closed") {
       this.connect();
     }
+  }
+
+  /**
+   * Replace the connection now, e.g. after the session key changed (a new password): the server closes the connection
+   * of the old key. The old socket is closed without reporting it.
+   */
+  renew() {
+    if (this.state === "closed") {
+      return;
+    }
+    const old = this.socket;
+    this.connect();
+    old?.close();
   }
 
   /** Close the socket for good. */

@@ -8,6 +8,7 @@ Django forms rendered on the server.
 """
 
 import logging
+from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
 from typing import Any
 from uuid import UUID
@@ -17,15 +18,17 @@ from django.contrib.auth import update_session_auth_hash
 from django.contrib.auth import views as auth_views
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import PasswordChangeForm
-from django.http import Http404, HttpRequest, HttpResponse
+from django.db import transaction
+from django.http import Http404, HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods
 
 from configdb.schema import COLLECTIONS
+from core.api import api_login_required, error_response, parse_json_body
 from service import effective
-from web.forms import ProfileForm
+from web.forms import PROFILE_FIELDS, ProfileForm
 from web.live_line import config_live_line, profile_live_line
 
 logger = logging.getLogger(__name__)
@@ -62,6 +65,66 @@ class LoginView(auth_views.LoginView):
 PASSWORD_FIELDS = ("old_password", "new_password1", "new_password2")
 # The names of the profile fields in the messages of the page
 FIELD_NAMES = {"first_name": "first name", "last_name": "last name", "email": "email"}
+# The text next to the save button if a field is invalid
+NOT_SAVED = "Not saved: correct the marked fields."
+
+
+@dataclass
+class ProfileSave:
+    """The forms of a save of the profile page and its result, see :func:`save_profile`."""
+
+    profile_form: ProfileForm
+    password_form: PasswordChangeForm
+    result: str | None
+    password_changed: bool = False
+
+
+def save_profile(request: HttpRequest, data: Any) -> ProfileSave:
+    """
+    Save the profile of the signed-in user: the name and the email address, and a new password.
+
+    The email address must not belong to another user (see :class:`web.forms.ProfileForm`). The password is only
+    changed if one of its fields is filled in: the new password needs the current one and must pass the password
+    validators; changing it keeps the user signed in. Nothing is saved while a field is invalid.
+
+    Parameters
+    ----------
+    request: HttpRequest
+        The request of the signed-in user.
+    data: Mapping
+        The fields of the form of the profile page, with the values it was loaded with (``base_<field>``).
+
+    Returns
+    -------
+    ProfileSave
+        The bound forms, and the text shown next to the save button if it was saved, else None.
+    """
+    user: Any = request.user  # Signed in, see the views
+    profile_form = ProfileForm(user, data)
+    password_form = PasswordChangeForm(user)
+    wants_password = any(data.get(name) for name in PASSWORD_FIELDS)
+    if wants_password:
+        password_form = PasswordChangeForm(user, data)
+    # Validate both forms, so that all errors are shown at once
+    valid = [profile_form.is_valid(), password_form.is_valid() if wants_password else True]
+    if not all(valid):
+        return ProfileSave(profile_form, password_form, None)
+    changed = profile_form.save()
+    if changed:
+        logger.info("web: %s changed their profile: %s", user.get_username(), ", ".join(changed))
+    result = "Saved" if changed else "No changes to save"
+    if wants_password:
+        # One transaction: the WebSocket connections check the session once the user is saved (realtime.signals)
+        with transaction.atomic():
+            password_form.save()
+            update_session_auth_hash(request, password_form.user)  # Changing the password must not log out
+        logger.info("web: %s changed their password", user.get_username())
+        result = "Saved, the password was changed"
+    if profile_form.merged:
+        # The values changed by someone else since the page was loaded are shown now
+        merged = ", ".join(FIELD_NAMES[name] for name in profile_form.merged)
+        result += f" · changed meanwhile by someone else: {merged}"
+    return ProfileSave(profile_form, password_form, result, password_changed=wants_password)
 
 
 @sensitive_post_parameters(*PASSWORD_FIELDS)
@@ -69,42 +132,23 @@ FIELD_NAMES = {"first_name": "first name", "last_name": "last name", "email": "e
 @login_required
 def profile(request: HttpRequest) -> HttpResponse:
     """
-    The profile of the signed-in user: the name and the email address, and a new password.
+    The profile of the signed-in user, see :func:`save_profile`.
 
-    The page is one form with one save button, like the admin page. The email address must not belong to another user
-    (see :class:`web.forms.ProfileForm`). The password is only changed if one of its fields is filled in: the new
-    password needs the current one and must pass the password validators; changing it keeps the user signed in. Nothing
-    is saved while a field is invalid. A successful save redirects back to the page, which shows the result next to the
-    save button. The page merges the changes saved meanwhile into its form (static/js/pages/profile.js).
+    The page is one form with one save button, like the admin page. Its script saves it with :func:`profile_api`
+    without leaving the page, and merges the changes saved meanwhile into the form (static/js/pages/profile.js).
+    Without the script, the form is posted here: a successful save redirects back to the page, which shows the result
+    next to the save button.
     """
     user: Any = request.user  # Signed in, see login_required
     profile_form = ProfileForm(user)
     password_form = PasswordChangeForm(user)
     status = None
     if request.method == "POST":
-        profile_form = ProfileForm(user, request.POST)
-        wants_password = any(request.POST.get(name) for name in PASSWORD_FIELDS)
-        if wants_password:
-            password_form = PasswordChangeForm(user, request.POST)
-        # Validate both forms, so that all errors are shown at once
-        valid = [profile_form.is_valid(), password_form.is_valid() if wants_password else True]
-        if all(valid):
-            changed = profile_form.save()
-            if changed:
-                logger.info("web: %s changed their profile: %s", user.get_username(), ", ".join(changed))
-            result = "Saved." if changed else "Nothing changed."
-            if wants_password:
-                password_form.save()
-                update_session_auth_hash(request, password_form.user)  # Changing the password must not log out
-                logger.info("web: %s changed their password", user.get_username())
-                result = "Saved, the password was changed."
-            if profile_form.merged:
-                # The values changed by someone else since the page was loaded are shown now
-                merged = ", ".join(FIELD_NAMES[name] for name in profile_form.merged)
-                result += f" Changed meanwhile by someone else: {merged}."
-            messages.success(request, result)
+        saved = save_profile(request, request.POST)
+        if saved.result is not None:
+            messages.success(request, saved.result)
             return redirect("profile")
-        status = "Not saved: correct the marked fields."
+        profile_form, password_form, status = saved.profile_form, saved.password_form, NOT_SAVED
     context = {
         "profile_form": profile_form,
         "password_form": password_form,
@@ -114,6 +158,41 @@ def profile(request: HttpRequest) -> HttpResponse:
         "nav": "profile",
     }
     return render(request, "web/profile.html", context)
+
+
+@sensitive_post_parameters(*PASSWORD_FIELDS)
+@require_http_methods(["PATCH"])
+@api_login_required
+def profile_api(request: HttpRequest) -> HttpResponse:
+    """
+    ``PATCH api/profile/`` with the fields of the profile page as a JSON object (see :func:`save_profile`): the
+    profile fields, the values the page was loaded with (``base_<field>``) and the password fields, all strings.
+
+    Returns ``{"message": str, "values": {...}, "password_changed": bool}``: the text shown next to the save button,
+    the current values of the profile fields, and whether the password was changed, which changes the session key.
+    A ``422`` has the errors per field in ``details["errors"]`` (``__all__`` for the errors of no field), the values
+    to show and the new base of the merge in ``details["values"]`` and ``details["base"]``, and the fields that took
+    a value changed meanwhile in ``details["merged"]``.
+    """
+    try:
+        body = parse_json_body(request)
+    except ValueError as exc:
+        return error_response(str(exc), status=400)
+    data = {name: value for name, value in body.items() if isinstance(value, str)}
+    saved = save_profile(request, data)
+    profile_form = saved.profile_form
+    if saved.result is None:
+        errors = {**saved.password_form.errors.get_json_data(), **profile_form.errors.get_json_data()}
+        details = {
+            "errors": {name: [error["message"] for error in items] for name, items in errors.items()},
+            "values": {name: profile_form.data.get(name, "") for name in PROFILE_FIELDS},
+            "merged": profile_form.merged,
+            "base": profile_form.base,
+        }
+        return error_response(NOT_SAVED, status=422, details=details)
+    return JsonResponse(
+        {"message": saved.result, "values": profile_form.base, "password_changed": saved.password_changed}
+    )
 
 
 def _collections() -> list[dict[str, str]]:

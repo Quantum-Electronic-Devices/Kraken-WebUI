@@ -148,4 +148,8 @@ export class FakeLiveSocket {
   reconnect() {
     this.reconnects += 1;
   }
+
+  renew() {
+    this.renewals = (this.renewals ?? 0) + 1;
+  }
 }

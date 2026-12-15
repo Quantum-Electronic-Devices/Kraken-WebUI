@@ -177,6 +177,25 @@ describe("live socket", () => {
     assert.deepEqual(current().messages, [], "nothing to subscribe");
   });
 
+  it("renews the connection at once, dropping the old one quietly", () => {
+    const { live, states, current } = setup();
+    live.renew(); // no connection yet
+    assert.equal(FakeWebSocket.instances.length, 1);
+    live.subscribe("status", () => {});
+    const old = current();
+    old.open();
+    live.renew(); // e.g. a new session key: the server closes the old connection
+    assert.equal(FakeWebSocket.instances.length, 2);
+    assert.ok(old.closed);
+    old.serverClose(UNAUTHORIZED);
+    current().open();
+    assert.deepEqual(states, ["open", "open"], "the old connection is not reported as expired");
+    assert.deepEqual(current().messages, [{ type: "subscribe", streams: ["status"] }]);
+    live.close();
+    live.renew(); // closed for good
+    assert.equal(FakeWebSocket.instances.length, 2);
+  });
+
   it("closes for good", () => {
     const { live, states, current, timers } = setup();
     live.subscribe("status", () => {});

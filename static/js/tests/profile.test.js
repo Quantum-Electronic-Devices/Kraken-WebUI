@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { LIVE_HINT, LOST_REASON, autoMount, mount } from "../pages/profile.js";
-import { FakeLiveSocket } from "./helpers.js";
+import { LIVE_HINT, LOST_REASON, NO_CHANGES, autoMount, mount } from "../pages/profile.js";
+import { FakeLiveSocket, fakeFetch, jsonResponse } from "./helpers.js";
+
+const API_URL = "/api/profile/";
 
 const BASE = { first_name: "Alice", last_name: "Smith", email: "alice@example.com" };
 
@@ -14,21 +16,23 @@ function field(name, value, errors = []) {
 }
 
 /** The server-rendered page (templates/web/profile.html): `status` is the text next to the button, if any. */
-function page({ values = BASE, base = BASE, status = null, errors = {}, line = true } = {}) {
+function page({ values = BASE, base = BASE, status = null, warning = false, errors = {}, line = true } = {}) {
   document.body.innerHTML = `
-    <form id="profile-form" class="admin-page profile" method="post">
+    <form id="profile-form" class="admin-page profile" method="post" data-api-url="${API_URL}">
       ${Object.entries(base)
         .map(([name, value]) => `<input type="hidden" name="base_${name}" value="${value}">`)
         .join("")}
       <div class="page-head">
         <div><h1>Profile</h1>${line ? '<p id="live-line" class="live-line status-dot status-dot--ok">Live</p>' : ""}</div>
-        <div class="tabbar__actions">${status ? `<span class="admin-status" role="status">${status}</span>` : ""}
+        <div class="tabbar__actions">${status ? `<span class="admin-status${warning ? " admin-status--warning" : ""}" role="status">${status}</span>` : ""}
           <button class="button button--primary admin-save" type="submit">Save changes</button></div>
       </div>
-      ${Object.entries(values)
+      <section><div class="admin-fields">${Object.entries(values)
         .map(([name, value]) => field(name, value, errors[name]))
-        .join("")}
-      <input type="password" name="old_password" value="">
+        .join("")}</div></section>
+      <section><div class="admin-fields">${["old_password", "new_password1", "new_password2"]
+        .map((name) => field(name, "", errors[name]))
+        .join("")}</div></section>
     </form>`;
   return document.getElementById("profile-form");
 }
@@ -51,17 +55,26 @@ function fakeWindow() {
 
 const NOW = () => new Date("2026-12-15T13:05:00");
 
-/** Mount the page with a fake socket; returns {form, state, socket, win}. */
-function live(options = {}) {
+/** Mount the page with a fake socket; returns {form, state, socket, win, fetchFn, location}. */
+function live({ api = {}, ...options } = {}) {
   const form = page(options);
   const socket = new FakeLiveSocket();
   const win = fakeWindow();
-  const state = mount(form, { socket, window: win, now: NOW });
-  return { form, state, socket, win };
+  const fetchFn = fakeFetch({ [API_URL]: api });
+  const location = { pathname: "/accounts/profile/", search: "", assigned: [] };
+  location.assign = (url) => location.assigned.push(url);
+  const state = mount(form, { socket, window: win, now: NOW, fetchFn, location });
+  return { form, state, socket, win, fetchFn, location };
 }
 
 const value = (form, name) => form.elements.namedItem(name).value;
-const type = (form, name, text) => (form.elements.namedItem(name).value = text);
+/** Type into an input, like the user. */
+const type = (form, name, text) => {
+  const input = form.elements.namedItem(name);
+  input.value = text;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+};
+const changed = (form, name) => form.elements.namedItem(name).classList.contains("input--changed");
 const fieldOf = (form, name) => form.elements.namedItem(name).closest(".admin-field");
 
 describe("profile page", () => {
@@ -162,10 +175,8 @@ describe("profile page", () => {
     assert.match(state.banner.textContent, /2 fields you changed were also changed by someone else/);
     // The base is the new version: the server keeps the value the user picks
     assert.equal(value(form, "base_first_name"), "Alicia");
-    // Enter in an input does not submit while conflicts are open
-    const submit = new Event("submit", { cancelable: true });
-    form.dispatchEvent(submit);
-    assert.equal(submit.defaultPrevented, true);
+    // Nothing is saved while conflicts are open
+    assert.equal(await state.save(), null);
     state.banner.querySelector(".admin-review").click();
     assert.equal(document.activeElement, form.elements.namedItem("first_name"));
 
@@ -179,9 +190,6 @@ describe("profile page", () => {
     assert.equal(state.saveButton.disabled, false);
     assert.equal(state.status.textContent, "");
     assert.equal(state.banner.hidden, true);
-    const again = new Event("submit", { cancelable: true });
-    form.dispatchEvent(again);
-    assert.equal(again.defaultPrevented, false);
   });
 
   it("replaces a conflict that changes again, and drops one the user typed in", async () => {
@@ -216,5 +224,132 @@ describe("profile page", () => {
     assert.equal(state.conflicts.size, 0);
     assert.equal(state.banner.hidden, true);
     assert.equal(state.saveButton.disabled, false);
+  });
+
+  it("marks the changed inputs like the admin page, and asks before leaving with changes", () => {
+    const { form, state } = live({ status: "Not saved: correct the marked fields.", warning: true });
+    // The result of a failed save without the script stays
+    assert.equal(state.status.textContent, "Not saved: correct the marked fields.");
+    assert.equal(changed(form, "first_name"), false);
+    type(form, "first_name", "Ally");
+    assert.equal(changed(form, "first_name"), true);
+    const event = { preventDefault() {}, returnValue: undefined };
+    state.unloadHandler(event);
+    assert.equal(event.returnValue, "");
+    type(form, "first_name", "Alice");
+    assert.equal(changed(form, "first_name"), false);
+    type(form, "new_password1", "x");
+    assert.equal(changed(form, "new_password1"), true);
+    assert.equal(changed(form, "new_password2"), false);
+  });
+
+  it("saves nothing without changes", async () => {
+    const { state, fetchFn } = live();
+    assert.equal(await state.save(), null);
+    assert.equal(state.status.textContent, NO_CHANGES);
+    assert.equal(fetchFn.calls.length, 0);
+  });
+
+  it("saves without leaving the page and shows the result next to the button", async () => {
+    const values = { ...BASE, first_name: "Ally", last_name: "Jones" };
+    let release;
+    const api = () =>
+      new Promise((resolve) => {
+        release = () =>
+          resolve(jsonResponse({ message: "Saved, the password was changed", values, password_changed: true }));
+      });
+    const { form, state, socket, fetchFn } = live({ api, errors: { email: ["Old error."] } });
+    type(form, "first_name", "Ally");
+    type(form, "old_password", "secret");
+    const submit = new Event("submit", { cancelable: true });
+    form.dispatchEvent(submit);
+    assert.equal(submit.defaultPrevented, true);
+    assert.equal(state.saveButton.disabled, true);
+    // The errors of the last save are gone
+    assert.equal(form.querySelector(".field__error"), null);
+    const { init } = fetchFn.calls[0];
+    assert.equal(init.method, "PATCH");
+    assert.deepEqual(JSON.parse(init.body), {
+      ...BASE,
+      first_name: "Ally",
+      base_first_name: "Alice",
+      base_last_name: "Smith",
+      base_email: "alice@example.com",
+      old_password: "secret",
+      new_password1: "",
+      new_password2: "",
+    });
+    // The own change arrives while saving, and a later one of someone else
+    await socket.update("profile", values);
+    await socket.update("profile", { ...values, email: "a@example.com" });
+    assert.equal(state.banner.hidden, true);
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(state.saveButton.disabled, false);
+    // The later change took the place of the result, like on the admin page
+    assert.equal(state.status.textContent, "");
+    assert.equal(value(form, "first_name"), "Ally");
+    // The response had the change of the last name; the email is the later change
+    assert.equal(value(form, "last_name"), "Jones");
+    assert.equal(value(form, "base_last_name"), "Jones");
+    assert.equal(value(form, "email"), "a@example.com");
+    assert.equal(value(form, "old_password"), "");
+    assert.equal(changed(form, "first_name"), false);
+    assert.equal(changed(form, "old_password"), false);
+    // The new session key needs a new connection
+    assert.equal(socket.renewals, 1);
+  });
+
+  it("saves the name without renewing the connection", async () => {
+    const values = { ...BASE, first_name: "Ally" };
+    const { form, state, socket } = live({ api: { message: "Saved", values, password_changed: false } });
+    type(form, "first_name", "Ally");
+    assert.deepEqual(await state.save(), { message: "Saved", values, password_changed: false });
+    assert.equal(state.status.textContent, "Saved");
+    assert.equal(socket.renewals, undefined);
+  });
+
+  it("shows the errors of the fields and the values taken from a change made meanwhile", async () => {
+    const details = {
+      errors: { email: ["Already used."], new_password2: ["The passwords differ."], __all__: ["Try again."] },
+      values: { ...BASE, last_name: "Jones" },
+      merged: ["last_name"],
+      base: { ...BASE, last_name: "Jones" },
+    };
+    const api = () => jsonResponse({ error: "Not saved: correct the marked fields.", details }, 422);
+    const { form, state } = live({ api });
+    type(form, "email", "bob@example.com");
+    type(form, "new_password1", "secret");
+    assert.equal(await state.save(), null);
+    assert.equal(state.status.textContent, "Not saved: correct the marked fields.");
+    assert.ok(state.status.classList.contains("admin-status--warning"));
+    assert.equal(fieldOf(form, "email").querySelector(".field__error").textContent, "Already used.");
+    assert.equal(form.elements.namedItem("email").getAttribute("aria-invalid"), "true");
+    assert.equal(fieldOf(form, "new_password2").querySelector(".field__error").textContent, "The passwords differ.");
+    assert.equal(form.querySelector(".profile-errors").textContent, "Try again.");
+    assert.equal(value(form, "last_name"), "Jones");
+    assert.equal(value(form, "base_last_name"), "Jones");
+    assert.ok(fieldOf(form, "last_name").classList.contains("admin-updated"));
+    assert.equal(value(form, "email"), "bob@example.com");
+    assert.equal(changed(form, "email"), true);
+    // The next save starts without them
+    await state.save();
+    assert.equal(form.querySelectorAll(".profile-errors").length, 1);
+    assert.equal(fieldOf(form, "email").querySelectorAll(".field__error").length, 1);
+  });
+
+  it("goes to the login page when the session expired, and shows other errors next to the button", async () => {
+    let status = 401;
+    const api = () => jsonResponse({ error: status === 401 ? "Authentication required." : "Server error" }, status);
+    const { form, state, location } = live({ api });
+    type(form, "first_name", "Ally");
+    await state.save();
+    assert.deepEqual(location.assigned, ["/accounts/login/?next=%2Faccounts%2Fprofile%2F"]);
+    status = 500;
+    await state.save();
+    assert.equal(state.status.textContent, "Server error");
+    assert.ok(state.status.classList.contains("admin-status--warning"));
+    assert.equal(value(form, "first_name"), "Ally");
   });
 });

@@ -3,7 +3,7 @@
 {% block head %}<link rel="stylesheet" href="{% static 'css/pages/admin.css' %}"><link rel="stylesheet" href="{% static 'css/pages/profile.css' %}">{% endblock %}
 {% block content %}
 {# One form with one save button in the top right corner, like the admin page. The result is shown next to the button. Changes saved meanwhile are merged into the form live (static/js/pages/profile.js). #}
-<form id="profile-form" class="admin-page profile" method="post" action="{% url 'profile' %}" novalidate>
+<form id="profile-form" class="admin-page profile" method="post" action="{% url 'profile' %}" data-api-url="{% url 'profile-api' %}" novalidate>
     {% csrf_token %}
     {# For password managers: the account whose password is changed #}
     <input type="text" name="username" value="{{ user.get_username }}" autocomplete="username" hidden>
@@ -28,14 +28,14 @@
             <div class="admin-fields">
                 {% include "components/form_field.html" with field=profile_form.first_name autocomplete="given-name" %}
                 {% include "components/form_field.html" with field=profile_form.last_name autocomplete="family-name" %}
-                {% include "components/form_field.html" with field=profile_form.email type="email" autocomplete="email" wide=True hint="Optional. Can be used to sign in instead of the username. No other user may have it." %}
+                {% include "components/form_field.html" with field=profile_form.email type="email" autocomplete="email" wide=True hint="Optional. Can be used to sign in instead of the username. Must be unique." %}
             </div>
         </section>
         <section class="card admin-section" aria-labelledby="profile-password-title">
             <div class="admin-section__head">
                 <h2 id="profile-password-title">Password<span class="admin-section__sub">leave empty to keep it</span></h2>
             </div>
-            {% for error in password_form.non_field_errors %}<div class="alert alert--error" role="alert"><span>{{ error }}</span></div>{% endfor %}
+            {% for error in password_form.non_field_errors %}<div class="alert alert--error profile-errors" role="alert"><span>{{ error }}</span></div>{% endfor %}
             <div class="admin-fields">
                 {% include "components/form_field.html" with field=password_form.old_password type="password" autocomplete="current-password" wide=True %}
                 {% include "components/form_field.html" with field=password_form.new_password1 type="password" autocomplete="new-password" hint="At least 8 characters, not a common password." %}

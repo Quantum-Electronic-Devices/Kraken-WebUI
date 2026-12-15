@@ -1,6 +1,10 @@
 /**
- * The profile page (templates/web/profile.html): the server renders the form and stores it (web.views.profile); this
- * script merges the changes made meanwhile into the form, like the admin settings page (pages/admin_settings.js).
+ * The profile page (templates/web/profile.html), like the admin settings page (pages/admin_settings.js): the server
+ * renders the form, and this script saves it without leaving the page and merges the changes made meanwhile into it.
+ *
+ * Changed inputs are marked. "Save changes" sends the form to `PATCH api/profile/` (web.views.profile_api), unless
+ * nothing changed, and shows the result next to the button; the errors of the fields are shown below them. Without the
+ * script, the form is posted to the page.
  *
  * The page follows the stream "profile" of the WebSocket: the name and the email address of the user, sent whenever
  * someone, e.g. an admin, saves them. The new values are merged three-way (config/merge.js) with the values the page was
@@ -12,15 +16,20 @@
  * The "Live" line under the title shows whether the page follows the changes.
  */
 
+import { ApiError, sendJSON } from "../lib/api.js";
 import { h } from "../lib/dom.js";
 import { showLive } from "../lib/live_line.js";
 import { sharedSocket } from "../lib/socket.js";
-import { plural } from "../admin/common.js";
+import { guardUnload, handleAuthError, plural } from "../admin/common.js";
 import { bannerSummary, displayValue, sameValue, threeWay } from "../config/merge.js";
 import { clockTime } from "../config/stream.js";
 
 /** The fields that are merged, the inputs of the same names. */
 export const FIELDS = ["first_name", "last_name", "email"];
+/** The fields of the password change, changed if filled in. */
+export const PASSWORDS = ["old_password", "new_password1", "new_password2"];
+/** The text next to the save button if nothing changed. */
+export const NO_CHANGES = "No changes to save";
 /** The tooltip of the "Live" line while it is green. */
 export const LIVE_HINT =
   "Changes saved elsewhere, e.g. by an admin, are merged into the form as soon as they are saved.";
@@ -32,7 +41,13 @@ export const SOMEONE = "someone else";
 /** Follow the changes of the profile. Returns the page state (for tests) or null without the form. */
 export function mount(
   form,
-  { socket = sharedSocket(form.ownerDocument), window: win = globalThis.window, now = () => new Date() } = {},
+  {
+    socket = sharedSocket(form.ownerDocument),
+    window: win = globalThis.window,
+    now = () => new Date(),
+    fetchFn = globalThis.fetch,
+    location = globalThis.location,
+  } = {},
 ) {
   const doc = form.ownerDocument;
   const input = (name) => form.elements.namedItem(name);
@@ -48,23 +63,44 @@ export function mount(
   const banner = h("div", { class: "alert alert--warning admin-banner", role: "alert", hidden: true });
   form.querySelector(".page-head").after(banner);
   const liveEl = doc.getElementById("live-line");
-  // conflicts: field name -> {value: theirs, box}
-  const state = { form, banner, status, saveButton, conflicts: new Map(), live: { live: true } };
+  // conflicts: field name -> {value: theirs, box}; pending: the last change that arrived while saving
+  const state = {
+    form,
+    banner,
+    status,
+    saveButton,
+    conflicts: new Map(),
+    live: { live: true },
+    saving: false,
+    pending: null,
+    resolveShown: false,
+  };
 
   /** The text next to the save button; `kind` "warning" instead of the green of "Saved". */
   const setStatus = (text, kind = null) => {
     status.textContent = text;
     status.className = ["admin-status", kind ? `admin-status--${kind}` : null].filter(Boolean).join(" ");
   };
-  /** Save is disabled while conflicts are unresolved. */
+  /** Whether a field differs from the values saved last; a password field if it is filled in. */
+  const isChanged = (name) =>
+    PASSWORDS.includes(name) ? input(name).value !== "" : input(name).value !== input(`base_${name}`).value;
+  const hasChanges = () => [...FIELDS, ...PASSWORDS].some(isChanged);
+  /** Mark the changed inputs, like the admin page. */
+  const markChanged = () => {
+    for (const name of [...FIELDS, ...PASSWORDS]) {
+      input(name).classList.toggle("input--changed", isChanged(name));
+    }
+  };
+  /** Save is disabled while saving and while conflicts are unresolved. */
   const refresh = () => {
     const count = state.conflicts.size;
-    saveButton.disabled = count > 0;
+    saveButton.disabled = state.saving || count > 0;
     if (count) {
       setStatus(`Resolve ${plural(count, "conflict")} to save`, "warning");
-    } else if (status.classList.contains("admin-status--warning")) {
+    } else if (state.resolveShown) {
       setStatus("");
     }
+    state.resolveShown = count > 0;
     reviewButton.hidden = count === 0;
     dismissButton.hidden = count > 0;
   };
@@ -107,7 +143,7 @@ export function mount(
           {
             type: "button",
             class: "button button--small admin-use-theirs",
-            on: { click: () => ((input(name).value = value), resolve(name)) },
+            on: { click: () => ((input(name).value = value), resolve(name), markChanged()) },
           },
           "Use theirs",
         ),
@@ -148,6 +184,7 @@ export function mount(
     for (const name of result.conflicts) {
       showConflict(name, theirs[name]);
     }
+    markChanged();
     if (!result.dirty) {
       // An earlier "Saved" no longer applies
       setStatus("");
@@ -175,8 +212,101 @@ export function mount(
     }
     state.conflicts.clear();
     banner.hidden = true;
+    markChanged();
     refresh();
   };
+  /** Remove the errors of the last save. */
+  const clearErrors = () => {
+    form.querySelectorAll(".field__error, .profile-errors").forEach((el) => el.remove());
+    form.querySelectorAll("[aria-invalid]").forEach((el) => el.removeAttribute("aria-invalid"));
+  };
+  /** Show the errors of a 422 below their fields; the errors of no field above the password fields. */
+  const showErrors = (errors) => {
+    for (const [name, messages] of Object.entries(errors)) {
+      const control = input(name);
+      if (control) {
+        control.setAttribute("aria-invalid", "true");
+        fieldOf(name).append(...messages.map((message) => h("span", { class: "field__error" }, message)));
+      } else {
+        const fields = input(PASSWORDS[0]).closest(".admin-fields");
+        fields.before(
+          h("div", { class: "alert alert--error profile-errors", role: "alert" }, h("span", {}, messages.join(" "))),
+        );
+      }
+    }
+  };
+  /** The profile was saved: the values are the current ones, the password fields are cleared. */
+  const saved = (values) => {
+    for (const name of FIELDS) {
+      unmark(name);
+      input(name).value = values[name];
+      input(`base_${name}`).value = values[name];
+    }
+    for (const name of PASSWORDS) {
+      input(name).value = "";
+    }
+    banner.hidden = true;
+    markChanged();
+  };
+  /** Not saved: show the errors, and the values the server took from a change made meanwhile. */
+  const notSaved = (error) => {
+    if (handleAuthError(error, location)) {
+      return;
+    }
+    setStatus(error.message, "warning");
+    if (!(error instanceof ApiError && error.status === 422 && error.details?.errors)) {
+      return;
+    }
+    const { errors, values, merged, base } = error.details;
+    for (const name of FIELDS) {
+      input(`base_${name}`).value = base[name];
+    }
+    for (const name of merged) {
+      input(name).value = values[name];
+      markUpdated(name);
+    }
+    showErrors(errors);
+    markChanged();
+  };
+
+  async function save() {
+    if (state.saving || state.conflicts.size) {
+      return null;
+    }
+    clearErrors();
+    if (!hasChanges()) {
+      setStatus(NO_CHANGES);
+      return null;
+    }
+    const names = [...FIELDS, ...FIELDS.map((name) => `base_${name}`), ...PASSWORDS];
+    const body = Object.fromEntries(names.map((name) => [name, input(name).value]));
+    state.saving = true;
+    setStatus("");
+    refresh();
+    let result = null;
+    try {
+      result = await sendJSON(form.dataset.apiUrl, "PATCH", body, { fetchFn, doc });
+    } catch (error) {
+      notSaved(error);
+    }
+    state.saving = false;
+    if (result) {
+      saved(result.values);
+      setStatus(result.message);
+      if (result.password_changed) {
+        // The session has a new key: the server closes the connection of the old one
+        socket?.renew();
+      }
+    }
+    refresh();
+    // A change saved elsewhere while saving; ignored if the response already had it
+    const pending = state.pending;
+    state.pending = null;
+    if (pending) {
+      merge(pending);
+    }
+    return result;
+  }
   const reviewButton = h(
     "button",
     {
@@ -196,10 +326,14 @@ export function mount(
     { type: "button", class: "button button--small admin-dismiss", on: { click: () => (banner.hidden = true) } },
     "Dismiss",
   );
-  // The button is disabled, but Enter in an input submits the form anyway in some browsers
-  form.addEventListener("submit", (event) => state.conflicts.size && event.preventDefault());
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    save();
+  });
+  form.addEventListener("input", markChanged);
+  markChanged();
   refresh();
-  Object.assign(state, { merge, discard });
+  Object.assign(state, { merge, discard, save, hasChanges, unloadHandler: guardUnload(win, hasChanges) });
   if (socket) {
     follow(socket);
   }
@@ -219,7 +353,7 @@ export function mount(
         showLive(liveEl, state.live, null, LIVE_HINT);
       }
     });
-    liveSocket.subscribe("profile", merge);
+    liveSocket.subscribe("profile", (data) => (state.saving ? (state.pending = data) : merge(data)));
   }
 }
 
