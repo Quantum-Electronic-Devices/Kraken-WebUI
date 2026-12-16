@@ -377,7 +377,9 @@ class MqttListener:  # pylint: disable=too-many-instance-attributes
             self.state = ListenerState.CONNECTED
             self.last_error = self._previous_error = None
             logger.info(
-                "Connected to MQTT broker %s, subscribed to %s.", format_host(host), ", ".join(self.subscriptions)
+                "The MQTT broker is connected and subscribed to %s (%s).",
+                ", ".join(self.subscriptions),
+                format_host(host),
             )
             async for message in client.messages:
                 self.handle_message(message.topic.value, message.payload)

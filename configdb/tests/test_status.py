@@ -12,10 +12,15 @@ from configdb import status
 from realtime import events
 
 
-def server(error=None, known=False, writable=False, primary=None, replica_set=None):
-    """A server description of the driver."""
+def server(error=None, known=False, writable=False, primary=None, **fields):
+    """A server description of the driver (``replica_set``, ``address``: the other fields)."""
     return SimpleNamespace(
-        error=error, is_server_type_known=known, is_writable=writable, primary=primary, replica_set_name=replica_set
+        error=error,
+        is_server_type_known=known,
+        is_writable=writable,
+        primary=primary,
+        replica_set_name=fields.get("replica_set"),
+        address=fields.get("address", ("db1", 27017)),
     )
 
 
@@ -104,7 +109,7 @@ class StatusTests(SimpleTestCase):
         with self.assertLogs("configdb.status", "INFO") as logs:
             monitor.description_changed(changed(topology(writable=True, servers=[server(writable=True)])))
         self.assertEqual(status.get_status()["state"], status.CONNECTED)
-        self.assertIn("The configuration database is connected.", logs.output[0])
+        self.assertIn("The configuration database is connected (db1:27017).", logs.output[0])
         monitor.closed(mock.Mock())
         self.assertEqual(self.notified, [])
         loop.run_until_complete(asyncio.sleep(0))  # The changes are handed over to the loop
@@ -121,6 +126,27 @@ class StatusTests(SimpleTestCase):
                 changed(topology(writable=True, servers=[secondary, server(known=True, writable=True)]))
             )
         self.assertEqual(status.get_status()["state"], status.CONNECTED)
+
+    def test_address(self):
+        """The address of the server that accepts writes, as host:port (a socket path as it is)."""
+        self.assertEqual(status.address_of(("db1", 27017)), "db1:27017")
+        self.assertEqual(status.address_of(("::1", 27018)), "[::1]:27018")
+        self.assertEqual(status.address_of(("/tmp/mongodb-27017.sock", None)), "/tmp/mongodb-27017.sock")
+        self.assertIsNone(status.address_of(None))
+
+    def test_no_credentials_in_the_log(self):
+        """The address comes from the driver, which leaves out the user name and password of the link."""
+        client: pymongo.MongoClient[dict] = pymongo.MongoClient(
+            "mongodb://kraken-webui:s3cret@db1:27018/kraken?replicaSet=rs0&authSource=admin", connect=False
+        )
+        self.addCleanup(client.close)
+        servers = [
+            server(writable=True, address=address) for address in client.topology_description.server_descriptions()
+        ]
+        monitor = status.new_monitor()
+        with self.assertLogs("configdb.status", "INFO") as logs:
+            monitor.description_changed(changed(topology(writable=True, servers=servers)))
+        self.assertEqual(logs.output, ["INFO:configdb.status:The configuration database is connected (db1:27018)."])
 
     def test_replaced_monitor(self):
         """The reports of the monitor of a replaced client are ignored."""

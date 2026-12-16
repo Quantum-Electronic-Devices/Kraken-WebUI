@@ -1,10 +1,12 @@
 """Tests of the connection pool and the monitor of the sensor data database, with fake connections."""
 
 import asyncio
+from types import SimpleNamespace
 from unittest import mock
 
 import psycopg
 from django.test import SimpleTestCase, TestCase, override_settings
+from psycopg import pq
 
 from realtime import events
 from service import datapool
@@ -44,6 +46,7 @@ class FakeAsyncConnection:
         self.lost = asyncio.Event()
         self.error = None
         self.rows = {datapool.WRITE_CHECK: (False, False, True), datapool.PRIVILEGES_CHECK: (True,)}
+        self.info = SimpleNamespace(host="pg", port=5433)  # The server the connection reached
 
     async def __aenter__(self):
         return self
@@ -144,6 +147,32 @@ class MonitorTests(SimpleTestCase):
             await monitor.stop()
         self.assertFalse(monitor.running)
         self.assertTrue(self.connector.connections[2].closed)
+
+    async def test_connected_names_the_server(self):
+        """The message of the connection names the server, also a UNIX socket or an IPv6 address."""
+        with self.assertLogs("service.datapool", "INFO") as logs:
+            monitor = self.monitor()
+            try:
+                await wait_for(lambda: monitor.status()["connected"])
+            finally:
+                await monitor.stop()
+        self.assertIn("INFO:service.datapool:The sensor data database is connected (pg:5433).", logs.output)
+        socket = SimpleNamespace(info=SimpleNamespace(host="/var/run/postgresql", port=5432))
+        self.assertEqual(datapool.server_of(socket), "/var/run/postgresql (port 5432)")
+        self.assertEqual(datapool.server_of(SimpleNamespace(info=SimpleNamespace(host="::1", port=5432))), "[::1]:5432")
+
+    def test_no_credentials_in_the_address(self):
+        """The address comes from libpq, which leaves out the user name, password and the other parameters."""
+        for conninfo, address in (
+            (b"postgresql://kraken:s3cret@127.0.0.1:1/sensors?sslmode=disable", "127.0.0.1:1"),
+            (
+                b"host=/run/postgresql port=5433 user=kraken password=s3cret dbname=sensors",
+                "/run/postgresql (port 5433)",
+            ),
+        ):
+            pgconn = pq.PGconn.connect_start(conninfo)  # Only starts connecting: no server needed
+            self.addCleanup(pgconn.finish)
+            self.assertEqual(datapool.server_of(SimpleNamespace(info=psycopg.ConnectionInfo(pgconn))), address)
 
     async def test_offline(self):
         """While the server is offline, the delay doubles; a wake-up tries again at once."""
