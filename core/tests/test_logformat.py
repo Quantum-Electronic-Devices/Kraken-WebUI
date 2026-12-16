@@ -8,7 +8,7 @@ from unittest import mock
 from django.conf import settings
 from django.test import SimpleTestCase
 
-from core.logformat import LevelPrefixFormatter
+from core.logformat import LevelPrefixFormatter, RejectedHostFilter
 
 
 def record(level: int, message: str = "The sensor data database is connected.") -> logging.LogRecord:
@@ -62,3 +62,30 @@ class LevelPrefixFormatterTests(SimpleTestCase):
         self.addCleanup(setattr, logger, "propagate", True)
         logger.warning("The sensor data database is offline: %s", "refused")
         self.assertEqual(stream.getvalue(), "WARNING:  The sensor data database is offline: refused\n")
+
+
+class RejectedHostFilterTests(SimpleTestCase):
+    """A request for a host name that is not allowed is one warning without the traceback."""
+
+    def test_request(self):
+        """The request is answered with 400 and logged as a warning that names DJANGO_ALLOWED_HOSTS."""
+        with self.assertLogs("django.security.DisallowedHost", "WARNING") as logs:
+            response = self.client.get("/health/", headers={"host": "hal45:8000"})
+        self.assertEqual(response.status_code, 400)
+        [rejected] = logs.records
+        self.assertEqual(rejected.levelno, logging.WARNING)
+        self.assertIsNone(rejected.exc_info)
+        self.assertEqual(
+            LevelPrefixFormatter(use_colours=False).format(rejected),
+            "WARNING:  Invalid HTTP_HOST header: 'hal45:8000'. You may need to add 'hal45' to DJANGO_ALLOWED_HOSTS.",
+        )
+
+    def test_level(self):
+        """The warning is dropped if the log level of the logger is above it, e.g. LOG_LEVEL=ERROR."""
+        logger = logging.getLogger("django.security.DisallowedHost")
+        rejected = logging.LogRecord(logger.name, logging.ERROR, __file__, 1, "Invalid HTTP_HOST header", None, None)
+        self.addCleanup(logger.setLevel, logger.level)  # setLevel() also clears the cache of isEnabledFor()
+        logger.setLevel(logging.ERROR)
+        self.assertFalse(RejectedHostFilter().filter(rejected))
+        logger.setLevel(logging.WARNING)
+        self.assertTrue(RejectedHostFilter().filter(rejected))

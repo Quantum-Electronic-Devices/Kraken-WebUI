@@ -181,7 +181,10 @@ LOGGING = {
     "disable_existing_loggers": False,
     # The messages of the application look like those of uvicorn ("INFO:     message")
     "formatters": {"level_prefix": {"()": "core.logformat.LevelPrefixFormatter"}},
+    "filters": {"rejected_host": {"()": "core.logformat.RejectedHostFilter"}},
     "handlers": {"console": {"class": "logging.StreamHandler", "formatter": "level_prefix"}},
+    # A request for a host name that is not allowed is a warning without the traceback, see RejectedHostFilter
+    "loggers": {"django.security.DisallowedHost": {"filters": ["rejected_host"]}},
     # The environment/default layer; a level set on the admin settings page is applied by service.apply.
     "root": {"handlers": ["console"], "level": LOG_LEVEL},
 }
