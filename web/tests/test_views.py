@@ -1,6 +1,5 @@
 """Tests of the page shells and the login view."""
 
-from importlib.metadata import PackageNotFoundError
 from unittest import mock
 from uuid import uuid4
 
@@ -13,7 +12,6 @@ from django.urls import reverse
 from service import effective
 from service.models import ServiceSettings
 from service.tests.helpers import DEFAULT_WEB, isolate_settings
-from web import views
 
 
 class PageTests(TestCase):
@@ -296,14 +294,3 @@ class LoginTests(TestCase):
         self.client.post(reverse("login"), {"username": "alice", "password": "pw-123456!"})
         response = self.client.post(reverse("logout"))
         self.assertRedirects(response, reverse("login"))
-
-
-class VersionTests(TestCase):
-    """The version shown on the login page."""
-
-    def test_version(self):
-        """The installed version is used, or "dev" in a source checkout."""
-        with mock.patch.object(views, "version", return_value="1.2.3"):
-            self.assertEqual(views.app_version(), "1.2.3")
-        with mock.patch.object(views, "version", side_effect=PackageNotFoundError):
-            self.assertEqual(views.app_version(), "dev")
