@@ -128,7 +128,9 @@ ENTRYPOINT ["docker-entrypoint.sh"]
 # Behind a reverse proxy, set FORWARDED_ALLOW_IPS to the address of the proxy (read by uvicorn).
 # The address and port come from UVICORN_HOST and UVICORN_PORT (set above, read by uvicorn), so they can be changed
 # with environment variables. Command line flags would take precedence over them, so they are not passed here.
+# The log config gives uvicorn's lines the time and format of the application (see core/logformat.py).
 CMD ["uvicorn", "config.asgi:application", \
+     "--log-config", "config/uvicorn_logging.json", \
      "--workers", "1", \
      "--proxy-headers", \
      "--no-server-header", \

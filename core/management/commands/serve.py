@@ -6,7 +6,8 @@ and has read ``.env``, so ``UVICORN_PORT`` and ``UVICORN_HOST`` in ``.env`` woul
 after the settings have loaded ``.env`` (see ``config/settings.py``) and reads both with django-environ, so the same
 rules apply as for every other setting: the real environment wins over ``.env``.
 
-The Docker image keeps starting uvicorn directly; there the variables come from the container environment.
+The Docker image keeps starting uvicorn directly; there the variables come from the container environment. Both use
+the log config ``config/uvicorn_logging.json``, so the lines of uvicorn have the time and format of the application.
 
 With ``--reload`` only the Python packages of the project are watched, not the whole working directory. That
 directory may hold a virtual environment, ``node_modules`` or the data directory, and watching them keeps a CPU core
@@ -26,6 +27,8 @@ from django.core.management.base import BaseCommand
 from config.env import env
 
 APPLICATION = "config.asgi:application"
+# The log config of uvicorn, relative to the project directory (see core.logformat)
+LOG_CONFIG = "config/uvicorn_logging.json"
 
 
 def reload_dirs(base_dir: Path) -> list[str]:
@@ -91,6 +94,7 @@ class Command(BaseCommand):
             proxy_headers=True,
             server_header=False,
             timeout_graceful_shutdown=5,
+            log_config=str(settings.BASE_DIR / LOG_CONFIG),
             reload=reload,
             # uvicorn warns about these options without reload
             reload_dirs=reload_dirs(settings.BASE_DIR) if reload else None,

@@ -1,9 +1,11 @@
 """
-The format of the log messages of the application, the same as the one of uvicorn: ``INFO:     message``, with the
-level in colour if the log goes to a terminal. uvicorn formats only its own messages, and it is not installed in
-development, so the application has its own formatter.
+The format of the log messages: the time, then the level like uvicorn, then the message, e.g.
+``2026-12-16 08:40:05.853 INFO:     message``, with the level in colour if the log goes to a terminal. The time is the
+local time (``TZ``), with milliseconds, like the log of the Kraken sensor daemon.
 
-:class:`RejectedHostFilter` shortens the messages of requests for a host name that is not allowed.
+The application logs through the settings (``LOGGING``). uvicorn configures its own loggers before the application is
+imported, so it is given the same formatter with ``config/uvicorn_logging.json`` (``--log-config``, also used by
+``manage.py serve``): its lines (startup, access log, errors) look the same.
 """
 
 import copy
@@ -22,11 +24,13 @@ LEVEL_COLOURS = {
 RESET = "\033[0m"
 # "WARNING:" and "CRITICAL:" are the longest prefixes uvicorn aligns the messages for
 PREFIX_WIDTH = 9
+# The time in front of every message, completed with the milliseconds
+TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 
 class LevelPrefixFormatter(logging.Formatter):
     """
-    Prefix the message with its level like uvicorn, e.g. ``WARNING:  message``.
+    Prefix the message with the time and its level like uvicorn, e.g. ``2026-12-16 08:40:05.853 WARNING:  message``.
 
     Parameters
     ----------
@@ -35,7 +39,7 @@ class LevelPrefixFormatter(logging.Formatter):
     """
 
     def __init__(self, use_colours: bool | None = None) -> None:
-        super().__init__("%(levelprefix)s %(message)s")
+        super().__init__("%(asctime)s.%(msecs)03d %(levelprefix)s %(message)s", datefmt=TIME_FORMAT)
         self.use_colours = sys.stderr.isatty() if use_colours is None else use_colours
 
     def formatMessage(self, record: logging.LogRecord) -> str:
