@@ -18,7 +18,7 @@ from django import forms
 from django.contrib.auth import SESSION_KEY, get_user_model
 from django.contrib.auth import views as auth_views
 from django.contrib.auth.tokens import default_token_generator
-from django.http import Http404, HttpRequest, HttpResponse
+from django.http import HttpRequest, HttpResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse, reverse_lazy
 from django.utils.encoding import force_bytes
@@ -93,7 +93,8 @@ def _context(**values: Any) -> dict[str, Any]:
 def password_reset(request: HttpRequest) -> HttpResponse:
     """Ask for the link that sets a new password, see the module docstring."""
     if not mail.is_configured():
-        raise Http404("The web interface cannot send emails.")
+        # Also when an admin removed the email settings while the form was open: no 404 for a form that was shown
+        return render(request, "registration/password_reset_unavailable.html", _context(), status=503)
     form = PasswordResetRequestForm(request.POST if request.method == "POST" else None)
     if request.method == "POST" and form.is_valid():
         client = request.META.get("REMOTE_ADDR", "")

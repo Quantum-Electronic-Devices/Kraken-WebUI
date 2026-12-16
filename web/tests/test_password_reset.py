@@ -49,13 +49,16 @@ class PasswordResetTests(TestCase):
         return match.group(1)
 
     def test_login_page(self):
-        """The login page offers the page only while emails can be sent."""
+        """The login page offers the page only while emails can be sent; else the page says so."""
         self.assertContains(self.client.get(reverse("login")), f'<a href="{self.url}">Forgot your password?</a>')
         with override_settings(KRAKEN_EMAIL=DEFAULT_EMAIL):
             response = self.client.get(reverse("login"))
             self.assertContains(response, "No account or forgot your password? Ask a Kraken admin.")
             self.assertNotContains(response, "Forgot your password?</a>")
-            self.assertEqual(self.client.get(self.url).status_code, 404)
+            for response in (self.client.get(self.url), self.ask()):  # Also when the settings went while it was open
+                self.assertContains(response, "The web interface cannot send emails right now.", status_code=503)
+                self.assertContains(response, "Ask a Kraken admin", status_code=503)
+            self.assertEqual(mail.outbox, [])
 
     def test_reset(self):
         """The link sets a new password once; the address is matched ignoring the case."""
