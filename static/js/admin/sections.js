@@ -87,6 +87,9 @@ const BOOLEAN_TEXT = {
   secret_key_configured: ["Configured", "Not set, a random key is used"],
 };
 
+/** The settings that are fine when off (green check), the others when on. */
+const GOOD_WHEN_OFF = new Set(["debug"]);
+
 /** "csrf_trusted_origins" -> "Csrf trusted origins" for keys without a label. */
 export function startupLabel(key) {
   return STARTUP_LABELS[key] ?? key.charAt(0).toUpperCase() + key.slice(1).replaceAll("_", " ");
@@ -103,10 +106,11 @@ function startupValue(key, value) {
   }
   if (typeof value === "boolean") {
     const [on, off] = BOOLEAN_TEXT[key] ?? ["On", "Off"];
+    const good = GOOD_WHEN_OFF.has(key) ? !value : value;
     return h(
       "dd",
-      { class: ["admin-startup__flag", value ? "admin-startup__flag--on" : null] },
-      icon(value ? "check" : "cross"),
+      { class: ["admin-startup__flag", good ? "admin-startup__flag--on" : null] },
+      icon(good ? "check" : "cross"),
       value ? on : off,
     );
   }

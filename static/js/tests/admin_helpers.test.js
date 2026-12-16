@@ -771,6 +771,8 @@ describe("admin settings sections", () => {
     assert.equal(value("secure_cookies").textContent, "On");
     assert.match(value("secure_cookies").className, /admin-startup__flag--on/);
     assert.equal(value("debug").textContent, "Off");
+    assert.match(value("debug").className, /admin-startup__flag--on/);
+    assert.ok(value("debug").querySelector(".icon--check"));
     assert.equal(value("database_path").textContent, "/data/webui.sqlite3");
     assert.equal(value("version").textContent, "0.1.0");
     assert.equal(value("extra").textContent, "–");
