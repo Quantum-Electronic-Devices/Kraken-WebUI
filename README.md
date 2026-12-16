@@ -129,16 +129,15 @@ by root. Docker Compose mounts a file-based secret (`secrets: file:`) as it is: 
 the host apply inside the container. A file the container cannot read stops it at the start with
 `PermissionError: [Errno 13] Permission denied` and the path of the file.
 
-Give the files to the UID `5556` and keep them away from everyone else:
+Give the files to the UID `5556` with the group `root`, and keep them away from everyone else:
 
 ```bash
-sudo chown 5556:5556 secrets/*
+sudo chown 5556:root secrets/*
 sudo chmod 400 secrets/*
 ```
 
-To keep the files owned by your own user, give the group instead (`sudo chgrp 5556 secrets/*` and
-`chmod 440 secrets/*`). The UID and GID do not need to exist on the host. A file created with `openssl` or `echo` is
-readable by everyone by default (mode `644`), which works, but exposes the secret to every user of the host.
+The UID does not need to exist on the host. A file created with `openssl` or `echo` is readable by everyone by default
+(mode `644`), which works, but exposes the secret to every user of the host.
 
 In Docker Swarm, the secret can be given to the user of the container in the stack file instead, independent of the
 file on the host:
@@ -149,7 +148,7 @@ services:
     secrets:
       - source: django_secret_key
         uid: "5556"
-        gid: "5556"
+        gid: "0"
         mode: 0400
 ```
 
