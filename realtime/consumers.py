@@ -196,6 +196,26 @@ _connections: set[LiveConsumer] = set()
 _connections_lock = threading.Lock()
 
 
+class _KeepSession:
+    """Mixin of :func:`checked_session`: a connection only reads its session, it never ends it."""
+
+    def flush(self) -> None:
+        """Keep the session in the store: an invalid session only closes the connection."""
+
+
+def checked_session(session_key: str | None) -> SessionBase:
+    """
+    Return the session with `session_key` for checking it again. ``get_user`` flushes (deletes) a session whose user
+    changed the password; a connection must not do that: an HTTP request of the same browser that is still running,
+    e.g. the one that set the new password, then fails with ``SessionInterrupted`` when it saves the session. The
+    requests end the session themselves.
+    """
+    engine = import_module(settings.SESSION_ENGINE)
+    # The same class name: Django salts the session data with it (SessionBase.key_salt)
+    store = type("SessionStore", (_KeepSession, engine.SessionStore), {})
+    return store(session_key)
+
+
 def check_user_connections(user_pk: Any, session_key: str | None = None) -> None:
     """
     Check the sessions of the connections of a user again and close those that are no longer valid. Thread-safe.
@@ -336,8 +356,7 @@ class LiveConsumer(AsyncWebsocketConsumer):
         """Load the session again and close the connection if it is no longer valid for the user."""
         if self._closed:
             return
-        engine = import_module(settings.SESSION_ENGINE)
-        user = await get_user({"session": engine.SessionStore(self.session_key)})
+        user = await get_user({"session": checked_session(self.session_key)})
         if not user.is_authenticated or user.pk != self.user_pk:
             await self.close_unauthorized()
         else:

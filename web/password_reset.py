@@ -15,7 +15,7 @@ import logging
 from typing import Any
 
 from django import forms
-from django.contrib.auth import get_user_model
+from django.contrib.auth import SESSION_KEY, get_user_model
 from django.contrib.auth import views as auth_views
 from django.contrib.auth.tokens import default_token_generator
 from django.http import Http404, HttpRequest, HttpResponse
@@ -120,6 +120,10 @@ class PasswordResetConfirmView(auth_views.PasswordResetConfirmView):
 
     def form_valid(self, form: Any) -> HttpResponse:
         response = super().form_valid(form)
+        if self.request.session.get(SESSION_KEY) == str(form.user.pk):
+            # The login of this browser ended with the new password: start a new session now, before the response
+            # saves the old one, which another request of the browser may end meanwhile (SessionInterrupted)
+            self.request.session.flush()
         logger.info("web: %s set a new password with a reset link", form.user.get_username())
         return response
 

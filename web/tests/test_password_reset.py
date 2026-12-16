@@ -5,7 +5,8 @@ import time
 from datetime import datetime
 from unittest import mock
 
-from django.contrib.auth import get_user_model
+from django.contrib.auth import SESSION_KEY, get_user_model
+from django.contrib.sessions.models import Session
 from django.core import mail
 from django.test import TestCase, override_settings
 from django.urls import reverse
@@ -137,3 +138,37 @@ class PasswordResetTests(TestCase):
         get_user_model().objects.filter(pk=self.alice.pk).update(is_superuser=True, is_staff=True)
         self.ask()
         self.assertEqual(len(mail.outbox), 1)
+
+    def set_password(self):
+        """Open the link of the last email and set the new password; return the response."""
+        form_url = self.client.get(self.link(), follow=True).redirect_chain[-1][0]
+        with self.assertLogs("web.password_reset", "INFO"):
+            return self.client.post(form_url, {"new_password1": NEW_PASSWORD, "new_password2": NEW_PASSWORD})
+
+    def test_signed_in_as_the_user(self):
+        """
+        In a browser signed in as the user, the reset ends the login with a new session. Another request of the
+        browser (e.g. a WebSocket) may end the old session meanwhile: the reset still succeeds.
+        """
+        self.client.force_login(self.alice)
+        old_key = self.client.session.session_key
+        self.ask()
+
+        def end_old_session(*args, **kwargs):
+            Session.objects.filter(session_key=old_key).delete()
+
+        with mock.patch("realtime.signals.check_user_connections", side_effect=end_old_session):
+            response = self.set_password()
+        self.assertRedirects(response, reverse("password-reset-complete"), fetch_redirect_response=False)
+        self.assertNotEqual(self.client.session.session_key, old_key)
+        self.assertNotIn(SESSION_KEY, self.client.session)
+
+    def test_signed_in_as_another_user(self):
+        """A browser signed in as another user stays signed in."""
+        bob = get_user_model().objects.create_user("bob", password=PASSWORD)
+        self.client.force_login(bob)
+        old_key = self.client.session.session_key
+        self.ask()
+        self.assertRedirects(self.set_password(), reverse("password-reset-complete"), fetch_redirect_response=False)
+        self.assertEqual(self.client.session.session_key, old_key)
+        self.assertEqual(self.client.session[SESSION_KEY], str(bob.pk))
