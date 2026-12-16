@@ -190,7 +190,7 @@ addresses that are not confirmed yet.
 
 ### Email
 
-The web interface sends emails, e.g. the links that confirm an email address, through an SMTP server (`EMAIL_*`
+The web interface sends emails, e.g. the links that confirm an email address, through an SMTP server (`SMTP_*`
 below, or the "Email" section of the admin settings). Without a server and a sender it sends none. The emails are
 sent in the background, so a page never waits for the server; failures are logged. "Test connection" signs in to the
 server, "Send test email" sends an email to the admin's own address, both with the values entered on the page before
@@ -241,13 +241,13 @@ is ignored by git and not copied into the Docker image; with Docker Compose use 
 | `REALTIME_HISTORY_SIZE`\*     | `1000`                      | Number of data points kept in memory per channel                                                                                              |
 | `LOG_LEVEL`\*                 | `INFO`                      | Log level (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`)                                                                                   |
 | `DJANGO_SESSION_DAYS`\*       | `14`                        | Lifetime in days (1 to 365) of a login with "keep me signed in". Without it, the session ends when the browser is closed                      |
-| `EMAIL_HOST`\*                | (none)                      | SMTP server that sends the emails, see [Email](#email). Without it, no emails are sent                                                        |
-| `EMAIL_PORT`\*                | `587`                       | Port of the SMTP server, usually 587 with STARTTLS, 465 with SSL and 25 without encryption                                                    |
-| `EMAIL_SECURITY`\*            | `STARTTLS`                  | Encryption of the connection to the SMTP server: `NONE`, `STARTTLS` or `SSL`                                                                  |
-| `EMAIL_HOST_USER`\*           | (none)                      | User name on the SMTP server. Without it, Kraken does not sign in                                                                             |
-| `EMAIL_HOST_PASSWORD`\*       | (none)                      | Password on the SMTP server                                                                                                                   |
-| `EMAIL_FROM`\*                | (none)                      | Sender of the emails, e.g. `Kraken <kraken@example.com>`. Without it, no emails are sent                                                      |
-| `EMAIL_TIMEOUT`\*             | `10.0`                      | Timeout of the connection to the SMTP server in seconds (0.1 to 60)                                                                           |
+| `SMTP_HOST`\*                 | (none)                      | SMTP server that sends the emails, see [Email](#email). Without it, no emails are sent                                                        |
+| `SMTP_PORT`\*                 | `587`                       | Port of the SMTP server, usually 587 with STARTTLS, 465 with SSL and 25 without encryption                                                    |
+| `SMTP_SECURITY`\*             | `STARTTLS`                  | Encryption of the connection to the SMTP server: `NONE`, `STARTTLS` or `SSL`                                                                  |
+| `SMTP_HOST_USER`\*            | (none)                      | User name on the SMTP server. Without it, Kraken does not sign in                                                                             |
+| `SMTP_HOST_PASSWORD`\*        | (none)                      | Password on the SMTP server                                                                                                                   |
+| `SMTP_FROM`\*                 | (none)                      | Sender of the emails, e.g. `Kraken <kraken@example.com>`. Without it, no emails are sent                                                      |
+| `SMTP_TIMEOUT`\*              | `10.0`                      | Timeout of the connection to the SMTP server in seconds (0.1 to 60)                                                                           |
 | `KRAKEN_BASE_URL`             | (none)                      | The address of the web interface for the links in emails, e.g. `https://kraken.example.com`. Default: the host of the request                 |
 | `TZ`\*                        | `UTC`                       | Time zone used to display dates                                                                                                               |
 | `FORWARDED_ALLOW_IPS`         | `127.0.0.1`                 | Read by uvicorn: comma-separated addresses of reverse proxies whose `X-Forwarded-*` headers are trusted                                       |
@@ -378,7 +378,7 @@ settings page reports missing privileges.
 ### Admin Settings
 
 Admins can override the connection settings of the configuration database (`CONFIG_DATABASE_*`), of the sensor data
-database (`DATABASE_*`), of the MQTT broker (`MQTT_*`, `REALTIME_HISTORY_SIZE`) and of the SMTP server (`EMAIL_*`), the
+database (`DATABASE_*`), of the MQTT broker (`MQTT_*`, `REALTIME_HISTORY_SIZE`) and of the SMTP server (`SMTP_*`), the
 session length (`DJANGO_SESSION_DAYS`) and the log level (`LOG_LEVEL`) in the web interface (JSON API under `/api/service/`). For
 every setting, an environment variable set to a non-empty value (or its `_FILE` secret) wins and locks the setting in
 the web interface; otherwise the value stored in the web interface is used, otherwise the default above. The stored

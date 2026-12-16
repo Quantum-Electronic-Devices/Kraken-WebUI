@@ -155,15 +155,15 @@ SESSION_COOKIE_AGE = SESSION_DAYS * 24 * 60 * 60
 # can be overridden on the admin settings page, unless given in the environment. Without a host and a sender, Kraken
 # sends no emails.
 KRAKEN_EMAIL = {
-    "host": env("EMAIL_HOST", cast=optional_text, default=None),
-    "port": env.int("EMAIL_PORT", default=587),
+    "host": env("SMTP_HOST", cast=optional_text, default=None),
+    "port": env.int("SMTP_PORT", default=587),
     # NONE, STARTTLS or SSL
-    "security": env.str("EMAIL_SECURITY", default="STARTTLS").strip().upper(),
-    "username": env("EMAIL_HOST_USER", cast=optional_text, default=None),
-    "password": env("EMAIL_HOST_PASSWORD", cast=optional_text, default=None),
+    "security": env.str("SMTP_SECURITY", default="STARTTLS").strip().upper(),
+    "username": env("SMTP_HOST_USER", cast=optional_text, default=None),
+    "password": env("SMTP_HOST_PASSWORD", cast=optional_text, default=None),
     # e.g. "Kraken <kraken@example.com>"
-    "sender": env("EMAIL_FROM", cast=optional_text, default=None),
-    "timeout": env.float("EMAIL_TIMEOUT", default=10.0),
+    "sender": env("SMTP_FROM", cast=optional_text, default=None),
+    "timeout": env.float("SMTP_TIMEOUT", default=10.0),
 }
 # The address of the web interface as the users open it, e.g. https://kraken.example.com, for the links in emails.
 # Without it, the links use the host of the request, which is checked against ALLOWED_HOSTS. Set it behind a reverse
