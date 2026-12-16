@@ -381,7 +381,13 @@ class EnsureListenerTests(SimpleTestCase):
                 self.assertIs(ensure_listener_started(), listener)
                 self.assertIs(get_presence(), listener.presence)
                 self.assertIs(listener.hub, get_hub())
-                await wait_until(lambda: listener.state == ListenerState.CONNECTED)
+                with self.assertLogs("realtime.mqtt", "INFO") as logs:
+                    await wait_until(lambda: listener.state == ListenerState.CONNECTED)
+                topics = ", ".join(listener.subscriptions)
+                self.assertIn(
+                    f"INFO:realtime.mqtt:The MQTT broker is connected and subscribed to {topics} (broker1:1883).",
+                    logs.output,
+                )
                 self.assertEqual(get_listener_status()["broker"], "broker1:1883")
                 self.assertEqual(factory.clients[0].kwargs["password"], "secret")
 
