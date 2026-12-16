@@ -1,10 +1,12 @@
 """Tests of the confirmation of email addresses (service.verification)."""
 
+import re
 import time
 from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.core import mail as django_mail
+from django.core import signing
 from django.test import RequestFactory, TestCase, override_settings
 
 from service import verification
@@ -72,8 +74,12 @@ class VerificationTests(TestCase):
         (sent,) = django_mail.outbox
         self.assertEqual((sent.to, sent.subject), (["Alice@example.com"], verification.CONFIRMATION_SUBJECT))
         self.assertIn("Hello Alice,", sent.body)
-        url = "https://kraken.example.com/accounts/confirm-email/" + verification.make_token(self.user) + "/"
-        self.assertIn(url, sent.body)
+        # The token embeds the second it was signed in: read it from the link instead of signing another one
+        link = re.search(r"https://kraken\.example\.com/accounts/confirm-email/([^/\s]+)/\n", str(sent.body))
+        assert link is not None
+        self.assertEqual(
+            signing.loads(link.group(1), salt=verification.SALT), {"user": self.user.pk, "email": "alice@example.com"}
+        )
         self.assertTrue(verification.send_confirmation(request, self.user))
         self.assertTrue(verification.send_confirmation(request, self.user))
         with self.assertLogs("service.verification", "WARNING") as logs:
