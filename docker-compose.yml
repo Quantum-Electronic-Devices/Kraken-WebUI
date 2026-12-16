@@ -3,7 +3,7 @@
 #   docker compose up --build                                 web interface, MongoDB (with example data), Mosquitto
 #   docker compose --profile demo up --build                  ... plus random sensor data for the live plots
 #   docker compose --profile daemon up --build                ... plus the Kraken sensor daemon
-#   docker compose exec webui python manage.py createsuperuser
+#   docker compose exec kraken-webui python manage.py createsuperuser
 #
 # The web interface is served at http://localhost:8000. The source tree is mounted into the container and uvicorn
 # reloads on changes.
@@ -26,7 +26,7 @@ x-webui-environment: &webui-environment
   TZ: Europe/Berlin
 
 services:
-  webui:
+  kraken-webui:
     build:
       context: .
       target: dev
@@ -101,7 +101,7 @@ services:
   fake-publisher:
     profiles: ["demo"]
     image: kraken-webui:dev
-    # Built by the webui service
+    # Built by the kraken-webui service
     pull_policy: never
     restart: unless-stopped
     init: true
@@ -113,7 +113,7 @@ services:
     volumes:
       - .:/app:ro
     depends_on:
-      webui:
+      kraken-webui:
         condition: service_started
       mosquitto:
         condition: service_started
