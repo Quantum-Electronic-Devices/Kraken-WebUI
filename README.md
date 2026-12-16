@@ -216,6 +216,49 @@ naming them (without the password) is logged at startup. The admin settings page
 host: it is replaced by `********` there, in connection test results and in error messages. The username and password
 fields are locked ("Taken from the host URL") as long as the host contains credentials.
 
+#### The sensor config database
+
+The web interface keeps the hosts and sensors in the configuration database in MongoDB (`SENSORS_DATABASE_NAME`,
+default `sensor_config`), which it shares with the sensor daemon.
+
+##### Privileges of the database user
+
+The web interface reads, creates, changes and deletes the documents of the hosts and sensors, and follows the changes
+made by others (the "Live" line). The user therefore needs:
+
+| Privilege                            | On                         | Used for                                  |
+| ------------------------------------ | -------------------------- | ----------------------------------------- |
+| `find`, `insert`, `update`, `remove` | the configuration database | read, create, change and delete documents |
+| `changeStream`                       | the configuration database | follow the changes of others              |
+
+The built-in role `readWrite` on the configuration database covers them. For example, with the user `kraken-webui`,
+created in the `admin` database with `mongosh` as an administrator:
+
+```js
+use admin
+db.createUser({ user: "kraken-webui", pwd: passwordPrompt(), roles: [{ role: "readWrite", db: "sensor_config" }] })
+```
+
+`passwordPrompt()` asks for the password instead of leaving it in the shell history. A user created in `admin` signs
+in with `authSource=admin`:
+
+```shell
+SENSORS_DATABASE_HOST=mongodb://database-server:27017/?authSource=admin
+SENSORS_DATABASE_USERNAME=kraken-webui
+SENSORS_DATABASE_PASSWORD_FILE=/run/secrets/mongodb_password
+```
+
+The connection test on the admin settings page reports a user that may not change the database. Two things must be
+set up on the MongoDB server itself:
+
+- **Authentication:** without `security.authorization: enabled`, MongoDB lets every client do everything and the user
+  above is not checked, see [Enable access control](https://www.mongodb.com/docs/manual/tutorial/enable-authentication/).
+- **A replica set:** the web interface follows the changes of the configuration with a change stream, which MongoDB
+  only offers on a replica set. A single server can be a replica set of one member, see
+  [Convert a standalone to a replica set](https://www.mongodb.com/docs/manual/tutorial/convert-standalone-to-replica-set/).
+  Without it, the web interface still works, but the changes of others only show after a reload and the "Live" line
+  says "Live updates unavailable".
+
 #### The sensor data database
 
 `DATABASE_HOST` takes one of these forms:
