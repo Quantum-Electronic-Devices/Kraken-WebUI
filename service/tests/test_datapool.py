@@ -1,6 +1,7 @@
 """Tests of the connection pool and the monitor of the sensor data database, with fake connections."""
 
 import asyncio
+from types import SimpleNamespace
 from unittest import mock
 
 import psycopg
@@ -44,6 +45,7 @@ class FakeAsyncConnection:
         self.lost = asyncio.Event()
         self.error = None
         self.rows = {datapool.WRITE_CHECK: (False, False, True), datapool.PRIVILEGES_CHECK: (True,)}
+        self.info = SimpleNamespace(host="pg", port=5433)  # The server the connection reached
 
     async def __aenter__(self):
         return self
@@ -144,6 +146,19 @@ class MonitorTests(SimpleTestCase):
             await monitor.stop()
         self.assertFalse(monitor.running)
         self.assertTrue(self.connector.connections[2].closed)
+
+    async def test_connected_names_the_server(self):
+        """The message of the connection names the server, also a UNIX socket or an IPv6 address."""
+        with self.assertLogs("service.datapool", "INFO") as logs:
+            monitor = self.monitor()
+            try:
+                await wait_for(lambda: monitor.status()["connected"])
+            finally:
+                await monitor.stop()
+        self.assertIn("INFO:service.datapool:The sensor data database is connected (pg:5433).", logs.output)
+        socket = SimpleNamespace(info=SimpleNamespace(host="/var/run/postgresql", port=5432))
+        self.assertEqual(datapool.server_of(socket), "/var/run/postgresql (port 5432)")
+        self.assertEqual(datapool.server_of(SimpleNamespace(info=SimpleNamespace(host="::1", port=5432))), "[::1]:5432")
 
     async def test_offline(self):
         """While the server is offline, the delay doubles; a wake-up tries again at once."""

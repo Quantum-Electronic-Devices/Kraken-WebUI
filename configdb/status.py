@@ -107,8 +107,24 @@ def bind_loop(loop: asyncio.AbstractEventLoop) -> None:
         _loop = loop
 
 
-def _set(monitor: TopologyMonitor | None, state: str, reason: str | None = None) -> None:
-    """Change the status if `monitor` is the current one (None: always), and push it to the pages."""
+def address_of(address: tuple[str, int | None] | None) -> str | None:
+    """
+    Return a server address of the driver as ``host:port`` (an IPv6 address in brackets), a socket path without a port
+    as it is, None for None.
+    """
+    if address is None:
+        return None
+    host, port = address
+    if port is None:
+        return host
+    return f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+
+
+def _set(monitor: TopologyMonitor | None, state: str, reason: str | None = None, server: str | None = None) -> None:
+    """
+    Change the status if `monitor` is the current one (None: always), and push it to the pages. `server`, the address
+    of the server that accepts writes, is only logged.
+    """
     global _status  # pylint: disable=global-statement
     status = make_status(state, reason)
     with _lock:
@@ -121,6 +137,8 @@ def _set(monitor: TopologyMonitor | None, state: str, reason: str | None = None)
         logger.warning("The configuration database is offline: %s", reason)
     elif state == READ_ONLY:
         logger.warning("The configuration database is read-only: %s", reason)
+    elif server is not None:
+        logger.info("The configuration database is %s (%s).", state, server)
     else:
         logger.info("The configuration database is %s.", state)
     if loop is not None:
@@ -204,6 +222,7 @@ class TopologyMonitor(monitoring.TopologyListener):
         self._report = 0  # counts the reports: the result of a check is dropped if a newer report came in meanwhile
         self._connected = False
         self._problem: str | None = None  # the result of the last check
+        self._server: str | None = None  # the address of the server that accepts writes, for the log
 
     def set_check(self, check: Callable[[], str | None]) -> None:
         """
@@ -228,7 +247,10 @@ class TopologyMonitor(monitoring.TopologyListener):
     def description_changed(self, event: monitoring.TopologyDescriptionChangedEvent) -> None:
         """The driver learned something new about the servers: after a (re)connection, check the privileges."""
         state, reason = status_of(event.new_description)
+        servers = event.new_description.server_descriptions().values()
+        writable = [server.address for server in servers if server.is_writable]
         with self._lock:
+            self._server = address_of(writable[0]) if writable else None
             self._report += 1
             reconnected = state == CONNECTED and not self._connected
             self._connected = state == CONNECTED
@@ -239,7 +261,7 @@ class TopologyMonitor(monitoring.TopologyListener):
         if state == CONNECTED and problem:
             _set(self, READ_ONLY, problem)
         else:
-            _set(self, state, reason)
+            _set(self, state, reason, server=self._server)
 
     def _run_check(self, check: Callable[[], str | None], report: int) -> None:
         """Check whether the configuration can be saved and set the status, unless a newer report came in."""
@@ -256,7 +278,7 @@ class TopologyMonitor(monitoring.TopologyListener):
             if problem:
                 _set(self, READ_ONLY, problem)
             else:
-                _set(self, CONNECTED)
+                _set(self, CONNECTED, server=self._server)
 
     def closed(self, event: monitoring.TopologyClosedEvent) -> None:
         """The client was closed, e.g. because the settings were changed: a new client takes over."""

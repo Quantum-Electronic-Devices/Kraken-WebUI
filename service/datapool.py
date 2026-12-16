@@ -175,8 +175,8 @@ class Monitor:
         with self._lock:
             return dict(self._status)
 
-    def _set(self, state: str, reason: str | None = None) -> None:
-        """Change the status and push it to the pages."""
+    def _set(self, state: str, reason: str | None = None, server: str | None = None) -> None:
+        """Change the status and push it to the pages. `server`, the address of the connected server, is only logged."""
         status = make_status(state, reason)
         with self._lock:
             changed, self._status = status != self._status, status
@@ -185,6 +185,8 @@ class Monitor:
                 logger.warning("The sensor data database is offline: %s", reason)
             elif state == READ_ONLY:
                 logger.warning("The sensor data database is read-only: %s", reason)
+            elif server is not None:
+                logger.info("The sensor data database is %s (%s).", state, server)
             else:
                 logger.info("The sensor data database is %s.", state)
             events.notify(events.DATA_DB)
@@ -245,7 +247,7 @@ class Monitor:
             if problem:
                 self._set(READ_ONLY, problem)
             else:
-                self._set(CONNECTED)
+                self._set(CONNECTED, server=server_of(conn))
             async for _ in conn.notifies():
                 pass
 
@@ -255,6 +257,17 @@ class Monitor:
         with suppress(TimeoutError):
             await asyncio.wait_for(self._wake.wait(), delay)
         self._wake.clear()
+
+
+def server_of(conn: Any) -> str:
+    """
+    Return the address of the server of a connection: ``host:port`` (an IPv6 address in brackets), or the directory of
+    the UNIX socket with the port.
+    """
+    host, port = conn.info.host, conn.info.port
+    if host.startswith("/"):
+        return f"{host} (port {port})"
+    return f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
 
 
 _monitor: Monitor | None = None  # pylint: disable=invalid-name
