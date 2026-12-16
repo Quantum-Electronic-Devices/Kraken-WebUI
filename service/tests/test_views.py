@@ -551,16 +551,15 @@ class ConnectionTestTests(ApiTestCase):
 
     def test_email_failure(self):
         """A failed test of the SMTP server is logged as an error."""
-        failure = {"ok": False, "message": "Cannot connect to the SMTP server smtp.new:587: ...", "latency_ms": None}
+        message = "Cannot connect to the SMTP server smtp.new:587: the hostname smtp.new is unknown."
+        failure = {"ok": False, "message": message, "latency_ms": None}
         with (
             mock.patch("service.views.check_email", return_value=failure),
             self.assertLogs("service.views", "ERROR") as logs,
         ):
             response = self.send("post", TEST_URL, {"target": "email", "overrides": {"email_host": "smtp.new"}})
         self.assertEqual(response.json(), failure)
-        self.assertEqual(
-            logs.output, ["ERROR:service.views:service: SMTP connection test failed: " + failure["message"]]
-        )
+        self.assertEqual(logs.output, ["ERROR:service.views:service: SMTP connection test failed: " + message])
 
     def test_invalid(self):
         """Invalid requests are rejected."""
