@@ -218,24 +218,25 @@ fields are locked ("Taken from the host URL") as long as the host contains crede
 
 #### The sensor config database
 
-The web interface and the sensor daemon share the configuration database in MongoDB (`SENSORS_DATABASE_NAME`, default
-`sensor_config`). Give each its own user, so that either can be locked out or get a new password without touching the
-other.
+The web interface keeps the hosts and sensors in the configuration database in MongoDB (`SENSORS_DATABASE_NAME`,
+default `sensor_config`), which it shares with the sensor daemon.
 
-##### Privileges of the database users
+##### Privileges of the database user
 
-| User              | Needs                                                                                | Used for                                                                                                               |
-| ----------------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| the web interface | `find`, `insert`, `update`, `remove` and `changeStream` on the database              | read, create, change and delete hosts and sensors, and follow the changes of others (the "Live" line)                  |
-| the sensor daemon | `find`, `changeStream`, `listIndexes`, `createIndex` and `dropIndex` on the database | read its configuration, follow its changes, and create the unique indexes of the collections (replacing outdated ones) |
+The web interface reads, creates, changes and deletes the documents of the hosts and sensors, and follows the changes
+made by others (the "Live" line). The user therefore needs:
 
-The built-in role `readWrite` on the configuration database covers both. For example, with the users `kraken-webui`
-and `kraken-daemon`, created in the `admin` database with `mongosh` as an administrator:
+| Privilege                            | On                         | Used for                                  |
+| ------------------------------------ | -------------------------- | ----------------------------------------- |
+| `find`, `insert`, `update`, `remove` | the configuration database | read, create, change and delete documents |
+| `changeStream`                       | the configuration database | follow the changes of others              |
+
+The built-in role `readWrite` on the configuration database covers them. For example, with the user `kraken-webui`,
+created in the `admin` database with `mongosh` as an administrator:
 
 ```js
 use admin
 db.createUser({ user: "kraken-webui", pwd: passwordPrompt(), roles: [{ role: "readWrite", db: "sensor_config" }] })
-db.createUser({ user: "kraken-daemon", pwd: passwordPrompt(), roles: [{ role: "readWrite", db: "sensor_config" }] })
 ```
 
 `passwordPrompt()` asks for the password instead of leaving it in the shell history. A user created in `admin` signs
@@ -250,11 +251,10 @@ SENSORS_DATABASE_PASSWORD_FILE=/run/secrets/mongodb_password
 The connection test on the admin settings page reports a user that may not change the database. Two things must be
 set up on the MongoDB server itself:
 
-- **Authentication:** without `security.authorization: enabled`, MongoDB lets every client do everything and the users
-  above are not checked, see
-  [Enable access control](https://www.mongodb.com/docs/manual/tutorial/enable-authentication/).
-- **A replica set:** the web interface and the sensor daemon follow the changes of the configuration with change
-  streams, which MongoDB only offers on a replica set. A single server can be a replica set of one member, see
+- **Authentication:** without `security.authorization: enabled`, MongoDB lets every client do everything and the user
+  above is not checked, see [Enable access control](https://www.mongodb.com/docs/manual/tutorial/enable-authentication/).
+- **A replica set:** the web interface follows the changes of the configuration with a change stream, which MongoDB
+  only offers on a replica set. A single server can be a replica set of one member, see
   [Convert a standalone to a replica set](https://www.mongodb.com/docs/manual/tutorial/convert-standalone-to-replica-set/).
   Without it, the web interface still works, but the changes of others only show after a reload and the "Live" line
   says "Live updates unavailable".
