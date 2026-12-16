@@ -10,7 +10,7 @@ import aiomqtt
 from django.test import SimpleTestCase, override_settings
 
 from realtime import events, mqtt
-from realtime.hosts import format_host, parse_host, parse_hosts
+from realtime.hosts import format_host, parse_host, parse_hosts, parse_server
 from realtime.hub import LiveDataHub, get_hub, reset_hub
 from realtime.mqtt import (
     InvalidPayloadError,
@@ -126,6 +126,17 @@ class HostParsingTests(SimpleTestCase):
         for host in ("", "a:b:c", "broker:65536", "[zz]:1883", "bad host", "-broker", "a" * 256):
             with self.assertRaises(ValueError, msg=host):
                 parse_host(host)
+
+    def test_parse_server(self):
+        """A single hostname or IP address without a port, e.g. the SMTP server."""
+        self.assertEqual(parse_server("smtp.example.com"), "smtp.example.com")
+        self.assertEqual(parse_server("mail_relay."), "mail_relay.")
+        self.assertEqual(parse_server("192.168.1.2"), "192.168.1.2")
+        self.assertEqual(parse_server("::1"), "::1")
+        self.assertEqual(parse_server("[2001:DB8::1]"), "2001:db8::1")
+        for server in ("", "smtp.example.com:587", "bad host", "-smtp", "[smtp]", "a" * 256, "smtp://example.com"):
+            with self.assertRaisesRegex(ValueError, "not a valid hostname or IP address", msg=server):
+                parse_server(server)
 
     def test_parse_hosts(self):
         """A comma-separated list of hosts."""

@@ -14,7 +14,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 
 from config.env import optional_text, text
-from realtime.hosts import parse_hosts
+from realtime.hosts import parse_hosts, parse_server
 from realtime.topics import validate_topic_filter
 
 GROUP_CONFIG_DB = "config_db"
@@ -153,6 +153,15 @@ class OptionalTextField(FieldSpec):
 
     def from_env(self, raw: str) -> str | None:
         return optional_text(raw)
+
+
+@dataclass(frozen=True, kw_only=True)
+class ServerField(OptionalTextField):
+    """A single hostname or IP address without a port, e.g. the SMTP server."""
+
+    def clean(self, raw: Any) -> str | None:
+        server = super().clean(raw)
+        return None if server is None else parse_server(server)
 
 
 @dataclass(frozen=True, kw_only=True)

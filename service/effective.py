@@ -88,9 +88,9 @@ from service.fields import (  # pylint: disable=unused-import  # GROUPS and CONN
     IntegerField,
     MongoDatabaseNameField,
     MqttHostsField,
-    OptionalTextField,
     PasswordField,
     SenderField,
+    ServerField,
     TimeoutField,
     TopicsField,
     UsernameField,
@@ -267,7 +267,7 @@ FIELDS: tuple[FieldSpec, ...] = (
         max_value=100_000,
         help_text="Number of data points kept in memory per channel.",
     ),
-    OptionalTextField(
+    ServerField(
         name="email_host",
         group=GROUP_EMAIL,
         label="SMTP server",

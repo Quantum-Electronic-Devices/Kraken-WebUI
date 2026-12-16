@@ -423,6 +423,7 @@ class ValidationTests(TestCase):
                     "config_db_name": "sensors",
                     "config_db_timeout": 3,
                     "mqtt_hosts": "a:1883, [::1]:1884",
+                    "email_host": " [2001:DB8::25] ",
                     "mqtt_username": "user",
                     "mqtt_password": "",
                     "mqtt_topics": " a/# ,, b/+ ",
@@ -438,6 +439,7 @@ class ValidationTests(TestCase):
                 "config_db_name": "sensors",
                 "config_db_timeout": 3.0,
                 "mqtt_hosts": "a:1883,[::1]:1884",
+                "email_host": "2001:db8::25",
                 "mqtt_username": "user",
                 "mqtt_password": None,
                 "mqtt_topics": "a/#,b/+",
@@ -493,6 +495,8 @@ class ValidationTests(TestCase):
         self.assert_invalid("data_db_host", "postgres://" + "x" * 2048, "At most 2048")
         self.assert_invalid("data_db_name", "x" * 64, "At most 63")
         self.assert_invalid("mqtt_hosts", "bad host", "not a valid hostname")
+        for value in ("smtp.example.com:587", "bad host", "smtp://example.com"):
+            self.assert_invalid("email_host", value, "not a valid hostname or IP address")
         self.assert_invalid("mqtt_topics", "a/#/b", "not a valid topic filter")
         self.assert_invalid("mqtt_topics", " , ", "At least one topic")
         self.assert_invalid("mqtt_topics", ["a", 1], "list of strings")

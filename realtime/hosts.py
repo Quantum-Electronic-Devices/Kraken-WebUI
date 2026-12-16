@@ -43,10 +43,44 @@ def parse_host(host: str) -> tuple[str, int]:
             raise ValueError(f"'{host}' is not a valid IPv6 address.") from None
 
     hostname = match.group("hostname")
-    labels = hostname[:-1].split(".") if hostname.endswith(".") else hostname.split(".")
-    if len(hostname) > 255 or not all(HOSTNAME_LABEL_REGEX.match(label) for label in labels):
+    if not is_hostname(hostname):
         raise ValueError(f"'{host}' is not a valid hostname.")
     return hostname, port
+
+
+def is_hostname(hostname: str) -> bool:
+    """Return whether `hostname` is a valid hostname (letters, digits, "-" and "_"; a trailing dot is allowed)."""
+    labels = hostname[:-1].split(".") if hostname.endswith(".") else hostname.split(".")
+    return len(hostname) <= 255 and all(HOSTNAME_LABEL_REGEX.match(label) for label in labels)
+
+
+def parse_server(server: str) -> str:
+    """
+    Parse a single hostname or IP address without a port, e.g. the SMTP server.
+
+    Parameters
+    ----------
+    server: str
+        The hostname or address, e.g. "smtp.example.com", "192.168.1.2", "::1" or "[::1]".
+
+    Returns
+    -------
+    str
+        The hostname, or the address in its normal form. An IPv6 address is returned without brackets.
+
+    Raises
+    ------
+    ValueError
+        If `server` is neither a valid hostname nor an IP address.
+    """
+    address = server[1:-1] if server.startswith("[") and server.endswith("]") else server
+    try:
+        return str(ipaddress.ip_address(address))
+    except ValueError:
+        pass
+    if not is_hostname(server):
+        raise ValueError(f"'{server}' is not a valid hostname or IP address. The port is a field of its own.")
+    return server
 
 
 def parse_hosts(value: str) -> list[tuple[str, int]]:
