@@ -3,6 +3,7 @@
 import asyncio
 import functools
 import smtplib
+import socket
 import ssl
 from unittest import mock
 
@@ -496,22 +497,23 @@ class EmailTests(SimpleTestCase):
         result = self.check(fail="login", error=refused)
         self.assertEqual(
             result["message"],
-            "Connected, but the SMTP server refused the username or password: 535 5.7.8 Bad credentials",
+            "Connected to the SMTP server smtp.example.com:587, but the server refused the username or password "
+            "(535 5.7.8 Bad credentials).",
         )
         self.assertEqual(FakeSmtp.instances[-1].calls[-1], ("close",))
+        prefix = "Cannot connect to the SMTP server smtp.example.com:587: "
         reply = smtplib.SMTPResponseException(454, "TLS not available")
         self.assertEqual(
-            self.check(fail="starttls", error=reply)["message"],
-            "Cannot connect to the SMTP server smtp.example.com:587: 454 TLS not available",
+            self.check(fail="starttls", error=reply)["message"], prefix + "the server replied 454 TLS not available."
+        )
+        unknown = socket.gaierror(socket.EAI_NONAME, "Name or service not known")
+        self.assertEqual(
+            self.check(fail="connect", error=unknown)["message"],
+            prefix + "the hostname smtp.example.com is unknown.",
         )
         self.assertEqual(
             self.check(fail="connect", error=ConnectionRefusedError(111, "Connection refused"))["message"],
-            "Cannot connect to the SMTP server smtp.example.com:587: "
-            "ConnectionRefusedError: [Errno 111] Connection refused",
-        )
-        self.assertEqual(
-            self.check(fail="connect", error=TimeoutError())["message"],
-            "Cannot connect to the SMTP server smtp.example.com:587: TimeoutError",
+            prefix + "the server refused the connection (check the port).",
         )
 
     def test_default_clients(self):

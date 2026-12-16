@@ -18,7 +18,7 @@ import aiomqtt
 import pymongo
 
 from realtime.hosts import format_host, parse_hosts
-from service import mongo_uri, postgres
+from service import mail, mongo_uri, postgres
 from service.effective import config_database_credentials
 
 # Upper bound of the timeouts in seconds, so that a test never blocks a request for long.
@@ -303,9 +303,9 @@ def check_email(config: dict[str, Any], smtp_factory: Callable[..., Any] | None 
         finally:
             client.close()
     except smtplib.SMTPAuthenticationError as exc:
-        return _failure(f"Connected, but the SMTP server refused the username or password: {_smtp_error(exc)}")
+        return _failure(f"Connected to the SMTP server {host}:{port}, but {mail.describe_error(exc)}.")
     except Exception as exc:  # pylint: disable=broad-exception-caught
-        return _failure(f"Cannot connect to the SMTP server {host}:{port}: {_smtp_error(exc)}")
+        return _failure(f"Cannot connect to the SMTP server {host}:{port}: {mail.describe_error(exc, host)}.")
     signed_in = f", signed in as {config['username']}" if config["username"] else ""
     encryption = {"STARTTLS": " with STARTTLS", "SSL": " with SSL"}.get(security, " without encryption")
     return {
@@ -313,11 +313,3 @@ def check_email(config: dict[str, Any], smtp_factory: Callable[..., Any] | None 
         "message": f"Connected to {host}:{port}{encryption}{signed_in}.",
         "latency_ms": _latency_ms(start),
     }
-
-
-def _smtp_error(exc: Exception) -> str:
-    """The reason of an SMTP error: the text of the server's reply, if any."""
-    if isinstance(exc, smtplib.SMTPResponseException):
-        reply = exc.smtp_error.decode(errors="replace") if isinstance(exc.smtp_error, bytes) else str(exc.smtp_error)
-        return f"{exc.smtp_code} {reply}"
-    return f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__

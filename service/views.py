@@ -174,6 +174,8 @@ async def test_connection(request: HttpRequest) -> HttpResponseBase:
     if target == effective.GROUP_EMAIL:
         config = await sync_to_async(effective.email_settings)(cleaned)
         result = await sync_to_async(check_email, thread_sensitive=False)(config)
+        if not result["ok"]:
+            logger.error("service: SMTP connection test failed: %s", result["message"])
     elif target == effective.GROUP_CONFIG_DB:
         config = await sync_to_async(effective.config_database_settings)(cleaned)
         result = await sync_to_async(check_config_database, thread_sensitive=False)(config)
@@ -222,7 +224,14 @@ def _send_test_email(user: Any, config: dict[str, Any]) -> dict[str, Any]:
     except ValueError as exc:
         return {"ok": False, "message": str(exc), "latency_ms": None}
     except Exception as exc:  # pylint: disable=broad-exception-caught
-        return {"ok": False, "message": f"Cannot send the email: {type(exc).__name__}: {exc}", "latency_ms": None}
+        server = f"{config['host']}:{config['port']}"
+        reason = mail.describe_error(exc, config["host"])
+        logger.error("service: %s cannot send a test email through %s: %s.", user.get_username(), server, reason)
+        return {
+            "ok": False,
+            "message": f"Cannot send the email through the SMTP server {server}: {reason}.",
+            "latency_ms": None,
+        }
     latency = round((time.monotonic() - start) * 1000, 1)
     return {"ok": True, "message": f"Sent a test email to {user.email}.", "latency_ms": latency}
 

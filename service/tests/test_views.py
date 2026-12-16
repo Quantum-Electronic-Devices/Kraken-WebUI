@@ -549,6 +549,19 @@ class ConnectionTestTests(ApiTestCase):
         config = check.call_args.args[0]
         self.assertEqual((config["host"], config["port"], config["security"]), ("smtp.new", 2525, "STARTTLS"))
 
+    def test_email_failure(self):
+        """A failed test of the SMTP server is logged as an error."""
+        failure = {"ok": False, "message": "Cannot connect to the SMTP server smtp.new:587: ...", "latency_ms": None}
+        with (
+            mock.patch("service.views.check_email", return_value=failure),
+            self.assertLogs("service.views", "ERROR") as logs,
+        ):
+            response = self.send("post", TEST_URL, {"target": "email", "overrides": {"email_host": "smtp.new"}})
+        self.assertEqual(response.json(), failure)
+        self.assertEqual(
+            logs.output, ["ERROR:service.views:service: SMTP connection test failed: " + failure["message"]]
+        )
+
     def test_invalid(self):
         """Invalid requests are rejected."""
         for body, status in (
@@ -606,9 +619,20 @@ class TestEmailTests(ApiTestCase):
     def test_failure(self):
         """A failure of the SMTP server is reported."""
         overrides = {"email_host": "smtp.example.com", "email_from": "kraken@example.com"}
-        with mock.patch("django.core.mail.backends.locmem.EmailBackend.send_messages", side_effect=OSError("refused")):
+        error = ConnectionRefusedError(111, "Connection refused")
+        with (
+            mock.patch("django.core.mail.backends.locmem.EmailBackend.send_messages", side_effect=error),
+            self.assertLogs("service.views", "ERROR") as logs,
+        ):
             response = self.send("post", TEST_EMAIL_URL, {"overrides": overrides})
-        self.assertEqual(response.json()["message"], "Cannot send the email: OSError: refused")
+        reason = "the server refused the connection (check the port)."
+        self.assertEqual(
+            response.json()["message"], "Cannot send the email through the SMTP server smtp.example.com:587: " + reason
+        )
+        self.assertEqual(
+            logs.output,
+            [f"ERROR:service.views:service: admin cannot send a test email through smtp.example.com:587: {reason}"],
+        )
         self.assertFalse(response.json()["ok"])
 
     def test_without_address(self):
