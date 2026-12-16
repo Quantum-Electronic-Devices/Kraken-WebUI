@@ -42,7 +42,7 @@ jobs:
       # the pin in pyproject.toml and in the mypy hook to the latest release and regenerates requirements.txt. One pull
       # request (branch bot/update-config-models) is kept up to date with the result.
       - name: Update kraken-config-models
-        uses: Quantum-Electronic-Devices/update-hash-pinned-requirements@450618f39f387c9edb67710b9b3fe8bbf02c971b # v2.0.0
+        uses: Quantum-Electronic-Devices/update-hash-pinned-requirements@60a0e33bcb93351f4dec61902cf9a479722da4f2 # v2.0.1
         with:
           github-token: ${{ secrets.QED_BOT_PAT }}
           python-version: "3.14"
