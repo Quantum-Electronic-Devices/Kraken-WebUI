@@ -122,6 +122,37 @@ Notes:
   server lost".
 - The Docker health check requests `/health/` with the first host name of `DJANGO_ALLOWED_HOSTS`.
 
+### Permissions of secret files
+
+A secret passed as a file (`..._FILE`) is read by the user of the container, `appuser` with the UID/GID `5556`, not
+by root. Docker Compose mounts a file-based secret (`secrets: file:`) as it is: the owner and the mode of the file on
+the host apply inside the container. A file the container cannot read stops it at the start with
+`PermissionError: [Errno 13] Permission denied` and the path of the file.
+
+Give the files to the UID `5556` and keep them away from everyone else:
+
+```bash
+sudo chown 5556:5556 secrets/*
+sudo chmod 400 secrets/*
+```
+
+To keep the files owned by your own user, give the group instead (`sudo chgrp 5556 secrets/*` and
+`chmod 440 secrets/*`). The UID and GID do not need to exist on the host. A file created with `openssl` or `echo` is
+readable by everyone by default (mode `644`), which works, but exposes the secret to every user of the host.
+
+In Docker Swarm, the secret can be given to the user of the container in the stack file instead, independent of the
+file on the host:
+
+```yaml
+services:
+  kraken-webui:
+    secrets:
+      - source: django_secret_key
+        uid: "5556"
+        gid: "5556"
+        mode: 0400
+```
+
 ### Creating the first admin user
 
 There is no user after the first start. Create a superuser (a staff account that can change the configuration):
