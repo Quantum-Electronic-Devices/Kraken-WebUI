@@ -411,7 +411,7 @@ Generate a separate key for each deployment and keep it out of the repository an
 
 `docker-compose.yml` starts a complete development stack:
 
-- `webui`: the web interface (`dev` image target) at <http://localhost:8000>. The source tree is mounted into the
+- `kraken-webui`: the web interface (`dev` image target) at <http://localhost:8000>. The source tree is mounted into the
   container and uvicorn reloads on changes. Debug mode is enabled and the cookies work without TLS.
 - `mongodb`: MongoDB as a single-node replica set (the daemon uses change streams, which need a replica set). The
   replica set is initiated by the health check on the first start. From the host, connect with
@@ -429,7 +429,7 @@ Generate a separate key for each deployment and keep it out of the repository an
 docker compose up --build                   # web interface, MongoDB with example data, Mosquitto
 docker compose --profile demo up --build    # ... plus random live data
 docker compose --profile daemon up --build  # ... plus the sensor daemon
-docker compose exec webui python manage.py createsuperuser
+docker compose exec kraken-webui python manage.py createsuperuser
 docker compose down -v                      # stop and delete all data (user database, MongoDB)
 ```
 
@@ -443,7 +443,7 @@ logos are part of the source tree.
 Run the tests in the development container:
 
 ```bash
-docker compose exec -e COVERAGE_FILE=/tmp/.coverage webui sh -c "coverage run manage.py test && coverage report"
+docker compose exec -e COVERAGE_FILE=/tmp/.coverage kraken-webui sh -c "coverage run manage.py test && coverage report"
 ```
 
 ### Without Docker
