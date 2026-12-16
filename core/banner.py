@@ -3,7 +3,7 @@ The banner the web interface logs when the server starts, like the one of the Kr
 
     WARNING:  #################################################
     WARNING:  Starting Kraken-WebUI v1.2.3 (Python 3.14.0, Django 6.1.4)...
-    WARNING:  Listening on http://0.0.0.0:8000 for the host names kraken.example.com, localhost
+    WARNING:  Listening on http://0.0.0.0:8000 for host names: kraken.example.com, localhost
     WARNING:  #################################################
 
 It is a warning, so that it is shown at every log level up to warnings. In debug mode a warning follows.
@@ -70,7 +70,7 @@ def host_names() -> str:
     hosts = [host for host in settings.ALLOWED_HOSTS if host]
     if "*" in hosts:
         return "any host name"
-    return f"the host names {', '.join(hosts)}" if hosts else "no host name (DJANGO_ALLOWED_HOSTS is empty)"
+    return f"host names: {', '.join(hosts)}" if hosts else "no host name (DJANGO_ALLOWED_HOSTS is empty)"
 
 
 def log_banner() -> None:

@@ -27,7 +27,7 @@ class BannerTests(SimpleTestCase):
             [
                 RULE,
                 f"Starting Kraken-WebUI v1.2.3 (Python {platform.python_version()}, Django {django.get_version()})...",
-                "Listening on http://0.0.0.0:8000 for the host names kraken.example.com, localhost",
+                "Listening on http://0.0.0.0:8000 for host names: kraken.example.com, localhost",
                 RULE,
             ],
         )
@@ -48,7 +48,7 @@ class BannerTests(SimpleTestCase):
     def test_host_names(self):
         """The allowed host names, a wildcard, or none."""
         with override_settings(ALLOWED_HOSTS=["kraken.example.com", ""]):
-            self.assertEqual(host_names(), "the host names kraken.example.com")
+            self.assertEqual(host_names(), "host names: kraken.example.com")
         with override_settings(ALLOWED_HOSTS=["localhost", "*"]):
             self.assertEqual(host_names(), "any host name")
         with override_settings(ALLOWED_HOSTS=[]):
