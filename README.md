@@ -236,7 +236,7 @@ created in the `admin` database with `mongosh` as an administrator:
 
 ```js
 use admin
-db.createUser({ user: "kraken-webui", pwd: passwordPrompt(), roles: [{ role: "readWrite", db: "sensor_config" }] })
+db.createUser({ user: "kraken-webui", pwd: passwordPrompt().replace(/\x1b?\[20[01]~/g, "").trim(), roles: [{ role: "readWrite", db: "sensor_config" }] })
 ```
 
 `passwordPrompt()` asks for the password instead of leaving it in the shell history. A user created in `admin` signs
