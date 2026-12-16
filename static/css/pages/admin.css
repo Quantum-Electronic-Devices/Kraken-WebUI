@@ -573,6 +573,16 @@ input[type="radio"] {
 /* An email address the user has not confirmed yet (users page) */
 .admin-unconfirmed {
   margin-left: 8px;
+  white-space: nowrap;
   color: var(--secondary-text);
   border-color: var(--secondary);
+}
+
+/* An email address the user has confirmed (users page) */
+.admin-confirmed {
+  margin-left: 8px;
+  white-space: nowrap;
+  background: var(--ok-tint);
+  color: var(--ok-text);
+  border-color: var(--ok);
 }

@@ -174,6 +174,13 @@ export function userRow(user, { staged, isSelf, onRole, onEdit, onPassword, onAc
             "not confirmed",
           )
         : null,
+      user.email && user.email_verified === true
+        ? h(
+            "span",
+            { class: "tag admin-confirmed", title: "The user opened the link sent to the address" },
+            "confirmed",
+          )
+        : null,
     ),
     h("td", {}, h("label", { class: "visually-hidden", for: select.id }, `Role of ${user.username}`), select),
     h("td", {}, stateBadge(user.is_active)),
