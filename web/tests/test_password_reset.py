@@ -67,6 +67,7 @@ class PasswordResetTests(TestCase):
         self.assertEqual((sent.to, sent.subject), (["alice@example.com"], password_reset.SUBJECT))
         self.assertIn("Hello Alice,", sent.body)
         self.assertIn("Kraken account alice.", sent.body)
+        self.assertIn("Set a new password by opening this link within 30 minutes:\n", sent.body)
         self.assertContains(self.client.get(reverse("password-reset-done")), "If an account has this confirmed address")
         # Django replaces the token in the URL by one in the session
         page = self.client.get(self.link(), follow=True)

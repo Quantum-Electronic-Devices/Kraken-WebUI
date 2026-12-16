@@ -26,8 +26,8 @@ from django.utils.http import urlsafe_base64_encode
 from django.views.decorators.http import require_http_methods
 
 from core.ratelimit import RateLimit
+from core.version import app_version
 from service import mail, verification
-from web.views import app_version
 
 logger = logging.getLogger(__name__)
 
@@ -37,8 +37,8 @@ REQUESTS_PER_IP = RateLimit(3, 60 * 60)
 SUBJECT = "Reset your Kraken password"
 BODY = """Hello {name},
 
-someone asked to reset the password of your Kraken account {username}. Set a new password by opening this link within
-30 minutes:
+someone asked to reset the password of your Kraken account {username}. Set a new password by opening this link \
+within 30 minutes:
 
 {url}
 
