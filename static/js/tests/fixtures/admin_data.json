@@ -19,7 +19,7 @@
         "source": "default",
         "locked": false,
         "overridden_by": null,
-        "env_var": "SENSORS_DATABASE_HOST"
+        "env_var": "CONFIG_DATABASE_HOST"
       },
       {
         "name": "config_db_username",
@@ -39,7 +39,7 @@
         "source": "default",
         "locked": false,
         "overridden_by": null,
-        "env_var": "SENSORS_DATABASE_USERNAME"
+        "env_var": "CONFIG_DATABASE_USER"
       },
       {
         "name": "config_db_password",
@@ -59,7 +59,7 @@
         "source": "environment",
         "locked": true,
         "overridden_by": null,
-        "env_var": "SENSORS_DATABASE_PASSWORD"
+        "env_var": "CONFIG_DATABASE_PASSWORD"
       },
       {
         "name": "config_db_name",
@@ -79,7 +79,7 @@
         "source": "default",
         "locked": false,
         "overridden_by": null,
-        "env_var": "SENSORS_DATABASE_NAME"
+        "env_var": "CONFIG_DATABASE_NAME"
       },
       {
         "name": "config_db_timeout",
@@ -99,7 +99,7 @@
         "source": "default",
         "locked": false,
         "overridden_by": null,
-        "env_var": "SENSORS_DATABASE_TIMEOUT"
+        "env_var": "CONFIG_DATABASE_TIMEOUT"
       },
       {
         "name": "mqtt_hosts",
@@ -283,7 +283,7 @@
         "source": "default",
         "locked": false,
         "overridden_by": null,
-        "env_var": "SENSORS_DATABASE_HOST"
+        "env_var": "CONFIG_DATABASE_HOST"
       },
       {
         "name": "config_db_username",
@@ -303,7 +303,7 @@
         "source": "ui",
         "locked": false,
         "overridden_by": null,
-        "env_var": "SENSORS_DATABASE_USERNAME"
+        "env_var": "CONFIG_DATABASE_USER"
       },
       {
         "name": "config_db_password",
@@ -323,7 +323,7 @@
         "source": "environment",
         "locked": true,
         "overridden_by": null,
-        "env_var": "SENSORS_DATABASE_PASSWORD"
+        "env_var": "CONFIG_DATABASE_PASSWORD"
       },
       {
         "name": "config_db_name",
@@ -343,7 +343,7 @@
         "source": "ui",
         "locked": false,
         "overridden_by": null,
-        "env_var": "SENSORS_DATABASE_NAME"
+        "env_var": "CONFIG_DATABASE_NAME"
       },
       {
         "name": "config_db_timeout",
@@ -363,7 +363,7 @@
         "source": "default",
         "locked": false,
         "overridden_by": null,
-        "env_var": "SENSORS_DATABASE_TIMEOUT"
+        "env_var": "CONFIG_DATABASE_TIMEOUT"
       },
       {
         "name": "mqtt_hosts",
@@ -684,7 +684,7 @@
         "source": "ui",
         "locked": false,
         "overridden_by": null,
-        "env_var": "SENSORS_DATABASE_HOST"
+        "env_var": "CONFIG_DATABASE_HOST"
       },
       {
         "name": "config_db_username",
@@ -704,7 +704,7 @@
         "source": "default",
         "locked": false,
         "overridden_by": "config_db_host",
-        "env_var": "SENSORS_DATABASE_USERNAME"
+        "env_var": "CONFIG_DATABASE_USER"
       },
       {
         "name": "config_db_password",
@@ -724,7 +724,7 @@
         "source": "environment",
         "locked": true,
         "overridden_by": "config_db_host",
-        "env_var": "SENSORS_DATABASE_PASSWORD"
+        "env_var": "CONFIG_DATABASE_PASSWORD"
       },
       {
         "name": "config_db_name",
@@ -744,7 +744,7 @@
         "source": "ui",
         "locked": false,
         "overridden_by": null,
-        "env_var": "SENSORS_DATABASE_NAME"
+        "env_var": "CONFIG_DATABASE_NAME"
       },
       {
         "name": "config_db_timeout",
@@ -764,7 +764,7 @@
         "source": "default",
         "locked": false,
         "overridden_by": null,
-        "env_var": "SENSORS_DATABASE_TIMEOUT"
+        "env_var": "CONFIG_DATABASE_TIMEOUT"
       },
       {
         "name": "mqtt_hosts",

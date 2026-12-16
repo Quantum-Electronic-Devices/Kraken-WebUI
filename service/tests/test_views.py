@@ -386,12 +386,12 @@ class ApplyTests(ApiTestCase):
 
         root = logging.getLogger()
         self.addCleanup(root.setLevel, root.level)
-        environ = {"SENSORS_DATABASE_HOST": "mongodb://kraken:s%40cret@db", "SENSORS_DATABASE_USERNAME": "user"}
+        environ = {"CONFIG_DATABASE_HOST": "mongodb://kraken:s%40cret@db", "CONFIG_DATABASE_USER": "user"}
         with override_settings(KRAKEN_WEB=DEFAULT_WEB), mock.patch.dict(os.environ, environ):
             with self.assertLogs("service.effective", level="WARNING") as logs:
                 apply_startup_settings()
         self.assertEqual(len(logs.output), 1)
-        self.assertIn("SENSORS_DATABASE_USERNAME is ignored", logs.output[0])
+        self.assertIn("CONFIG_DATABASE_USER is ignored", logs.output[0])
         self.assertNotIn("cret", logs.output[0])
 
     async def test_apply_without_listener(self):

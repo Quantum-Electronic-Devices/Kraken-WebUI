@@ -87,9 +87,9 @@ services:
       - DJANGO_SECRET_KEY_FILE=/run/secrets/django_secret_key
       - DJANGO_ALLOWED_HOSTS=kraken.example.com
       - DJANGO_CSRF_TRUSTED_ORIGINS=https://kraken.example.com
-      - SENSORS_DATABASE_HOST=mongodb://database-server:27017/?replicaSet=rs0
-      - SENSORS_DATABASE_USERNAME=kraken
-      - SENSORS_DATABASE_PASSWORD_FILE=/run/secrets/sensors_database_password
+      - CONFIG_DATABASE_HOST=mongodb://database-server:27017/?replicaSet=rs0
+      - CONFIG_DATABASE_USER=kraken
+      - CONFIG_DATABASE_PASSWORD_FILE=/run/secrets/sensors_database_password
       - MQTT_HOST=mqtt-broker
       - MQTT_SUBSCRIBE_TOPICS=sensors/#
       - TZ=Europe/Berlin
@@ -156,7 +156,7 @@ created with `createsuperuser`) are reported by the system check `service.W001`,
 ### Environment Variables
 
 All secrets (marked with \*) can also be passed as a file, following the Docker secrets convention: append `_FILE` to
-the name and pass the path of the file, e.g. `SENSORS_DATABASE_PASSWORD_FILE=/run/secrets/db_password`. The names
+the name and pass the path of the file, e.g. `CONFIG_DATABASE_PASSWORD_FILE=/run/secrets/db_password`. The names
 of the daemon settings are the same as for the daemon, so both can share an environment file.
 
 The variables are read with [django-environ](https://django-environ.readthedocs.io/). A value starting with `$` refers
@@ -177,11 +177,11 @@ is ignored by git and not copied into the Docker image; with Docker Compose use 
 | `DJANGO_DEBUG`                | `false`                     | Debug mode. Never enable it in production                                                                                                     |
 | `DJANGO_SECURE_COOKIES`       | `true` (unless debug)       | Send the session and CSRF cookies only via HTTPS. Set to `false` when testing the image without TLS on another host than localhost            |
 | `DJANGO_DATABASE_PATH`\*      | `/data/webui.sqlite3`       | The SQLite database with the user accounts and sessions                                                                                       |
-| `SENSORS_DATABASE_HOST`\*     | `mongodb://localhost:27017` | MongoDB connection string of the daemon configuration database. May contain the credentials, see [below](#credentials-in-the-database-host)   |
-| `SENSORS_DATABASE_USERNAME`\* | (none)                      | MongoDB user name. Ignored if the host contains credentials                                                                                   |
-| `SENSORS_DATABASE_PASSWORD`\* | (none)                      | MongoDB password. Ignored if the host contains credentials                                                                                    |
-| `SENSORS_DATABASE_NAME`\*     | `sensor_config`             | Name of the configuration database. The daemon uses `sensor_config`                                                                           |
-| `SENSORS_DATABASE_TIMEOUT`\*  | `2.0`                       | Server selection timeout of the configuration database in seconds                                                                             |
+| `CONFIG_DATABASE_HOST`\*      | `mongodb://localhost:27017` | MongoDB connection string of the daemon configuration database. May contain the credentials, see [below](#credentials-in-the-database-host)   |
+| `CONFIG_DATABASE_USER`\*      | (none)                      | MongoDB user name. Ignored if the host contains credentials                                                                                   |
+| `CONFIG_DATABASE_PASSWORD`\*  | (none)                      | MongoDB password. Ignored if the host contains credentials                                                                                    |
+| `CONFIG_DATABASE_NAME`\*      | `sensor_config`             | Name of the configuration database. The daemon uses `sensor_config`                                                                           |
+| `CONFIG_DATABASE_TIMEOUT`\*   | `2.0`                       | Server selection timeout of the configuration database in seconds                                                                             |
 | `DATABASE_HOST`\*             | (none)                      | PostgreSQL sensor data database: `hostname[:port]` or a URL, see [below](#the-sensor-data-database). Required to store the data of sensors    |
 | `DATABASE_USER`\*             | (none)                      | PostgreSQL user name. Ignored if the URL in `DATABASE_HOST` contains a user                                                                   |
 | `DATABASE_PASSWORD`\*         | (none)                      | PostgreSQL password. Ignored if the URL in `DATABASE_HOST` contains a password                                                                |
@@ -201,8 +201,8 @@ is ignored by git and not copied into the Docker image; with Docker Compose use 
 
 #### Credentials in the database host
 
-Instead of `SENSORS_DATABASE_USERNAME` and `SENSORS_DATABASE_PASSWORD`, the credentials can be part of the connection
-string, e.g. `SENSORS_DATABASE_HOST=mongodb://kraken:s%40cret@database-server:27017/?authSource=admin` (or
+Instead of `CONFIG_DATABASE_USER` and `CONFIG_DATABASE_PASSWORD`, the credentials can be part of the connection
+string, e.g. `CONFIG_DATABASE_HOST=mongodb://kraken:s%40cret@database-server:27017/?authSource=admin` (or
 `mongodb+srv://...`). Special characters in the user name and password (`@ : / ? # [ ] + %` and spaces) are
 percent-encoded automatically, in the environment variable and on the settings page, e.g.
 `mongodb://kraken:p@ss/word@db` is used as `mongodb://kraken:p%40ss%2Fword@db`. The user information ends at the last
@@ -218,7 +218,7 @@ fields are locked ("Taken from the host URL") as long as the host contains crede
 
 #### The sensor config database
 
-The web interface keeps the hosts and sensors in the configuration database in MongoDB (`SENSORS_DATABASE_NAME`,
+The web interface keeps the hosts and sensors in the configuration database in MongoDB (`CONFIG_DATABASE_NAME`,
 default `sensor_config`), which it shares with the sensor daemon.
 
 ##### Privileges of the database user
@@ -243,9 +243,9 @@ db.createUser({ user: "kraken-webui", pwd: passwordPrompt().replace(/\x1b?\[20[0
 in with `authSource=admin`:
 
 ```shell
-SENSORS_DATABASE_HOST=mongodb://database-server:27017/?authSource=admin
-SENSORS_DATABASE_USERNAME=kraken-webui
-SENSORS_DATABASE_PASSWORD_FILE=/run/secrets/mongodb_password
+CONFIG_DATABASE_HOST=mongodb://database-server:27017/?authSource=admin
+CONFIG_DATABASE_USER=kraken-webui
+CONFIG_DATABASE_PASSWORD_FILE=/run/secrets/mongodb_password
 ```
 
 The connection test on the admin settings page reports a user that may not change the database. Two things must be
@@ -322,7 +322,7 @@ settings page reports missing privileges.
 
 ### Admin Settings
 
-Admins can override the connection settings of the configuration database (`SENSORS_DATABASE_*`), of the sensor data
+Admins can override the connection settings of the configuration database (`CONFIG_DATABASE_*`), of the sensor data
 database (`DATABASE_*`) and of the MQTT broker (`MQTT_*`, `REALTIME_HISTORY_SIZE`), the session length
 (`DJANGO_SESSION_DAYS`) and the log level (`LOG_LEVEL`) in the web interface (JSON API under `/api/service/`). For
 every setting, an environment variable set to a non-empty value (or its `_FILE` secret) wins and locks the setting in
@@ -442,7 +442,7 @@ Start MongoDB and Mosquitto, e.g. with `docker compose up mongodb mongo-seed mos
 
 ```bash
 export DJANGO_DEBUG=true DJANGO_DATABASE_PATH=data/webui.sqlite3
-export SENSORS_DATABASE_HOST="mongodb://localhost:27017/?directConnection=true" MQTT_HOST=localhost
+export CONFIG_DATABASE_HOST="mongodb://localhost:27017/?directConnection=true" MQTT_HOST=localhost
 python manage.py migrate
 python manage.py createsuperuser
 python manage.py serve --reload

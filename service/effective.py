@@ -475,29 +475,25 @@ FIELDS: tuple[FieldSpec, ...] = (
     MongoHostField(
         name="config_db_host",
         group=GROUP_CONFIG_DB,
-        env_var="SENSORS_DATABASE_HOST",
+        env_var="CONFIG_DATABASE_HOST",
         key="host",
         default="mongodb://localhost:27017",
         help_text="URL mongodb://user:password@host:port or mongodb+srv://user:password@host.",
         replaces={"username": "config_db_username", "password": "config_db_password"},
     ),
-    UsernameField(
-        name="config_db_username", group=GROUP_CONFIG_DB, env_var="SENSORS_DATABASE_USERNAME", key="username"
-    ),
-    PasswordField(
-        name="config_db_password", group=GROUP_CONFIG_DB, env_var="SENSORS_DATABASE_PASSWORD", key="password"
-    ),
+    UsernameField(name="config_db_username", group=GROUP_CONFIG_DB, env_var="CONFIG_DATABASE_USER", key="username"),
+    PasswordField(name="config_db_password", group=GROUP_CONFIG_DB, env_var="CONFIG_DATABASE_PASSWORD", key="password"),
     MongoDatabaseNameField(
         name="config_db_name",
         group=GROUP_CONFIG_DB,
-        env_var="SENSORS_DATABASE_NAME",
+        env_var="CONFIG_DATABASE_NAME",
         key="database",
         default="sensor_config",
     ),
     TimeoutField(
         name="config_db_timeout",
         group=GROUP_CONFIG_DB,
-        env_var="SENSORS_DATABASE_TIMEOUT",
+        env_var="CONFIG_DATABASE_TIMEOUT",
         key="timeout",
         default=2.0,
         help_text="Server selection timeout of the configuration database in seconds.",
