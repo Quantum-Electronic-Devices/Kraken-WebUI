@@ -13,6 +13,32 @@ import {
 import { formatDateTime } from "../lib/format.js";
 import { changedValues } from "../admin/fields.js";
 import { SETTINGS_URL, TEST_OK, TEST_URL, data } from "./admin_fixtures.js";
+
+const TEST_EMAIL_URL = "/api/service/settings/test-email/";
+
+/** A field of the group of the SMTP server, like GET settings/ describes it. */
+function emailField(name, label, value = null) {
+  return {
+    name,
+    group: "email",
+    group_label: "Email (SMTP)",
+    label,
+    help: null,
+    type: "string",
+    min: null,
+    max: null,
+    step: null,
+    choices: null,
+    value,
+    default: null,
+    is_secret: false,
+    is_set: value !== null,
+    source: value === null ? "default" : "ui",
+    locked: false,
+    overridden_by: null,
+    env_var: name.toUpperCase(),
+  };
+}
 import { FakeLiveSocket, fakeFetch, jsonResponse, tick } from "./helpers.js";
 
 /** The server-rendered page: the title, with the "Live" line if `line` has its attributes, and the mount element. */
@@ -37,6 +63,7 @@ function page(line = null) {
   Object.assign(root.dataset, {
     settingsUrl: SETTINGS_URL,
     testUrl: TEST_URL,
+    testEmailUrl: TEST_EMAIL_URL,
     settingsPageUrl: "/admin/settings/",
     usersPageUrl: "/admin/users/",
     userCount: "4",
@@ -271,6 +298,45 @@ describe("admin settings page", () => {
     const result = await state.test(state.sections[0]);
     assert.deepEqual(result, TEST_OK);
     assert.equal(db.querySelector(".admin-result").textContent, "Connected to MongoDB 7.0.14 · 12 ms");
+  });
+
+  it("sends a test email with the unsaved values of the SMTP server", async () => {
+    const root = page();
+    const settings = data().settings;
+    settings.fields.push(
+      emailField("email_host", "SMTP server", "smtp.example.com"),
+      emailField("email_from", "Sender"),
+    );
+    let release;
+    const sent = { ok: true, message: "Sent a test email to admin@example.com.", latency_ms: 840 };
+    const fetchFn = fakeFetch({
+      [SETTINGS_URL]: settings,
+      [TEST_EMAIL_URL]: () => new Promise((resolve) => (release = () => resolve(jsonResponse(sent)))),
+      [TEST_URL]: TEST_OK,
+    });
+    await mount(root, deps(fetchFn));
+    const email = section(root, "email");
+    assert.equal(email.querySelector(".admin-section__head h2").textContent, "EmailSMTP server");
+    type(control(root, "email_from"), "kraken@example.com");
+    email.querySelector(".admin-test-email").click();
+    // Both buttons wait; the one clicked tells what is going on
+    assert.equal(email.querySelector(".admin-test-email").textContent, "Sending …");
+    assert.equal(email.querySelector(".admin-test").textContent, "Test connection");
+    assert.ok(email.querySelector(".admin-test").disabled);
+    assert.deepEqual(JSON.parse(fetchFn.calls.at(-1).init.body), { overrides: { email_from: "kraken@example.com" } });
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(email.querySelector(".admin-result").textContent, "Sent a test email to admin@example.com · 840 ms");
+    assert.equal(email.querySelector(".admin-test-email").textContent, "Send test email");
+    assert.equal(email.querySelector(".admin-test-email").disabled, false);
+    // The connection test of the section names its target as usual
+    email.querySelector(".admin-test").click();
+    assert.equal(email.querySelector(".admin-test").textContent, "Testing …");
+    assert.equal(email.querySelector(".admin-test-email").textContent, "Send test email");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(JSON.parse(fetchFn.calls.at(-1).init.body).target, "email");
+    // Other sections have no test email
+    assert.equal(section(root, "config_db").querySelector(".admin-test-email"), null);
   });
 
   it("shows the errors of a connection test", async () => {

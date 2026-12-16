@@ -90,6 +90,12 @@
   align-items: center;
   gap: 10px;
 }
+.admin-section__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
 .admin-section__sub {
   margin-left: 6px;
   font-weight: 400;
@@ -562,4 +568,21 @@ input[type="radio"] {
 }
 .admin-reset[hidden] {
   display: none;
+}
+
+/* An email address the user has not confirmed yet (users page) */
+.admin-unconfirmed {
+  margin-left: 8px;
+  white-space: nowrap;
+  color: var(--secondary-text);
+  border-color: var(--secondary);
+}
+
+/* An email address the user has confirmed (users page) */
+.admin-confirmed {
+  margin-left: 8px;
+  white-space: nowrap;
+  background: var(--ok-tint);
+  color: var(--ok-text);
+  border-color: var(--ok);
 }

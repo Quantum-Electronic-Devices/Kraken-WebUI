@@ -15,6 +15,7 @@ from realtime.presence import LOG_KINDS
 from service import datapool, effective
 from service.users import last_change as users_last_change
 from service.users import user_dict
+from service.verification import is_verified
 
 
 def status() -> dict[str, Any]:
@@ -69,11 +70,19 @@ def profile(user_pk: Any) -> dict[str, Any]:
     Returns
     -------
     dict
-        ``{"first_name": str, "last_name": str, "email": str}`` of the user, the fields of the profile page
-        (:class:`web.forms.ProfileForm`). Empty if there is no such user (anymore).
+        ``{"first_name": str, "last_name": str, "email": str, "email_verified": bool}`` of the user, the fields of the
+        profile page (:class:`web.forms.ProfileForm`) and whether the address is confirmed (see
+        :mod:`service.verification`). Empty if there is no such user (anymore).
     """
-    values = get_user_model().objects.filter(pk=user_pk).values("first_name", "last_name", "email").first()
-    return dict(values) if values is not None else {}
+    user = get_user_model().objects.filter(pk=user_pk).select_related("kraken_profile").first()
+    if user is None:
+        return {}
+    return {
+        "first_name": user.first_name,
+        "last_name": user.last_name,
+        "email": user.email,
+        "email_verified": is_verified(user),
+    }
 
 
 def users(user_pk: Any = None) -> dict[str, Any]:  # pylint: disable=unused-argument

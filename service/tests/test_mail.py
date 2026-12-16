@@ -1,0 +1,128 @@
+"""Tests of sending emails (service.mail) and of the sender setting."""
+
+import threading
+from unittest import mock
+
+from django.core import mail as django_mail
+from django.test import RequestFactory, TestCase, override_settings
+
+from service import mail
+from service.models import ServiceSettings
+from service.tests.helpers import DEFAULT_EMAIL, isolate_settings
+from service.validation import InvalidValuesError, clean_values
+
+CONFIGURED = DEFAULT_EMAIL | {"host": "smtp.example.com", "sender": "Kraken <kraken@example.com>"}
+
+
+def run_now(function):
+    """Run the function of :func:`service.mail.run_in_background` at once, in the test's thread."""
+    function()
+
+
+@override_settings(KRAKEN_EMAIL=CONFIGURED, KRAKEN_BASE_URL=None)
+class MailTests(TestCase):
+    """The settings of the SMTP server are read for every email."""
+
+    def setUp(self):
+        isolate_settings(self)
+        django_mail.outbox.clear()
+
+    def test_is_configured(self):
+        """A host and a sender are needed; the settings page overrides the default."""
+        self.assertTrue(mail.is_configured())
+        self.assertFalse(mail.is_configured(CONFIGURED | {"sender": None}))
+        self.assertFalse(mail.is_configured(CONFIGURED | {"host": ""}))
+        with override_settings(KRAKEN_EMAIL=DEFAULT_EMAIL):
+            self.assertFalse(mail.is_configured())
+            ServiceSettings.objects.create(email_host="smtp.ui", email_from="ui@example.com")
+            self.assertTrue(mail.is_configured())
+
+    def test_send_now(self):
+        """The email is sent at once with the sender of the settings; without a host it is refused."""
+        mail.send_now("bob@example.com", "Subject", "Body")
+        (sent,) = django_mail.outbox
+        self.assertEqual(
+            (sent.to, sent.from_email, sent.subject, sent.body),
+            (["bob@example.com"], "Kraken <kraken@example.com>", "Subject", "Body"),
+        )
+        with self.assertRaisesMessage(ValueError, "Set the SMTP server and the sender first."):
+            mail.send_now("bob@example.com", "Subject", "Body", CONFIGURED | {"host": None})
+
+    def test_connection(self):
+        """The connection gets the settings of the SMTP server."""
+        config = CONFIGURED | {"security": "SSL", "port": 465, "username": "u", "password": "p", "timeout": 3.0}
+        with mock.patch("service.mail.get_connection") as get_connection:
+            mail.send_now("bob@example.com", "Subject", "Body", config)
+        get_connection.assert_called_once_with(
+            host="smtp.example.com", port=465, username="u", password="p", use_tls=False, use_ssl=True, timeout=3.0
+        )
+        with mock.patch("service.mail.get_connection") as get_connection:
+            mail.send_now("bob@example.com", "Subject", "Body")
+        self.assertEqual(
+            (get_connection.call_args.kwargs["use_tls"], get_connection.call_args.kwargs["username"]), (True, "")
+        )
+
+    def test_send_in_background(self):
+        """The email is sent in a thread of its own; the result is logged."""
+        threads = []
+        run_in_background = mail.run_in_background
+
+        def start(function):
+            thread = run_in_background(function)
+            threads.append(thread)
+            return thread
+
+        with (
+            mock.patch("service.mail.run_in_background", side_effect=start),
+            self.assertLogs("service.mail", "INFO") as logs,
+        ):
+            self.assertTrue(mail.send("bob@example.com", "Subject", "Body"))
+            threads[0].join()
+        self.assertNotEqual(threads[0], threading.current_thread())
+        self.assertTrue(threads[0].daemon)
+        self.assertEqual(logs.output, ["INFO:service.mail:Sent the email 'Subject'."])
+        self.assertEqual(len(django_mail.outbox), 1)
+
+    def test_send_failure(self):
+        """A failure is logged, not raised."""
+        with (
+            mock.patch("service.mail.run_in_background", side_effect=run_now),
+            mock.patch("django.core.mail.backends.locmem.EmailBackend.send_messages", side_effect=OSError("down")),
+            self.assertLogs("service.mail", "WARNING") as logs,
+        ):
+            self.assertTrue(mail.send("bob@example.com", "Subject", "Body"))
+        self.assertEqual(logs.output, ["WARNING:service.mail:Cannot send the email 'Subject': OSError: down"])
+
+    def test_send_without_settings(self):
+        """Without a host and a sender, nothing is sent."""
+        with override_settings(KRAKEN_EMAIL=DEFAULT_EMAIL), self.assertLogs("service.mail", "WARNING") as logs:
+            self.assertFalse(mail.send("bob@example.com", "Subject", "Body"))
+        self.assertIn("no SMTP server or no sender is set", logs.output[0])
+        self.assertEqual(django_mail.outbox, [])
+
+    @override_settings(ALLOWED_HOSTS=["kraken.lab"])
+    def test_absolute_url(self):
+        """The base URL if set, else the host of the request."""
+        request = RequestFactory().get("/", HTTP_HOST="kraken.lab:8000")
+        self.assertEqual(mail.absolute_url(request, "/accounts/x/"), "http://kraken.lab:8000/accounts/x/")
+        with override_settings(KRAKEN_BASE_URL="https://kraken.example.com/"):
+            self.assertEqual(mail.absolute_url(request, "/accounts/x/"), "https://kraken.example.com/accounts/x/")
+
+
+class SenderTests(TestCase):
+    """The sender is an address, optionally with a name."""
+
+    def setUp(self):
+        isolate_settings(self)
+
+    def test_clean(self):
+        """Valid senders are normalized, invalid ones refused, an empty one clears the setting."""
+        self.assertEqual(
+            clean_values({"email_from": " Kraken  <kraken@example.com> "}),
+            {"email_from": "Kraken <kraken@example.com>"},
+        )
+        self.assertEqual(clean_values({"email_from": "kraken@example.com"}), {"email_from": "kraken@example.com"})
+        self.assertEqual(clean_values({"email_from": "  "}), {"email_from": None})
+        for sender in ("not an address", "Kraken <kraken@>", "a@b.c, d@e.f"):
+            with self.assertRaises(InvalidValuesError, msg=sender):
+                clean_values({"email_from": sender})

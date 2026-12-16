@@ -1,13 +1,17 @@
 """Tests of the profile page: the name, the email address and the password of the signed-in user."""
 
 import json
+from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import User  # pylint: disable=imported-auth-user  # For the type hints
+from django.core import mail
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
+from service import verification
 from service.tests.helpers import DEFAULT_WEB, isolate_settings
+from service.tests.test_mail import CONFIGURED, run_now
 from service.users import last_change
 
 PASSWORD = "Correct-Horse-42!"
@@ -106,8 +110,11 @@ class ProfileTests(ProfileTestCase):
         )
         response = self.client.get(self.url)
         # The result is shown next to the save button, once
-        self.assertContains(response, '<span class="admin-status" role="status">Saved</span>')
-        self.assertNotContains(self.client.get(self.url), "Saved</span>")
+        # Without an SMTP server, the new address cannot be confirmed
+        self.assertContains(
+            response, '<span class="admin-status" role="status">Saved · the email is not confirmed</span>'
+        )
+        self.assertNotContains(self.client.get(self.url), "Saved · ")
 
     def test_last_change_of_the_accounts(self):
         """A saved profile or password counts as a change of the user accounts, saving nothing does not."""
@@ -274,6 +281,7 @@ class ProfileApiTests(ProfileTestCase):
             {
                 "message": "Saved · changed meanwhile by someone else: email",
                 "values": {"first_name": "Alice", "last_name": "Liddell", "email": "alice@example.org"},
+                "email_verified": True,
                 "password_changed": False,
             },
         )
@@ -339,3 +347,83 @@ class ProfileApiTests(ProfileTestCase):
             response.wsgi_request.sensitive_post_parameters,  # type: ignore[attr-defined]
             ("old_password", "new_password1", "new_password2"),
         )
+
+
+@override_settings(KRAKEN_EMAIL=CONFIGURED, KRAKEN_BASE_URL="https://kraken.example.com")
+class EmailConfirmationTests(ProfileTestCase):
+    """An address a user enters is confirmed with a link mailed to it."""
+
+    def setUp(self):
+        super().setUp()
+        verification.MAILS_PER_ADDRESS.reset()
+        self.addCleanup(verification.MAILS_PER_ADDRESS.reset)
+        mail.outbox.clear()
+        patcher = mock.patch("service.mail.run_in_background", side_effect=run_now)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.confirmation_url = reverse("profile-confirmation")
+
+    def api_save(self, **values):
+        """Save with the API of the page."""
+        base = {"first_name": "Alice", "last_name": "", "email": "alice@example.com"}
+        data = {**base, **values, **{f"base_{name}": value for name, value in base.items()}}
+        return self.client.patch(reverse("profile-api"), json.dumps(data), content_type="application/json")
+
+    def test_new_address(self):
+        """A new address is not confirmed until the link is opened; the link is mailed to it."""
+        response = self.api_save(email="new@example.com")
+        self.assertEqual(response.json()["message"], "Saved · open the link sent to new@example.com to confirm it")
+        self.assertFalse(response.json()["email_verified"])
+        (sent,) = mail.outbox
+        self.assertEqual(sent.to, ["new@example.com"])
+        self.alice.refresh_from_db()
+        self.assertIn(
+            f"https://kraken.example.com/accounts/confirm-email/{verification.make_token(self.alice)}/", sent.body
+        )
+        page = self.client.get(self.url)
+        self.assertContains(page, 'data-verified="false"')
+        self.assertContains(page, "Not confirmed yet: open the link sent to new@example.com.")
+        # The link works without signing in
+        self.client.logout()
+        response = self.client.get(reverse("confirm-email", args=[verification.make_token(self.alice)]))
+        self.assertContains(response, "new@example.com is confirmed. Thank you.")
+        self.assertContains(response, f'href="{reverse("login")}"')
+        self.client.force_login(self.alice)
+        page = self.client.get(self.url)
+        self.assertContains(page, 'data-verified="true"')
+        self.assertContains(page, '<span class="profile-verification__state">Confirmed</span>')
+
+    def test_removed_address(self):
+        """Without an address, there is nothing to confirm."""
+        verification.set_verified(self.alice, False)
+        response = self.api_save(email="")
+        self.assertTrue(response.json()["email_verified"])
+        self.assertEqual(mail.outbox, [])
+        self.assertContains(self.client.get(self.url), 'id="email-verification" data-url')
+
+    def test_invalid_link(self):
+        """A void link confirms nothing; a signed-in user is sent to the profile page."""
+        response = self.client.get(reverse("confirm-email", args=["void"]))
+        self.assertContains(response, "This link is invalid or has expired")
+        self.assertContains(response, f'href="{self.url}"')
+        self.assertEqual(self.client.post(reverse("confirm-email", args=["void"])).status_code, 405)
+
+    def test_send_again(self):
+        """The link can be mailed again while the address is not confirmed, up to the limit of the address."""
+        self.assertEqual(self.client.post(self.confirmation_url).status_code, 409)  # Confirmed already
+        verification.set_verified(self.alice, False)
+        with self.assertLogs("web.views", "INFO"):
+            response = self.client.post(self.confirmation_url)
+        self.assertEqual(response.json(), {"message": "Sent the link to alice@example.com"})
+        self.client.post(self.confirmation_url)
+        self.client.post(self.confirmation_url)
+        with self.assertLogs("service.verification", "WARNING"):
+            response = self.client.post(self.confirmation_url)
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["error"], "Cannot send the link now. Try again later or ask an admin.")
+        self.assertEqual(len(mail.outbox), 3)
+        self.assertEqual(self.client.get(self.confirmation_url).status_code, 405)
+        self.change_elsewhere(email="")
+        self.assertEqual(self.client.post(self.confirmation_url).status_code, 409)
+        self.client.logout()
+        self.assertEqual(self.client.post(self.confirmation_url).status_code, 401)

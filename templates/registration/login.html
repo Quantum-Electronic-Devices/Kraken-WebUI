@@ -1,15 +1,7 @@
-{% extends "base.html" %}{% load static %}
+{% extends "registration/layout.html" %}
 {% block title %}Sign in{% endblock %}
-{% block header %}{% endblock %}
-{% block scripts %}{% endblock %}
-{% block body %}
-<main class="login">
-    <div class="login__brand">
-        <img class="login__logo" src="{% static 'logo_small_dark.svg' %}" alt="QED" width="191" height="80">
-        <h1 class="login__title">Kraken</h1>
-        <div class="laser" aria-hidden="true"></div>
-        <p class="muted">Sign in to configure sensors and watch live data.</p>
-    </div>
+{% block card_title %}Sign in to configure sensors and watch live data.{% endblock %}
+{% block card_outer %}
     <form class="card card--accent login__card" method="post" action="{% url 'login' %}">
         {% csrf_token %}
         {% if form.errors %}
@@ -29,6 +21,4 @@
         <button class="button button--primary login__submit" type="submit">Sign in</button>
         <p class="login__note">No account or forgot your password? Ask a Kraken admin.</p>
     </form>
-    <div class="login__footer"><span>Kraken WebUI {{ version }}</span></div>
-</main>
 {% endblock %}

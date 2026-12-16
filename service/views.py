@@ -2,7 +2,8 @@
 Views of the admin settings JSON API. All endpoints are restricted to admins (superusers).
 
 * ``settings/``: ``GET`` the effective settings, ``PATCH`` the values stored on the settings page.
-* ``settings/test/``: ``POST`` a connection test of the configuration database or the MQTT broker.
+* ``settings/test/``: ``POST`` a connection test of a database, the MQTT broker or the SMTP server.
+* ``settings/test-email/``: ``POST`` an email to the admin's own address.
 * ``users/``: ``GET`` the user accounts, ``POST`` a new one.
 * ``users/<id>/``: ``PATCH`` or ``DELETE`` a user account.
 
@@ -11,6 +12,7 @@ The settings views are async: a change is applied on the event loop of the ASGI 
 """
 
 import logging
+import time
 from typing import Any
 
 from asgiref.sync import sync_to_async
@@ -28,9 +30,9 @@ from config.env import is_set
 from core.api import admin_required, async_admin_required, error_response, parse_json_body
 from core.version import app_version
 from realtime import events
-from service import effective
+from service import effective, mail, verification
 from service.apply import apply_settings
-from service.connection import check_config_database, check_data_database, check_mqtt
+from service.connection import check_config_database, check_data_database, check_email, check_mqtt
 from service.models import ServiceSettings
 from service.roles import set_role
 from service.users import (
@@ -151,30 +153,28 @@ async def settings_view(request: HttpRequest) -> HttpResponseBase:
 @async_admin_required
 async def test_connection(request: HttpRequest) -> HttpResponseBase:
     """
-    Test the connection to the configuration database, the sensor data database or the MQTT broker.
+    Test the connection to the configuration database, the sensor data database, the MQTT broker or the SMTP server.
 
-    The body is ``{"target": "config_db" | "data_db" | "mqtt", "overrides": {"<field>": <value>, ...}}``. The optional
-    overrides are unsaved values of the settings page, validated like ``PATCH settings/``; they replace the stored
-    values for this test only. Returns ``{"ok": bool, "message": str, "latency_ms": float | null}``, also if the
-    connection fails.
+    The body is ``{"target": "config_db" | "data_db" | "mqtt" | "email", "overrides": {"<field>": <value>, ...}}``.
+    The optional overrides are unsaved values of the settings page, validated like ``PATCH settings/``; they replace
+    the stored values for this test only. Returns ``{"ok": bool, "message": str, "latency_ms": float | null}``, also
+    if the connection fails.
     """
     try:
         data = parse_json_body(request)
     except ValueError as exc:
         return error_response(str(exc), status=400)
-    errors: dict[str, list[str]] = {name: ["Unknown field."] for name in data if name not in ("target", "overrides")}
-    target, overrides = data.get("target"), data.get("overrides", {})
+    target = data.get("target")
+    errors = {}
     if target not in effective.CONNECTION_GROUPS:
         errors["target"] = [f"Must be one of {', '.join(effective.CONNECTION_GROUPS)}."]
-    if not isinstance(overrides, dict):
-        errors["overrides"] = ["Must be an object."]
-    if errors:
-        return error_response("Invalid connection test.", status=422, details=errors)
-    try:
-        cleaned = clean_values(overrides)
-    except (LockedFieldsError, InvalidValuesError) as exc:
-        return _settings_error(exc)
-    if target == effective.GROUP_CONFIG_DB:
+    cleaned = _test_overrides(data, ("target", "overrides"), errors)
+    if isinstance(cleaned, JsonResponse):
+        return cleaned
+    if target == effective.GROUP_EMAIL:
+        config = await sync_to_async(effective.email_settings)(cleaned)
+        result = await sync_to_async(check_email, thread_sensitive=False)(config)
+    elif target == effective.GROUP_CONFIG_DB:
         config = await sync_to_async(effective.config_database_settings)(cleaned)
         result = await sync_to_async(check_config_database, thread_sensitive=False)(config)
     elif target == effective.GROUP_DATA_DB:
@@ -183,6 +183,80 @@ async def test_connection(request: HttpRequest) -> HttpResponseBase:
     else:
         config = await sync_to_async(effective.mqtt_settings)(cleaned)
         result = await check_mqtt(config)
+    return JsonResponse(result)
+
+
+def _test_overrides(
+    data: dict[str, Any], allowed: tuple[str, ...], errors: dict[str, list[str]] | None = None
+) -> dict[str, Any] | JsonResponse:
+    """Return the validated unsaved values of a test, or the error response with `errors` and those of the body."""
+    errors = {name: ["Unknown field."] for name in data if name not in allowed} | (errors or {})
+    overrides = data.get("overrides", {})
+    if not isinstance(overrides, dict):
+        errors["overrides"] = ["Must be an object."]
+    if errors:
+        return error_response("Invalid connection test.", status=422, details=errors)
+    try:
+        return clean_values(overrides)
+    except (LockedFieldsError, InvalidValuesError) as exc:
+        return _settings_error(exc)
+
+
+TEST_EMAIL_SUBJECT = "Kraken test email"
+TEST_EMAIL_BODY = """Hello {name},
+
+this is a test email of the Kraken web interface. The SMTP settings work.
+"""
+
+
+def _send_test_email(user: Any, config: dict[str, Any]) -> dict[str, Any]:
+    """Send the test email to the address of `user`; the result like that of a connection test."""
+    start = time.monotonic()
+    try:
+        mail.send_now(
+            user.email,
+            TEST_EMAIL_SUBJECT,
+            TEST_EMAIL_BODY.format(name=user.get_full_name() or user.get_username()),
+            config,
+        )
+    except ValueError as exc:
+        return {"ok": False, "message": str(exc), "latency_ms": None}
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        return {"ok": False, "message": f"Cannot send the email: {type(exc).__name__}: {exc}", "latency_ms": None}
+    latency = round((time.monotonic() - start) * 1000, 1)
+    return {"ok": True, "message": f"Sent a test email to {user.email}.", "latency_ms": latency}
+
+
+@require_POST
+@async_admin_required
+async def test_email(request: HttpRequest) -> HttpResponseBase:
+    """
+    Send a test email to the address of the admin.
+
+    The body is ``{"overrides": {"<field>": <value>, ...}}``, unsaved values of the settings page like for
+    :func:`test_connection`. Returns ``{"ok": bool, "message": str, "latency_ms": float | null}``, also if sending
+    fails.
+    """
+    try:
+        data = parse_json_body(request)
+    except ValueError as exc:
+        return error_response(str(exc), status=400)
+    cleaned = _test_overrides(data, ("overrides",))
+    if isinstance(cleaned, JsonResponse):
+        return cleaned
+    user: Any = await request.auser()  # An admin, see async_admin_required
+    if not user.email:
+        return JsonResponse(
+            {
+                "ok": False,
+                "message": "Your account has no email address. Add one on your profile page.",
+                "latency_ms": None,
+            }
+        )
+    config = await sync_to_async(effective.email_settings)(cleaned)
+    result = await sync_to_async(_send_test_email, thread_sensitive=False)(user, config)
+    if result["ok"]:
+        logger.info("service: %s sent a test email", user.get_username())
     return JsonResponse(result)
 
 
@@ -224,6 +298,7 @@ def _create_user(request: HttpRequest) -> HttpResponse:
         with transaction.atomic():
             user.save()
             record_change(request.user)
+            verification.set_verified(user, True)  # An address set by an admin counts as confirmed
     except IntegrityError:
         return error_response(f"A user named {cleaned['username']!r} already exists.", status=409)
     _log_user_change(request, user, ["created", *sorted(data)])
@@ -243,7 +318,9 @@ def users(request: HttpRequest) -> HttpResponse:
     """
     if request.method == "POST":
         return _create_user(request)
-    return JsonResponse([user_dict(user) for user in User.objects.order_by("username")], safe=False)
+    return JsonResponse(
+        [user_dict(user) for user in User.objects.select_related("kraken_profile").order_by("username")], safe=False
+    )
 
 
 def _update_user(request: HttpRequest, user: Any) -> HttpResponse:
@@ -271,6 +348,8 @@ def _update_user(request: HttpRequest, user: Any) -> HttpResponse:
     with transaction.atomic():
         user.save()
         record_change(request.user)
+        if "email" in cleaned:
+            verification.set_verified(user, True)  # An address set by an admin counts as confirmed
     if password is not None and user.pk == request.user.pk:
         update_session_auth_hash(request, user)  # Changing the own password must not log out
     if data:

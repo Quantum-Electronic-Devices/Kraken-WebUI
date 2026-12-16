@@ -3,7 +3,8 @@
  *
  * The sections are generated from the fields of `GET settings/`, grouped by their `group`. Changes are staged in the
  * form and sent with "Save changes" as one `PATCH` of the changed fields only; the response (the new `GET` body)
- * replaces the form. "Test connection" tests the unsaved values of its section without storing them.
+ * replaces the form. "Test connection" tests the unsaved values of its section without storing them, and "Send test
+ * email" sends an email to the admin's own address with the unsaved values of the SMTP server.
  *
  * The "Live" line under the title (lib/live_line.js) shows when and by whom the settings were last changed. It follows
  * the stream "settings" of the WebSocket: when another admin saves, the newer settings are merged into the form like
@@ -54,7 +55,7 @@ export async function mount(
     socket = sharedSocket(root.ownerDocument),
   } = {},
 ) {
-  const { settingsUrl, testUrl } = root.dataset;
+  const { settingsUrl, testUrl, testEmailUrl } = root.dataset;
   // The "Live" line under the title, rendered by the server with the current state (components/live_line.html)
   let liveEl = root.ownerDocument.getElementById("live-line");
   if (!liveEl) {
@@ -103,7 +104,9 @@ export async function mount(
     banner.hidden = true;
     live.last = newerChange(live.last, lastChange(data));
     updateLive();
-    state.sections = sectionsOf(data.fields).map((section) => buildSection(section, { onTest: test }));
+    state.sections = sectionsOf(data.fields).map((section) =>
+      buildSection(section, { onTest: test, onTestEmail: (item) => test(item, "email") }),
+    );
     grid.replaceChildren(...state.sections.map((section) => section.el));
     startupSlot.replaceChildren(startupPanel(data.environment_only));
     refresh();
@@ -294,18 +297,18 @@ export async function mount(
     return saved;
   }
 
-  async function test(section) {
+  /** Test the connection of a section (`kind` "test"), or send a test email with its settings ("email"). */
+  async function test(section, kind = "test") {
     resetMessages();
     section.setResult(null);
-    section.setTesting(true);
+    section.setTesting(true, kind);
+    const overrides = changedValues(section.controls);
     let result = null;
     try {
-      result = await sendJSON(
-        testUrl,
-        "POST",
-        { target: section.group, overrides: changedValues(section.controls) },
-        { fetchFn, doc },
-      );
+      result =
+        kind === "email"
+          ? await sendJSON(testEmailUrl, "POST", { overrides }, { fetchFn, doc })
+          : await sendJSON(testUrl, "POST", { target: section.group, overrides }, { fetchFn, doc });
       section.setResult(result);
     } catch (error) {
       handleError(error);

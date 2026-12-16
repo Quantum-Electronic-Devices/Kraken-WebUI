@@ -22,12 +22,12 @@ from django.http import Http404, HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.debug import sensitive_post_parameters
-from django.views.decorators.http import require_http_methods
+from django.views.decorators.http import require_http_methods, require_POST
 
 from configdb.schema import COLLECTIONS
 from core.api import api_login_required, error_response, parse_json_body
 from core.version import app_version
-from service import effective
+from service import effective, verification
 from service.users import record_change
 from web.forms import PROFILE_FIELDS, ProfileForm
 from web.live_line import config_live_line, profile_live_line
@@ -76,7 +76,8 @@ def save_profile(request: HttpRequest, data: Any) -> ProfileSave:
     """
     Save the profile of the signed-in user: the name and the email address, and a new password.
 
-    The email address must not belong to another user (see :class:`web.forms.ProfileForm`). The password is only
+    The email address must not belong to another user (see :class:`web.forms.ProfileForm`). A new address is not
+    confirmed until the user opens the link mailed to it (see :mod:`service.verification`). The password is only
     changed if one of its fields is filled in: the new password needs the current one and must pass the password
     validators; changing it keeps the user signed in. Nothing is saved while a field is invalid.
 
@@ -109,11 +110,20 @@ def save_profile(request: HttpRequest, data: Any) -> ProfileSave:
         if wants_password:
             password_form.save()
             update_session_auth_hash(request, password_form.user)  # Changing the password must not log out
+        if "email" in changed:
+            # An address the user enters counts as confirmed only once the user opens the link mailed to it
+            verification.set_verified(user, not user.email)
         if changed or wants_password:
             record_change(user)
     if changed:
         logger.info("web: %s changed their profile: %s", user.get_username(), ", ".join(changed))
     result = "Saved" if changed else "No changes to save"
+    if "email" in changed:
+        if user.email:
+            sent = verification.send_confirmation(request, user)
+            result += (
+                f" · open the link sent to {user.email} to confirm it" if sent else " · the email is not confirmed"
+            )
     if wants_password:
         logger.info("web: %s changed their password", user.get_username())
         result = "Saved, the password was changed"
@@ -150,6 +160,7 @@ def profile(request: HttpRequest) -> HttpResponse:
         "profile_form": profile_form,
         "password_form": password_form,
         "status": status,
+        "email_verified": verification.is_verified(user),
         "live": profile_live_line(),
         "breadcrumbs": [{"label": "Profile"}],
         "nav": "profile",
@@ -188,8 +199,40 @@ def profile_api(request: HttpRequest) -> HttpResponse:
         }
         return error_response(NOT_SAVED, status=422, details=details)
     return JsonResponse(
-        {"message": saved.result, "values": profile_form.base, "password_changed": saved.password_changed}
+        {
+            "message": saved.result,
+            "values": profile_form.base,
+            "email_verified": verification.is_verified(request.user),
+            "password_changed": saved.password_changed,
+        }
     )
+
+
+@require_POST
+@api_login_required
+def profile_confirmation(request: HttpRequest) -> HttpResponse:
+    """
+    ``POST api/profile/confirmation/`` mails the link that confirms the email address of the signed-in user again.
+
+    Returns ``{"message": str}``. A ``409`` if there is nothing to confirm or no email can be sent (no SMTP server or
+    sender, or the limit of emails to the address is reached).
+    """
+    user: Any = request.user  # Signed in, see api_login_required
+    if not user.email or verification.is_verified(user):
+        return error_response("Your email address needs no confirmation.", status=409)
+    if not verification.send_confirmation(request, user):
+        return error_response("Cannot send the link now. Try again later or ask an admin.", status=409)
+    logger.info("web: %s asked for the link to confirm their email address", user.get_username())
+    return JsonResponse({"message": f"Sent the link to {user.email}"})
+
+
+@require_http_methods(["GET"])
+def confirm_email(request: HttpRequest, token: str) -> HttpResponse:
+    """The link mailed to confirm an email address, see :mod:`service.verification`. No sign-in is needed."""
+    user = verification.confirm(token)
+    if user is not None:
+        logger.info("web: %s confirmed their email address", user.get_username())
+    return render(request, "registration/email_confirmed.html", {"confirmed_user": user, "version": app_version()})
 
 
 def _collections() -> list[dict[str, str]]:

@@ -10,6 +10,7 @@ from django.utils import timezone
 
 from service.models import SINGLETON_PK, AccountsChange
 from service.roles import ROLES, role_of
+from service.verification import is_verified
 
 USER_FIELDS = ("username", "password", "role", "first_name", "last_name", "email", "is_active")
 CREATE_FIELDS = frozenset(USER_FIELDS)
@@ -28,8 +29,9 @@ def user_dict(user: AbstractUser) -> dict[str, Any]:
     Returns
     -------
     dict
-        The keys ``id``, ``username``, ``first_name``, ``last_name``, ``email``, ``role``, ``is_active``,
-        ``last_login`` and ``date_joined`` (ISO 8601 or None).
+        The keys ``id``, ``username``, ``first_name``, ``last_name``, ``email``, ``email_verified`` (whether the user
+        confirmed the address, see :mod:`service.verification`), ``role``, ``is_active``, ``last_login`` and
+        ``date_joined`` (ISO 8601 or None).
     """
     return {
         "id": user.pk,
@@ -37,6 +39,7 @@ def user_dict(user: AbstractUser) -> dict[str, Any]:
         "first_name": user.first_name,
         "last_name": user.last_name,
         "email": user.email,
+        "email_verified": is_verified(user),
         "role": role_of(user),
         "is_active": user.is_active,
         "last_login": user.last_login.isoformat() if user.last_login else None,

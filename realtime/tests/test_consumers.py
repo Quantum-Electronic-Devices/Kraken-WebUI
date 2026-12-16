@@ -26,6 +26,7 @@ from realtime.presence import PresenceRegistry
 from realtime.tests.communicator import WebsocketCommunicator
 from realtime.tests.test_hub import make_point
 from realtime.tests.test_presence import NO_LOGS, NODE, info, log_entry, logs
+from service import verification
 from service.users import record_change
 
 ORIGIN = (b"origin", b"http://localhost:8000")
@@ -380,7 +381,11 @@ class StreamTests(SocketTestCase):
         await self.subscribe(communicator, "profile")
         self.assertEqual(
             await self.receive(communicator),
-            {"type": "update", "stream": "profile", "data": {"first_name": "", "last_name": "", "email": ""}},
+            {
+                "type": "update",
+                "stream": "profile",
+                "data": {"first_name": "", "last_name": "", "email": "", "email_verified": True},
+            },
         )
         other = await sync_to_async(get_user_model().objects.create_user)("bob", password="secret")
 
@@ -394,9 +399,19 @@ class StreamTests(SocketTestCase):
         self.user.first_name = "Alice"
         await self.save_user()
         self.assertEqual(
-            (await self.receive(communicator))["data"], {"first_name": "Alice", "last_name": "", "email": ""}
+            (await self.receive(communicator))["data"],
+            {"first_name": "Alice", "last_name": "", "email": "", "email_verified": True},
         )
         self.assertEqual(await sync_to_async(snapshots.profile)(other.pk + 1), {})
+
+        @sync_to_async
+        def unconfirm():
+            with self.captureOnCommitCallbacks(execute=True):
+                verification.set_verified(self.user, False)
+
+        # The flag is stored apart from the user: its changes are sent, too
+        await unconfirm()
+        self.assertFalse((await self.receive(communicator))["data"]["email_verified"])
 
     async def test_users(self):
         """Only admins get the user accounts, at once and whenever a user is saved, created or deleted."""

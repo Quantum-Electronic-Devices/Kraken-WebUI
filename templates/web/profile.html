@@ -29,6 +29,8 @@
                 {% include "components/form_field.html" with field=profile_form.first_name autocomplete="given-name" %}
                 {% include "components/form_field.html" with field=profile_form.last_name autocomplete="family-name" %}
                 {% include "components/form_field.html" with field=profile_form.email type="email" autocomplete="email" wide=True hint="Optional. Can be used to sign in instead of the username. Must be unique." %}
+                {# Whether the stored address is confirmed, see service.verification; kept up to date by the script #}
+                <p class="admin-field--wide profile-verification{% if email_verified %} profile-verification--ok{% endif %}" id="email-verification" data-url="{% url 'profile-confirmation' %}" data-verified="{{ email_verified|yesno:'true,false' }}"{% if not user.email %} hidden{% endif %}>{% if email_verified %}<span class="profile-verification__state">Confirmed</span>{% else %}<span class="profile-verification__state">Not confirmed yet: open the link sent to {{ user.email }}.</span>{% endif %}</p>
             </div>
         </section>
         <section class="card admin-section" aria-labelledby="profile-password-title">

@@ -5,6 +5,7 @@ import os
 from unittest import mock
 
 from django.contrib.auth import get_user_model
+from django.core import mail
 from django.test import Client, override_settings
 from django.urls import reverse
 
@@ -16,6 +17,7 @@ from service.tests.test_connection import FakeMongoClient, FakeMqttClient
 
 SETTINGS_URL = reverse("service:settings")
 TEST_URL = reverse("service:test")
+TEST_EMAIL_URL = reverse("service:test-email")
 USERS_URL = reverse("service:users")
 
 
@@ -29,6 +31,7 @@ class PermissionTests(ApiTestCase):
             ("get", SETTINGS_URL, None),
             ("patch", SETTINGS_URL, {}),
             ("post", TEST_URL, {"target": "nope"}),
+            ("post", TEST_EMAIL_URL, {"extra": 1}),
             ("get", USERS_URL, None),
             ("post", USERS_URL, {}),
             ("patch", user_url, {"unknown": 1}),
@@ -534,6 +537,18 @@ class ConnectionTestTests(ApiTestCase):
         self.assertEqual(FakeMqttClient.instances[0].kwargs["password"], "pw")
         self.assertNotContains(response, 'pw"')
 
+    def test_email(self):
+        """The SMTP server is tested with the overrides."""
+        with mock.patch(
+            "service.views.check_email", return_value={"ok": True, "message": "Connected.", "latency_ms": 1.0}
+        ) as check:
+            response = self.send(
+                "post", TEST_URL, {"target": "email", "overrides": {"email_host": "smtp.new", "email_port": 2525}}
+            )
+        self.assertEqual(response.json(), {"ok": True, "message": "Connected.", "latency_ms": 1.0})
+        config = check.call_args.args[0]
+        self.assertEqual((config["host"], config["port"], config["security"]), ("smtp.new", 2525, "STARTTLS"))
+
     def test_invalid(self):
         """Invalid requests are rejected."""
         for body, status in (
@@ -549,3 +564,66 @@ class ConnectionTestTests(ApiTestCase):
         with mock.patch.dict(os.environ, {"MQTT_HOST": "env"}):
             response = self.send("post", TEST_URL, {"target": "mqtt", "overrides": {"mqtt_hosts": "other"}})
         self.assertEqual(response.status_code, 409)
+
+
+@override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+class TestEmailTests(ApiTestCase):
+    """The test email of the settings page goes to the admin's own address."""
+
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.admin)
+        self.admin.email = "admin@example.com"
+        self.admin.save()
+        mail.outbox.clear()
+
+    def test_send(self):
+        """The unsaved overrides are used; nothing is stored."""
+        overrides = {"email_host": "smtp.example.com", "email_from": "Kraken <kraken@example.com>"}
+        with self.assertLogs("service.views", "INFO") as logs:
+            response = self.send("post", TEST_EMAIL_URL, {"overrides": overrides})
+        body = response.json()
+        self.assertTrue(body["ok"])
+        self.assertEqual(body["message"], "Sent a test email to admin@example.com.")
+        self.assertIsInstance(body["latency_ms"], float)
+        self.assertEqual(logs.output, ["INFO:service.views:service: admin sent a test email"])
+        (sent,) = mail.outbox
+        self.assertEqual(
+            (sent.to, sent.from_email, sent.subject),
+            (["admin@example.com"], "Kraken <kraken@example.com>", "Kraken test email"),
+        )
+        self.assertIn("Hello admin,", sent.body)
+        self.assertFalse(ServiceSettings.objects.filter(email_host__isnull=False).exists())
+
+    def test_not_configured(self):
+        """Without a host or a sender, nothing can be sent."""
+        response = self.send("post", TEST_EMAIL_URL, {"overrides": {"email_host": "smtp.example.com"}})
+        self.assertEqual(
+            response.json(), {"ok": False, "message": "Set the SMTP server and the sender first.", "latency_ms": None}
+        )
+        self.assertEqual(mail.outbox, [])
+
+    def test_failure(self):
+        """A failure of the SMTP server is reported."""
+        overrides = {"email_host": "smtp.example.com", "email_from": "kraken@example.com"}
+        with mock.patch("django.core.mail.backends.locmem.EmailBackend.send_messages", side_effect=OSError("refused")):
+            response = self.send("post", TEST_EMAIL_URL, {"overrides": overrides})
+        self.assertEqual(response.json()["message"], "Cannot send the email: OSError: refused")
+        self.assertFalse(response.json()["ok"])
+
+    def test_without_address(self):
+        """An admin without an email address is told to add one."""
+        self.admin.email = ""
+        self.admin.save()
+        response = self.send("post", TEST_EMAIL_URL, {})
+        self.assertEqual(response.json()["message"], "Your account has no email address. Add one on your profile page.")
+
+    def test_invalid(self):
+        """Invalid requests are rejected."""
+        for body, status in (
+            ({"overrides": []}, 422),
+            ({"target": "email"}, 422),
+            ({"overrides": {"email_from": "not an address"}}, 422),
+            ("[1]", 400),
+        ):
+            self.assertEqual(self.send("post", TEST_EMAIL_URL, body).status_code, status, body)

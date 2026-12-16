@@ -7,6 +7,8 @@ replaced, so that the tests of this module need no network.
 
 import asyncio
 import re
+import smtplib
+import ssl
 import time
 from collections.abc import Callable
 from typing import Any
@@ -263,3 +265,59 @@ async def check_mqtt(
                 "latency_ms": _latency_ms(start),
             }
     return _failure("Cannot connect to the MQTT broker. " + "; ".join(errors))
+
+
+def check_email(config: dict[str, Any], smtp_factory: Callable[..., Any] | None = None) -> dict[str, Any]:
+    """
+    Connect to the SMTP server and sign in, without sending an email. The connection is closed right away.
+
+    Parameters
+    ----------
+    config: dict
+        The settings, see :func:`service.effective.email_settings`.
+    smtp_factory: callable or None, default=None
+        Creates the client from the host, the port, the timeout and, for SSL, the TLS context. Defaults to
+        :class:`smtplib.SMTP_SSL` for SSL and :class:`smtplib.SMTP` otherwise.
+
+    Returns
+    -------
+    dict
+        ``ok`` (bool), ``message`` (str) and ``latency_ms`` (float or None).
+    """
+    host, port, security = config["host"], config["port"], config["security"]
+    if not host:
+        return _failure("No SMTP server is set.")
+    timeout = min(config["timeout"], MAX_TEST_TIMEOUT)
+    context = ssl.create_default_context()
+    start = time.monotonic()
+    try:
+        if security == "SSL":
+            client = (smtp_factory or smtplib.SMTP_SSL)(host, port, timeout=timeout, context=context)
+        else:
+            client = (smtp_factory or smtplib.SMTP)(host, port, timeout=timeout)
+        try:
+            if security == "STARTTLS":
+                client.starttls(context=context)
+            if config["username"]:
+                client.login(config["username"], config["password"] or "")
+        finally:
+            client.close()
+    except smtplib.SMTPAuthenticationError as exc:
+        return _failure(f"Connected, but the SMTP server refused the username or password: {_smtp_error(exc)}")
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        return _failure(f"Cannot connect to the SMTP server {host}:{port}: {_smtp_error(exc)}")
+    signed_in = f", signed in as {config['username']}" if config["username"] else ""
+    encryption = {"STARTTLS": " with STARTTLS", "SSL": " with SSL"}.get(security, " without encryption")
+    return {
+        "ok": True,
+        "message": f"Connected to {host}:{port}{encryption}{signed_in}.",
+        "latency_ms": _latency_ms(start),
+    }
+
+
+def _smtp_error(exc: Exception) -> str:
+    """The reason of an SMTP error: the text of the server's reply, if any."""
+    if isinstance(exc, smtplib.SMTPResponseException):
+        reply = exc.smtp_error.decode(errors="replace") if isinstance(exc.smtp_error, bytes) else str(exc.smtp_error)
+        return f"{exc.smtp_code} {reply}"
+    return f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__

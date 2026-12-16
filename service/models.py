@@ -38,6 +38,14 @@ class ServiceSettings(models.Model):
     session_days = models.PositiveSmallIntegerField(null=True, blank=True)
     log_level = models.CharField(max_length=8, null=True, blank=True)
 
+    email_host = models.CharField(max_length=255, null=True, blank=True)
+    email_port = models.PositiveIntegerField(null=True, blank=True)
+    email_security = models.CharField(max_length=8, null=True, blank=True)
+    email_username = models.CharField(max_length=255, null=True, blank=True)
+    email_password = models.CharField(max_length=255, null=True, blank=True)
+    email_from = models.CharField(max_length=255, null=True, blank=True)
+    email_timeout = models.FloatField(null=True, blank=True)
+
     updated_at = models.DateTimeField(null=True, blank=True)
     updated_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
@@ -91,3 +99,21 @@ class AccountsChange(models.Model):
         """Save the singleton. The primary key is always :data:`SINGLETON_PK`."""
         self.pk = SINGLETON_PK
         super().save(*args, **kwargs)
+
+
+class UserProfile(models.Model):
+    """
+    What Kraken stores about a user next to Django's user model: whether the user confirmed the email address.
+
+    A user without a profile counts as confirmed: the addresses stored before the profiles existed and the addresses set
+    by an admin are trusted. An address a user enters on the profile page is not, until the user opens the link mailed
+    to it (see :mod:`service.verification`).
+    """
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, primary_key=True, on_delete=models.CASCADE, related_name="kraken_profile"
+    )
+    email_verified = models.BooleanField(default=True)
+
+    def __str__(self) -> str:
+        return f"Profile of {self.user}"

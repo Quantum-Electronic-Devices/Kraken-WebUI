@@ -63,6 +63,7 @@ export function mount(
   const banner = h("div", { class: "alert alert--warning admin-banner", role: "alert", hidden: true });
   form.querySelector(".page-head").after(banner);
   const liveEl = doc.getElementById("live-line");
+  const verificationEl = doc.getElementById("email-verification");
   // conflicts: field name -> {value: theirs, box}; pending: the last change that arrived while saving
   const state = {
     form,
@@ -215,6 +216,44 @@ export function mount(
     markChanged();
     refresh();
   };
+  /** Show whether the stored address `email` is confirmed, with a button to mail the link again if not. */
+  const showVerification = (email, verified) => {
+    if (!verificationEl) {
+      return;
+    }
+    verificationEl.hidden = !email;
+    verificationEl.classList.toggle("profile-verification--ok", verified);
+    const text = verified ? "Confirmed" : `Not confirmed yet: open the link sent to ${email}.`;
+    verificationEl.replaceChildren(
+      h("span", { class: "profile-verification__state" }, text),
+      ...(verified ? [] : [resendButton]),
+    );
+  };
+  /** Mail the confirmation link again; the result is shown next to the save button. */
+  const resend = async () => {
+    resendButton.disabled = true;
+    try {
+      const result = await sendJSON(verificationEl.dataset.url, "POST", undefined, { fetchFn, doc });
+      setStatus(result.message);
+    } catch (error) {
+      if (!handleAuthError(error, location)) {
+        setStatus(error.message, "warning");
+      }
+    }
+    resendButton.disabled = false;
+  };
+  const resendButton = h(
+    "button",
+    { type: "button", class: "button button--small profile-verification__resend", on: { click: resend } },
+    "Send the link again",
+  );
+  /** A profile saved elsewhere: merge it into the form and show whether its address is confirmed. */
+  const update = (data) => {
+    merge(data);
+    if ("email_verified" in data) {
+      showVerification(data.email, data.email_verified);
+    }
+  };
   /** Remove the errors of the last save. */
   const clearErrors = () => {
     form.querySelectorAll(".field__error, .profile-errors").forEach((el) => el.remove());
@@ -293,6 +332,7 @@ export function mount(
     if (result) {
       saved(result.values);
       setStatus(result.message);
+      showVerification(result.values.email, result.email_verified);
       if (result.password_changed) {
         // The session has a new key: the server closes the connection of the old one
         socket?.renew();
@@ -303,7 +343,7 @@ export function mount(
     const pending = state.pending;
     state.pending = null;
     if (pending) {
-      merge(pending);
+      update(pending);
     }
     return result;
   }
@@ -333,7 +373,19 @@ export function mount(
   form.addEventListener("input", markChanged);
   markChanged();
   refresh();
-  Object.assign(state, { merge, discard, save, hasChanges, unloadHandler: guardUnload(win, hasChanges) });
+  if (verificationEl) {
+    // Wire the button of the state rendered by the server
+    showVerification(input("base_email").value, verificationEl.dataset.verified === "true");
+  }
+  Object.assign(state, {
+    merge,
+    update,
+    discard,
+    save,
+    resend,
+    hasChanges,
+    unloadHandler: guardUnload(win, hasChanges),
+  });
   if (socket) {
     follow(socket);
   }
@@ -353,7 +405,7 @@ export function mount(
         showLive(liveEl, state.live, null, LIVE_HINT);
       }
     });
-    liveSocket.subscribe("profile", (data) => (state.saving ? (state.pending = data) : merge(data)));
+    liveSocket.subscribe("profile", (data) => (state.saving ? (state.pending = data) : update(data)));
   }
 }
 
