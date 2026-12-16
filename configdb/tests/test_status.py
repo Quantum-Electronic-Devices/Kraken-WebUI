@@ -134,6 +134,20 @@ class StatusTests(SimpleTestCase):
         self.assertEqual(status.address_of(("/tmp/mongodb-27017.sock", None)), "/tmp/mongodb-27017.sock")
         self.assertIsNone(status.address_of(None))
 
+    def test_no_credentials_in_the_log(self):
+        """The address comes from the driver, which leaves out the user name and password of the link."""
+        client: pymongo.MongoClient[dict] = pymongo.MongoClient(
+            "mongodb://kraken-webui:s3cret@db1:27018/kraken?replicaSet=rs0&authSource=admin", connect=False
+        )
+        self.addCleanup(client.close)
+        servers = [
+            server(writable=True, address=address) for address in client.topology_description.server_descriptions()
+        ]
+        monitor = status.new_monitor()
+        with self.assertLogs("configdb.status", "INFO") as logs:
+            monitor.description_changed(changed(topology(writable=True, servers=servers)))
+        self.assertEqual(logs.output, ["INFO:configdb.status:The configuration database is connected (db1:27018)."])
+
     def test_replaced_monitor(self):
         """The reports of the monitor of a replaced client are ignored."""
         old = status.new_monitor()

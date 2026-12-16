@@ -6,6 +6,7 @@ from unittest import mock
 
 import psycopg
 from django.test import SimpleTestCase, TestCase, override_settings
+from psycopg import pq
 
 from realtime import events
 from service import datapool
@@ -159,6 +160,19 @@ class MonitorTests(SimpleTestCase):
         socket = SimpleNamespace(info=SimpleNamespace(host="/var/run/postgresql", port=5432))
         self.assertEqual(datapool.server_of(socket), "/var/run/postgresql (port 5432)")
         self.assertEqual(datapool.server_of(SimpleNamespace(info=SimpleNamespace(host="::1", port=5432))), "[::1]:5432")
+
+    def test_no_credentials_in_the_address(self):
+        """The address comes from libpq, which leaves out the user name, password and the other parameters."""
+        for conninfo, address in (
+            (b"postgresql://kraken:s3cret@127.0.0.1:1/sensors?sslmode=disable", "127.0.0.1:1"),
+            (
+                b"host=/run/postgresql port=5433 user=kraken password=s3cret dbname=sensors",
+                "/run/postgresql (port 5433)",
+            ),
+        ):
+            pgconn = pq.PGconn.connect_start(conninfo)  # Only starts connecting: no server needed
+            self.addCleanup(pgconn.finish)
+            self.assertEqual(datapool.server_of(SimpleNamespace(info=psycopg.ConnectionInfo(pgconn))), address)
 
     async def test_offline(self):
         """While the server is offline, the delay doubles; a wake-up tries again at once."""
