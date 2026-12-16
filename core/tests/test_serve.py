@@ -36,6 +36,8 @@ class ServeCommandTests(SimpleTestCase):
         self.assertIsNone(call.kwargs["reload_excludes"])
         self.assertEqual(call.kwargs["workers"], 1)
         self.assertFalse(call.kwargs["server_header"])
+        self.assertEqual(call.kwargs["log_config"], str(settings.BASE_DIR / "config" / "uvicorn_logging.json"))
+        self.assertTrue(Path(call.kwargs["log_config"]).is_file())
         self.assertIn("http://127.0.0.1:8000/", out)
 
     def test_environment(self):

@@ -1,6 +1,9 @@
 """The format of the log messages, see core.logformat."""
 
+import json
 import logging
+import re
+import time
 from io import StringIO
 from typing import Any
 from unittest import mock
@@ -8,12 +11,21 @@ from unittest import mock
 from django.conf import settings
 from django.test import SimpleTestCase
 
-from core.logformat import LevelPrefixFormatter, RejectedHostFilter
+from core.logformat import TIME_FORMAT, LevelPrefixFormatter, RejectedHostFilter
+
+# The local time of the records and how the formatter writes it
+CREATED = time.mktime((2026, 12, 16, 8, 40, 5, 0, 0, -1)) + 0.853
+TIME = "2026-12-16 08:40:05.853 "
+# The time of a record logged now
+NOW = r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} "
 
 
-def record(level: int, message: str = "The sensor data database is connected.") -> logging.LogRecord:
-    """A log record of ``level``."""
-    return logging.LogRecord("service.datapool", level, __file__, 1, message, None, None)
+def record(level: int, message: str = "The sensor data database is connected.", exc_info=None) -> logging.LogRecord:
+    """A log record of ``level`` created at ``CREATED``."""
+    entry = logging.LogRecord("service.datapool", level, __file__, 1, message, None, exc_info)
+    entry.created = CREATED
+    entry.msecs = 853.0
+    return entry
 
 
 class LevelPrefixFormatterTests(SimpleTestCase):
@@ -22,18 +34,20 @@ class LevelPrefixFormatterTests(SimpleTestCase):
     def test_plain(self):
         """Without colours the level and a colon are padded to the width of uvicorn."""
         formatter = LevelPrefixFormatter(use_colours=False)
-        self.assertEqual(formatter.format(record(logging.INFO)), "INFO:     The sensor data database is connected.")
-        self.assertEqual(formatter.format(record(logging.WARNING, "Offline")), "WARNING:  Offline")
-        self.assertEqual(formatter.format(record(logging.CRITICAL, "Down")), "CRITICAL: Down")
-        self.assertEqual(formatter.format(record(5, "Custom")), "Level 5:  Custom")
+        self.assertEqual(
+            formatter.format(record(logging.INFO)), TIME + "INFO:     The sensor data database is connected."
+        )
+        self.assertEqual(formatter.format(record(logging.WARNING, "Offline")), TIME + "WARNING:  Offline")
+        self.assertEqual(formatter.format(record(logging.CRITICAL, "Down")), TIME + "CRITICAL: Down")
+        self.assertEqual(formatter.format(record(5, "Custom")), TIME + "Level 5:  Custom")
 
     def test_colours(self):
         """With colours only the level name is coloured, and the record is not changed."""
         formatter = LevelPrefixFormatter(use_colours=True)
         entry = record(logging.ERROR, "Failed")
-        self.assertEqual(formatter.format(entry), "\033[31mERROR\033[0m:    Failed")
+        self.assertEqual(formatter.format(entry), TIME + "\033[31mERROR\033[0m:    Failed")
         self.assertFalse(hasattr(entry, "levelprefix"))
-        self.assertEqual(formatter.format(record(5, "Custom")), "Level 5:  Custom")
+        self.assertEqual(formatter.format(record(5, "Custom")), TIME + "Level 5:  Custom")
 
     def test_colours_on_a_terminal(self):
         """By default the colours are used if stderr is a terminal."""
@@ -45,8 +59,8 @@ class LevelPrefixFormatterTests(SimpleTestCase):
         """The exception follows the message."""
         formatter = LevelPrefixFormatter(use_colours=False)
         error = ValueError("bad")
-        entry = logging.LogRecord("x", logging.ERROR, __file__, 1, "Failed", None, (ValueError, error, None))
-        self.assertEqual(formatter.format(entry), "ERROR:    Failed\nValueError: bad")
+        entry = record(logging.ERROR, "Failed", (ValueError, error, None))
+        self.assertEqual(formatter.format(entry), TIME + "ERROR:    Failed\nValueError: bad")
 
     def test_settings(self):
         """The console handler of the settings uses the formatter."""
@@ -61,7 +75,26 @@ class LevelPrefixFormatterTests(SimpleTestCase):
         logger.propagate = False
         self.addCleanup(setattr, logger, "propagate", True)
         logger.warning("The sensor data database is offline: %s", "refused")
-        self.assertEqual(stream.getvalue(), "WARNING:  The sensor data database is offline: refused\n")
+        self.assertRegex(
+            stream.getvalue(), NOW + re.escape("WARNING:  The sensor data database is offline: refused") + "\n$"
+        )
+
+    def test_uvicorn(self):
+        """The log config of uvicorn gives its lines the time and level prefix, each logged once, access to stdout."""
+        with open(settings.BASE_DIR / "config" / "uvicorn_logging.json", encoding="utf-8") as file:
+            config = json.load(file)
+        self.assertEqual(config["formatters"]["level_prefix"]["()"], "core.logformat.LevelPrefixFormatter")
+        self.assertFalse(config["disable_existing_loggers"])
+        self.assertEqual(config["handlers"]["default"]["formatter"], "level_prefix")
+        # The access log keeps the formatter of uvicorn (status phrase and colours) with the time of the others
+        access = config["formatters"][config["handlers"]["access"]["formatter"]]
+        self.assertEqual(access["()"], "uvicorn.logging.AccessFormatter")
+        self.assertTrue(access["fmt"].startswith("%(asctime)s.%(msecs)03d %(levelprefix)s "))
+        self.assertEqual(access["datefmt"], TIME_FORMAT)
+        self.assertEqual(config["handlers"]["access"]["stream"], "ext://sys.stdout")
+        self.assertFalse(config["loggers"]["uvicorn"]["propagate"])
+        self.assertFalse(config["loggers"]["uvicorn.access"]["propagate"])
+        self.assertEqual(config["loggers"]["uvicorn.access"]["level"], "INFO")
 
 
 class RejectedHostFilterTests(SimpleTestCase):
@@ -75,9 +108,13 @@ class RejectedHostFilterTests(SimpleTestCase):
         [rejected] = logs.records
         self.assertEqual(rejected.levelno, logging.WARNING)
         self.assertIsNone(rejected.exc_info)
-        self.assertEqual(
+        self.assertRegex(
             LevelPrefixFormatter(use_colours=False).format(rejected),
-            "WARNING:  Invalid HTTP_HOST header: 'hal45:8000'. You may need to add 'hal45' to DJANGO_ALLOWED_HOSTS.",
+            NOW
+            + re.escape(
+                "WARNING:  Invalid HTTP_HOST header: 'hal45:8000'. You may need to add 'hal45' to DJANGO_ALLOWED_HOSTS."
+            )
+            + "$",
         )
 
     def test_level(self):

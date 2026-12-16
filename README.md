@@ -480,7 +480,8 @@ python manage.py serve --reload
 
 `serve` listens on `UVICORN_HOST`:`UVICORN_PORT` (default `127.0.0.1:8000`), also when they are set in `.env`;
 `--host` and `--port` override them. Started directly (`uvicorn config.asgi:application`), uvicorn binds its port
-before the web interface has read `.env`, so a port set in `.env` has no effect there.
+before the web interface has read `.env`, so a port set in `.env` has no effect there; add
+`--log-config config/uvicorn_logging.json` to give uvicorn's own lines the time and format of the others.
 
 `--reload` only watches the Python packages of the project, not a virtual environment, `node_modules` or `data/` in
 the working directory. It uses `watchfiles` from the `dev` group, which waits for file change notifications; without
