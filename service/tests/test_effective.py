@@ -143,7 +143,7 @@ class PrecedenceTests(TestCase):
     def test_group_settings(self):
         """The settings dicts have the shape of KRAKEN_CONFIG_DATABASE and KRAKEN_MQTT."""
         self.store(config_db_name="ui_db", data_db_host="pg", mqtt_topics="x/#", realtime_history_size=5)
-        environ = {"SENSORS_DATABASE_USERNAME": "env-user", "MQTT_HOST": "env-broker", "DATABASE_USER": "kraken"}
+        environ = {"CONFIG_DATABASE_USER": "env-user", "MQTT_HOST": "env-broker", "DATABASE_USER": "kraken"}
         with mock.patch.dict(os.environ, environ):
             self.assertEqual(
                 effective.config_database_settings(),
@@ -160,7 +160,7 @@ class PrecedenceTests(TestCase):
 
     def test_host_credentials_are_encoded(self):
         """Special characters of the credentials in the host are percent-encoded, from the environment and stored."""
-        with mock.patch.dict(os.environ, {"SENSORS_DATABASE_HOST": "mongodb://kraken:p@ss/w+rd@env/x\n"}):
+        with mock.patch.dict(os.environ, {"CONFIG_DATABASE_HOST": "mongodb://kraken:p@ss/w+rd@env/x\n"}):
             self.assertEqual(effective.config_database_settings()["host"], "mongodb://kraken:p%40ss%2Fw%2Brd@env/x")
         self.store(config_db_host="mongodb://kraken:p@ss@ui")
         self.assertEqual(effective.config_database_settings()["host"], "mongodb://kraken:p%40ss@ui")
@@ -168,7 +168,7 @@ class PrecedenceTests(TestCase):
     def test_overrides(self):
         """Unsaved values replace stored ones, None clears them; the environment still wins."""
         self.store(config_db_name="ui_db", config_db_username="ui-user")
-        with mock.patch.dict(os.environ, {"SENSORS_DATABASE_HOST": "mongodb://env:27017"}):
+        with mock.patch.dict(os.environ, {"CONFIG_DATABASE_HOST": "mongodb://env:27017"}):
             config = effective.config_database_settings(
                 {"config_db_name": "other", "config_db_username": None, "config_db_host": "mongodb://x"}
             )
@@ -203,7 +203,7 @@ class PrecedenceTests(TestCase):
     def test_describe(self):
         """Every field is described; secrets never carry a value."""
         self.store(mqtt_password="ui-pw", mqtt_topics="a/#,b")
-        with mock.patch.dict(os.environ, {"SENSORS_DATABASE_PASSWORD": "env-pw"}):
+        with mock.patch.dict(os.environ, {"CONFIG_DATABASE_PASSWORD": "env-pw"}):
             fields = {field["name"]: field for field in effective.describe()}
         self.assertEqual(list(fields), list(MATRIX))
         self.assertEqual(
@@ -579,7 +579,7 @@ class HostCredentialsTests(TestCase):
     def test_describe_environment(self):
         """A host in the environment is shown masked; username and password are overridden by it."""
         self.store(config_db_username="ui-user")
-        environ = {"SENSORS_DATABASE_HOST": self.HOST, "SENSORS_DATABASE_PASSWORD": "env-pw"}
+        environ = {"CONFIG_DATABASE_HOST": self.HOST, "CONFIG_DATABASE_PASSWORD": "env-pw"}
         with mock.patch.dict(os.environ, environ):
             fields = self.describe()
         host = fields["config_db_host"]
@@ -628,11 +628,11 @@ class HostCredentialsTests(TestCase):
                 "ignored."
             ],
         )
-        with mock.patch.dict(os.environ, {"SENSORS_DATABASE_PASSWORD": "env-pw"}):
+        with mock.patch.dict(os.environ, {"CONFIG_DATABASE_PASSWORD": "env-pw"}):
             with self.assertLogs("service.effective", "WARNING") as logs:
                 effective.warn_ignored_credentials()
         self.assertIn(
-            "the username stored on the settings page and SENSORS_DATABASE_PASSWORD are ignored.", logs.output[0]
+            "the username stored on the settings page and CONFIG_DATABASE_PASSWORD are ignored.", logs.output[0]
         )
         self.assertNotIn("cret", logs.output[0])
         self.assertNotIn("env-pw", logs.output[0])

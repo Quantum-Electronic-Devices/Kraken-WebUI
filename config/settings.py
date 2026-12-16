@@ -112,12 +112,12 @@ LOGOUT_REDIRECT_URL = "login"
 # setting that is not given explicitly in the environment on the admin settings page. The code reads the effective
 # values through service.effective, never these dicts directly.
 KRAKEN_CONFIG_DATABASE = {
-    "host": env("SENSORS_DATABASE_HOST", cast=text, default="mongodb://localhost:27017"),
-    "username": env("SENSORS_DATABASE_USERNAME", cast=optional_text, default=None),
-    "password": env("SENSORS_DATABASE_PASSWORD", cast=optional_text, default=None),
-    "database": env("SENSORS_DATABASE_NAME", cast=text, default="sensor_config"),
+    "host": env("CONFIG_DATABASE_HOST", cast=text, default="mongodb://localhost:27017"),
+    "username": env("CONFIG_DATABASE_USER", cast=optional_text, default=None),
+    "password": env("CONFIG_DATABASE_PASSWORD", cast=optional_text, default=None),
+    "database": env("CONFIG_DATABASE_NAME", cast=text, default="sensor_config"),
     # Server selection timeout in seconds
-    "timeout": env.float("SENSORS_DATABASE_TIMEOUT", default=2.0),
+    "timeout": env.float("CONFIG_DATABASE_TIMEOUT", default=2.0),
 }
 
 # The MQTT broker the Kraken sensor daemon publishes to. Same variable names as the daemon.

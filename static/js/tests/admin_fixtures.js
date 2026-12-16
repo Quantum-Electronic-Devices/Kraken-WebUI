@@ -1,11 +1,11 @@
 /**
  * Fixtures of the admin page tests (fixtures/admin_data.json), produced with the real backend through the Django test
- * client: `GET/PATCH /api/service/settings/` with MQTT_HOST and SENSORS_DATABASE_PASSWORD set in the environment
+ * client: `GET/PATCH /api/service/settings/` with MQTT_HOST and CONFIG_DATABASE_PASSWORD set in the environment
  * (locked fields), values stored on the page ("set here") and defaults, real 422/409 errors and a failed connection
  * test; `GET/POST/PATCH /api/service/users/` with an admin, an editor, a viewer and a deactivated user, and `email_422`,
  * the answer to the email address of another user.
  * `settings_host_credentials` stores a host with credentials (`mongodb://kraken:<password>@db.example.com...`, returned
- * masked), with SENSORS_DATABASE_PASSWORD still set; `host_credentials_422` is the answer to the masked password sent
+ * masked), with CONFIG_DATABASE_PASSWORD still set; `host_credentials_422` is the answer to the masked password sent
  * with another user.
  */
 

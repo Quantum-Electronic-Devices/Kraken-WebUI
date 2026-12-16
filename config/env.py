@@ -3,7 +3,7 @@ Reading the configuration from environment variables with django-environ.
 
 The variable names follow the Kraken sensor daemon, so that both containers can share one environment file. Secrets
 can either be passed directly or, following the Docker secrets convention, as a file whose path is given in the
-variable with the suffix ``_FILE``, e.g. ``SENSORS_DATABASE_PASSWORD_FILE=/run/secrets/db_password``.
+variable with the suffix ``_FILE``, e.g. ``CONFIG_DATABASE_PASSWORD_FILE=/run/secrets/db_password``.
 :class:`environ.FileAwareEnv` handles both; values are parsed with its casts (``env.bool``, ``env.int``,
 ``env.float``, ``env.list`` and ``env(..., cast=...)``).
 

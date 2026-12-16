@@ -353,10 +353,10 @@ describe("admin settings fields", () => {
     assert.equal(clearButton.disabled, true);
     assert.equal(clearButton.hidden, false);
     assert.equal(clearButton.getAttribute("aria-disabled"), "true");
-    assert.equal(clearButton.title, "Set by SENSORS_DATABASE_PASSWORD, cannot be cleared here");
+    assert.equal(clearButton.title, "Set by CONFIG_DATABASE_PASSWORD, cannot be cleared here");
     assert.match(
       control.el.textContent,
-      /Set by SENSORS_DATABASE_PASSWORD \(or its _FILE secret\)\. Remove the variable/,
+      /Set by CONFIG_DATABASE_PASSWORD \(or its _FILE secret\)\. Remove the variable/,
     );
     assert.equal(control.changed(), false);
   });

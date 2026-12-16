@@ -17,8 +17,8 @@ x-webui-environment: &webui-environment
   DJANGO_DATABASE_PATH: /data/webui.sqlite3
   # A fixed key keeps the login across restarts. For development only.
   DJANGO_SECRET_KEY: "insecure-development-key-do-not-use-in-production"
-  SENSORS_DATABASE_HOST: "mongodb://mongodb:27017/?replicaSet=rs0"
-  SENSORS_DATABASE_NAME: sensor_config
+  CONFIG_DATABASE_HOST: "mongodb://mongodb:27017/?replicaSet=rs0"
+  CONFIG_DATABASE_NAME: sensor_config
   MQTT_HOST: mosquitto
   MQTT_SUBSCRIBE_TOPICS: "sensors/#"
   # Setting LOG_LEVEL (or DJANGO_SESSION_DAYS) locks it; unset, it can be changed on the admin settings page.
@@ -126,7 +126,7 @@ services:
     image: ghcr.io/patrickbaus/sensordaemon:latest
     restart: unless-stopped
     environment:
-      SENSORS_DATABASE_HOST: "mongodb://mongodb:27017/?replicaSet=rs0"
+      CONFIG_DATABASE_HOST: "mongodb://mongodb:27017/?replicaSet=rs0"
       MQTT_HOST: mosquitto
       # The node id of the hosts in docker/mongo/seed.js
       NODE_ID: a4777632-3de5-4682-a0a7-3f86d879c74d
