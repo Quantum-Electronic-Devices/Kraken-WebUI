@@ -26,6 +26,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 
 from config.env import is_set
 from core.api import admin_required, async_admin_required, error_response, parse_json_body
+from core.version import app_version
 from realtime import events
 from service import effective
 from service.apply import apply_settings
@@ -42,7 +43,6 @@ from service.users import (
     user_dict,
 )
 from service.validation import InvalidValuesError, LockedFieldsError, clean_values
-from web.views import app_version
 
 logger = logging.getLogger(__name__)
 

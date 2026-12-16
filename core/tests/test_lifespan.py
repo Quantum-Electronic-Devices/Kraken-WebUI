@@ -1,4 +1,4 @@
-"""Tests of the ASGI lifespan: the background services are stopped on shutdown."""
+"""Tests of the ASGI lifespan: the banner is logged on startup, the background services are stopped on shutdown."""
 
 import asyncio
 import threading
@@ -25,9 +25,13 @@ class LifespanTests(IsolatedAsyncioTestCase):
         return sent
 
     async def test_startup_and_shutdown(self):
-        """Startup completes at once, shutdown completes after the services were stopped."""
-        with mock.patch.object(lifespan_module, "stop_services") as stop:
+        """Startup logs the banner and completes, shutdown completes after the services were stopped."""
+        with (
+            mock.patch.object(lifespan_module, "stop_services") as stop,
+            mock.patch.object(lifespan_module, "log_banner") as banner,
+        ):
             sent = await self.run_lifespan("lifespan.startup", "lifespan.shutdown")
+        banner.assert_called_once_with()
         stop.assert_awaited_once_with()
         self.assertEqual(sent, ["lifespan.startup.complete", "lifespan.shutdown.complete"])
 

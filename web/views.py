@@ -9,7 +9,6 @@ Django forms rendered on the server.
 
 import logging
 from dataclasses import dataclass
-from importlib.metadata import PackageNotFoundError, version
 from typing import Any
 from uuid import UUID
 
@@ -27,6 +26,7 @@ from django.views.decorators.http import require_http_methods
 
 from configdb.schema import COLLECTIONS
 from core.api import api_login_required, error_response, parse_json_body
+from core.version import app_version
 from service import effective
 from service.users import record_change
 from web.forms import PROFILE_FIELDS, ProfileForm
@@ -35,14 +35,6 @@ from web.live_line import config_live_line, profile_live_line
 logger = logging.getLogger(__name__)
 
 SECONDS_PER_DAY = 24 * 60 * 60
-
-
-def app_version() -> str:
-    """Return the installed version of the web interface or "dev" when running from a source checkout."""
-    try:
-        return version("kraken-webui")
-    except PackageNotFoundError:
-        return "dev"
 
 
 class LoginView(auth_views.LoginView):

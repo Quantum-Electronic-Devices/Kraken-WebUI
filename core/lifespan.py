@@ -1,5 +1,6 @@
 """
-The ASGI lifespan of the web interface: stop the background services when the server shuts down.
+The ASGI lifespan of the web interface: log the banner when the server starts (:mod:`core.banner`), and stop the
+background services when it shuts down.
 
 The services (the MQTT listener, the watcher of the configuration database, the monitor and the connection pool of
 the data database) are started lazily from the event loop of the server, when they are first needed. uvicorn sends
@@ -15,6 +16,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from configdb.watcher import stop_watcher
+from core.banner import log_banner
 from realtime.mqtt import stop_listener
 from service.datapool import reset_pool, stop_monitor
 
@@ -52,6 +54,7 @@ async def lifespan(scope: dict[str, Any], receive: Receive, send: Send) -> None:
     while True:
         message = await receive()
         if message["type"] == "lifespan.startup":
+            log_banner()
             await send({"type": "lifespan.startup.complete"})
         elif message["type"] == "lifespan.shutdown":
             await stop_services()
