@@ -215,14 +215,85 @@ describe("live socket", () => {
     assert.equal(FakeWebSocket.instances.length, 1);
   });
 
-  it("is shared by the page, from the URL of the header", () => {
+  it("keeps the page when the connection is of the user of the page", () => {
+    FakeWebSocket.instances.length = 0;
+    const changes = [];
+    const live = new LiveSocket("ws://h/ws/live/", {
+      WebSocketClass: FakeWebSocket,
+      user: "6",
+      onUserChange: () => changes.push("reload"),
+    });
+    const updates = [];
+    live.subscribe("profile", (data) => updates.push(data));
+    const socket = FakeWebSocket.instances.at(-1);
+    socket.open();
+    socket.push({ type: "hello", user: 6 }); // e.g. logged in again as the same user in another tab
+    socket.push({ type: "update", stream: "profile", data: { name: "alice" } });
+    assert.deepEqual(changes, []);
+    assert.deepEqual(updates, [{ name: "alice" }]);
+    assert.equal(live.state, "open");
+  });
+
+  it("reloads the page, showing nothing of the other user, when the connection is of another user", () => {
+    FakeWebSocket.instances.length = 0;
+    const changes = [];
+    const live = new LiveSocket("ws://h/ws/live/", {
+      WebSocketClass: FakeWebSocket,
+      user: "1",
+      onUserChange: () => changes.push(live.state),
+    });
+    const updates = [];
+    live.subscribe("profile", (data) => updates.push(data));
+    const socket = FakeWebSocket.instances.at(-1);
+    socket.open();
+    socket.push({ type: "hello", user: 6 }); // logged out and in as another user in another tab
+    socket.push({ type: "update", stream: "profile", data: { name: "alice" } });
+    assert.deepEqual(changes, ["closed"], "closed before the reload");
+    assert.deepEqual(updates, [], "the data of the other user is not shown");
+    assert.ok(socket.closed);
+    live.reconnect();
+    assert.equal(FakeWebSocket.instances.length, 1, "no reconnect");
+  });
+
+  it("accepts any user without the user of the page", () => {
+    FakeWebSocket.instances.length = 0;
+    const live = new LiveSocket("ws://h/ws/live/", { WebSocketClass: FakeWebSocket });
+    live.subscribe("status", () => {});
+    const socket = FakeWebSocket.instances.at(-1);
+    socket.open();
+    socket.push({ type: "hello", user: 6 });
+    assert.equal(live.state, "open");
+  });
+
+  it("reloads the page by default when the user changed", () => {
+    FakeWebSocket.instances.length = 0;
+    const location = globalThis.location;
+    const reloads = [];
+    globalThis.location = { reload: () => reloads.push(true) };
+    try {
+      const live = new LiveSocket("ws://h/ws/live/", { WebSocketClass: FakeWebSocket, user: "1" });
+      live.subscribe("status", () => {});
+      FakeWebSocket.instances.at(-1).open();
+      FakeWebSocket.instances.at(-1).push({ type: "hello", user: 2 });
+    } finally {
+      globalThis.location = location;
+    }
+    assert.deepEqual(reloads, [true]);
+  });
+
+  it("is shared by the page, from the URL and the user of the header", () => {
     const doc = {
-      querySelector: (selector) => (selector === "[data-socket-url]" ? { dataset: { socketUrl: "/ws/live/" } } : null),
+      querySelector: (selector) =>
+        selector === "[data-socket-url]" ? { dataset: { socketUrl: "/ws/live/", user: "6" } } : null,
     };
     const options = { WebSocketClass: FakeWebSocket, loc: { href: "https://k.example.com/live/" } };
     const live = sharedSocket(doc, options);
     assert.equal(live.url, "wss://k.example.com/ws/live/");
+    assert.equal(live.user, "6");
     assert.equal(sharedSocket(), live);
+    resetSharedSocket();
+    const anyUser = sharedSocket({ querySelector: () => ({ dataset: { socketUrl: "/ws/live/" } }) }, options);
+    assert.equal(anyUser.user, null);
     resetSharedSocket();
     assert.equal(sharedSocket({ querySelector: () => null }), null);
     assert.equal(sharedSocket(undefined), null);
