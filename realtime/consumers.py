@@ -11,6 +11,7 @@ From the browser::
 
 From the server::
 
+    {"type": "hello", "user": <user id>}
     {"type": "update", "stream": "status", "data": {...}}
     {"type": "error", "message": "...", "stream": "..."}
 
@@ -25,6 +26,10 @@ subscribe, the current state is sent at once; after that, an update follows when
 at most once per ``CHANNELS_INTERVAL``; the other streams at most once per ``UPDATE_INTERVAL``, which merges bursts,
 e.g. when the nodes announce themselves again. An update that would repeat the last one of its stream is not sent.
 ``error`` messages answer an invalid request; the connection stays open.
+
+``hello`` is the first message of every connection: the primary key of its user. The session cookie is shared by the
+tabs of a browser, so after a logout and a login as another user in one tab, the others reconnect as the new user: they
+reload the page when the user is not the one the page was rendered for (see ``static/js/lib/socket.js``).
 
 Anonymous connections are accepted and closed at once with the code ``UNAUTHORIZED`` (4401), the WebSocket counterpart
 of the 401 of the JSON API: a browser cannot read the HTTP status of a refused handshake, but it can read the close
@@ -258,6 +263,7 @@ class LiveConsumer(AsyncWebsocketConsumer):
             return
         self.user_pk = user.pk
         self.session_key = self.scope["session"].session_key
+        await self.send(text_data=json.dumps({"type": "hello", "user": user.pk}))
         self._loop = asyncio.get_running_loop()
         ensure_listener_started()
         ensure_monitor_started()

@@ -103,13 +103,18 @@ class SocketTestCase(TestCase):
         return client.cookies[settings.SESSION_COOKIE_NAME].value
 
     async def connect(self, session_key=None, headers=(ORIGIN,)):
-        """Open a connection, with the session cookie if a key is given. Returns the communicator."""
+        """
+        Open a connection, with the session cookie if a key is given, and receive the hello of a logged-in user. Returns
+        the communicator.
+        """
         headers = list(headers)
         if session_key is not None:
             headers.append((b"cookie", f"{settings.SESSION_COOKIE_NAME}={session_key}".encode()))
         communicator = WebsocketCommunicator(application, "/ws/live/", headers=headers)
         self.communicators.append(communicator)
         self.assertTrue(await communicator.connect())
+        if session_key is not None:
+            self.assertEqual((await self.receive(communicator))["type"], "hello")
         return communicator
 
     async def login_and_connect(self):
@@ -138,6 +143,17 @@ class AuthTests(SocketTestCase):
         communicator = await self.connect()
         await self.assert_closed(communicator, consumers.UNAUTHORIZED)
         self.ensure_listener_started.assert_not_called()
+
+    async def test_hello(self):
+        """The first message names the user of the connection, so a page can tell whether the user changed."""
+        communicator = WebsocketCommunicator(
+            application,
+            "/ws/live/",
+            headers=[ORIGIN, (b"cookie", f"{settings.SESSION_COOKIE_NAME}={await self.session_key()}".encode())],
+        )
+        self.communicators.append(communicator)
+        self.assertTrue(await communicator.connect())
+        self.assertEqual(await self.receive(communicator), {"type": "hello", "user": self.user.pk})
 
     async def test_origin(self):
         """Handshakes from other origins, or without an origin, are refused before the consumer sees them."""

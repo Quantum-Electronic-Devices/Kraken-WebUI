@@ -11,6 +11,11 @@
  * again, so the server sends their current state again. `reconnect()` connects at once, e.g. when the browser is
  * online again; it also tries an expired connection again, as the user may have logged in again in another tab.
  * `renew()` replaces the connection at once, e.g. when the session key changed.
+ *
+ * The first message of the server names the user of the connection ("hello"). The session cookie is shared by the tabs
+ * of the browser: after a logout and a login as another user in one tab, the others reconnect as the new user. A page
+ * rendered for another user than the one of the connection (`user`, the data-user attribute) is out of date, so the
+ * socket is closed before any data of the new user is shown, and `onUserChange()` reloads the page.
  */
 
 /** The close code of the server for a connection without a valid session (the 401 of the JSON API). */
@@ -35,10 +40,14 @@ export class LiveSocket {
       WebSocketClass = globalThis.WebSocket,
       setTimeoutFn = globalThis.setTimeout,
       clearTimeoutFn = globalThis.clearTimeout,
+      user = null,
+      onUserChange = () => globalThis.location.reload(),
     } = {},
   ) {
     this.url = url;
     this.deps = { WebSocketClass, setTimeoutFn, clearTimeoutFn };
+    this.user = user; // the primary key of the user the page was rendered for, as a string; null: any
+    this.onUserChange = onUserChange;
     this.handlers = new Map(); // stream -> Set of onUpdate
     this.latest = new Map(); // stream -> the last data, for handlers subscribing later
     this.stateListeners = new Set();
@@ -104,7 +113,7 @@ export class LiveSocket {
       }
       this.setState("open");
     });
-    socket.addEventListener("message", (event) => this.receive(event));
+    socket.addEventListener("message", (event) => this.socket === socket && this.receive(event));
     // An "error" is always followed by "close".
     socket.addEventListener("close", (event) => {
       if (this.socket !== socket) {
@@ -128,6 +137,13 @@ export class LiveSocket {
     try {
       message = JSON.parse(event.data);
     } catch {
+      return;
+    }
+    if (message?.type === "hello") {
+      if (this.user !== null && String(message.user) !== this.user) {
+        this.close(); // nothing of the other user may be shown
+        this.onUserChange();
+      }
       return;
     }
     if (message?.type !== "update" || !this.handlers.has(message.stream)) {
@@ -173,14 +189,15 @@ export class LiveSocket {
 let shared = null;
 
 /**
- * The socket of the page, created on the first call from the URL in the data-socket-url attribute (the header).
+ * The socket of the page, created on the first call from the URL in the data-socket-url attribute (the header), for the
+ * user in its data-user attribute.
  * Returns null on pages without it, e.g. the login page.
  */
 export function sharedSocket(doc = globalThis.document, options = {}) {
   if (!shared) {
-    const path = doc?.querySelector("[data-socket-url]")?.dataset.socketUrl;
-    if (path) {
-      shared = new LiveSocket(socketUrl(path, options.loc), options);
+    const dataset = doc?.querySelector("[data-socket-url]")?.dataset;
+    if (dataset?.socketUrl) {
+      shared = new LiveSocket(socketUrl(dataset.socketUrl, options.loc), { user: dataset.user ?? null, ...options });
     }
   }
   return shared;
