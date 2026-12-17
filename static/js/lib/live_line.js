@@ -7,11 +7,35 @@
  *
  * `last` is {at, user, outside} or null: the time in ISO 8601, the user (null if unknown) and whether an unknown user
  * means that the change was made outside the web interface (e.g. with mongosh).
+ *
+ * The pages that follow a stream of the WebSocket (the service settings, the users and the profile) show its connection
+ * on the line, see `followConnection()`.
  */
 
+import { h } from "./dom.js";
 import { formatDateTime } from "./format.js";
 
 export const UNAVAILABLE = "Live updates unavailable";
+/** The reason shown while the WebSocket of the page is disconnected. */
+export const LOST_REASON = "The connection to the server was lost, reconnecting …";
+
+/** The line the server rendered, or a new one ("Live", green) that the page still has to place. */
+export function findLiveLine(doc) {
+  return (
+    doc.getElementById("live-line") ??
+    h("p", { id: "live-line", class: "live-line status-dot status-dot--ok", role: "status" }, "Live")
+  );
+}
+
+/** The status the server rendered the line with: {live, reason}. */
+export function readStatus(el) {
+  return { live: !el.classList.contains("status-dot--error"), reason: el.title };
+}
+
+/** The last change of a response or message with `{updated_at, updated_by}`, or null. */
+export function lastChange(body) {
+  return body.updated_at ? { at: body.updated_at, user: body.updated_by ?? null, outside: false } : null;
+}
 
 /** The text of the line. `status` is {live, reason}. */
 export function liveText(status, last) {
@@ -48,4 +72,20 @@ export function showLive(el, status, last, hint) {
   el.classList.toggle("status-dot--ok", Boolean(status.live));
   el.classList.toggle("status-dot--error", !status.live);
   el.title = status.live ? hint : (status.reason ?? "");
+}
+
+/**
+ * Report the connection of the WebSocket `socket` of the page (lib/socket.js) as the status of the line:
+ * `onStatus({live, reason})` is called on every change of the connection.
+ */
+export function followConnection(socket, win, onStatus) {
+  let leaving = false;
+  win?.addEventListener("beforeunload", () => (leaving = true));
+  socket.onState((connection) => {
+    // The socket is closed when the page is left: that is no lost connection (see pages/header.js)
+    if (leaving && connection === "lost") {
+      return;
+    }
+    onStatus(connection === "open" ? { live: true } : { live: false, reason: LOST_REASON });
+  });
 }

@@ -16,7 +16,7 @@
 
 import { ApiError, getJSON, sendJSON } from "../lib/api.js";
 import { clear, h } from "../lib/dom.js";
-import { newerChange, readLast, showLive } from "../lib/live_line.js";
+import { findLiveLine, followConnection, lastChange, newerChange, readLast, showLive } from "../lib/live_line.js";
 import { sharedSocket } from "../lib/socket.js";
 import { adminTabs, errorAlert, guardUnload, handleAuthError, plural, setAlert } from "../admin/common.js";
 import { changedValues, displayText, sectionsOf, sourceLegend } from "../admin/fields.js";
@@ -26,13 +26,6 @@ import { buildSection, startupPanel } from "../admin/sections.js";
 
 /** The tooltip of the "Live" line while it is green. */
 export const LIVE_HINT = "Changes saved by other admins are shown here as soon as they are saved.";
-/** The reason shown while the WebSocket is disconnected. */
-export const LOST_REASON = "The connection to the server was lost, reconnecting …";
-
-/** The last change (lib/live_line.js) of `{updated_at, updated_by}`, or null. */
-export function lastChange(body) {
-  return body.updated_at ? { at: body.updated_at, user: body.updated_by ?? null, outside: false } : null;
-}
 
 /** Who changed the settings, for the banner and the conflicts. */
 export const SOMEONE = "another admin";
@@ -57,9 +50,8 @@ export async function mount(
 ) {
   const { settingsUrl, testUrl, testEmailUrl } = root.dataset;
   // The "Live" line under the title, rendered by the server with the current state (components/live_line.html)
-  let liveEl = root.ownerDocument.getElementById("live-line");
-  if (!liveEl) {
-    liveEl = h("p", { id: "live-line", class: "live-line status-dot status-dot--ok", role: "status" }, "Live");
+  const liveEl = findLiveLine(root.ownerDocument);
+  if (!liveEl.isConnected) {
     root.ownerDocument.querySelector(".page-head h1")?.after(liveEl);
   }
   const live = { status: { live: true }, last: readLast(liveEl) };
@@ -329,14 +321,8 @@ export async function mount(
 
   /** Follow the changes of other admins (the stream "settings") and the connection of the WebSocket. */
   function follow(liveSocket) {
-    let leaving = false;
-    win?.addEventListener("beforeunload", () => (leaving = true));
-    liveSocket.onState((connection) => {
-      // The socket is closed when the page is left: that is no lost connection (see pages/header.js)
-      if (leaving && connection === "lost") {
-        return;
-      }
-      live.status = connection === "open" ? { live: true } : { live: false, reason: LOST_REASON };
+    followConnection(liveSocket, win, (status) => {
+      live.status = status;
       updateLive();
     });
     liveSocket.subscribe("settings", async (change) => {

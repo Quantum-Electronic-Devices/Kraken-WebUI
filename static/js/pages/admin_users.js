@@ -16,7 +16,7 @@
 
 import { ApiError, getJSON, sendJSON } from "../lib/api.js";
 import { clear, h } from "../lib/dom.js";
-import { newerChange, readLast, showLive } from "../lib/live_line.js";
+import { followConnection, lastChange, newerChange, readLast, showLive } from "../lib/live_line.js";
 import { sharedSocket } from "../lib/socket.js";
 import { bannerSummary, displayValue, sameValue, threeWay } from "../config/merge.js";
 import { clockTime } from "../config/stream.js";
@@ -35,17 +35,10 @@ import {
 /** The tooltip of the "Live" line while it is green. */
 export const LIVE_HINT =
   "Changes saved elsewhere, e.g. by another admin or on the profile page, are shown here at once.";
-/** The reason shown while the WebSocket is disconnected. */
-export const LOST_REASON = "The connection to the server was lost, reconnecting …";
 /** Who changed a user, for the banner and the conflicts: the stream does not tell. */
 export const SOMEONE = "someone else";
 /** The labels of the fields of the edit form. */
 const EDIT_LABELS = { name: "the full name", email: "the email" };
-
-/** The last change (lib/live_line.js) of `{updated_at, updated_by}`, or null. */
-export function lastChange(body) {
-  return body.updated_at ? { at: body.updated_at, user: body.updated_by ?? null, outside: false } : null;
-}
 
 /** Load and render the page. Returns the page state (for tests) or null if loading failed. */
 export async function mount(
@@ -601,14 +594,8 @@ export async function mount(
 
   /** Follow the users (the stream "users") and the connection of the WebSocket. */
   function follow(liveSocket) {
-    let leaving = false;
-    win?.addEventListener("beforeunload", () => (leaving = true));
-    liveSocket.onState((connection) => {
-      // The socket is closed when the page is left: that is no lost connection (see pages/header.js)
-      if (leaving && connection === "lost") {
-        return;
-      }
-      state.live = connection === "open" ? { live: true } : { live: false, reason: LOST_REASON };
+    followConnection(liveSocket, win, (status) => {
+      state.live = status;
       showLine();
     });
     liveSocket.subscribe("users", (next) => {

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { LIVE_HINT, LOST_REASON, NO_CHANGES, autoMount, mount } from "../pages/profile.js";
+import { LIVE_HINT, NO_CHANGES, autoMount, mount } from "../pages/profile.js";
+import { LOST_REASON } from "../lib/live_line.js";
 import { FakeLiveSocket, fakeFetch, jsonResponse } from "./helpers.js";
 
 const API_URL = "/api/profile/";

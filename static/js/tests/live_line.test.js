@@ -1,8 +1,20 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { UNAVAILABLE, liveText, newerChange, readLast, showLive } from "../lib/live_line.js";
+import {
+  LOST_REASON,
+  UNAVAILABLE,
+  findLiveLine,
+  followConnection,
+  lastChange,
+  liveText,
+  newerChange,
+  readLast,
+  readStatus,
+  showLive,
+} from "../lib/live_line.js";
 import { formatDateTime } from "../lib/format.js";
+import { FakeLiveSocket } from "./helpers.js";
 
 const AT = "2026-12-07T13:02:00Z";
 
@@ -46,6 +58,59 @@ describe("live line", () => {
       outside: true,
     });
     assert.deepEqual(readLast(line({ "data-last-at": AT })), { at: AT, user: null, outside: false });
+  });
+
+  it("finds the line the server rendered, or makes a green one", () => {
+    const made = findLiveLine(document);
+    assert.deepEqual(
+      [made.id, made.className, made.getAttribute("role"), made.textContent, made.isConnected],
+      ["live-line", "live-line status-dot status-dot--ok", "status", "Live", false],
+    );
+    document.body.append(made);
+    assert.equal(findLiveLine(document), made);
+    made.remove();
+  });
+
+  it("reads the status the server rendered", () => {
+    assert.deepEqual(readStatus(line({ class: "live-line status-dot status-dot--ok", title: "hint" })), {
+      live: true,
+      reason: "hint",
+    });
+    assert.deepEqual(readStatus(line({ class: "live-line status-dot status-dot--error", title: "down" })), {
+      live: false,
+      reason: "down",
+    });
+  });
+
+  it("describes the last change of a response", () => {
+    assert.equal(lastChange({ updated_at: null, updated_by: null }), null);
+    assert.deepEqual(lastChange({ updated_at: AT, updated_by: "pbaus" }), { at: AT, user: "pbaus", outside: false });
+    assert.deepEqual(lastChange({ updated_at: AT }), { at: AT, user: null, outside: false });
+  });
+
+  it("reports the connection of the WebSocket, but not that it closes when the page is left", () => {
+    const socket = new FakeLiveSocket();
+    const win = document.createElement("div");
+    const seen = [];
+    followConnection(socket, win, (status) => seen.push(status));
+    socket.setState("lost");
+    socket.setState("open");
+    socket.setState("expired");
+    assert.deepEqual(seen, [
+      { live: false, reason: LOST_REASON },
+      { live: true },
+      { live: false, reason: LOST_REASON },
+    ]);
+    win.dispatchEvent(new Event("beforeunload"));
+    socket.setState("lost");
+    assert.equal(seen.length, 3);
+    socket.setState("open");
+    assert.deepEqual(seen[3], { live: true });
+    // Without a window (tests of the pages) the connection is still reported
+    const other = new FakeLiveSocket();
+    followConnection(other, null, (status) => seen.push(status));
+    other.setState("lost");
+    assert.equal(seen.length, 5);
   });
 
   it("picks the newer change", () => {
