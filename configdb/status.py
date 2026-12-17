@@ -36,15 +36,11 @@ from typing import Any
 import pymongo.errors
 from pymongo import monitoring
 
+from core.dbstate import CONNECTED, CONNECTING, DISCONNECTED, READ_ONLY, log_state
 from realtime import events
 from realtime.hosts import format_host
 
 logger = logging.getLogger(__name__)
-
-CONNECTING = "connecting"
-CONNECTED = "connected"
-READ_ONLY = "read-only"
-DISCONNECTED = "disconnected"
 
 # The reason if no server accepts writes, but the driver reported no error, e.g. a replica set without a primary.
 NO_PRIMARY_REASON = "No server of the configuration database accepts writes."
@@ -132,14 +128,7 @@ def _set(monitor: TopologyMonitor | None, state: str, reason: str | None = None,
         changed, _status, loop = status != _status, status, _loop
     if not changed:
         return
-    if state == DISCONNECTED:
-        logger.warning("The configuration database is offline: %s", reason)
-    elif state == READ_ONLY:
-        logger.warning("The configuration database is read-only: %s", reason)
-    elif server is not None:
-        logger.info("The configuration database is %s (%s).", state, server)
-    else:
-        logger.info("The configuration database is %s.", state)
+    log_state(logger, "The configuration database", state, reason, server)
     if loop is not None:
         try:
             loop.call_soon_threadsafe(events.notify, events.CONFIG_DB)
