@@ -15,7 +15,8 @@ Monitor
     when it shuts down, and TCP keepalives notice a lost network. Nothing is polled. When the connection is lost, the
     monitor connects again, first after :data:`MIN_DELAY` seconds, doubling up to :data:`MAX_DELAY`; a request that
     finds the database offline makes it try again at once. Every change of its state is pushed to the pages (the stream
-    ``datadb``, see :mod:`realtime.events`). :func:`restart_monitor` restarts it after a change of the settings.
+    ``datadb``, see :mod:`realtime.events`). :func:`restart_monitor` restarts it after a change of the settings;
+    without a (valid) host it only waits for that.
 
     After every (re)connection the monitor checks whether the web interface can change the table ``sensors`` (see
     :func:`write_problem`). If not, e.g. on a standby server or without the privileges, the database is ``read-only``:
@@ -220,12 +221,12 @@ class Monitor:
             config = await sync_to_async(self.settings)()
             if not config["host"]:
                 self._set(UNCONFIGURED)
-                return  # Started again when the settings change
+                await self._idle()
             try:
                 options = postgres.connection_options(config) | KEEPALIVES
             except ValueError as exc:
                 self._set(DISCONNECTED, str(exc))
-                return
+                await self._idle()
             try:
                 await self._watch(options)
                 reason = "The server closed the connection."
@@ -234,6 +235,15 @@ class Monitor:
             self._set(DISCONNECTED, reason)
             await self._sleep(self._delay)
             self._delay = min(self._delay * 2, MAX_DELAY)
+
+    @staticmethod
+    async def _idle() -> None:
+        """
+        Wait until the monitor is stopped: there is nothing to watch without a (valid) host, until the settings change.
+        The monitor stays the running monitor of the process meanwhile, so that :func:`restart_monitor` starts it
+        again with the new settings and :func:`ensure_monitor_started` does not start another one.
+        """
+        await asyncio.get_running_loop().create_future()
 
     async def _watch(self, options: dict[str, Any]) -> None:
         """Connect and wait until the connection is lost."""

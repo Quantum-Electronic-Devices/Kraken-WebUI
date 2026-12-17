@@ -12,6 +12,8 @@ from realtime import events
 from service import datapool
 from service.tests.helpers import DEFAULT_DATA_DATABASE, isolate_settings
 
+datapool_monitor = datapool.Monitor  # The class, while a test replaces it
+
 CONFIG = DEFAULT_DATA_DATABASE | {"host": "pg:5433", "username": "kraken", "password": "secret"}
 OPTIONS = {
     "host": "pg",
@@ -207,22 +209,53 @@ class MonitorTests(SimpleTestCase):
             await monitor.stop()
 
     async def test_unconfigured(self):
-        """Without a host there is nothing to watch: the monitor ends until the settings change."""
+        """Without a host there is nothing to watch: the monitor waits until the settings change."""
         monitor = self.monitor(DEFAULT_DATA_DATABASE)
-        await wait_for(lambda: not monitor.running)
+        await wait_for(lambda: monitor.status()["state"] == datapool.UNCONFIGURED)
         self.assertEqual(
             monitor.status(), {"state": "unconfigured", "connected": False, "configured": False, "reason": None}
         )
+        await asyncio.sleep(0.05)  # Longer than the delays of a reconnection
+        self.assertTrue(monitor.running)
+        self.assertEqual(self.connector.attempts, 0)
+        await monitor.stop()
+        self.assertFalse(monitor.running)
+
+    async def test_invalid_host(self):
+        """An invalid host is reported and not tried again, until the settings change."""
+        monitor = self.monitor(CONFIG | {"host": "pg:99999"})
+        await wait_for(lambda: monitor.status()["state"] == datapool.DISCONNECTED)
+        self.assertIn("with a port between 1 and 65535", monitor.status()["reason"])
+        monitor.wake()  # e.g. by a request that finds the database offline
+        await asyncio.sleep(0.05)
+        self.assertTrue(monitor.running)
         self.assertEqual(self.connector.attempts, 0)
         await monitor.stop()
 
-    async def test_invalid_host(self):
-        """An invalid host is reported and not tried again."""
-        monitor = self.monitor(CONFIG | {"host": "pg:99999"})
-        await wait_for(lambda: not monitor.running)
-        self.assertEqual(monitor.status()["state"], datapool.DISCONNECTED)
-        self.assertIn("with a port between 1 and 65535", monitor.status()["reason"])
-        self.assertEqual(self.connector.attempts, 0)
+    async def test_host_set_later(self):
+        """
+        The monitor of a database without a host is still the monitor of the process: the next page does not start
+        (and log) another one, and a host set on the settings page is connected at once, not with the next page.
+        """
+        config = dict(DEFAULT_DATA_DATABASE)
+        patcher = mock.patch.object(
+            datapool, "Monitor", lambda: datapool_monitor(settings=lambda: config, connect=self.connector)
+        )
+        patcher.start()
+        try:
+            with self.assertLogs("service.datapool", "INFO") as logs:
+                monitor = datapool.ensure_monitor_started()
+                await wait_for(lambda: monitor.status()["state"] == datapool.UNCONFIGURED)
+                self.assertIs(datapool.ensure_monitor_started(), monitor)
+                await asyncio.sleep(0.05)
+            self.assertEqual(len(logs.output), 1)
+            config.update(CONFIG)
+            await datapool.restart_monitor()
+            await wait_for(lambda: datapool.get_status()["connected"])
+        finally:
+            patcher.stop()
+            await datapool.stop_monitor()
+        self.assertEqual(self.connector.attempts, 1)
 
     async def test_password_hidden(self):
         """A password of a URL echoed by an error is hidden."""
