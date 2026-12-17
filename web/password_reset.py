@@ -7,8 +7,8 @@ it is void once the password or the last sign-in changes, and after ``settings.P
 A link is only mailed to an active user whose address is confirmed (see :mod:`service.verification`) and belongs to
 no other user, ignoring the case. The page always tells that a link was sent "if an account exists", so it does not
 reveal which addresses have an account, and the email is sent in the background, so it takes about as long either
-way. A client may ask for :data:`REQUESTS_PER_IP` links per hour; an address gets at most the emails of
-:data:`service.verification.MAILS_PER_ADDRESS`. The page is only offered while the web interface can send emails.
+way. A client may ask for :data:`core.ratelimit.PASSWORD_RESETS_PER_IP` links per hour; an address gets at most the
+emails of :data:`core.ratelimit.MAILS_PER_ADDRESS`. The page is only offered while the web interface can send emails.
 """
 
 import logging
@@ -25,14 +25,12 @@ from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
 from django.views.decorators.http import require_http_methods
 
-from core.ratelimit import RateLimit
+from core.ratelimit import PASSWORD_RESETS_PER_IP
 from core.version import app_version
 from service import mail, verification
 
 logger = logging.getLogger(__name__)
 
-# The links a client may ask for per hour
-REQUESTS_PER_IP = RateLimit(3, 60 * 60)
 
 SUBJECT = "Reset your Kraken password"
 BODY = """Hello {name},
@@ -98,7 +96,7 @@ def password_reset(request: HttpRequest) -> HttpResponse:
     form = PasswordResetRequestForm(request.POST if request.method == "POST" else None)
     if request.method == "POST" and form.is_valid():
         client = request.META.get("REMOTE_ADDR", "")
-        if not REQUESTS_PER_IP.hit(client):
+        if not PASSWORD_RESETS_PER_IP.hit(client):
             logger.warning("web: too many password reset requests from %s", client)
         elif (user := form.user()) is not None and send_link(request, user):
             logger.info("web: sent a password reset link to %s", user.get_username())

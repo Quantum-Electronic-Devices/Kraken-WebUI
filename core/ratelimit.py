@@ -1,7 +1,8 @@
 """
-A simple rate limit in memory, e.g. for the emails a user may ask for.
+A simple rate limit in memory, and all the limits of the web interface, so that they can be seen and changed in one
+place.
 
-The limit is kept per process and starts over when the web interface is restarted, which is good enough for the single
+The limits are kept per process and starts over when the web interface is restarted, which is good enough for the single
 process of the web interface: it only keeps somebody from flooding a mailbox or the SMTP server.
 """
 
@@ -60,6 +61,22 @@ class RateLimit:
             self._hits.clear()
 
 
+# The emails sent to one address per hour: confirmation links (service.verification) and password resets
+# (web.password_reset). Keeps somebody from flooding a mailbox.
+MAILS_PER_ADDRESS = RateLimit(3, 60 * 60)
 # The confirmation links mailed for one user per hour, to all addresses the user enters (service.verification): the user
 # chooses where they go, so without it the web interface would mail as many strangers as the user enters addresses
 CONFIRMATIONS_PER_USER = RateLimit(5, 60 * 60)
+# The new email addresses a user may try per hour on the profile (web.forms): the answer tells whether an address is
+# used by another user, so the limit keeps a user from testing a list of addresses
+EMAIL_CHANGES_PER_USER = RateLimit(3, 60 * 60)
+# The password reset links a client (IP address) may ask for per hour (web.password_reset)
+PASSWORD_RESETS_PER_IP = RateLimit(3, 60 * 60)
+
+LIMITS = (MAILS_PER_ADDRESS, CONFIRMATIONS_PER_USER, EMAIL_CHANGES_PER_USER, PASSWORD_RESETS_PER_IP)
+
+
+def reset_all() -> None:
+    """Forget the hits of all limits, e.g. between tests."""
+    for limit in LIMITS:
+        limit.reset()

@@ -11,6 +11,7 @@ from django.core import mail
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
+from core import ratelimit
 from service import verification
 from service.tests.helpers import DEFAULT_EMAIL, DEFAULT_WEB, isolate_settings
 from service.tests.test_mail import CONFIGURED, run_now
@@ -27,9 +28,8 @@ class PasswordResetTests(TestCase):
 
     def setUp(self):
         isolate_settings(self)
-        for limit in (password_reset.REQUESTS_PER_IP, verification.MAILS_PER_ADDRESS):
-            limit.reset()
-            self.addCleanup(limit.reset)
+        ratelimit.reset_all()
+        self.addCleanup(ratelimit.reset_all)
         mail.outbox.clear()
         patcher = mock.patch("service.mail.run_in_background", side_effect=run_now)
         patcher.start()

@@ -4,9 +4,10 @@ Whether a user confirmed the email address, and the links that confirm it.
 The flag is kept in :class:`service.models.UserProfile`. Addresses set by an admin, and those stored before the flag
 existed, count as confirmed. An address a user enters on the profile page does not: the user gets a link to it, valid
 for :data:`CONFIRMATION_MAX_AGE` seconds. The link is signed with the secret key and names the user and the address,
-so it is void once the address changes again. At most :data:`MAILS_PER_ADDRESS` links per hour are sent to an address,
-and a user gets at most :data:`core.ratelimit.CONFIRMATIONS_PER_USER` links per hour, to whatever addresses: the user
-chooses where they go, so without it the web interface would mail as many strangers as the user enters addresses.
+so it is void once the address changes again. At most :data:`core.ratelimit.MAILS_PER_ADDRESS` links per hour are
+sent to an address, and a user gets at most :data:`core.ratelimit.CONFIRMATIONS_PER_USER` links per hour, to whatever
+addresses: the user chooses where they go, so without it the web interface would mail as many strangers as the user
+enters addresses.
 """
 
 import logging
@@ -17,7 +18,7 @@ from django.core import signing
 from django.http import HttpRequest
 from django.urls import reverse
 
-from core.ratelimit import CONFIRMATIONS_PER_USER, RateLimit
+from core.ratelimit import CONFIRMATIONS_PER_USER, MAILS_PER_ADDRESS
 from service import mail
 from service.models import UserProfile
 
@@ -26,8 +27,6 @@ logger = logging.getLogger(__name__)
 # A confirmation link is valid for one day
 CONFIRMATION_MAX_AGE = 24 * 60 * 60
 SALT = "kraken.email-confirmation"
-# The emails sent to one address (confirmations and password resets) per hour
-MAILS_PER_ADDRESS = RateLimit(3, 60 * 60)
 
 CONFIRMATION_SUBJECT = "Confirm your email address for Kraken"
 CONFIRMATION_BODY = """Hello {name},
@@ -88,7 +87,10 @@ def confirm(token: str) -> Any:
 
 
 def allow_mail(address: str) -> bool:
-    """Count an email to `address`; False if :data:`MAILS_PER_ADDRESS` are reached, so that none may be sent."""
+    """
+    Count an email to `address`; False if :data:`core.ratelimit.MAILS_PER_ADDRESS` are reached, so that none may be
+    sent.
+    """
     allowed = MAILS_PER_ADDRESS.hit(address.lower())
     if not allowed:
         logger.warning("Not sending another email to %s within the hour.", address)

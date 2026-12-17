@@ -21,9 +21,8 @@ class VerificationTests(TestCase):
 
     def setUp(self):
         isolate_settings(self)
-        for limit in (verification.MAILS_PER_ADDRESS, ratelimit.CONFIRMATIONS_PER_USER):
-            limit.reset()
-            self.addCleanup(limit.reset)
+        ratelimit.reset_all()
+        self.addCleanup(ratelimit.reset_all)
         django_mail.outbox.clear()
         self.user = get_user_model().objects.create_user("alice", email="Alice@Example.com", first_name="Alice")
         patcher = mock.patch("service.mail.run_in_background", side_effect=run_now)
