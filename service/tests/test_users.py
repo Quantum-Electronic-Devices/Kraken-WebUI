@@ -130,6 +130,13 @@ class CreateTests(UserApiTestCase):
             response = self.send("post", USERS_URL, {"username": username, "password": PASSWORD})
             self.assertEqual(response.status_code, 422, username)
             self.assertEqual(list(response.json()["details"]), ["username"])
+        for name in ("Frank\nDear customer", "Fr\tank", "Fr\x00ank", "Fr\u2028ank", "\u202eknarF", "Fr\u2066ank"):
+            response = self.send("post", USERS_URL, {"username": "frank", "password": PASSWORD, "last_name": name})
+            self.assertEqual(
+                response.json()["details"],
+                {"last_name": ["Names cannot contain line breaks or control characters."]},
+                repr(name),
+            )
         for password in ("", None):
             response = self.send("post", USERS_URL, {"username": "frank", "password": password})
             self.assertEqual(list(response.json()["details"]), ["password"])

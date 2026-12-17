@@ -1,6 +1,7 @@
 """User management of the admin settings: serialization, validation and the guard rails that keep an admin."""
 
 import threading
+import unicodedata
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -52,12 +53,44 @@ def user_dict(user: AbstractUser) -> dict[str, Any]:
     }
 
 
+# The error of a name with a line break or another control character, see :func:`has_control_characters`
+NAME_CONTROL_CHARACTERS = "Names cannot contain line breaks or control characters."
+# Characters that change the direction of the text that follows them (embeddings, overrides and isolates). They can
+# make a name look different from what it is, e.g. in the greeting of an email.
+BIDI_CONTROLS = frozenset("\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
+
+
+def has_control_characters(value: str) -> bool:
+    """
+    Tell whether a text contains a control character (Unicode category Cc, e.g. a line break or a tab), a line or
+    paragraph separator (Zl, Zp) or a character that changes the direction of the text (see ``BIDI_CONTROLS``).
+
+    The other invisible formatting characters (Cf) are allowed: the zero-width (non-)joiner belongs to the spelling of
+    names in some scripts, e.g. Persian, and to emoji.
+
+    Parameters
+    ----------
+    value: str
+        The text.
+
+    Returns
+    -------
+    bool
+        True if the text contains such a character.
+    """
+    return any(char in BIDI_CONTROLS or unicodedata.category(char) in ("Cc", "Zl", "Zp") for char in value)
+
+
 def _name(value: Any) -> str:
     if not isinstance(value, str):
         raise ValidationError("Must be a string.")
-    if len(value.strip()) > 150:
+    # Surrounding whitespace, e.g. a line break pasted with the name, is removed like before
+    value = value.strip()
+    if len(value) > 150:
         raise ValidationError("At most 150 characters are allowed.")
-    return value.strip()
+    if has_control_characters(value):
+        raise ValidationError(NAME_CONTROL_CHARACTERS)
+    return value
 
 
 def _username(value: Any) -> str:

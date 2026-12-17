@@ -159,6 +159,16 @@ class ProfileTests(ProfileTestCase):
         self.assertContains(response, "At most 150 characters are allowed.")
         self.assertContains(response, 'aria-invalid="true"', count=2)
 
+    def test_names_without_control_characters(self):
+        """A name with a line break or another control character is refused; surrounding whitespace is removed."""
+        response = self.save(first_name="Alice\nDear customer", last_name="A\u202eZ")
+        self.assertContains(response, "Names cannot contain line breaks or control characters.", count=2)
+        self.alice.refresh_from_db()
+        self.assertEqual((self.alice.first_name, self.alice.last_name), ("Alice", ""))
+        self.save(first_name=" Alice\n", last_name="Mohammad\u200cZadeh")  # A zero-width non-joiner is allowed
+        self.alice.refresh_from_db()
+        self.assertEqual((self.alice.first_name, self.alice.last_name), ("Alice", "Mohammad\u200cZadeh"))
+
     def test_change_password(self):
         """Changing the password keeps the user signed in."""
         with self.assertLogs("web.views", "INFO") as logs:
