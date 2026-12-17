@@ -58,3 +58,8 @@ class RateLimit:
         """Forget all hits, e.g. between tests."""
         with self._lock:
             self._hits.clear()
+
+
+# The confirmation links mailed for one user per hour, to all addresses the user enters (service.verification): the user
+# chooses where they go, so without it the web interface would mail as many strangers as the user enters addresses
+CONFIRMATIONS_PER_USER = RateLimit(5, 60 * 60)

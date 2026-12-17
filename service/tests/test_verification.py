@@ -9,6 +9,7 @@ from django.core import mail as django_mail
 from django.core import signing
 from django.test import RequestFactory, TestCase, override_settings
 
+from core import ratelimit
 from service import verification
 from service.tests.helpers import DEFAULT_EMAIL, isolate_settings
 from service.tests.test_mail import CONFIGURED, run_now
@@ -20,7 +21,7 @@ class VerificationTests(TestCase):
 
     def setUp(self):
         isolate_settings(self)
-        for limit in (verification.MAILS_PER_ADDRESS, verification.CONFIRMATIONS_PER_USER):
+        for limit in (verification.MAILS_PER_ADDRESS, ratelimit.CONFIRMATIONS_PER_USER):
             limit.reset()
             self.addCleanup(limit.reset)
         django_mail.outbox.clear()

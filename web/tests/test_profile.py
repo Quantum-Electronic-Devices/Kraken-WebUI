@@ -9,6 +9,7 @@ from django.core import mail
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
+from core import ratelimit
 from service import verification
 from service.tests.helpers import DEFAULT_WEB, isolate_settings
 from service.tests.test_mail import CONFIGURED, run_now
@@ -382,8 +383,8 @@ class EmailConfirmationTests(ProfileTestCase):
         super().setUp()
         verification.MAILS_PER_ADDRESS.reset()
         self.addCleanup(verification.MAILS_PER_ADDRESS.reset)
-        verification.CONFIRMATIONS_PER_USER.reset()
-        self.addCleanup(verification.CONFIRMATIONS_PER_USER.reset)
+        ratelimit.CONFIRMATIONS_PER_USER.reset()
+        self.addCleanup(ratelimit.CONFIRMATIONS_PER_USER.reset)
         mail.outbox.clear()
         patcher = mock.patch("service.mail.run_in_background", side_effect=run_now)
         patcher.start()
