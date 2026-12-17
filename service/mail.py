@@ -29,9 +29,28 @@ from service import effective
 logger = logging.getLogger(__name__)
 
 
+# Why no email is sent while the links in them could point to another server, see links_unsafe()
+LINKS_UNSAFE = (
+    "Sending emails is turned off: the links in emails would use the host of the request, and DJANGO_ALLOWED_HOSTS "
+    "accepts any host, so a forged host could make them point to another server. Set KRAKEN_BASE_URL to the address "
+    "of the web interface, or DJANGO_ALLOWED_HOSTS to its host names."
+)
+
+
+def links_unsafe() -> bool:
+    """
+    Return whether the links in emails could point to another server: ``KRAKEN_BASE_URL`` is unset and
+    ``ALLOWED_HOSTS`` accepts any host (``*``), so the links use the host a request claims, and somebody could ask for a
+    password reset with a forged ``Host`` header and have the link of the email point to their own server. No email is
+    sent then, see :func:`is_configured`.
+    """
+    return not settings.KRAKEN_BASE_URL and "*" in settings.ALLOWED_HOSTS
+
+
 def is_configured(config: dict[str, Any] | None = None) -> bool:
     """
-    Return whether emails can be sent: an SMTP server and a sender are set.
+    Return whether emails can be sent: an SMTP server and a sender are set, and the links in the emails cannot point to
+    another server (see :func:`links_unsafe`).
 
     Parameters
     ----------
@@ -39,7 +58,7 @@ def is_configured(config: dict[str, Any] | None = None) -> bool:
         The settings, see :func:`service.effective.email_settings`. The effective ones if None.
     """
     config = effective.email_settings() if config is None else config
-    return bool(config["host"] and config["sender"])
+    return bool(config["host"] and config["sender"]) and not links_unsafe()
 
 
 def _message(config: dict[str, Any], to: str, subject: str, body: str) -> EmailMessage:
@@ -72,11 +91,13 @@ def send_now(to: str, subject: str, body: str, config: dict[str, Any] | None = N
     Raises
     ------
     ValueError
-        If no SMTP server or no sender is set.
+        If no SMTP server or no sender is set, or the links in emails could point to another server.
     Exception
         Whatever the SMTP backend raises, e.g. :class:`smtplib.SMTPException` or :class:`OSError`.
     """
     config = effective.email_settings() if config is None else config
+    if links_unsafe():
+        raise ValueError(LINKS_UNSAFE)
     if not is_configured(config):
         raise ValueError("Set the SMTP server and the sender first.")
     _message(config, to, subject, body).send()
@@ -150,10 +171,14 @@ def send(to: str, subject: str, body: str) -> bool:
     Returns
     -------
     bool
-        False if no SMTP server or no sender is set, so that nothing is sent. Whether the email reached the server is
+        False if no SMTP server or no sender is set, or the links in emails could point to another server, so that
+        nothing is sent. Whether the email reached the server is
         only logged.
     """
     config = effective.email_settings()
+    if links_unsafe():
+        logger.error("Cannot send the email %r. %s", subject, LINKS_UNSAFE)
+        return False
     if not is_configured(config):
         logger.warning("Cannot send the email %r: no SMTP server or no sender is set.", subject)
         return False
@@ -179,23 +204,19 @@ def send(to: str, subject: str, body: str) -> bool:
 
 def link_host_error() -> str | None:
     """
-    Check that the links in the emails cannot point to another server: while emails can be sent, ``KRAKEN_BASE_URL``
-    is unset and ``ALLOWED_HOSTS`` accepts any host (``*``), the links use the host a request claims, so somebody can
-    ask for a password reset with a forged ``Host`` header and have the link of the email point to their own server.
-    Logged as an error when the server starts, see :mod:`core.lifespan`.
+    Tell that sending emails is turned off because the links in them could point to another server (see
+    :func:`links_unsafe`), although an SMTP server and a sender are set. Logged as an error when the server starts, see
+    :mod:`core.lifespan`.
 
     Returns
     -------
     str or None
-        The error message, None if the links are safe.
+        The error message, None if emails are not set up or the links are safe.
     """
-    if settings.KRAKEN_BASE_URL or "*" not in settings.ALLOWED_HOSTS or not is_configured():
+    config = effective.email_settings()
+    if not (config["host"] and config["sender"]) or not links_unsafe():
         return None
-    return (
-        "The links in emails use the host of the request, and DJANGO_ALLOWED_HOSTS accepts any host: a forged host "
-        "makes them point to another server. Set KRAKEN_BASE_URL to the address of the web interface, or "
-        "DJANGO_ALLOWED_HOSTS to its host names."
-    )
+    return LINKS_UNSAFE
 
 
 def absolute_url(request: HttpRequest, path: str) -> str:
