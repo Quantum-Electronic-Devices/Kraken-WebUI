@@ -27,7 +27,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST
 
 from config.env import is_set
-from core.api import admin_required, async_admin_required, error_response, parse_json_body
+from core.api import ADMIN_REQUIRED_MESSAGE, admin_required, async_admin_required, error_response, parse_json_body
 from core.version import app_version
 from realtime import events
 from service import effective, mail, verification
@@ -45,6 +45,7 @@ from service.roles import set_role
 from service.users import (
     CREATE_FIELDS,
     UPDATE_FIELDS,
+    admin_change,
     clean_user_data,
     email_in_use,
     guard_admin_change,
@@ -376,17 +377,23 @@ def user_detail(request: HttpRequest, user_id: int) -> HttpResponse:
     ``PATCH`` with any of ``role``, ``is_active``, ``first_name``, ``last_name``, ``email`` and ``password`` returns
     the changed user; an email address of another user (ignoring the case) is rejected with 422. ``DELETE`` returns
     204. An admin cannot demote, deactivate or delete their own account, and the
-    last active admin can never be demoted, deactivated or deleted (409).
+    last active admin can never be demoted, deactivated or deleted (409). The changes are made one at a time, see
+    :func:`service.users.admin_change`; an admin who was demoted meanwhile gets 403.
     """
-    user = User.objects.filter(pk=user_id).first()
-    if user is None:
-        return error_response(f"No user with id {user_id}.", status=404)
-    if request.method == "PATCH":
-        return _update_user(request, user)
-    reason = guard_admin_change(request.user, user, delete=True)
-    if reason is not None:
-        return error_response(reason, status=409)
-    with transaction.atomic():
+    # One change at a time, each reading the users anew: two admins demoting each other at the same time must not
+    # leave the web interface without an admin
+    with admin_change():
+        actor = User.objects.filter(username=request.user.get_username(), is_superuser=True, is_active=True)
+        if not actor.exists():
+            return error_response(ADMIN_REQUIRED_MESSAGE, status=403)  # Demoted meanwhile
+        user = User.objects.filter(pk=user_id).first()
+        if user is None:
+            return error_response(f"No user with id {user_id}.", status=404)
+        if request.method == "PATCH":
+            return _update_user(request, user)
+        reason = guard_admin_change(request.user, user, delete=True)
+        if reason is not None:
+            return error_response(reason, status=409)
         user.delete()
         record_change(request.user)
     _log_user_change(request, user, ["deleted"])

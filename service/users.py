@@ -1,11 +1,15 @@
 """User management of the admin settings: serialization, validation and the guard rails that keep an admin."""
 
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AbstractUser
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
+from django.db import transaction
 from django.utils import timezone
 
 from service.effective import change_of
@@ -203,6 +207,29 @@ def guard_admin_change(
     ):
         return f"Cannot {action} {target.get_username()!r}: it is the last active administrator."
     return None
+
+
+# Serializes the changes of users that can remove an administrator in this process, see :func:`admin_change`
+_ADMIN_CHANGES = threading.Lock()
+
+
+@contextmanager
+def admin_change() -> Iterator[None]:
+    """
+    Run a change of a user that can remove an administrator (demote, deactivate or delete) one at a time: the check of
+    :func:`guard_admin_change` and the write must be atomic. Otherwise two admins demoting each other at the same time
+    would both pass the check, and no admin would be left.
+
+    The changes wait for each other in a queue: a lock of the process, and in the transaction the rows of the active
+    admins are locked (``SELECT ... FOR UPDATE``), so that other processes wait as well. SQLite has no row locks, but it
+    writes one transaction at a time.
+
+    Read the user being changed inside the block, so that the check sees the result of the changes before.
+    """
+    with _ADMIN_CHANGES, transaction.atomic():
+        admins = get_user_model().objects.select_for_update().filter(is_superuser=True, is_active=True)
+        list(admins.values_list("pk", flat=True))
+        yield
 
 
 def record_change(by: Any) -> None:
