@@ -142,7 +142,8 @@ class ProfileTests(ProfileTestCase):
     def test_email_of_another_user(self):
         """The address of another user is refused, ignoring the case."""
         response = self.save(email="bob@example.com", last_name="Liddell")
-        self.assertContains(response, "The email address is already used by &#x27;bob&#x27;.")
+        self.assertContains(response, "The email address is already used by another user.")
+        self.assertNotContains(response, "&#x27;bob&#x27;")  # Not the username of the other user
         self.assertContains(response, 'value="bob@example.com" autocomplete="email" autocapitalize="none"')
         self.assertContains(response, 'aria-invalid="true"', count=1)
         self.alice.refresh_from_db()
@@ -320,7 +321,7 @@ class ProfileApiTests(ProfileTestCase):
                     "old_password": ["Your old password was entered incorrectly. Please enter it again."],
                     "new_password2": ["This field is required."],
                     "first_name": ["Changed meanwhile to “Alicia”. Save again to replace it with your value."],
-                    "email": ["The email address is already used by 'bob'."],
+                    "email": ["The email address is already used by another user."],
                 },
                 "values": {"first_name": "Ally", "last_name": "Liddell", "email": "bob@example.com"},
                 "merged": ["last_name"],
