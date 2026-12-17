@@ -13,6 +13,7 @@ from service import verification
 from service.tests.helpers import DEFAULT_WEB, isolate_settings
 from service.tests.test_mail import CONFIGURED, run_now
 from service.users import last_change
+from web import forms
 
 PASSWORD = "Correct-Horse-42!"
 NEW_PASSWORD = "Another-Horse-17!"
@@ -34,6 +35,8 @@ class ProfileTestCase(TestCase):
 
     def setUp(self):
         isolate_settings(self)
+        forms.EMAIL_CHANGES_PER_USER.reset()
+        self.addCleanup(forms.EMAIL_CHANGES_PER_USER.reset)
         self.client.force_login(self.alice)
         self.url = reverse("profile")
 
@@ -330,6 +333,27 @@ class ProfileApiTests(ProfileTestCase):
         )
         self.alice.refresh_from_db()
         self.assertTrue(self.alice.check_password(PASSWORD))
+
+    def test_email_changes_are_limited(self):
+        """
+        A user may try 3 new addresses per hour, also with a request that is not saved because of another error: the
+        answer tells whether an address is used by another user. The own address, in any case, is not counted.
+        """
+
+        def email_error(email):
+            response = self.patch(self.fields(first_name="x" * 151, email=email))  # Never saved
+            self.assertEqual(response.status_code, 422)
+            return response.json()["details"]["errors"].get("email")
+
+        self.assertEqual(email_error("bob@example.com"), ["The email address is already used by another user."])
+        for number in range(2):
+            self.assertIsNone(email_error(f"free{number}@example.com"))
+        for own in ("alice@example.com", "ALICE@example.com"):
+            self.assertIsNone(email_error(own))
+        self.assertEqual(email_error("bob@example.com"), ["Too many email changes. Try again later."])
+        self.assertEqual(email_error("free9@example.com"), ["Too many email changes. Try again later."])
+        response = self.patch(self.fields(first_name="Ally"))  # Other changes are not limited
+        self.assertEqual(response.status_code, 200)
 
     def test_invalid_requests(self):
         """Anonymous requests get 401, other methods 405, a body that is no JSON object 400."""

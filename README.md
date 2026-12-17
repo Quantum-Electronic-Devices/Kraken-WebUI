@@ -184,7 +184,8 @@ created with `createsuperuser`) are reported by the system check `service.W001`,
 (at every start of the Docker image) and `manage.py check --database default`.
 
 An address a user enters on the profile page is not confirmed until the user opens the link mailed to it, which is
-valid for one day; the profile page can send it again, at most three emails per hour and address. Addresses set by an
+valid for one day; the profile page can send it again, at most three emails per hour and address. A user may try at
+most 3 new addresses per hour, so that the profile cannot be used to test which addresses have an account. Addresses set by an
 admin, and those stored before the web interface could send emails, count as confirmed. The users page marks the
 addresses that are not confirmed yet.
 
