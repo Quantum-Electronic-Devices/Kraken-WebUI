@@ -41,7 +41,7 @@ from service.connection import (
     success,
 )
 from service.models import ServiceSettings
-from service.roles import set_role
+from service.roles import role_of, set_role
 from service.users import (
     CREATE_FIELDS,
     UPDATE_FIELDS,
@@ -346,8 +346,15 @@ def _update_user(request: HttpRequest, user: Any) -> HttpResponse:
     if reason is not None:
         return error_response(reason, status=409)
     password = cleaned.pop("password", None)
-    # The form of the users page sends the address with the name: only another address is set by the admin
-    new_email = "email" in cleaned and cleaned["email"] != user.email
+    # The form of the users page sends all fields: only those with another value (and a password) are changes
+    current = {"role": role_of(user)} | {name: getattr(user, name) for name in cleaned if name != "role"}
+    changed = sorted(name for name, value in cleaned.items() if value != current[name])
+    if password is not None:
+        changed = sorted([*changed, "password"])
+    if not changed:
+        return JsonResponse(user_dict(user))  # Nothing to save: the last change stays as it is
+    # Only another address is set by the admin
+    new_email = "email" in changed
     if "role" in cleaned:
         set_role(user, cleaned.pop("role"))
     for name, value in cleaned.items():
@@ -363,8 +370,7 @@ def _update_user(request: HttpRequest, user: Any) -> HttpResponse:
             verification.set_verified(user, True)  # An address set by an admin counts as confirmed
     if password is not None and user.pk == request.user.pk:
         update_session_auth_hash(request, user)  # Changing the own password must not log out
-    if data:
-        _log_user_change(request, user, sorted(data))
+    _log_user_change(request, user, changed)
     return JsonResponse(user_dict(user))
 
 
