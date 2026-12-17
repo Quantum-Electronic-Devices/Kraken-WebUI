@@ -81,7 +81,7 @@ class AdminPageTests(TestCase):
         self.assertContains(response, 'aria-current="page">Service settings')
         self.assertContains(response, "<title>Service settings | Admin | Kraken</title>")
         self.assertContains(response, 'href="/admin/" aria-current="page" data-label="Admin">Admin</a>')
-        self.assertContains(response, 'title="Your profile">carol</a> · admin')
+        self.assertContains(response, 'title="Your profile">carol</a><span data-header-role> · admin</span>')
 
     def test_settings_page_live_line(self):
         """The settings page is rendered with the "Live" line and the last change of the settings."""
@@ -119,14 +119,16 @@ class AdminPageTests(TestCase):
         self.client.force_login(self.editor)
         response = self.client.get(reverse("web:topology"))
         self.assertNotContains(response, 'href="/admin/"')
-        self.assertContains(response, "bob</a> · editor")
+        self.assertContains(response, "bob</a><span data-header-role> · editor</span>")
         self.client.force_login(self.viewer)
         response = self.client.get(reverse("web:topology"))
         self.assertNotContains(response, 'href="/admin/"')
         self.assertNotContains(response, "alice ·")
         self.client.force_login(self.admin)
         response = self.client.get(reverse("web:topology"))
-        self.assertContains(response, '<a class="site-nav__link" href="/admin/" data-label="Admin">Admin</a>')
+        self.assertContains(
+            response, '<a class="site-nav__link" data-nav="admin" href="/admin/" data-label="Admin">Admin</a>'
+        )
 
     def test_decorator_keeps_the_view_name(self):
         """The wrapped views keep their names (for debugging and URL listings)."""

@@ -17,6 +17,7 @@ import {
   renderConfigDb,
   renderDataDb,
   renderNotice,
+  renderRole,
   renderStatus,
 } from "../pages/header.js";
 import { FakeLiveSocket, FakeWebSocket, fakeFetch, jsonResponse, tick } from "./helpers.js";
@@ -367,6 +368,41 @@ describe("header status", () => {
     assert.equal(dataDb.getAttribute("aria-label"), "PostgreSQL unknown");
   });
 
+  it("follows the role of the user and the Admin item of the navigation", () => {
+    const header = h("header", { class: "site-header" }, h("div", {}, el()));
+    const dot = header.querySelector("span");
+    const role = h("span", {}, " · editor");
+    const nav = h("nav", { dataset: { adminUrl: "/admin/" } }, h("a", { href: "/live/" }, "Live data"));
+    const socket = new FakeLiveSocket();
+    let reloads = 0;
+    const page = { ...loc, reload: () => reloads++ };
+    mount(dot, { socket, role, nav, doc: h("div"), win: { addEventListener: () => {} }, loc: page });
+    assert.deepEqual(socket.streams, ["status", "profile"]);
+    socket.update("profile", { first_name: "", role: "admin" });
+    assert.equal(role.textContent, " · admin");
+    const item = nav.lastChild;
+    assert.equal(
+      item.outerHTML,
+      '<a class="site-nav__link" href="/admin/" data-nav="admin" data-label="Admin">Admin</a>',
+    );
+    socket.update("profile", { role: "admin" });
+    assert.equal(nav.querySelectorAll("[data-nav='admin']").length, 1, "added once");
+    socket.update("profile", { role: "viewer" });
+    assert.equal(role.textContent, "", "no role is shown for viewers");
+    assert.equal(nav.querySelector("[data-nav='admin']"), null);
+    socket.update("profile", {});
+    assert.equal(role.textContent, "", "a deleted user changes nothing");
+    assert.equal(reloads, 0);
+    // On an admin page, an admin who is no longer one reloads it: the server refuses the page then
+    nav.append(h("a", { dataset: { nav: "admin" }, aria: { current: "page" } }, "Admin"));
+    socket.update("profile", { role: "editor" });
+    assert.equal(reloads, 1);
+    assert.equal(role.textContent, " · editor");
+    // Without a navigation only the role is shown
+    renderRole(role, null, { role: "admin" });
+    assert.equal(role.textContent, " · admin");
+  });
+
   it("renders the notice", () => {
     const notice = h("div", { hidden: true });
     renderNotice(notice, "lost", loc);
@@ -485,16 +521,22 @@ describe("header status", () => {
       const configDb = h("span", { dataset: { status: "configdb" } });
       const dataDb = h("span", { dataset: { status: "datadb" } });
       h("div", {}, dot, configDb, dataDb);
-      const dots = { mqtt: dot, configdb: configDb, datadb: dataDb };
-      const watcher = autoMount({
-        querySelector: (selector) => Object.entries(dots).find(([key]) => selector.includes(`'${key}'`))?.[1] ?? dot,
-      });
+      const role = h("span", { dataset: { headerRole: "" } });
+      const nav = h("nav", { class: "site-nav" });
+      const elements = {
+        "[data-status='mqtt']": dot,
+        "[data-status='configdb']": configDb,
+        "[data-status='datadb']": dataDb,
+        "[data-header-role]": role,
+        ".site-nav": nav,
+      };
+      const watcher = autoMount({ querySelector: (selector) => elements[selector] ?? dot });
       assert.ok(watcher.notice);
       const socket = FakeWebSocket.instances.at(-1);
       assert.equal(socket.url, "ws://localhost/ws/live/");
       socket.open();
       // The subscriptions made before the socket was open are sent together
-      assert.deepEqual(socket.messages, [{ type: "subscribe", streams: ["status", "configdb", "datadb"] }]);
+      assert.deepEqual(socket.messages, [{ type: "subscribe", streams: ["status", "configdb", "datadb", "profile"] }]);
     } finally {
       resetSharedSocket();
       globalThis.WebSocket = original;
