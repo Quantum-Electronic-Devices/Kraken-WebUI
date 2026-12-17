@@ -7,6 +7,7 @@ import { COPY_FEEDBACK_MS, copyButton } from "../lib/clipboard.js";
 import { clear, h, icon, s, stateBadge, updateChildren, warningIcon } from "../lib/dom.js";
 import { base58, formatDateTime, formatRate, formatValue } from "../lib/format.js";
 import { findInSearchField, onPageRestore } from "../lib/page.js";
+import { RETRY_INTERVAL, loadPage } from "../lib/retry.js";
 import { resetSharedSocket } from "../lib/socket.js";
 import {
   EXPIRED_TEXT,
@@ -608,5 +609,95 @@ describe("page", () => {
     remove();
     assert.equal(press({ ctrlKey: true }), false);
     document.body.replaceChildren();
+  });
+});
+
+describe("loadPage", () => {
+  /** A page that loads with the answers of `results` (an error fails the attempt); the retries run at once. */
+  function page(results) {
+    const root = h("div", {}, "Loading …");
+    document.body.append(root);
+    const seen = [];
+    const listener = (event) => seen.push(event.detail.state);
+    document.addEventListener(CONNECTION_EVENT, listener);
+    const location = { pathname: "/config/hosts/", search: "", assign: (url) => (location.assigned = url) };
+    const delays = [];
+    const loaded = loadPage(
+      async () => {
+        const result = results.shift();
+        if (result instanceof Error) {
+          throw result;
+        }
+        return result;
+      },
+      {
+        root,
+        subject: "configuration",
+        doc: document,
+        location,
+        setTimeoutFn: (resolve, delay) => (delays.push(delay), resolve()),
+      },
+    );
+    const done = async () => {
+      const result = await loaded;
+      document.removeEventListener(CONNECTION_EVENT, listener);
+      root.remove();
+      return result;
+    };
+    return { root, seen, location, delays, done };
+  }
+  const UNAVAILABLE = new ApiError("The configuration database is unavailable.", 503, null, true);
+
+  it("returns what was loaded", async () => {
+    const { root, seen, delays, done } = page(["data"]);
+    assert.equal(await done(), "data");
+    assert.deepEqual([root.textContent, seen, delays], ["Loading …", [], []]);
+  });
+
+  it("shows why the page is not loaded and tries again", async () => {
+    const { root, seen, location, delays, done } = page([UNAVAILABLE, new TypeError("Failed to fetch"), "data"]);
+    const texts = [];
+    const observer = new window.MutationObserver(() => texts.push(root.querySelector(".alert--error").textContent));
+    observer.observe(root, { childList: true });
+    assert.equal(await done(), "data");
+    observer.disconnect();
+    assert.deepEqual(texts, [
+      "The configuration database is unavailable. The configuration is shown again as soon as the database is reachable.",
+      "The connection to the server is lost. The configuration is shown again as soon as the server is reachable.",
+    ]);
+    assert.deepEqual(seen, ["ok", "lost"]);
+    assert.deepEqual(delays, [RETRY_INTERVAL, RETRY_INTERVAL]);
+    assert.equal(location.assigned, undefined);
+  });
+
+  it("gives up on an error a retry cannot fix", async () => {
+    const { root, seen, delays, done } = page([new ApiError("Unknown collection", 404, null, true)]);
+    assert.equal(await done(), undefined);
+    assert.equal(
+      root.querySelector(".alert--error").textContent,
+      "Could not load the configuration: Unknown collection",
+    );
+    assert.deepEqual([seen, delays], [["ok"], []]);
+  });
+
+  it("goes to the login page if the session expired, but only on the first attempt", async () => {
+    const first = page([new ApiError("Not signed in", 401, null, true)]);
+    assert.equal(await first.done(), undefined);
+    assert.equal(first.location.assigned, "/accounts/login/?next=%2Fconfig%2Fhosts%2F");
+    assert.deepEqual([first.root.textContent, first.seen], ["Loading …", []]);
+
+    // Later the header asks to log in again, and the page keeps its message
+    const later = page([UNAVAILABLE, new ApiError("Not signed in", 401, null, true)]);
+    assert.equal(await later.done(), undefined);
+    assert.equal(later.location.assigned, undefined);
+    assert.deepEqual(later.seen, ["ok", "expired"]);
+    assert.match(later.root.textContent, /^The configuration database is unavailable\./);
+  });
+
+  it("gives up when the page is gone", async () => {
+    const { root, delays, done } = page([UNAVAILABLE, "data"]);
+    root.remove();
+    assert.equal(await done(), undefined);
+    assert.deepEqual(delays, [RETRY_INTERVAL]);
   });
 });
