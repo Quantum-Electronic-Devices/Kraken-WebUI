@@ -6,7 +6,7 @@
  */
 
 import { h } from "../lib/dom.js";
-import { base58 } from "../lib/format.js";
+import { base58, capitalize } from "../lib/format.js";
 import { humanize } from "./descriptors.js";
 
 /** Field titles that read better than the ones derived from the field names. */
@@ -117,8 +117,7 @@ export function fieldTitle(desc) {
   if (desc.name && FIELD_TITLES[desc.name]) {
     return FIELD_TITLES[desc.name];
   }
-  const words = humanize(desc.title || desc.name || "");
-  return words.charAt(0).toUpperCase() + words.slice(1);
+  return capitalize(humanize(desc.title || desc.name || ""));
 }
 
 /** The legend, sub-title, key label and item noun of a keyed map. */

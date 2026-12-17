@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { ApiError } from "../lib/api.js";
-import { adminTabs, errorAlert, guardUnload, handleAuthError, lockIcon, plural, setAlert } from "../admin/common.js";
+import { adminTabs, errorAlert, guardUnload, handleAuthError, lockIcon, setAlert } from "../admin/common.js";
 import {
   GROUPS,
   MASK,
@@ -57,11 +57,6 @@ const key = (el, name) => {
 };
 
 describe("admin common", () => {
-  it("pluralizes", () => {
-    assert.equal(plural(1, "unsaved change"), "1 unsaved change");
-    assert.equal(plural(2, "unsaved change"), "2 unsaved changes");
-  });
-
   it("renders the lock icon and alerts", () => {
     assert.equal(lockIcon().querySelectorAll("rect, path").length, 2);
     const alert = errorAlert("Boom");
