@@ -9,7 +9,6 @@
     {% if user.is_authenticated %}<p class="muted">You are signed in as <strong>{{ user.get_username }}</strong>{% if user_role %} ({{ user_role }}){% endif %}. Ask a Kraken admin if you need access.</p>{% endif %}
     <div class="message-card__actions">
         <a class="button button--primary" href="{% url 'web:topology' %}">Back to the topology</a>
-        {% if user.is_authenticated %}<a class="button" href="{% url 'profile' %}">Your profile</a>{% endif %}
     </div>
 </section>
 {% endblock %}
