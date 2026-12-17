@@ -1,21 +1,26 @@
 """Django settings for the Kraken web interface."""
 
+import os
 import sys
 from pathlib import Path
 
 from django.core.management.utils import get_random_secret_key
 from django.utils.csp import CSP
 
-from config.env import env, optional_text, text
+from config.env import env, optional_text, text, variable_source
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 # An optional .env file next to manage.py, e.g. for local development. Variables that are already set in the
 # environment take precedence over the file. Values from the file count as environment variables, so they lock the
 # corresponding fields on the admin settings page.
+# The variables of the environment itself, so that the startup log can tell where DJANGO_DEBUG came from
+ENVIRONMENT_VARIABLES = frozenset(os.environ)
 env.read_env(BASE_DIR / ".env")
 
 DEBUG = env.bool("DJANGO_DEBUG", default=False)
+# Where DJANGO_DEBUG is set, see core.banner. Only used in debug mode, which needs the variable.
+DEBUG_SOURCE = variable_source("DJANGO_DEBUG", ENVIRONMENT_VARIABLES)
 
 # Sessions are signed with this key. Without a fixed key every restart logs out all users.
 SECRET_KEY = env("DJANGO_SECRET_KEY", cast=text, default=None) or get_random_secret_key()

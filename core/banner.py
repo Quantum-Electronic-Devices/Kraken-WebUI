@@ -85,4 +85,6 @@ def log_banner() -> None:
     logger.warning("Listening on %s for %s", listen_address(), host_names())
     logger.warning(RULE)
     if settings.DEBUG:
-        logger.warning("Debug mode is on. Never use it in production (DJANGO_DEBUG).")
+        logger.warning(
+            "Debug mode is on: DJANGO_DEBUG is set in %s. Never use it in production.", settings.DEBUG_SOURCE
+        )

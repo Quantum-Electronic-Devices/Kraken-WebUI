@@ -14,6 +14,8 @@ Two settings differ from the django-environ defaults:
   ``\\$`` for a literal dollar sign at the start, e.g. a password ``\\$ecret``.
 """
 
+from collections.abc import Collection
+
 import environ
 from environ.fileaware_mapping import FileAwareMapping
 
@@ -80,3 +82,25 @@ def is_set(name: str) -> bool:
     """
     raw = Env.ENVIRON.env
     return bool(raw.get(f"{name}_FILE") or raw.get(name))
+
+
+def variable_source(name: str, environment: Collection[str]) -> str:
+    """
+    Tell where a variable that is set comes from: the environment of the process, or the ``.env`` file.
+
+    Parameters
+    ----------
+    name: str
+        The name of the environment variable.
+    environment: Collection of str
+        The names of the variables set before ``.env`` was read (see ``config/settings.py``).
+
+    Returns
+    -------
+    str
+        ``"the environment, which wins over .env"`` if ``name`` or ``{name}_FILE`` was set before ``.env`` was read,
+        otherwise ``".env"``.
+    """
+    if name in environment or f"{name}_FILE" in environment:
+        return "the environment, which wins over .env"
+    return ".env"
