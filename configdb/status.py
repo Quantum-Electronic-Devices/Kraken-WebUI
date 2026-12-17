@@ -37,6 +37,7 @@ import pymongo.errors
 from pymongo import monitoring
 
 from realtime import events
+from realtime.hosts import format_host
 
 logger = logging.getLogger(__name__)
 
@@ -115,9 +116,7 @@ def address_of(address: tuple[str, int | None] | None) -> str | None:
     if address is None:
         return None
     host, port = address
-    if port is None:
-        return host
-    return f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+    return host if port is None else format_host((host, port))
 
 
 def _set(monitor: TopologyMonitor | None, state: str, reason: str | None = None, server: str | None = None) -> None:
@@ -198,9 +197,7 @@ def status_of(description: Any) -> tuple[str, str | None]:
         replica_set = next((server.replica_set_name for server in servers if server.replica_set_name), "<name>")
         primaries = [server.primary for server in servers if server.primary]
         if primaries:
-            host, port = primaries[0]
-            primary = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
-            return READ_ONLY, PRIMARY_REASON.format(primary=primary, replica_set=replica_set)
+            return READ_ONLY, PRIMARY_REASON.format(primary=format_host(primaries[0]), replica_set=replica_set)
         return READ_ONLY, READ_ONLY_REASON.format(replica_set=replica_set)
     # The driver reports the servers one by one, e.g. a secondary before the primary it names: until every server
     # answered or failed, the client is still connecting
