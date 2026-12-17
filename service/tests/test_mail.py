@@ -40,6 +40,20 @@ class MailTests(TestCase):
             ServiceSettings.objects.create(email_host="smtp.ui", email_from="ui@example.com")
             self.assertTrue(mail.is_configured())
 
+    def test_link_host_error(self):
+        """Emails, no KRAKEN_BASE_URL and any allowed host: the links can be forged, else they are safe."""
+        with override_settings(KRAKEN_BASE_URL=None, ALLOWED_HOSTS=["*"]):
+            error = mail.link_host_error()
+            assert error is not None
+            self.assertIn("Set KRAKEN_BASE_URL to the address of the web interface", error)
+            self.assertIn("or DJANGO_ALLOWED_HOSTS to its host names", error)
+            with override_settings(KRAKEN_EMAIL=DEFAULT_EMAIL):
+                self.assertIsNone(mail.link_host_error())  # No emails
+        with override_settings(KRAKEN_BASE_URL="https://kraken.example.com", ALLOWED_HOSTS=["*"]):
+            self.assertIsNone(mail.link_host_error())
+        with override_settings(KRAKEN_BASE_URL=None, ALLOWED_HOSTS=["kraken.example.com"]):
+            self.assertIsNone(mail.link_host_error())
+
     def test_send_now(self):
         """The email is sent at once with the sender of the settings; without a host it is refused."""
         mail.send_now("bob@example.com", "Subject", "Body")

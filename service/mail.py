@@ -177,6 +177,27 @@ def send(to: str, subject: str, body: str) -> bool:
     return True
 
 
+def link_host_error() -> str | None:
+    """
+    Check that the links in the emails cannot point to another server: while emails can be sent, ``KRAKEN_BASE_URL``
+    is unset and ``ALLOWED_HOSTS`` accepts any host (``*``), the links use the host a request claims, so somebody can
+    ask for a password reset with a forged ``Host`` header and have the link of the email point to their own server.
+    Logged as an error when the server starts, see :mod:`core.lifespan`.
+
+    Returns
+    -------
+    str or None
+        The error message, None if the links are safe.
+    """
+    if settings.KRAKEN_BASE_URL or "*" not in settings.ALLOWED_HOSTS or not is_configured():
+        return None
+    return (
+        "The links in emails use the host of the request, and DJANGO_ALLOWED_HOSTS accepts any host: a forged host "
+        "makes them point to another server. Set KRAKEN_BASE_URL to the address of the web interface, or "
+        "DJANGO_ALLOWED_HOSTS to its host names."
+    )
+
+
 def absolute_url(request: HttpRequest, path: str) -> str:
     """
     Return the URL of a path of the web interface for an email.
