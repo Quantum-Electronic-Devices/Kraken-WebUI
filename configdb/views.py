@@ -13,10 +13,11 @@ Every document carries its revision in the key ``"_revision"`` (see :func:`confi
 ``_revision``, like ``id``, ``date_created`` and ``date_modified``, is ignored in request bodies. The responses with a
 single document (``GET``, ``PUT``, ``PATCH`` and ``POST``) set the header ``ETag: "<revision>"``.
 
-``PUT``, ``PATCH`` and ``DELETE`` require the header ``If-Match: "<revision>"`` (the quotes are optional) with the
-revision the change is based on. The document is only changed if it still has this revision; the check and the write
-are atomic. Without the header the response is ``428``. If the document was changed in the meantime, the response is
-``412`` with the current document and the user who changed it (``null`` if unknown, e.g. a change with mongosh)::
+``PUT``, ``PATCH`` and ``DELETE`` require the header ``If-Match: "<revision>"`` (the quotes are optional, a weak
+``W/"<revision>"`` counts like the strong one) with the revision the change is based on. The document is only changed if
+it still has this revision; the check and the write are atomic. Without the header the response is ``428``. If the
+document was changed in the meantime, the response is ``412`` with the current document and the user who changed it
+(``null`` if unknown, e.g. a change with mongosh)::
 
     {"error": "The document was changed by someone else.",
      "details": {"document": {..., "_revision": "..."}, "changed_by": "alice"}}

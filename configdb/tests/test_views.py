@@ -236,6 +236,10 @@ class DocumentViewTests(ApiTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual((response.json()["port"], response.json()["enabled"]), (1, False))
         etag = response["ETag"]
+        # A weak entity tag, e.g. from a proxy that compressed the response, counts like the strong one
+        response = self.send("patch", self.url, {"description": "Weak"}, If_Match=f"W/{etag}")
+        self.assertEqual((response.status_code, response.json()["description"]), (200, "Weak"))
+        etag = response["ETag"]
         response = self.send("patch", self.url, {"port": "x"}, If_Match=etag)
         self.assertEqual(response.status_code, 422)
         self.assertEqual(self.send("put", self.url, raw="null", If_Match=etag).status_code, 400)

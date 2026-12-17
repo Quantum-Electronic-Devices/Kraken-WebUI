@@ -276,14 +276,16 @@ def parse_revision(value: str) -> str:
     Parameters
     ----------
     value: str
-        The header value, either the quoted entity tag (``"<revision>"``) or the bare revision.
+        The header value, either the quoted entity tag (``"<revision>"``) or the bare revision. A weak entity tag
+        (``W/"<revision>"``) counts like the strong one: proxies that compress the responses, e.g. nginx, turn the
+        ``ETag`` into a weak one, which the browser then sends back.
 
     Returns
     -------
     str
-        The revision without quotes and surrounding whitespace.
+        The revision without ``W/``, quotes and surrounding whitespace.
     """
-    value = value.strip()
+    value = value.strip().removeprefix("W/")
     if len(value) >= 2 and value[0] == value[-1] == '"':
         value = value[1:-1]
     return value
