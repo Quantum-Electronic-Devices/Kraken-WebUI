@@ -1,4 +1,7 @@
-"""Tests of the ASGI lifespan: the banner is logged on startup, the background services are stopped on shutdown."""
+"""
+Tests of the ASGI lifespan: the banner is logged and the environment checked on startup, the background services are
+stopped on shutdown.
+"""
 
 import asyncio
 import threading
@@ -29,11 +32,30 @@ class LifespanTests(IsolatedAsyncioTestCase):
         with (
             mock.patch.object(lifespan_module, "stop_services") as stop,
             mock.patch.object(lifespan_module, "log_banner") as banner,
+            mock.patch.object(lifespan_module, "environment_errors", return_value={}),
         ):
             sent = await self.run_lifespan("lifespan.startup", "lifespan.shutdown")
         banner.assert_called_once_with()
         stop.assert_awaited_once_with()
         self.assertEqual(sent, ["lifespan.startup.complete", "lifespan.shutdown.complete"])
+
+    async def test_invalid_environment(self):
+        """With an invalid host in the environment, the startup fails and names the variable."""
+        errors = {"SMTP_HOST": "'bad host' is not a valid hostname or IP address, optionally with a port."}
+        with (
+            mock.patch.object(lifespan_module, "log_banner"),
+            mock.patch.object(lifespan_module, "environment_errors", return_value=errors),
+            self.assertLogs("core.lifespan", "CRITICAL") as logs,
+        ):
+            sent = await self.run_lifespan("lifespan.startup")
+        self.assertEqual(sent, ["lifespan.startup.failed"])
+        self.assertEqual(
+            logs.output,
+            [
+                "CRITICAL:core.lifespan:Cannot start Kraken-WebUI: SMTP_HOST is invalid: 'bad host' is not a valid "
+                "hostname or IP address, optionally with a port."
+            ],
+        )
 
     async def test_unknown_message(self):
         """Messages of later versions of the protocol are ignored."""

@@ -182,8 +182,46 @@ class PrecedenceTests(TestCase):
         self.assertEqual((config["host"], config["port"]), ("2001:db8::25", 2525))
         config = effective.email_settings({"email_host": "smtp.ui"})
         self.assertEqual((config["host"], config["port"]), ("smtp.ui", 25))
-        with mock.patch.dict(os.environ, {"SMTP_HOST": "bad host"}):  # Not checked: connecting reports it
+        with mock.patch.dict(os.environ, {"SMTP_HOST": "bad host"}):  # Stops the server at startup
             self.assertEqual(effective.email_settings()["host"], "bad host")
+            self.assertNotIn("email_port", effective.overridden_fields())
+
+    def test_smtp_port_is_overridden(self):
+        """A port in the SMTP server greys out the port field; without a port it can be set."""
+        self.store(email_host="smtp.ui:465")
+        self.assertEqual(effective.overridden_fields(), {"email_port": "email_host"})
+        self.store(email_host="smtp.ui")
+        self.assertEqual(effective.overridden_fields(), {})
+        self.store(email_host=None)
+        self.assertEqual(effective.overridden_fields(), {})
+
+    def test_environment_errors(self):
+        """The hosts in the environment are checked; the messages contain no password."""
+        valid = {
+            "SMTP_HOST": "smtp.example.com:465",
+            "MQTT_HOST": "broker1, [::1]:1884",
+            "DATABASE_HOST": "postgres://kraken:s3cret@pg:5432/sensors",
+            "CONFIG_DATABASE_HOST": "mongodb://kraken:s3cret@db1,db2/?replicaSet=rs0",
+            "DATABASE_TIMEOUT": "99",  # Only the hosts are checked
+        }
+        with mock.patch.dict(os.environ, valid):
+            self.assertEqual(effective.environment_errors(), {})
+        invalid = {
+            "SMTP_HOST": "bad_domain",
+            "MQTT_HOST": "broker1,",
+            "DATABASE_HOST": "postgres://kraken:s3cret@pg:0/sensors",
+            "CONFIG_DATABASE_HOST": "http://kraken:s3cret@db1",
+        }
+        with mock.patch.dict(os.environ, invalid):
+            errors = effective.environment_errors()
+        self.assertEqual(list(errors), ["CONFIG_DATABASE_HOST", "DATABASE_HOST", "MQTT_HOST", "SMTP_HOST"])
+        self.assertIn("not a valid hostname or IP address", errors["SMTP_HOST"])
+        self.assertIn("not a valid hostname", errors["MQTT_HOST"])
+        self.assertIn("port between 1 and 65535", errors["DATABASE_HOST"])
+        self.assertIn("mongodb://", errors["CONFIG_DATABASE_HOST"])
+        self.assertNotIn("s3cret", " ".join(errors.values()))
+        for name in ("email_host", "data_db_host"):  # An empty variable is not set: nothing to check
+            effective.FIELDS_BY_NAME[name].check_env(None)
 
     def test_host_credentials_are_encoded(self):
         """Special characters of the credentials in the host are percent-encoded, from the environment and stored."""

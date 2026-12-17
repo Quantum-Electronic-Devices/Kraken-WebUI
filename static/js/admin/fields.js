@@ -8,8 +8,8 @@
  * be reset to the default ("Reset to default"): the field then shows the default and sends null.
  * `value()` is the value sent with `PATCH settings/`: a string or number sets the field, null clears it (the default
  * is used again). `setOverride(text)` locks the field while another field replaces its value (the credentials in the
- * host URI replace the username and password, the parts of a PostgreSQL URL also the database name, see
- * `linkHostCredentials`); null unlocks it again.
+ * host URI replace the username and password, the parts of a PostgreSQL URL also the database name, a port given
+ * with the SMTP server its port, see `linkHostCredentials`); null unlocks it again.
  */
 
 import { h, icon } from "../lib/dom.js";
@@ -44,6 +44,11 @@ export const HOST_CREDENTIALS = {
       };
     },
   },
+  // SMTP: a port given with the server ("host:port", "[IPv6]:port") replaces the port field (service.fields).
+  email_host: {
+    fields: { port: "email_port" },
+    parse: (server) => ({ port: serverPort(server) }),
+  },
   // PostgreSQL: every part given in the URL replaces its field, the others are used (service.postgres).
   data_db_host: {
     fields: { username: "data_db_username", password: "data_db_password", database: "data_db_name" },
@@ -68,14 +73,31 @@ const OVERRIDE_PARTS = {
   data_db_name: "the database name",
 };
 
+// The fields that a server (not a host URL) overrides, with the source tag shown then.
+const OVERRIDE_SOURCES = { email_port: "server" };
+
 /** The note shown under a field, while the host overrides it. */
 export function overrideNoteText(name) {
+  if (OVERRIDE_SOURCES[name] === "server") {
+    return "Taken from the SMTP server. Remove the port from the SMTP server to set it here.";
+  }
   return `Taken from the host URL. Remove ${OVERRIDE_PARTS[name] ?? "it"} from the host URL to set it here.`;
+}
+
+/**
+ * The port of a server "host:port" or "[IPv6 address]:port", like service.fields.ServerField, as text; null without a
+ * port (also port 0, or an IPv6 address without brackets) or with an invalid one.
+ */
+export function serverPort(server) {
+  const match = /^(?:\[[^\]]+\]|[^:[\]]+):(\d{1,5})$/.exec(String(server ?? "").trim());
+  const port = match ? Number(match[1]) : 0;
+  return port >= 1 && port <= 65535 ? String(port) : null;
 }
 
 const SOURCES = {
   environment: { label: "environment", title: "Set by an environment variable, locked here" },
   host: { label: "host URL", title: "Taken from the credentials in the host URL, locked here" },
+  server: { label: "server", title: "Taken from the port of the server, locked here" },
   ui: { label: "set here", title: "Stored by this page" },
   default: { label: "default", title: "Built-in default" },
 };
@@ -86,7 +108,7 @@ export function sourceTag(source) {
   return h(
     "span",
     { class: ["source-tag", `source-tag--${SOURCES[source] ? source : "default"}`], title: info.title },
-    source === "environment" || source === "host" ? lockIcon() : null,
+    ["environment", "host", "server"].includes(source) ? lockIcon() : null,
     info.label,
   );
 }
@@ -394,7 +416,7 @@ function plainControl(field, id) {
     cleared = false;
     control.disabled = field.locked || overridden;
     control.value = overridden ? text : initial;
-    label.setSource(overridden ? "host" : field.source);
+    label.setSource(overridden ? (OVERRIDE_SOURCES[field.name] ?? "host") : field.source);
     showReset();
     if (hint) {
       hint.hidden = overridden;
@@ -526,7 +548,7 @@ function secretControl(field, id) {
     applyButton.hidden = true;
     clearButton.hidden = overridden || (!field.locked && field.source !== "ui");
     note.hidden = true;
-    label.setSource(overridden ? "host" : field.source);
+    label.setSource(overridden ? (OVERRIDE_SOURCES[field.name] ?? "host") : field.source);
     if (locked) {
       locked.hidden = overridden;
     }
