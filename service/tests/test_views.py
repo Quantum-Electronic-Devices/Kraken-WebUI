@@ -1,5 +1,6 @@
 """Tests of the settings API: permissions, reading, changing, applying and connection tests."""
 
+import contextlib
 import logging
 import os
 from unittest import mock
@@ -311,23 +312,53 @@ class ApplyTests(ApiTestCase):
     """A saved change is applied without a restart."""
 
     def test_apply_on_save(self):
-        """
-        The repository is reset, the change watcher restarted, the hub resized and the MQTT listener restarted with
-        the new settings.
-        """
+        """Only what a changed field is used by is restarted or applied, see service.apply."""
         self.client.force_login(self.admin)
-        with (
-            mock.patch("service.apply.reconnect_repository") as reset_repository,
-            mock.patch("service.apply.restart_watcher") as restart_watcher,
-            mock.patch("service.apply.apply_history_size") as apply_history_size,
-            mock.patch("service.apply.restart_listener") as restart_listener,
-        ):
-            response = self.send("patch", SETTINGS_URL, {"mqtt_hosts": "new-broker"})
-        self.assertEqual(response.status_code, 200)
-        reset_repository.assert_called_once_with()
-        restart_watcher.assert_awaited_once_with()
-        apply_history_size.assert_called_once_with()
-        restart_listener.assert_awaited_once_with()
+        cases = (
+            # The history size is applied in place, without reconnecting anything
+            ({"realtime_history_size": 50}, {"apply_history_size"}),
+            # The MQTT connection restarts the listener only
+            ({"mqtt_hosts": "new-broker"}, {"restart_listener"}),
+            ({"mqtt_topics": "lab/#"}, {"restart_listener"}),
+            # The configuration database reconnects the repository and restarts the watcher only
+            ({"config_db_timeout": 1.5}, {"reconnect_repository", "restart_watcher"}),
+            # Several at once
+            (
+                {"config_db_name": "other", "mqtt_username": "u", "realtime_history_size": 60},
+                {"reconnect_repository", "restart_watcher", "apply_history_size", "restart_listener"},
+            ),
+        )
+        for values, expected in cases:
+            with self.subTest(values=values), self.patch_apply() as calls:
+                response = self.send("patch", SETTINGS_URL, values)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual({name for name, mock_object in calls.items() if mock_object.called}, expected)
+                for name in expected:
+                    calls[name].assert_called_once_with()
+
+    def patch_apply(self):
+        """Mock the restarts of service.apply; the context manager returns the mocks by name."""
+        stack = contextlib.ExitStack()
+        names = ("reconnect_repository", "restart_watcher", "apply_history_size", "restart_listener")
+        calls = {name: stack.enter_context(mock.patch(f"service.apply.{name}")) for name in names}
+        stack.enter_context(mock.patch("service.apply.datapool.reset_pool"))
+        stack.enter_context(mock.patch("service.apply.datapool.restart_monitor"))
+
+        @contextlib.contextmanager
+        def context():
+            with stack:
+                yield calls
+
+        return context()
+
+    async def test_apply_everything(self):
+        """Without the changed fields, everything is applied."""
+        from service.apply import apply_settings  # pylint: disable=import-outside-toplevel
+
+        with self.patch_apply() as calls:
+            await apply_settings()
+        for mock_object in calls.values():
+            mock_object.assert_called_once_with()
 
     def test_apply_data_db(self):
         """A change of the sensor data database closes the pool and restarts the monitor, nothing else."""

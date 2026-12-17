@@ -2,15 +2,17 @@
 Apply changed settings without restarting the web interface.
 
 The web interface runs as a single uvicorn process with one event loop, which holds the MQTT listener and the live
-data hub. The settings API view is async, so :func:`apply_settings` runs on that loop. A change of a connection
-setting (groups ``config_db`` and ``mqtt``) is applied like this:
+data hub. The settings API view is async, so :func:`apply_settings` runs on that loop. Only what a changed setting is
+used by is restarted:
 
-* The shared MongoDB client is closed and a new one connects with the new settings, so that the site header shows
-  whether the new database is online (see :mod:`configdb.status`).
-* The watcher of the configuration database (change streams) is restarted with the new settings, if it was running,
-  and the clients of the change stream are told to reload.
-* The history size of the live data hub is changed in place (the oldest points are dropped when shrinking).
-* The MQTT listener is stopped and, if it was running, started again with the new settings on the same loop.
+* A change of the configuration database (group ``config_db``) closes the shared MongoDB client, so that a new one
+  connects with the new settings and the site header shows whether the new database is online (see
+  :mod:`configdb.status`), and restarts the watcher of the configuration database (change streams) with the new
+  settings, if it was running; the clients of the change stream are told to reload.
+* A change of the MQTT connection (the other fields of the group ``mqtt``) stops the MQTT listener and, if it was
+  running, starts it again with the new settings on the same loop.
+* A change of the history size of the live data (``realtime_history_size``) resizes the live data hub in place (the
+  oldest points are dropped when shrinking), without reconnecting anything.
 
 A change of the ``data_db`` group closes the connection pool of the sensor data database and restarts its monitor,
 if it was running (see :mod:`service.datapool`).
@@ -65,6 +67,10 @@ def apply_startup_settings() -> None:
     effective.warn_ignored_credentials()
 
 
+# The field of the live data hub, applied in place instead of restarting the MQTT listener of its group
+HISTORY_SIZE = "realtime_history_size"
+
+
 async def apply_settings(changed: Collection[str] | None = None) -> None:
     """
     Apply the effective settings.
@@ -72,16 +78,20 @@ async def apply_settings(changed: Collection[str] | None = None) -> None:
     Parameters
     ----------
     changed: collection of str or None, default=None
-        The changed fields. Only the groups of these fields are applied; None applies every group.
+        The changed fields. Only what these fields are used by is applied (see the module docstring); None applies
+        everything.
     """
-    groups = set(effective.GROUPS) if changed is None else {effective.FIELDS_BY_NAME[name].group for name in changed}
+    names = set(effective.FIELDS_BY_NAME) if changed is None else set(changed)
+    groups = {effective.FIELDS_BY_NAME[name].group for name in names - {HISTORY_SIZE}}
     if effective.GROUP_DATA_DB in groups:
         await sync_to_async(datapool.reset_pool)()
         await datapool.restart_monitor()
-    if groups & {effective.GROUP_CONFIG_DB, effective.GROUP_MQTT}:
+    if effective.GROUP_CONFIG_DB in groups:
         await sync_to_async(reconnect_repository)()
         await restart_watcher()
+    if HISTORY_SIZE in names:
         apply_history_size()
+    if effective.GROUP_MQTT in groups:
         await restart_listener()
     if effective.GROUP_WEB in groups:
         apply_log_level()
