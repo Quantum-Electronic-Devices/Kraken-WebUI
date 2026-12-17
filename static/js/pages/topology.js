@@ -18,7 +18,7 @@ import { connectionState, reportConnection } from "../lib/connection.js";
 import { clear, h, icon } from "../lib/dom.js";
 import { RETRY_INTERVAL, errorAlert, isRetryable, unavailableMessage } from "../lib/retry.js";
 import { formatDateTime } from "../lib/format.js";
-import { readLast, showLive } from "../lib/live_line.js";
+import { findLiveLine, readLast, readStatus, showLive } from "../lib/live_line.js";
 import { findInSearchField } from "../lib/page.js";
 import { sharedSocket } from "../lib/socket.js";
 import { ZERO_UUID, knownNodeIds, setKnownNodes } from "../config/nodes.js";
@@ -207,13 +207,8 @@ export async function mount(
   const body = h("div", { class: "topo-body" });
   // The "Live" line of the configuration under the title, rendered by the server with the current state
   // (components/live_line.html), like on the configuration lists: the change stream keeps it up to date
-  const liveEl =
-    root.ownerDocument.getElementById("live-line") ??
-    h("p", { id: "live-line", class: "live-line status-dot status-dot--ok", role: "status" }, "Live");
-  const liveLine = {
-    status: { live: !liveEl.classList.contains("status-dot--error"), reason: liveEl.title },
-    last: readLast(liveEl),
-  };
+  const liveEl = findLiveLine(root.ownerDocument);
+  const liveLine = { status: readStatus(liveEl), last: readLast(liveEl) };
   const updateLiveLine = () => showLive(liveEl, liveLine.status, liveLine.last, LIVE_HINT);
   // Floats in the upper right corner of the graph while a node is selected.
   const panel = h("aside", {

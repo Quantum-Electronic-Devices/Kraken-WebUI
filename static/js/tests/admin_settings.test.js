@@ -1,16 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import {
-  LIVE_HINT,
-  LOST_REASON,
-  SOMEONE,
-  autoMount,
-  lastChange,
-  mergeableValues,
-  mount,
-} from "../pages/admin_settings.js";
+import { LIVE_HINT, SOMEONE, autoMount, mergeableValues, mount } from "../pages/admin_settings.js";
 import { formatDateTime } from "../lib/format.js";
+import { LOST_REASON } from "../lib/live_line.js";
 import { changedValues } from "../admin/fields.js";
 import { SETTINGS_URL, TEST_OK, TEST_URL, data } from "./admin_fixtures.js";
 
@@ -106,18 +99,7 @@ const section = (root, group) => root.querySelector(`[data-group="${group}"]`);
 const changedValuesOf = (state) => changedValues(state.sections.flatMap((item) => item.controls));
 
 describe("admin settings page", () => {
-  it("describes the last change", () => {
-    assert.equal(lastChange({ updated_at: null, updated_by: null }), null);
-    assert.deepEqual(lastChange({ updated_at: "2026-12-02T13:50:00Z", updated_by: "pbaus" }), {
-      at: "2026-12-02T13:50:00Z",
-      user: "pbaus",
-      outside: false,
-    });
-    assert.deepEqual(lastChange({ updated_at: "2026-12-02T13:50:00Z" }), {
-      at: "2026-12-02T13:50:00Z",
-      user: null,
-      outside: false,
-    });
+  it("merges the values of the editable fields", () => {
     // Passwords and locked fields are not merged
     const values = mergeableValues(data().settings.fields);
     assert.equal(values.config_db_timeout, "2");

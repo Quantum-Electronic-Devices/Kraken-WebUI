@@ -21,7 +21,7 @@ import { collectionUrl } from "../config/urls.js";
 import { DISCOVERED_KINDS, unconfiguredDevices, unconfiguredNote } from "../config/unconfigured.js";
 import { hostSensors, withSensorsColumn } from "../config/sensors.js";
 import { LIVE_HINT, applyChange, debounce, openConfigStream } from "../config/stream.js";
-import { newerChange, readLast, showLive } from "../lib/live_line.js";
+import { findLiveLine, newerChange, readLast, readStatus, showLive } from "../lib/live_line.js";
 
 /** "config.0.interval: Input should be ..." of the first validation error of an invalid document. */
 export function firstProblem(doc) {
@@ -349,12 +349,11 @@ export async function mount(
   };
   // store: slug -> documents of every loaded collection; flashing: ids of highlighted rows
   // The "Live" line under the title, rendered by the server with the current state (components/live_line.html)
-  let liveEl = doc.getElementById("live-line");
-  if (!liveEl) {
-    liveEl = h("p", { id: "live-line", class: "live-line status-dot status-dot--ok", role: "status" }, "Live");
+  const liveEl = findLiveLine(doc);
+  if (!liveEl.isConnected) {
     doc.querySelector(".page-head h1")?.after(liveEl);
   }
-  const status = { live: !liveEl.classList.contains("status-dot--error"), reason: liveEl.title };
+  const status = readStatus(liveEl);
   const page = {
     collection: null,
     store: {},

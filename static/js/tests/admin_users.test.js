@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { LIVE_HINT, LOST_REASON, autoMount, lastChange, mount } from "../pages/admin_users.js";
+import { LIVE_HINT, autoMount, mount } from "../pages/admin_users.js";
 import { formatDateTime } from "../lib/format.js";
+import { LOST_REASON } from "../lib/live_line.js";
 import { ADMIN_ID, EDITOR_ID, USERS_URL, data } from "./admin_fixtures.js";
 import { FakeLiveSocket, jsonResponse, tick } from "./helpers.js";
 
@@ -422,8 +423,6 @@ describe("admin users page", () => {
       socket.setState("lost");
       socket.setState("open");
       assert.equal(line.textContent, `Live · last change ${formatDateTime(at)} by bob`);
-      assert.deepEqual(lastChange({ updated_at: at }), { at, user: null, outside: false });
-      assert.equal(lastChange({ updated_at: null }), null);
     });
 
     it("updates the rows in place: changed, new and deleted users, and the staged roles", async () => {

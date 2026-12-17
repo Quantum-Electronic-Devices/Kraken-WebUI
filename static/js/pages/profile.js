@@ -18,7 +18,7 @@
 
 import { ApiError, sendJSON } from "../lib/api.js";
 import { h } from "../lib/dom.js";
-import { showLive } from "../lib/live_line.js";
+import { followConnection, showLive } from "../lib/live_line.js";
 import { sharedSocket } from "../lib/socket.js";
 import { guardUnload, handleAuthError, plural } from "../admin/common.js";
 import { sameValue, threeWay } from "../config/merge.js";
@@ -34,8 +34,6 @@ export const NO_CHANGES = "No changes to save";
 /** The tooltip of the "Live" line while it is green. */
 export const LIVE_HINT =
   "Changes saved elsewhere, e.g. by an admin, are merged into the form as soon as they are saved.";
-/** The reason shown while the WebSocket is disconnected. */
-export const LOST_REASON = "The connection to the server was lost, reconnecting …";
 /** Who changed the profile, for the banner and the conflicts: the stream does not tell. */
 export const SOMEONE = "someone else";
 
@@ -354,14 +352,8 @@ export function mount(
 
   /** Follow the stream "profile" and the connection of the WebSocket. */
   function follow(liveSocket) {
-    let leaving = false;
-    win?.addEventListener("beforeunload", () => (leaving = true));
-    liveSocket.onState((connection) => {
-      // The socket is closed when the page is left: that is no lost connection (see pages/header.js)
-      if (leaving && connection === "lost") {
-        return;
-      }
-      state.live = connection === "open" ? { live: true } : { live: false, reason: LOST_REASON };
+    followConnection(liveSocket, win, (status) => {
+      state.live = status;
       if (liveEl) {
         showLive(liveEl, state.live, null, LIVE_HINT);
       }
