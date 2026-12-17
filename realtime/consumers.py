@@ -242,9 +242,10 @@ def session_expiry(session: SessionBase) -> datetime | None:
     return rows.values_list("expire_date", flat=True).first()
 
 
+@database_sync_to_async
 def is_admin(user_pk: Any) -> bool:
     """
-    Return whether a user is an admin now. Reads the database.
+    Return whether a user is an admin now. Reads the database, in a thread: await it.
 
     Parameters
     ----------
@@ -515,7 +516,7 @@ class LiveConsumer(AsyncWebsocketConsumer):  # pylint: disable=too-many-instance
         bool
             False if the stream is refused: the connection is unsubscribed from it and gets an ``error`` message.
         """
-        if stream not in ADMIN_STREAMS or await database_sync_to_async(is_admin)(self.user_pk):
+        if stream not in ADMIN_STREAMS or await is_admin(self.user_pk):
             return True
         self.unsubscribe(stream)
         await self.send_error(f"Only admins may subscribe to {stream!r}.", stream=stream)
