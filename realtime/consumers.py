@@ -28,7 +28,8 @@ subscribe, the current state is sent at once; after that, an update follows when
 :mod:`realtime.events`). Nothing is sent without a change. The channels change with every data point, so they are sent
 at most once per ``CHANNELS_INTERVAL``; the other streams at most once per ``UPDATE_INTERVAL``, which merges bursts,
 e.g. when the nodes announce themselves again. An update that would repeat the last one of its stream is not sent.
-``error`` messages answer an invalid request; the connection stays open.
+``error`` messages answer an invalid request; the connection stays open. The streams of the admins are refused with
+an ``error`` to other users, also instead of an update once the user of an open connection is no admin anymore.
 
 The event streams ``config-changes`` and ``data`` send events as they happen instead of the current state; an event
 that was missed, e.g. while the connection was lost, is not sent again, so the pages reload their data after a
@@ -79,6 +80,7 @@ from channels.auth import get_user
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
 from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.contrib.sessions.backends.base import SessionBase
 from django.utils import timezone
 
@@ -238,6 +240,18 @@ def session_expiry(session: SessionBase) -> datetime | None:
         return session.get_expiry_date()
     rows = get_model_class().objects.filter(session_key=session.session_key)
     return rows.values_list("expire_date", flat=True).first()
+
+
+def is_admin(user_pk: Any) -> bool:
+    """
+    Return whether a user is an admin now. Reads the database.
+
+    Parameters
+    ----------
+    user_pk: Any
+        The primary key of the user.
+    """
+    return get_user_model().objects.filter(pk=user_pk, is_active=True, is_superuser=True).exists()
 
 
 @dataclass(slots=True)
@@ -472,9 +486,6 @@ class LiveConsumer(AsyncWebsocketConsumer):  # pylint: disable=too-many-instance
         topic_filters: tuple of str, default=()
             The valid topic filters of the stream ``data``; all topics if empty.
         """
-        if stream in ADMIN_STREAMS and not self.scope["user"].is_superuser:
-            await self.send_error(f"Only admins may subscribe to {stream!r}.", stream=stream)
-            return
         subscribed = stream in self._streams or stream in self._event_streams
         if not subscribed and len(self._streams) + len(self._event_streams) >= MAX_STREAMS:
             await self.send_error(f"At most {MAX_STREAMS} streams per connection.", stream=stream)
@@ -486,7 +497,29 @@ class LiveConsumer(AsyncWebsocketConsumer):  # pylint: disable=too-many-instance
             return
         if not subscribed:
             self._streams[stream] = _Stream(CHANNELS_INTERVAL if stream == events.CHANNELS else UPDATE_INTERVAL)
-        await self.push(stream, force=True)
+        await self.push(stream, force=True)  # Refuses the streams of the admins to other users, see allowed()
+
+    async def allowed(self, stream: str) -> bool:
+        """
+        Check that the user of the connection may (still) follow a stream: the streams of the admins end for a user who
+        is no admin anymore. The role is read from the database, because it may change while the connection is open,
+        which does not end the session.
+
+        Parameters
+        ----------
+        stream: str
+            A valid stream name, see :func:`parse_stream`.
+
+        Returns
+        -------
+        bool
+            False if the stream is refused: the connection is unsubscribed from it and gets an ``error`` message.
+        """
+        if stream not in ADMIN_STREAMS or await database_sync_to_async(is_admin)(self.user_pk):
+            return True
+        self.unsubscribe(stream)
+        await self.send_error(f"Only admins may subscribe to {stream!r}.", stream=stream)
+        return False
 
     def unsubscribe(self, stream: str) -> None:
         """Stop the updates of a stream. Unsubscribing an unknown stream is a no-op."""
@@ -617,11 +650,11 @@ class LiveConsumer(AsyncWebsocketConsumer):  # pylint: disable=too-many-instance
         force: bool, default=False
             Send it even if it is the same as the last update, e.g. as the answer to a subscribe request.
         """
-        stream = self._streams.get(name)
-        if stream is None or self._closed:
+        if name not in self._streams or self._closed or not await self.allowed(name):
             return
         data = await self.data(name)
-        if name not in self._streams or self._closed:
+        stream = self._streams.get(name)
+        if stream is None or self._closed:
             return  # Unsubscribed or closed while reading the database
         message = json.dumps({"type": "update", "stream": name, "data": data}, allow_nan=False)
         if not force and message == stream.last_message:
