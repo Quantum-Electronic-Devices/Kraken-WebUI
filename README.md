@@ -489,12 +489,13 @@ pre-commit install  # Install pre-commit hooks
 
 Fetch the release assets (the QED logos, see [Sync GitHub Assets](#sync-github-assets)) and
 [collect the static files](https://docs.djangoproject.com/en/6.0/ref/contrib/staticfiles/). Run both commands from
-the project directory. `collectstatic` can be skipped when the env variable `DJANGO_DEBUG=true` is set, because the
-debug mode serves the static files directly from `static/`:
+the project directory. `collectstatic` can be skipped when the env variable `DJANGO_DEBUG=true` is set, or when the
+server is started with `python manage.py serve --reload`: both serve the static files directly from `static/`, so new
+and changed files work at once:
 
 ```bash
 sync-git-assets
-python manage.py collectstatic --noinput  # only required if DJANGO_DEBUG is not set to true
+python manage.py collectstatic --noinput  # only required without DJANGO_DEBUG=true and without serve --reload
 ```
 
 Start MongoDB and Mosquitto, e.g. with `docker compose up mongodb mongo-seed mosquitto`, then run the server with

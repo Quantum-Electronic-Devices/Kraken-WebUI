@@ -187,6 +187,15 @@ STATIC_URL = "static/"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
+# Set by "python manage.py serve --reload" for the server it starts (see core.management.commands.serve): like in
+# debug mode, the static files are served from the source tree, so new and changed files work without collectstatic.
+SERVE_RELOAD = env.bool("KRAKEN_SERVE_RELOAD", default=False)
+# Without collectstatic: debug mode, serve --reload and the test runner, which must not depend on a prior collectstatic
+# run (hashed manifest)
+STATIC_FROM_SOURCE = DEBUG or SERVE_RELOAD or sys.argv[1:2] == ["test"]
+# ServeStatic looks the files up in the source tree on every request, instead of once in STATIC_ROOT
+SERVESTATIC_AUTOREFRESH = SERVESTATIC_USE_FINDERS = DEBUG or SERVE_RELOAD
+
 STORAGES = {
     "default": {
         "BACKEND": "django.core.files.storage.FileSystemStorage",
@@ -194,8 +203,7 @@ STORAGES = {
     "staticfiles": {
         "BACKEND": (
             "django.contrib.staticfiles.storage.StaticFilesStorage"
-            # The test runner must not depend on a prior collectstatic run (hashed manifest).
-            if DEBUG or sys.argv[1:2] == ["test"]
+            if STATIC_FROM_SOURCE
             else "core.storage.StaticFilesStorage"
         ),
     },

@@ -1,7 +1,9 @@
 """Tests of the ``serve`` management command."""
 
+import importlib
 import io
 import os
+import sys
 import tempfile
 from pathlib import Path
 from unittest import mock
@@ -10,8 +12,9 @@ from django.conf import settings
 from django.core.management import call_command
 from django.test import SimpleTestCase
 
+from config import settings as settings_module
 from config.env import env
-from core.management.commands.serve import reload_dirs, reload_excludes
+from core.management.commands.serve import RELOAD_VARIABLE, reload_dirs, reload_excludes
 
 
 class ServeCommandTests(SimpleTestCase):
@@ -59,6 +62,36 @@ class ServeCommandTests(SimpleTestCase):
                 env.read_env(dotenv)
                 call_command("serve", stdout=out)
         self.assertEqual(run.call_args.kwargs["port"], 8456)
+
+    def test_reload_serves_static_files_from_source(self):
+        """With --reload the started server is told to serve the static files from the source tree; without, not."""
+        seen = []
+
+        def run(*_args, **_kwargs):
+            seen.append(os.environ.get(RELOAD_VARIABLE))
+
+        for args in (("--reload",), ()):
+            with mock.patch.dict(os.environ, {}, clear=True), mock.patch("uvicorn.run", run):
+                call_command("serve", *args, stdout=io.StringIO())
+        self.assertEqual(seen, ["true", None])
+
+    def test_static_settings(self):
+        """Without debug mode the static files come from collectstatic, unless the server was started with --reload."""
+        plain = "django.contrib.staticfiles.storage.StaticFilesStorage"
+        argv = ["uvicorn", "config.asgi:application"]
+        try:
+            with mock.patch.dict(os.environ, {"DJANGO_DEBUG": "false"}), mock.patch.object(sys, "argv", argv):
+                os.environ.pop(RELOAD_VARIABLE, None)
+                importlib.reload(settings_module)
+                self.assertEqual(settings_module.STORAGES["staticfiles"]["BACKEND"], "core.storage.StaticFilesStorage")
+                self.assertFalse(settings_module.SERVESTATIC_USE_FINDERS)
+                os.environ[RELOAD_VARIABLE] = "true"
+                importlib.reload(settings_module)
+                self.assertEqual(settings_module.STORAGES["staticfiles"]["BACKEND"], plain)
+                self.assertTrue(settings_module.SERVESTATIC_USE_FINDERS)
+                self.assertTrue(settings_module.SERVESTATIC_AUTOREFRESH)
+        finally:
+            importlib.reload(settings_module)
 
     def test_command_line_wins(self):
         """--host and --port override the environment."""
