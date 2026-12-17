@@ -10,7 +10,7 @@ import aiomqtt
 from django.test import SimpleTestCase, override_settings
 
 from realtime import events, mqtt
-from realtime.hosts import format_host, parse_host, parse_hosts
+from realtime.hosts import format_host, format_server, parse_host, parse_hosts, parse_server
 from realtime.hub import LiveDataHub, get_hub, reset_hub
 from realtime.mqtt import (
     InvalidPayloadError,
@@ -117,15 +117,86 @@ class HostParsingTests(SimpleTestCase):
 
     def test_parse_host(self):
         """Hostnames, IPv4 and IPv6 addresses with optional port."""
-        self.assertEqual(parse_host("broker"), ("broker", 1883))
-        self.assertEqual(parse_host("broker:0"), ("broker", 1883))
-        self.assertEqual(parse_host("mqtt_broker.example.com.:8883"), ("mqtt_broker.example.com.", 8883))
-        self.assertEqual(parse_host("192.168.1.2:1884"), ("192.168.1.2", 1884))
-        self.assertEqual(parse_host("[::1]:1884"), ("::1", 1884))
-        self.assertEqual(parse_host("[::1]"), ("::1", 1883))
-        for host in ("", "a:b:c", "broker:65536", "[zz]:1883", "bad host", "-broker", "a" * 256):
+        good = {
+            "example.com": ("example.com", 1883),
+            "my-site.org": ("my-site.org", 1883),
+            "sub.example.com": ("sub.example.com", 1883),
+            "api.dev.example.org": ("api.dev.example.org", 1883),
+            "api.example.org.": ("api.example.org.", 1883),
+            "xn--caf-dma.com": ("xn--caf-dma.com", 1883),
+            "localhost": ("localhost", 1883),
+            "broker:0": ("broker", 1883),
+            "mqtt-broker.example.com.:8883": ("mqtt-broker.example.com.", 8883),
+            "192.168.1.2:1884": ("192.168.1.2", 1884),
+            "[2001:0db8:85a3:0000:0000:8a2e:0370:7334]": ("2001:db8:85a3::8a2e:370:7334", 1883),
+            "[2001:db8:85a3:0:0:8a2e:370:7334]": ("2001:db8:85a3::8a2e:370:7334", 1883),
+            "[2001:db8:85a3::8a2e:370:7334]": ("2001:db8:85a3::8a2e:370:7334", 1883),
+            "[da7a:ba5e:da7a:ba5e:da7a:ba5e:da7a:ba5e]:3306": ("da7a:ba5e:da7a:ba5e:da7a:ba5e:da7a:ba5e", 3306),
+            "[::1]": ("::1", 1883),
+            "[::1]:1884": ("::1", 1884),
+            "a" * 63 + ".com": ("a" * 63 + ".com", 1883),
+        }
+        for host, parsed in good.items():
+            self.assertEqual(parse_host(host), parsed, msg=host)
+        bad = (
+            "",
+            "bad_domain",
+            "-bad.com",
+            "bad-.com",
+            "[::]",
+            "0.0.0.0",
+            "999.1.1.1",
+            "example.123",
+            "[192.168.1.2]",
+            "a" * 64 + ".com",  # A label of more than 63 characters
+            ("a" * 63 + ".") * 4 + "com",  # More than 253 characters
+            "a..com",
+            "a:b:c",
+            "broker:65536",
+            "[zz]:1883",
+            "bad host",
+        )
+        for host in bad:
             with self.assertRaises(ValueError, msg=host):
                 parse_host(host)
+
+    def test_parse_server(self):
+        """A single hostname or IP address with an optional port, e.g. the SMTP server."""
+        good = {
+            "smtp.example.com": ("smtp.example.com", None),
+            "smtp.example.com:465": ("smtp.example.com", 465),
+            "smtp.example.com:0": ("smtp.example.com", None),
+            "localhost": ("localhost", None),
+            "192.168.1.2": ("192.168.1.2", None),
+            "192.168.1.2:25": ("192.168.1.2", 25),
+            "::1": ("::1", None),
+            "2001:DB8::1": ("2001:db8::1", None),
+            "[2001:DB8::1]": ("2001:db8::1", None),
+            "[::1]:587": ("::1", 587),
+        }
+        for server, parsed in good.items():
+            self.assertEqual(parse_server(server), parsed, msg=server)
+            self.assertEqual(parse_server(format_server(*parsed)), parsed, msg=server)
+        self.assertEqual(format_server("::1", 587), "[::1]:587")
+        self.assertEqual(format_server("::1", None), "::1")
+        bad = (
+            "",
+            "bad host",
+            "-smtp",
+            "mail_relay",
+            "[smtp]",
+            "[192.168.1.2]:25",
+            "smtp://example.com",
+            "smtp.example.com:65536",
+            "a" * 64 + ".example.com",  # A label of more than 63 characters
+            ("a" * 63 + ".") * 4 + "com",  # More than 253 characters
+        )
+        for server in bad:
+            with self.assertRaisesRegex(ValueError, "not a valid|invalid port", msg=server):
+                parse_server(server)
+        for server in ("[::]", "::", "0.0.0.0", "0.0.0.0:25"):
+            with self.assertRaisesRegex(ValueError, "the unspecified address, not a host", msg=server):
+                parse_server(server)
 
     def test_parse_hosts(self):
         """A comma-separated list of hosts."""

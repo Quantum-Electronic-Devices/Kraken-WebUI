@@ -70,6 +70,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal
 from django.db import DatabaseError, connections
 
 from config.env import env, is_set, optional_text
+from realtime.hosts import parse_server
 from service import mongo_uri, postgres
 from service.fields import (  # pylint: disable=unused-import  # GROUPS and CONNECTION_GROUPS: effective.<name>
     CONNECTION_GROUPS,
@@ -88,9 +89,9 @@ from service.fields import (  # pylint: disable=unused-import  # GROUPS and CONN
     IntegerField,
     MongoDatabaseNameField,
     MqttHostsField,
-    OptionalTextField,
     PasswordField,
     SenderField,
+    ServerField,
     TimeoutField,
     TopicsField,
     UsernameField,
@@ -145,6 +146,10 @@ class HostField(FieldSpec):
 
     def check(self, host: str) -> None:
         """Raise ValueError if the host is invalid."""
+
+    def check_env(self, current: Any) -> None:
+        if current is not None:
+            self.check(current)
 
     def replaced_parts(self, host: str | None) -> list[str]:
         """Return the keys of :attr:`replaces` whose settings the host replaces."""
@@ -267,13 +272,17 @@ FIELDS: tuple[FieldSpec, ...] = (
         max_value=100_000,
         help_text="Number of data points kept in memory per channel.",
     ),
-    OptionalTextField(
+    ServerField(
         name="email_host",
+        replaces={"port": "email_port"},
         group=GROUP_EMAIL,
         label="SMTP server",
         env_var="SMTP_HOST",
         key="host",
-        help_text="Hostname of the SMTP server. Without it and a sender, Kraken sends no emails.",
+        help_text=(
+            "Hostname or IP address of the SMTP server, optionally with a port (host:port), which wins over the port"
+            " below. Without it and a sender, Kraken sends no emails."
+        ),
     ),
     IntegerField(
         name="email_port",
@@ -342,6 +351,7 @@ FIELDS: tuple[FieldSpec, ...] = (
 FIELDS_BY_NAME: dict[str, FieldSpec] = {spec.name: spec for spec in FIELDS}
 # The hosts that replace other settings of their group.
 HOST_FIELDS: tuple[HostField, ...] = tuple(spec for spec in FIELDS if isinstance(spec, HostField))
+SERVER_FIELDS: tuple[ServerField, ...] = tuple(spec for spec in FIELDS if isinstance(spec, ServerField))
 
 # The stored values and the last change, see :func:`ui_values` and :func:`last_change`
 _cache: tuple[dict[str, Any], dict[str, Any]] | None = None  # pylint: disable=invalid-name
@@ -513,6 +523,26 @@ def resolve(spec: FieldSpec, overrides: dict[str, Any] | None = None) -> tuple[A
     return spec.settings_dict.get(spec.key, spec.default), "default"
 
 
+def environment_errors() -> dict[str, str]:
+    """
+    Check the hosts set in the environment (``SMTP_HOST``, ``MQTT_HOST``, ``DATABASE_HOST``, ``CONFIG_DATABASE_HOST``):
+    the server does not start with an invalid one, see :mod:`core.lifespan`. The messages never contain a password.
+
+    Returns
+    -------
+    dict
+        The error message by environment variable, empty if all are valid.
+    """
+    errors = {}
+    for spec in FIELDS:
+        if is_set(spec.env_var):
+            try:
+                spec.check_env(env(spec.env_var, cast=spec.from_env))
+            except ValueError as exc:
+                errors[spec.env_var] = str(exc)
+    return errors
+
+
 def value(name: str) -> Any:
     """
     Return the effective value of a single setting.
@@ -606,11 +636,12 @@ def overridden_fields() -> dict[str, str]:
     -------
     dict
         The names of the replaced settings and of the host field replacing them: the username and password of the
-        configuration database if its host contains credentials, and the username, password and database name of
-        the sensor data database that its URL gives.
+        configuration database if its host contains credentials, the username, password and database name of the
+        sensor data database that its URL gives, and the port of the SMTP server if the server names one.
     """
     result: dict[str, str] = {}
-    for host in HOST_FIELDS:
+    replacing: tuple[HostField | ServerField, ...] = (*HOST_FIELDS, *SERVER_FIELDS)
+    for host in replacing:
         for key in host.replaced_parts(value(host.name)):
             result[host.replaces[key]] = host.name
     return result
@@ -685,8 +716,17 @@ def email_settings(overrides: dict[str, Any] | None = None) -> dict[str, Any]:
     dict
         The keys ``host`` (None if not configured), ``port``, ``security`` (see :data:`EMAIL_SECURITY`),
         ``username``, ``password``, ``sender`` (None if not configured) and ``timeout``, like ``settings.KRAKEN_EMAIL``.
+        A port in the host (``host:port``) wins over ``port``; ``host`` is then without it.
     """
-    return _group_settings(GROUP_EMAIL, overrides)
+    config = _group_settings(GROUP_EMAIL, overrides)
+    if config["host"]:
+        try:
+            host, port = parse_server(config["host"])
+        except ValueError:  # An invalid SMTP_HOST stops the server at startup, see environment_errors()
+            return config
+        config["host"] = host
+        config["port"] = port or config["port"]
+    return config
 
 
 def describe() -> list[dict[str, Any]]:

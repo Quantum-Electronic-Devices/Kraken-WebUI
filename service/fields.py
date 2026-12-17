@@ -14,7 +14,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 
 from config.env import optional_text, text
-from realtime.hosts import parse_hosts
+from realtime.hosts import format_server, parse_hosts, parse_server
 from realtime.topics import validate_topic_filter
 
 GROUP_CONFIG_DB = "config_db"
@@ -113,6 +113,12 @@ class FieldSpec:  # pylint: disable=too-many-instance-attributes
         """Parse the environment variable into the value of the settings dict."""
         return text(raw)
 
+    def check_env(self, current: Any) -> None:
+        """
+        Raise ValueError if `current`, the value of the environment variable (see :meth:`from_env`), is invalid. The
+        server does not start then, see :func:`service.effective.environment_errors`. Only the hosts are checked.
+        """
+
     def from_ui(self, stored: Any) -> Any:
         """Convert the stored value to the value of the settings dict."""
         return stored
@@ -153,6 +159,35 @@ class OptionalTextField(FieldSpec):
 
     def from_env(self, raw: str) -> str | None:
         return optional_text(raw)
+
+
+@dataclass(frozen=True, kw_only=True)
+class ServerField(OptionalTextField):
+    """
+    A single hostname or IP address with an optional port, e.g. the SMTP server.
+
+    Parameters
+    ----------
+    replaces: dict
+        The setting that a port in the server replaces, by the key ``port``, e.g. ``{"port": "email_port"}``.
+    """
+
+    replaces: dict[str, str]
+
+    def replaced_parts(self, server: str | None) -> list[str]:
+        """Return ``["port"]`` if the server names a port, which replaces the port setting. Else (or invalid) none."""
+        try:
+            return ["port"] if server and parse_server(server)[1] is not None else []
+        except ValueError:
+            return []
+
+    def check_env(self, current: Any) -> None:
+        if current is not None:
+            parse_server(current)
+
+    def clean(self, raw: Any) -> str | None:
+        server = super().clean(raw)
+        return None if server is None else format_server(*parse_server(server))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -308,6 +343,9 @@ class MqttHostsField(FieldSpec):
     """The MQTT brokers, ``host[:port]``, comma-separated."""
 
     max_length: int = 2048
+
+    def check_env(self, current: Any) -> None:
+        parse_hosts(current)
 
     def clean(self, raw: Any) -> str | None:
         hosts = super().clean(raw)

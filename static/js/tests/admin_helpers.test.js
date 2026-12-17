@@ -16,6 +16,7 @@ import {
   parseValue,
   postgresUrlParts,
   sectionsOf,
+  serverPort,
   sourceLegend,
   sourceTag,
   stepWhole,
@@ -578,6 +579,60 @@ describe("admin settings fields", () => {
     linkHostCredentials(alone);
     type(alone[0].control, "mongodb://u:p@db");
     linkHostCredentials([fieldControl(field("mqtt_hosts"))]);
+  });
+
+  it("locks the port while the SMTP server names one, also while typing", () => {
+    const like = (name, base, extra = {}) => ({
+      ...field(base),
+      name,
+      locked: false,
+      source: "default",
+      is_set: false,
+      value: null,
+      default: null,
+      ...extra,
+    });
+    const controls = [
+      fieldControl(like("email_host", "config_db_name")),
+      fieldControl(like("email_port", "realtime_history_size", { value: 587, default: 587 })),
+    ];
+    const [server, port] = controls;
+    linkHostCredentials(controls);
+    assert.equal(port.control.disabled, false);
+    type(server.control, "smtp.example.com:465");
+    assert.equal(port.control.disabled, true);
+    assert.equal(port.control.value, "465");
+    assert.equal(port.el.querySelector(".source-tag").textContent, "server");
+    assert.equal(port.el.querySelector(".admin-override").textContent, overrideNoteText("email_port"));
+    assert.deepEqual(changedValues(controls), { email_host: "smtp.example.com:465" });
+    type(server.control, "smtp.example.com");
+    assert.equal(port.control.disabled, false);
+    assert.equal(port.control.value, "587");
+  });
+
+  it("reads the port of a server", () => {
+    const cases = [
+      ["smtp.example.com:465", "465"],
+      [" [2001:db8::25]:587 ", "587"],
+      ["192.168.1.2:25", "25"],
+      ["smtp.example.com", null],
+      ["smtp.example.com:0", null],
+      ["smtp.example.com:65536", null],
+      ["2001:db8::25", null],
+      ["[2001:db8::25]", null],
+      ["", null],
+      [null, null],
+    ];
+    for (const [server, port] of cases) {
+      assert.equal(serverPort(server), port, String(server));
+    }
+    assert.equal(
+      overrideNoteText("email_port"),
+      "Taken from the SMTP server. Remove the port from the SMTP server to set it here.",
+    );
+    const tag = sourceTag("server");
+    assert.equal(tag.textContent, "server");
+    assert.ok(tag.querySelector("svg"));
   });
 
   it("locks the parts given in the PostgreSQL URL, also while typing", () => {

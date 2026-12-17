@@ -174,6 +174,55 @@ class PrecedenceTests(TestCase):
             )
         self.assertEqual(effective.value("realtime_history_size"), 5)
 
+    def test_smtp_port_in_the_host(self):
+        """A port in the SMTP server wins over the port field; the host is returned without it."""
+        self.store(email_host="smtp.ui:465", email_port=25)
+        self.assertEqual((effective.email_settings()["host"], effective.email_settings()["port"]), ("smtp.ui", 465))
+        config = effective.email_settings({"email_host": "[2001:db8::25]:2525"})
+        self.assertEqual((config["host"], config["port"]), ("2001:db8::25", 2525))
+        config = effective.email_settings({"email_host": "smtp.ui"})
+        self.assertEqual((config["host"], config["port"]), ("smtp.ui", 25))
+        with mock.patch.dict(os.environ, {"SMTP_HOST": "bad host"}):  # Stops the server at startup
+            self.assertEqual(effective.email_settings()["host"], "bad host")
+            self.assertNotIn("email_port", effective.overridden_fields())
+
+    def test_smtp_port_is_overridden(self):
+        """A port in the SMTP server greys out the port field; without a port it can be set."""
+        self.store(email_host="smtp.ui:465")
+        self.assertEqual(effective.overridden_fields(), {"email_port": "email_host"})
+        self.store(email_host="smtp.ui")
+        self.assertEqual(effective.overridden_fields(), {})
+        self.store(email_host=None)
+        self.assertEqual(effective.overridden_fields(), {})
+
+    def test_environment_errors(self):
+        """The hosts in the environment are checked; the messages contain no password."""
+        valid = {
+            "SMTP_HOST": "smtp.example.com:465",
+            "MQTT_HOST": "broker1, [::1]:1884",
+            "DATABASE_HOST": "postgres://kraken:s3cret@pg:5432/sensors",
+            "CONFIG_DATABASE_HOST": "mongodb://kraken:s3cret@db1,db2/?replicaSet=rs0",
+            "DATABASE_TIMEOUT": "99",  # Only the hosts are checked
+        }
+        with mock.patch.dict(os.environ, valid):
+            self.assertEqual(effective.environment_errors(), {})
+        invalid = {
+            "SMTP_HOST": "bad_domain",
+            "MQTT_HOST": "broker1,",
+            "DATABASE_HOST": "postgres://kraken:s3cret@pg:0/sensors",
+            "CONFIG_DATABASE_HOST": "http://kraken:s3cret@db1",
+        }
+        with mock.patch.dict(os.environ, invalid):
+            errors = effective.environment_errors()
+        self.assertEqual(list(errors), ["CONFIG_DATABASE_HOST", "DATABASE_HOST", "MQTT_HOST", "SMTP_HOST"])
+        self.assertIn("not a valid hostname or IP address", errors["SMTP_HOST"])
+        self.assertIn("not a valid hostname", errors["MQTT_HOST"])
+        self.assertIn("port between 1 and 65535", errors["DATABASE_HOST"])
+        self.assertIn("mongodb://", errors["CONFIG_DATABASE_HOST"])
+        self.assertNotIn("s3cret", " ".join(errors.values()))
+        for name in ("email_host", "data_db_host"):  # An empty variable is not set: nothing to check
+            effective.FIELDS_BY_NAME[name].check_env(None)
+
     def test_host_credentials_are_encoded(self):
         """Special characters of the credentials in the host are percent-encoded, from the environment and stored."""
         with mock.patch.dict(os.environ, {"CONFIG_DATABASE_HOST": "mongodb://kraken:p@ss/w+rd@env/x\n"}):
@@ -423,6 +472,7 @@ class ValidationTests(TestCase):
                     "config_db_name": "sensors",
                     "config_db_timeout": 3,
                     "mqtt_hosts": "a:1883, [::1]:1884",
+                    "email_host": " [2001:DB8::25] ",
                     "mqtt_username": "user",
                     "mqtt_password": "",
                     "mqtt_topics": " a/# ,, b/+ ",
@@ -438,6 +488,7 @@ class ValidationTests(TestCase):
                 "config_db_name": "sensors",
                 "config_db_timeout": 3.0,
                 "mqtt_hosts": "a:1883,[::1]:1884",
+                "email_host": "2001:db8::25",
                 "mqtt_username": "user",
                 "mqtt_password": None,
                 "mqtt_topics": "a/#,b/+",
@@ -493,6 +544,12 @@ class ValidationTests(TestCase):
         self.assert_invalid("data_db_host", "postgres://" + "x" * 2048, "At most 2048")
         self.assert_invalid("data_db_name", "x" * 64, "At most 63")
         self.assert_invalid("mqtt_hosts", "bad host", "not a valid hostname")
+        self.assert_invalid("email_host", "smtp.example.com:65536", "invalid port number")
+        for value in ("bad host", "smtp://example.com", "bad_domain", "[smtp]:25"):
+            self.assert_invalid("email_host", value, "not a valid")
+        self.assertEqual(clean_values({"email_host": "smtp.example.com:465"}), {"email_host": "smtp.example.com:465"})
+        self.assertEqual(clean_values({"email_host": "[2001:DB8::25]:587"}), {"email_host": "[2001:db8::25]:587"})
+        self.assertEqual(clean_values({"email_host": "smtp.example.com:0"}), {"email_host": "smtp.example.com"})
         self.assert_invalid("mqtt_topics", "a/#/b", "not a valid topic filter")
         self.assert_invalid("mqtt_topics", " , ", "At least one topic")
         self.assert_invalid("mqtt_topics", ["a", 1], "list of strings")
