@@ -70,6 +70,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal
 from django.db import DatabaseError, connections
 
 from config.env import env, is_set, optional_text
+from realtime.hosts import parse_server
 from service import mongo_uri, postgres
 from service.fields import (  # pylint: disable=unused-import  # GROUPS and CONNECTION_GROUPS: effective.<name>
     CONNECTION_GROUPS,
@@ -273,7 +274,10 @@ FIELDS: tuple[FieldSpec, ...] = (
         label="SMTP server",
         env_var="SMTP_HOST",
         key="host",
-        help_text="Hostname of the SMTP server. Without it and a sender, Kraken sends no emails.",
+        help_text=(
+            "Hostname or IP address of the SMTP server, optionally with a port (host:port), which wins over the port"
+            " below. Without it and a sender, Kraken sends no emails."
+        ),
     ),
     IntegerField(
         name="email_port",
@@ -685,8 +689,17 @@ def email_settings(overrides: dict[str, Any] | None = None) -> dict[str, Any]:
     dict
         The keys ``host`` (None if not configured), ``port``, ``security`` (see :data:`EMAIL_SECURITY`),
         ``username``, ``password``, ``sender`` (None if not configured) and ``timeout``, like ``settings.KRAKEN_EMAIL``.
+        A port in the host (``host:port``) wins over ``port``; ``host`` is then without it.
     """
-    return _group_settings(GROUP_EMAIL, overrides)
+    config = _group_settings(GROUP_EMAIL, overrides)
+    if config["host"]:
+        try:
+            host, port = parse_server(config["host"])
+        except ValueError:  # Only SMTP_HOST is not checked: connecting reports it
+            return config
+        config["host"] = host
+        config["port"] = port or config["port"]
+    return config
 
 
 def describe() -> list[dict[str, Any]]:

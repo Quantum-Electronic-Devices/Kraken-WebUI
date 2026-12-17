@@ -10,7 +10,7 @@ import aiomqtt
 from django.test import SimpleTestCase, override_settings
 
 from realtime import events, mqtt
-from realtime.hosts import format_host, parse_host, parse_hosts, parse_server
+from realtime.hosts import format_host, format_server, parse_host, parse_hosts, parse_server
 from realtime.hub import LiveDataHub, get_hub, reset_hub
 from realtime.mqtt import (
     InvalidPayloadError,
@@ -161,28 +161,40 @@ class HostParsingTests(SimpleTestCase):
                 parse_host(host)
 
     def test_parse_server(self):
-        """A single hostname or IP address without a port, e.g. the SMTP server."""
-        self.assertEqual(parse_server("smtp.example.com"), "smtp.example.com")
-        self.assertEqual(parse_server("localhost"), "localhost")
-        self.assertEqual(parse_server("192.168.1.2"), "192.168.1.2")
-        self.assertEqual(parse_server("::1"), "::1")
-        self.assertEqual(parse_server("[2001:DB8::1]"), "2001:db8::1")
+        """A single hostname or IP address with an optional port, e.g. the SMTP server."""
+        good = {
+            "smtp.example.com": ("smtp.example.com", None),
+            "smtp.example.com:465": ("smtp.example.com", 465),
+            "smtp.example.com:0": ("smtp.example.com", None),
+            "localhost": ("localhost", None),
+            "192.168.1.2": ("192.168.1.2", None),
+            "192.168.1.2:25": ("192.168.1.2", 25),
+            "::1": ("::1", None),
+            "2001:DB8::1": ("2001:db8::1", None),
+            "[2001:DB8::1]": ("2001:db8::1", None),
+            "[::1]:587": ("::1", 587),
+        }
+        for server, parsed in good.items():
+            self.assertEqual(parse_server(server), parsed, msg=server)
+            self.assertEqual(parse_server(format_server(*parsed)), parsed, msg=server)
+        self.assertEqual(format_server("::1", 587), "[::1]:587")
+        self.assertEqual(format_server("::1", None), "::1")
         bad = (
             "",
-            "smtp.example.com:587",
-            "[::1]:25",
             "bad host",
             "-smtp",
             "mail_relay",
             "[smtp]",
+            "[192.168.1.2]:25",
             "smtp://example.com",
+            "smtp.example.com:65536",
             "a" * 64 + ".example.com",  # A label of more than 63 characters
             ("a" * 63 + ".") * 4 + "com",  # More than 253 characters
         )
         for server in bad:
-            with self.assertRaisesRegex(ValueError, "not a valid hostname or IP address", msg=server):
+            with self.assertRaisesRegex(ValueError, "not a valid|invalid port", msg=server):
                 parse_server(server)
-        for server in ("[::]", "::", "0.0.0.0"):
+        for server in ("[::]", "::", "0.0.0.0", "0.0.0.0:25"):
             with self.assertRaisesRegex(ValueError, "the unspecified address, not a host", msg=server):
                 parse_server(server)
 

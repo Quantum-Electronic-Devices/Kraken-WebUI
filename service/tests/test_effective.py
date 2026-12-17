@@ -174,6 +174,17 @@ class PrecedenceTests(TestCase):
             )
         self.assertEqual(effective.value("realtime_history_size"), 5)
 
+    def test_smtp_port_in_the_host(self):
+        """A port in the SMTP server wins over the port field; the host is returned without it."""
+        self.store(email_host="smtp.ui:465", email_port=25)
+        self.assertEqual((effective.email_settings()["host"], effective.email_settings()["port"]), ("smtp.ui", 465))
+        config = effective.email_settings({"email_host": "[2001:db8::25]:2525"})
+        self.assertEqual((config["host"], config["port"]), ("2001:db8::25", 2525))
+        config = effective.email_settings({"email_host": "smtp.ui"})
+        self.assertEqual((config["host"], config["port"]), ("smtp.ui", 25))
+        with mock.patch.dict(os.environ, {"SMTP_HOST": "bad host"}):  # Not checked: connecting reports it
+            self.assertEqual(effective.email_settings()["host"], "bad host")
+
     def test_host_credentials_are_encoded(self):
         """Special characters of the credentials in the host are percent-encoded, from the environment and stored."""
         with mock.patch.dict(os.environ, {"CONFIG_DATABASE_HOST": "mongodb://kraken:p@ss/w+rd@env/x\n"}):
@@ -495,8 +506,12 @@ class ValidationTests(TestCase):
         self.assert_invalid("data_db_host", "postgres://" + "x" * 2048, "At most 2048")
         self.assert_invalid("data_db_name", "x" * 64, "At most 63")
         self.assert_invalid("mqtt_hosts", "bad host", "not a valid hostname")
-        for value in ("smtp.example.com:587", "bad host", "smtp://example.com"):
-            self.assert_invalid("email_host", value, "not a valid hostname or IP address")
+        self.assert_invalid("email_host", "smtp.example.com:65536", "invalid port number")
+        for value in ("bad host", "smtp://example.com", "bad_domain", "[smtp]:25"):
+            self.assert_invalid("email_host", value, "not a valid")
+        self.assertEqual(clean_values({"email_host": "smtp.example.com:465"}), {"email_host": "smtp.example.com:465"})
+        self.assertEqual(clean_values({"email_host": "[2001:DB8::25]:587"}), {"email_host": "[2001:db8::25]:587"})
+        self.assertEqual(clean_values({"email_host": "smtp.example.com:0"}), {"email_host": "smtp.example.com"})
         self.assert_invalid("mqtt_topics", "a/#/b", "not a valid topic filter")
         self.assert_invalid("mqtt_topics", " , ", "At least one topic")
         self.assert_invalid("mqtt_topics", ["a", 1], "list of strings")
