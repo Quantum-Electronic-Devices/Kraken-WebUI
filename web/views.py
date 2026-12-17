@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
+from asgiref.sync import sync_to_async
 from django.contrib import messages
 from django.contrib.auth import update_session_auth_hash
 from django.contrib.auth import views as auth_views
@@ -19,6 +20,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import PasswordChangeForm
 from django.db import transaction
 from django.http import Http404, HttpRequest, HttpResponse, JsonResponse
+from django.http.response import HttpResponseBase
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.decorators.debug import sensitive_post_parameters
@@ -26,6 +28,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 
 from configdb.schema import COLLECTIONS
 from core.api import api_login_required, error_response, parse_json_body
+from core.ratelimit import LOGIN_ATTEMPTS
 from core.version import app_version
 from service import effective, mail, verification
 from service.users import record_change
@@ -56,6 +59,30 @@ class LoginView(auth_views.LoginView):
         else:
             self.request.session.set_expiry(0)
         return response
+
+
+_login_page = LoginView.as_view()
+
+
+async def login(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
+    """
+    The login page (:class:`LoginView`), with at most one sign-in attempt per second per client address and per
+    username (:data:`core.ratelimit.LOGIN_ATTEMPTS`). A faster attempt is not refused: it waits, without blocking other
+    requests, and is then checked as usual. An attempt that is still waiting when a newer one of the same client or
+    username arrives is dropped with an empty ``429`` and no password check: in practice the browser has already given
+    it up for the newer one.
+    """
+    if request.method == "POST":
+        client = request.META.get("REMOTE_ADDR", "")
+        username = request.POST.get("username", "").strip().casefold()
+        waited = await LOGIN_ATTEMPTS.wait(f"address:{client}", f"username:{username}")
+        where = client or "an unknown address"
+        if waited is None:
+            logger.warning("web: sign-in attempt for %r from %s dropped for a newer one", username, where)
+            return HttpResponse(status=429)
+        if waited:
+            logger.warning("web: sign-in attempt for %r from %s delayed by %.1f s", username, where, waited)
+    return await sync_to_async(_login_page)(request, *args, **kwargs)
 
 
 # The fields of the password change, see PasswordChangeForm

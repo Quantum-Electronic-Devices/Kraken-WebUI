@@ -1,5 +1,6 @@
 """Tests of the page shells and the login view."""
 
+import asyncio
 from unittest import mock
 from uuid import uuid4
 
@@ -9,6 +10,7 @@ from django.contrib.auth.models import User  # pylint: disable=imported-auth-use
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
+from core import ratelimit
 from service import effective
 from service.models import ServiceSettings
 from service.tests.helpers import DEFAULT_WEB, isolate_settings
@@ -213,6 +215,87 @@ class LoginTests(TestCase):
 
     def setUp(self):
         isolate_settings(self)
+        ratelimit.reset_all()
+        self.addCleanup(ratelimit.reset_all)
+        # The clock of the sign-in gate: every reading is 10 s later, unless a test sets `step`
+        self.now, self.step = 0.0, 10.0
+        self.slept: list[float] = []
+        # How long a fake wait lets the other requests run, in real seconds
+        self.real_wait = 0.0
+
+        def clock():
+            self.now += self.step
+            return self.now
+
+        async def sleep(seconds):
+            until = self.now + seconds
+            self.slept.append(seconds)
+            await asyncio.sleep(self.real_wait)  # Let the other attempts run meanwhile
+            self.now = max(self.now, until)
+
+        for name, fake in (("_clock", clock), ("_sleep", sleep)):
+            patcher = mock.patch.object(ratelimit.LOGIN_ATTEMPTS, name, fake)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_quick_attempt_waits(self):
+        """An attempt right after another of the same client waits for the second to end, and is then checked."""
+        url = reverse("login")
+        self.step = 0.0
+        self.client.post(url, {"username": "alice", "password": "wrong"})
+        self.now += 0.25
+        with self.assertLogs("web.views", "WARNING") as logs:
+            response = self.client.post(url, {"username": "alice", "password": "pw-123456!"})
+        self.assertRedirects(response, "/", fetch_redirect_response=False)  # Checked, and signed in
+        self.assertEqual(self.slept, [0.75])
+        self.assertEqual(
+            logs.output, ["WARNING:web.views:web: sign-in attempt for 'alice' from 127.0.0.1 delayed by 0.8 s"]
+        )
+        # Showing the login page is no sign-in attempt: it does not wait
+        self.assertEqual(self.client.get(url).status_code, 200)
+        self.assertEqual(self.slept, [0.75])
+
+    def test_other_client_and_user_do_not_wait(self):
+        """Another username from another client is checked at once; the same username from elsewhere waits."""
+        url = reverse("login")
+        self.step = 0.0
+        self.client.post(url, {"username": "alice", "password": "wrong"})
+        with self.assertNoLogs("web.views", "WARNING"):
+            response = self.client.post(url, {"username": "bob", "password": "x"}, REMOTE_ADDR="192.0.2.8")
+        self.assertContains(response, "Please enter a correct username")
+        with self.assertLogs("web.views", "WARNING") as logs:
+            self.client.post(url, {"username": "ALICE", "password": "x"}, REMOTE_ADDR="")
+        self.assertIn("for 'alice' from an unknown address delayed by 1.0 s", logs.output[0])
+        self.assertNotContains(self.client.get(url), "Too many")
+
+    async def test_only_the_latest_of_a_burst_is_checked(self):
+        """Of three quick attempts the middle one is dropped with an empty 429 and no password check."""
+        url = reverse("login")
+        self.step = 0.0
+        self.real_wait = 0.3  # Long enough for the third attempt to arrive while the second waits
+        with (
+            mock.patch("django.contrib.auth.forms.authenticate", return_value=None) as authenticate,
+            self.assertLogs("web.views", "WARNING") as logs,
+        ):
+            first = await self.async_client.post(url, {"username": "alice", "password": "a"})
+            second, third = await asyncio.gather(
+                self.async_client.post(url, {"username": "alice", "password": "b"}),
+                self.async_client.post(url, {"username": "alice", "password": "c"}),
+            )
+        # The two quick attempts may reach the gate in any order: the one that came first is dropped
+        self.assertEqual(first.status_code, 200)
+        (dropped,) = [response for response in (second, third) if response.status_code == 429]
+        (checked,) = [response for response in (second, third) if response.status_code == 200]
+        self.assertEqual(dropped.content, b"")
+        passwords = [call.kwargs["password"] for call in authenticate.call_args_list]
+        self.assertEqual(passwords, ["a", "c" if checked is third else "b"])
+        self.assertEqual(
+            logs.output,
+            [
+                "WARNING:web.views:web: sign-in attempt for 'alice' from 127.0.0.1 dropped for a newer one",
+                "WARNING:web.views:web: sign-in attempt for 'alice' from 127.0.0.1 delayed by 1.0 s",
+            ],
+        )
 
     def remember_me(self):
         """Log in with "keep me signed in" and return the session age in seconds."""
