@@ -35,16 +35,13 @@ import psycopg
 from asgiref.sync import sync_to_async
 from psycopg_pool import ConnectionPool
 
+from core.dbstate import CONNECTED, CONNECTING, DISCONNECTED, READ_ONLY, log_state
 from realtime import events
 from service import effective, postgres
 
 logger = logging.getLogger(__name__)
 
-# The states of the monitor
-CONNECTING = "connecting"
-CONNECTED = "connected"
-DISCONNECTED = "disconnected"
-READ_ONLY = "read-only"
+# The state of the monitor without a host, besides the states of core.dbstate
 UNCONFIGURED = "unconfigured"
 
 # The delay in seconds before the monitor connects again; it doubles with every failed attempt up to MAX_DELAY.
@@ -181,14 +178,7 @@ class Monitor:
         with self._lock:
             changed, self._status = status != self._status, status
         if changed:
-            if state == DISCONNECTED:
-                logger.warning("The sensor data database is offline: %s", reason)
-            elif state == READ_ONLY:
-                logger.warning("The sensor data database is read-only: %s", reason)
-            elif server is not None:
-                logger.info("The sensor data database is %s (%s).", state, server)
-            else:
-                logger.info("The sensor data database is %s.", state)
+            log_state(logger, "The sensor data database", state, reason, server)
             events.notify(events.DATA_DB)
 
     @property
