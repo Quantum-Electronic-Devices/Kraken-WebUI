@@ -197,6 +197,8 @@ STORAGES = {
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
+# Sets up LOGGING and removes Django's own console handler, which would log Django's messages twice in debug mode
+LOGGING_CONFIG = "core.logformat.configure"
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
