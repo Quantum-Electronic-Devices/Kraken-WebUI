@@ -32,7 +32,14 @@ from core.version import app_version
 from realtime import events
 from service import effective, mail, verification
 from service.apply import apply_settings
-from service.connection import check_config_database, check_data_database, check_email, check_mqtt
+from service.connection import (
+    check_config_database,
+    check_data_database,
+    check_email,
+    check_mqtt,
+    failure,
+    success,
+)
 from service.models import ServiceSettings
 from service.roles import set_role
 from service.users import (
@@ -222,18 +229,13 @@ def _send_test_email(user: Any, config: dict[str, Any]) -> dict[str, Any]:
             config,
         )
     except ValueError as exc:
-        return {"ok": False, "message": str(exc), "latency_ms": None}
+        return failure(str(exc))
     except Exception as exc:  # pylint: disable=broad-exception-caught
         server = f"{config['host']}:{config['port']}"
         reason = mail.describe_error(exc, config["host"])
         logger.error("service: %s cannot send a test email through %s: %s.", user.get_username(), server, reason)
-        return {
-            "ok": False,
-            "message": f"Cannot send the email through the SMTP server {server}: {reason}.",
-            "latency_ms": None,
-        }
-    latency = round((time.monotonic() - start) * 1000, 1)
-    return {"ok": True, "message": f"Sent a test email to {user.email}.", "latency_ms": latency}
+        return failure(f"Cannot send the email through the SMTP server {server}: {reason}.")
+    return success(f"Sent a test email to {user.email}.", start)
 
 
 @require_POST
@@ -255,13 +257,7 @@ async def test_email(request: HttpRequest) -> HttpResponseBase:
         return cleaned
     user: Any = await request.auser()  # An admin, see async_admin_required
     if not user.email:
-        return JsonResponse(
-            {
-                "ok": False,
-                "message": "Your account has no email address. Add one on your profile page.",
-                "latency_ms": None,
-            }
-        )
+        return JsonResponse(failure("Your account has no email address. Add one on your profile page."))
     config = await sync_to_async(effective.email_settings)(cleaned)
     result = await sync_to_async(_send_test_email, thread_sensitive=False)(user, config)
     if result["ok"]:

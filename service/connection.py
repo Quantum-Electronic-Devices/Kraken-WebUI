@@ -26,12 +26,46 @@ MAX_TEST_TIMEOUT = 10.0
 MQTT_TEST_TIMEOUT = 5.0
 
 
-def _latency_ms(start: float) -> float:
-    return round((time.monotonic() - start) * 1000, 1)
+def _result(ok: bool, message: str, start: float | None) -> dict[str, Any]:
+    """The result of a test: ``ok``, ``message`` and ``latency_ms``, the time since `start` (None: no latency)."""
+    latency_ms = None if start is None else round((time.monotonic() - start) * 1000, 1)
+    return {"ok": ok, "message": message, "latency_ms": latency_ms}
 
 
-def _failure(message: str) -> dict[str, Any]:
-    return {"ok": False, "message": message, "latency_ms": None}
+def success(message: str, start: float) -> dict[str, Any]:
+    """
+    Return the result of a test that succeeded, as the settings page shows it.
+
+    Parameters
+    ----------
+    message: str
+        What was reached.
+    start: float
+        The time the test started at, see :func:`time.monotonic`.
+
+    Returns
+    -------
+    dict
+        ``ok`` (True), ``message`` (str) and ``latency_ms`` (float), the time since `start`.
+    """
+    return _result(True, message, start)
+
+
+def failure(message: str) -> dict[str, Any]:
+    """
+    Return the result of a test that failed, as the settings page shows it.
+
+    Parameters
+    ----------
+    message: str
+        Why it failed.
+
+    Returns
+    -------
+    dict
+        ``ok`` (False), ``message`` (str) and ``latency_ms`` (None).
+    """
+    return _result(False, message, None)
 
 
 # The actions the web interface needs on the configuration database
@@ -106,18 +140,14 @@ def check_config_database(config: dict[str, Any], client_factory: Callable[..., 
     except pymongo.errors.OperationFailure as exc:
         reason = (exc.details or {}).get("errmsg") or str(exc)
         message = f"Connected, but the configuration database refused the request: {reason}"
-        return _failure(mongo_uri.redact(message))
+        return failure(mongo_uri.redact(message))
     except Exception as exc:  # pylint: disable=broad-exception-caught
         # pymongo may echo parts of the URI: never return a password to the browser.
         message = f"Cannot connect to the configuration database: {_mongo_error(exc)}"
-        return _failure(mongo_uri.redact(message))
+        return failure(mongo_uri.redact(message))
     problem = _write_problem(hello, status, config["database"])
     connected = f"Connected to MongoDB {info.get('version', '(unknown version)')}"
-    return {
-        "ok": problem is None,
-        "message": f"{connected}, but {problem}" if problem else f"{connected}.",
-        "latency_ms": _latency_ms(start),
-    }
+    return _result(problem is None, f"{connected}, but {problem}" if problem else f"{connected}.", start)
 
 
 def _write_problem(hello: dict[str, Any], status: dict[str, Any], database: str) -> str | None:
@@ -192,27 +222,23 @@ def check_data_database(config: dict[str, Any], connection_factory: Callable[...
         ``ok`` (bool), ``message`` (str) and ``latency_ms`` (float or None if the connection failed).
     """
     if not config["host"]:
-        return _failure("No host is configured.")
+        return failure("No host is configured.")
     start = time.monotonic()
     try:
         timeout = min(float(config["timeout"]), MAX_TEST_TIMEOUT)
         with postgres.connect(config | {"timeout": timeout}, connection_factory) as connection:
             # The table check comes first: the privilege functions fail if the table does not exist.
             if not connection.execute("SELECT to_regclass('sensors') IS NOT NULL").fetchone()[0]:
-                return _failure(f"Connected, but the database {config['database']!r} has no table sensors.")
+                return failure(f"Connected, but the database {config['database']!r} has no table sensors.")
             version, privileged = connection.execute(DATA_DATABASE_PRIVILEGES).fetchone()
     except Exception as exc:  # pylint: disable=broad-exception-caught
         # Never return the password of a URL to the browser.
-        return _failure(postgres.redact(f"Cannot connect to the sensor data database: {postgres.short_error(exc)}"))
+        return failure(postgres.redact(f"Cannot connect to the sensor data database: {postgres.short_error(exc)}"))
     if not privileged:
-        return _failure(
+        return failure(
             "Connected, but the user lacks SELECT, INSERT or UPDATE on the table sensors or USAGE on its id sequence."
         )
-    return {
-        "ok": True,
-        "message": f"Connected to {' '.join(str(version).split()[:2])}.",
-        "latency_ms": _latency_ms(start),
-    }
+    return success(f"Connected to {' '.join(str(version).split()[:2])}.", start)
 
 
 async def check_mqtt(
@@ -239,7 +265,7 @@ async def check_mqtt(
     try:
         hosts = parse_hosts(config["hosts"] or "")
     except ValueError as exc:
-        return _failure(str(exc))
+        return failure(str(exc))
     errors = []
     for host in hosts:
         start = time.monotonic()
@@ -259,12 +285,8 @@ async def check_mqtt(
         except Exception as exc:  # pylint: disable=broad-exception-caught
             errors.append(f"{format_host(host)}: {type(exc).__name__}: {exc}")
         else:
-            return {
-                "ok": True,
-                "message": f"Connected to MQTT broker {format_host(host)}.",
-                "latency_ms": _latency_ms(start),
-            }
-    return _failure("Cannot connect to the MQTT broker. " + "; ".join(errors))
+            return success(f"Connected to MQTT broker {format_host(host)}.", start)
+    return failure("Cannot connect to the MQTT broker. " + "; ".join(errors))
 
 
 def check_email(config: dict[str, Any], smtp_factory: Callable[..., Any] | None = None) -> dict[str, Any]:
@@ -286,7 +308,7 @@ def check_email(config: dict[str, Any], smtp_factory: Callable[..., Any] | None 
     """
     host, port, security = config["host"], config["port"], config["security"]
     if not host:
-        return _failure("No SMTP server is set.")
+        return failure("No SMTP server is set.")
     timeout = min(config["timeout"], MAX_TEST_TIMEOUT)
     context = ssl.create_default_context()
     start = time.monotonic()
@@ -303,13 +325,9 @@ def check_email(config: dict[str, Any], smtp_factory: Callable[..., Any] | None 
         finally:
             client.close()
     except smtplib.SMTPAuthenticationError as exc:
-        return _failure(f"Connected to the SMTP server {host}:{port}, but {mail.describe_error(exc)}.")
+        return failure(f"Connected to the SMTP server {host}:{port}, but {mail.describe_error(exc)}.")
     except Exception as exc:  # pylint: disable=broad-exception-caught
-        return _failure(f"Cannot connect to the SMTP server {host}:{port}: {mail.describe_error(exc, host)}.")
+        return failure(f"Cannot connect to the SMTP server {host}:{port}: {mail.describe_error(exc, host)}.")
     signed_in = f", signed in as {config['username']}" if config["username"] else ""
     encryption = {"STARTTLS": " with STARTTLS", "SSL": " with SSL"}.get(security, " without encryption")
-    return {
-        "ok": True,
-        "message": f"Connected to {host}:{port}{encryption}{signed_in}.",
-        "latency_ms": _latency_ms(start),
-    }
+    return success(f"Connected to {host}:{port}{encryption}{signed_in}.", start)
