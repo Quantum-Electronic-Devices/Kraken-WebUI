@@ -261,7 +261,8 @@
       "version": "0.1.0"
     },
     "updated_at": null,
-    "updated_by": null
+    "updated_by": null,
+    "revision": "initial"
   },
   "settings": {
     "fields": [
@@ -525,7 +526,8 @@
       "version": "0.1.0"
     },
     "updated_at": "2026-12-02T14:17:59.001075+00:00",
-    "updated_by": "pbaus"
+    "updated_by": "pbaus",
+    "revision": "2026-12-02T14:17:59.001075+00:00"
   },
   "settings_422": {
     "status": 422,
@@ -925,7 +927,8 @@
       "version": "0.1.0"
     },
     "updated_at": "2026-12-04T10:42:10.684307+00:00",
-    "updated_by": "pbaus"
+    "updated_by": "pbaus",
+    "revision": "2026-12-04T10:42:10.684307+00:00"
   },
   "host_credentials_422": {
     "error": "Some settings are invalid.",

@@ -1,6 +1,8 @@
 """Tests of the settings API: permissions, reading, changing, applying and connection tests."""
 
+import asyncio
 import contextlib
+import json
 import logging
 import os
 from unittest import mock
@@ -119,8 +121,9 @@ class SettingsTests(ApiTestCase):
         response = self.client.get(SETTINGS_URL)
         self.assertEqual(response.status_code, 200)
         body = response.json()
-        self.assertEqual(set(body), {"fields", "environment_only", "updated_at", "updated_by"})
+        self.assertEqual(set(body), {"fields", "environment_only", "updated_at", "updated_by", "revision"})
         self.assertIsNone(body["updated_at"])
+        self.assertEqual(body["revision"], "initial")
         self.assertIsNone(body["updated_by"])
         fields = self.fields(body)
         self.assertEqual(fields["mqtt_hosts"]["value"], "default-broker")
@@ -140,6 +143,59 @@ class SettingsTests(ApiTestCase):
         )
         self.assertFalse(environment["secret_key_configured"])
         self.assertIsInstance(environment["allowed_hosts"], list)
+
+    def test_revision(self):
+        """A save based on an older revision (If-Match) is refused with the current settings, which are not changed."""
+        initial = self.client.get(SETTINGS_URL).json()["revision"]
+        response = self.send("patch", SETTINGS_URL, {"realtime_history_size": 50}, HTTP_IF_MATCH=f'"{initial}"')
+        self.assertEqual(response.status_code, 200)
+        saved = response.json()
+        self.assertEqual(saved["revision"], saved["updated_at"])
+        # Another save based on the initial settings
+        self.apply_settings.reset_mock()
+        response = self.send("patch", SETTINGS_URL, {"realtime_history_size": 60}, HTTP_IF_MATCH=initial)
+        self.assertEqual(response.status_code, 412)
+        self.assertEqual(response.json()["error"], "The settings were changed by someone else.")
+        self.assertEqual(response.json()["details"], saved)
+        self.assertEqual(ServiceSettings.objects.get().realtime_history_size, 50)
+        self.apply_settings.assert_not_called()
+        # Based on the current revision, the quotes are optional
+        response = self.send("patch", SETTINGS_URL, {"realtime_history_size": 60}, HTTP_IF_MATCH=saved["revision"])
+        self.assertEqual(response.status_code, 200)
+        # Without the header the values are stored regardless
+        response = self.send("patch", SETTINGS_URL, {"realtime_history_size": 70})
+        self.assertEqual((response.status_code, ServiceSettings.objects.get().realtime_history_size), (200, 70))
+
+    async def test_saves_are_queued(self):
+        """Two saves at the same moment are stored and applied one after the other; the second one is checked."""
+        steps = []
+
+        async def apply_settings(changed):
+            steps.append(("start", changed))
+            await asyncio.sleep(0.01)
+            steps.append(("end", changed))
+
+        self.apply_settings.side_effect = apply_settings
+        await self.async_client.aforce_login(self.admin)
+        revision = (await self.async_client.get(SETTINGS_URL)).json()["revision"]
+
+        async def save(data, **extra):
+            body = json.dumps(data)
+            return await self.async_client.patch(SETTINGS_URL, data=body, content_type="application/json", **extra)
+
+        first, second, third = await asyncio.gather(
+            save({"realtime_history_size": 50}, headers={"If-Match": revision}),
+            save({"mqtt_topics": "lab/#"}, headers={"If-Match": revision}),
+            save({"config_db_timeout": 2.5}),
+        )
+        # The saves may reach the queue in any order: of the two based on the same revision, one is refused
+        self.assertEqual(sorted([first.status_code, second.status_code]), [200, 412])
+        self.assertEqual(third.status_code, 200)
+        stored = ["realtime_history_size"] if first.status_code == 200 else ["mqtt_topics"]
+        # Applied one after the other, never overlapping
+        self.assertEqual([step for step, _ in steps], ["start", "end", "start", "end"])
+        self.assertEqual((steps[0][1], steps[2][1]), (steps[1][1], steps[3][1]))
+        self.assertCountEqual([steps[0][1], steps[2][1]], [stored, ["config_db_timeout"]])
 
     def test_secret_key_is_never_returned(self):
         """Only whether a secret key is configured is returned."""

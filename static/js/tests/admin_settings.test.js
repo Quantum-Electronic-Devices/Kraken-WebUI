@@ -556,6 +556,52 @@ describe("admin settings page", () => {
       assert.equal(state.status.textContent, "Saved");
     });
 
+    it("merges the settings of an admin who saved first (412), and saves again", async () => {
+      const theirs = { ...saved({ config_db_name: "other" }), revision: BOB.updated_at };
+      const patches = [];
+      const fetchFn = fakeFetch({
+        [SETTINGS_URL]: (url, init) => {
+          if (init?.method !== "PATCH") {
+            return jsonResponse(data().settings);
+          }
+          patches.push({ body: JSON.parse(init.body), revision: init.headers["If-Match"] });
+          return patches.length === 1
+            ? jsonResponse({ error: "The settings were changed by someone else.", details: theirs }, 412)
+            : jsonResponse(saved({ config_db_name: "other", config_db_timeout: 5 }));
+        },
+      });
+      const root = page();
+      const state = await mount(root, deps(fetchFn));
+      type(control(root, "config_db_timeout"), "5");
+      const result = await state.save();
+      assert.deepEqual(patches, [
+        { body: { config_db_timeout: 5 }, revision: `"${data().settings.revision}"` },
+        { body: { config_db_timeout: 5 }, revision: `"${BOB.updated_at}"` },
+      ]);
+      assert.equal(result.fields.find((field) => field.name === "config_db_name").value, "other");
+      assert.equal(state.status.textContent, "Saved");
+      assert.equal(root.querySelector(".alert--error")?.hidden ?? true, true);
+    });
+
+    it("stops at the conflicts with an admin who saved first (412)", async () => {
+      const theirs = { ...saved({ config_db_timeout: 3 }), revision: BOB.updated_at };
+      const fetchFn = fakeFetch({
+        [SETTINGS_URL]: (url, init) =>
+          init?.method === "PATCH"
+            ? jsonResponse({ error: "The settings were changed by someone else.", details: theirs }, 412)
+            : jsonResponse(data().settings),
+      });
+      const root = page();
+      const state = await mount(root, deps(fetchFn));
+      type(control(root, "config_db_timeout"), "5");
+      assert.equal(await state.save(), null);
+      assert.equal(fetchFn.calls.filter((call) => call.init?.method === "PATCH").length, 1);
+      assert.equal(control(root, "config_db_timeout").value, "5");
+      assert.equal(root.querySelector(".admin-theirs__value").textContent, "3");
+      assert.equal(state.status.textContent, "Resolve 1 conflict to save");
+      assert.equal(state.body.revision, BOB.updated_at);
+    });
+
     it("shows when the reload fails", async () => {
       let fail = false;
       const { root, socket } = await live({

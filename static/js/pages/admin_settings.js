@@ -12,6 +12,10 @@
  * changed keep theirs, and fields both changed to different values are conflicts: the user picks "Use theirs" or
  * "Keep mine" for each before saving. Passwords are not sent to the page, so a changed password cannot be compared:
  * an applied one is kept.
+ *
+ * A save is based on the `revision` of the settings in the form (`If-Match`). If another admin saved first, e.g. at
+ * the same moment, the server refuses it with 412 and the current settings: they are merged the same way, and the
+ * changes are saved again unless there are conflicts to resolve first.
  */
 
 import { ApiError, getJSON, sendJSON } from "../lib/api.js";
@@ -233,13 +237,24 @@ export async function mount(
     state.saving = true;
     refresh();
     let saved = null;
+    let stale = null;
     try {
-      saved = await sendJSON(settingsUrl, "PATCH", changes, { fetchFn, doc });
+      const headers = { "If-Match": `"${state.body.revision}"` };
+      saved = await sendJSON(settingsUrl, "PATCH", changes, { fetchFn, doc, headers });
     } catch (error) {
-      handleError(error);
+      if (error instanceof ApiError && error.status === 412 && error.details?.fields) {
+        stale = error.details;
+      } else {
+        handleError(error);
+      }
     }
     state.saving = false;
     refresh();
+    if (stale) {
+      // Another admin saved first: merge their settings, then save again unless there are conflicts to resolve
+      merge(stale, stale);
+      return state.conflicts.size ? null : save();
+    }
     if (saved) {
       render(saved);
       setStatus("Saved");
