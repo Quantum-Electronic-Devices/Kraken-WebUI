@@ -25,6 +25,7 @@ import { buildSection, startupEntries, startupLabel, startupPanel, testResult } 
 import {
   PASSWORD_HINT,
   activeAdmins,
+  changedDetails,
   createPanel,
   detailRow,
   editForm,
@@ -866,6 +867,25 @@ describe("admin users helpers", () => {
     assert.deepEqual(splitName(" Ada  King Lovelace "), { first_name: "Ada", last_name: "King Lovelace" });
     assert.deepEqual(splitName("Ada"), { first_name: "Ada", last_name: "" });
     assert.deepEqual(splitName(""), { first_name: "", last_name: "" });
+  });
+
+  it("sends only the changed fields of the edit form", () => {
+    // A full name can be split in several ways: an unchanged one keeps the first and last name as they are
+    const user = { first_name: "Mary Ann", last_name: "van der Berg", email: "mary@example.com" };
+    const form = (name, email) => ({ ...splitName(name), email });
+    assert.deepEqual(changedDetails(user, form("Mary Ann van der Berg", "mary@example.com")), {});
+    assert.deepEqual(changedDetails(user, form(" Mary  Ann van der Berg ", "m@example.com")), {
+      email: "m@example.com",
+    });
+    assert.deepEqual(changedDetails(user, form("Mary Berg", "mary@example.com")), {
+      first_name: "Mary",
+      last_name: "Berg",
+    });
+    assert.deepEqual(changedDetails(user, form("", "")), { first_name: "", last_name: "", email: "" });
+    // Fields that are not given are not changed
+    assert.deepEqual(changedDetails(user, {}), {});
+    assert.deepEqual(changedDetails(user, { last_name: "Berg" }), { first_name: "", last_name: "Berg" });
+    assert.deepEqual(changedDetails(user, { first_name: "Mary" }), { first_name: "Mary", last_name: "" });
   });
 
   it("warns when only one admin is left", () => {

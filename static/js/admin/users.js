@@ -50,6 +50,23 @@ export function splitName(text) {
   return { first_name: first, last_name: rest.join(" ") };
 }
 
+/**
+ * The fields of the edit form (`data`: {first_name, last_name, email}) that differ from `user`, for the `PATCH`. A full
+ * name can be split in several ways ("Mary Ann" + "Smith" or "Mary" + "Ann Smith"), so the first and last name are
+ * only sent if the full name changed. Fields that are not given are not changed.
+ */
+export function changedDetails(user, data) {
+  const changes = {};
+  if (("first_name" in data || "last_name" in data) && fullName(data) !== fullName(user)) {
+    changes.first_name = data.first_name ?? "";
+    changes.last_name = data.last_name ?? "";
+  }
+  if ("email" in data && data.email !== user.email) {
+    changes.email = data.email;
+  }
+  return changes;
+}
+
 /** The active admins of a user list. */
 export function activeAdmins(users) {
   return users.filter((user) => user.role === "admin" && user.is_active);

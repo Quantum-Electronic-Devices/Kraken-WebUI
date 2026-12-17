@@ -279,7 +279,8 @@ describe("admin users page", () => {
       "The email address is already used by 'mlab'.",
     );
     assert.equal(email.getAttribute("aria-invalid"), "true");
-    assert.deepEqual(fetchFn.calls.at(-1).body, { first_name: "Student", last_name: "One", email: "LAB@example.com" });
+    // Only the changed field is sent: the name is not split again
+    assert.deepEqual(fetchFn.calls.at(-1).body, { email: "LAB@example.com" });
     const student = state.users[3];
     next = jsonResponse({ error: "The user is invalid." }, 422);
     assert.equal(await state.saveDetails(student, {}), "The user is invalid.");

@@ -22,6 +22,7 @@ import { bannerSummary, displayValue, sameValue, threeWay } from "../config/merg
 import { clockTime } from "../config/stream.js";
 import { adminTabs, errorAlert, guardUnload, handleAuthError, plural } from "../admin/common.js";
 import {
+  changedDetails,
   createPanel,
   detailRow,
   editForm,
@@ -259,7 +260,9 @@ export async function mount(
     }
     startAction(user);
     try {
-      replaceUser(await send(userUrl(user.id), "PATCH", data));
+      // The user as it is now: it may have changed since the form was opened
+      const current = state.users.find((item) => item.id === user.id);
+      replaceUser(await send(userUrl(user.id), "PATCH", changedDetails(current, data)));
     } catch (error) {
       flush();
       if (error instanceof ApiError && error.status === 422) {
