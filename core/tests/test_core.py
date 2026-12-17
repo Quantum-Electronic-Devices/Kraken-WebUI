@@ -280,17 +280,17 @@ class PageNotFoundTests(TestCase):
             response = self.client.get("/no/such/page/")
         self.assertContains(response, "<title>Not found | Kraken</title>", status_code=404)
         self.assertContains(response, "Page not found", status_code=404)
-        self.assertNotContains(response, "message-card__text", status_code=404)  # No message of the view
         self.assertContains(response, f'href="{reverse("web:topology")}">Back to the topology', status_code=404)
         self.assertNotContains(response, "URLconf", status_code=404)  # Not the patterns tried
         self.assertEqual(logs.records[0].getMessage(), "Not Found: /no/such/page/ (user viewer, 127.0.0.1)")
 
     def test_message_of_the_view(self):
-        """The message of an ``Http404`` raised by a view is shown."""
+        """The message of an ``Http404`` raised by a view is not shown."""
         self.client.force_login(self.user)
         with self.assertLogs("django.request", "WARNING"):
             response = self.client.get(reverse("web:config-list", args=["nothing"]))
-        self.assertContains(response, "Unknown collection &#x27;nothing&#x27;.", status_code=404)
+        self.assertContains(response, "Page not found", status_code=404)
+        self.assertNotContains(response, "Unknown collection", status_code=404)
 
     def test_unknown_api_endpoint(self):
         """An unknown API endpoint gets a JSON error, also when not signed in."""
