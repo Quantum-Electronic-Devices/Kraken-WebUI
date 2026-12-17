@@ -18,12 +18,12 @@
 
 import { ApiError, sendJSON } from "../lib/api.js";
 import { h } from "../lib/dom.js";
-import { capitalize, plural } from "../lib/format.js";
+import { capitalize } from "../lib/format.js";
 import { followConnection, showLive } from "../lib/live_line.js";
 import { sharedSocket } from "../lib/socket.js";
 import { guardUnload, handleAuthError } from "../admin/common.js";
 import { sameValue, threeWay } from "../config/merge.js";
-import { conflictBox, mergeBanner } from "../config/merge_ui.js";
+import { conflictBox, mergeBanner, resolveText, statusSetter } from "../config/merge_ui.js";
 import { clockTime } from "../config/stream.js";
 
 /** The fields that are merged, the inputs of the same names. */
@@ -82,10 +82,7 @@ export function mount(
   };
 
   /** The text next to the save button; `kind` "warning" instead of the green of "Saved". */
-  const setStatus = (text, kind = null) => {
-    status.textContent = text;
-    status.className = ["admin-status", kind ? `admin-status--${kind}` : null].filter(Boolean).join(" ");
-  };
+  const setStatus = statusSetter(status, "admin-status");
   /** Whether a field differs from the values saved last; a password field if it is filled in. */
   const isChanged = (name) =>
     PASSWORDS.includes(name) ? input(name).value !== "" : input(name).value !== input(`base_${name}`).value;
@@ -101,7 +98,7 @@ export function mount(
     const count = state.conflicts.size;
     saveButton.disabled = state.saving || count > 0;
     if (count) {
-      setStatus(`Resolve ${plural(count, "conflict")} to save`, "warning");
+      setStatus(resolveText(count), "warning");
     } else if (state.resolveShown) {
       setStatus("");
     }
