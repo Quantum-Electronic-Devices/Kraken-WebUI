@@ -219,8 +219,21 @@ class ApiHelperTests(TestCase):
                 )
             },
         )
-        response = csrf_failure(self.factory.post("/accounts/logout/"), "CSRF token incorrect.")
+
+    def test_csrf_failure_page(self):
+        """Pages get a page like the login page, that links to the page of the form, never to another site."""
+        request = self.factory.post(
+            "/accounts/password-reset/", HTTP_REFERER="http://testserver/accounts/password-reset/"
+        )
+        response = csrf_failure(request, "CSRF token from POST incorrect.")
         self.assertEqual((response.status_code, response["Content-Type"]), (403, "text/html; charset=utf-8"))
+        page = response.content.decode()
+        self.assertIn("<title>This page has expired", page)
+        self.assertIn("it was opened before you signed in or out", page)
+        self.assertIn('href="http://testserver/accounts/password-reset/">Open the page again</a>', page)
+        for referer in ("https://evil.example/", ""):
+            request = self.factory.post("/accounts/logout/", HTTP_REFERER=referer)
+            self.assertIn('href="/">', csrf_failure(request, "CSRF token missing.").content.decode())
 
     def test_parse_json_body(self):
         """Only JSON objects are accepted."""

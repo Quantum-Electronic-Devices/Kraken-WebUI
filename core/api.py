@@ -15,7 +15,10 @@ from typing import Any
 
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.http.response import HttpResponseBase
-from django.views import csrf
+from django.shortcuts import render
+from django.utils.http import url_has_allowed_host_and_scheme
+
+from core.version import app_version
 
 
 def error_response(message: str, status: int, details: Any = None) -> JsonResponse:
@@ -28,7 +31,8 @@ def error_response(message: str, status: int, details: Any = None) -> JsonRespon
 
 def csrf_failure(request: HttpRequest, reason: str = "") -> HttpResponse:
     """
-    Report a failed CSRF check. API requests get a JSON error that names the reason, other requests Django's page.
+    Report a failed CSRF check. API requests get a JSON error that names the reason, other requests a page like the
+    login page, which tells that the form is stale and links to the page of the form again. Django logs the reason.
 
     Parameters
     ----------
@@ -47,7 +51,12 @@ def csrf_failure(request: HttpRequest, reason: str = "") -> HttpResponse:
             f"The request was rejected by the CSRF protection ({reason}) Reload the page and try again.",
             status=403,
         )
-    return csrf.csrf_failure(request, reason)
+    # Back to the page of the form, else to the start page; never to another site. A stale form is the usual cause:
+    # the user signed in or out meanwhile, which rotates the CSRF token.
+    referer = request.META.get("HTTP_REFERER", "")
+    allowed = url_has_allowed_host_and_scheme(referer, {request.get_host()}, require_https=request.is_secure())
+    context = {"version": app_version(), "back_url": referer if referer and allowed else "/"}
+    return render(request, "registration/csrf_failure.html", context, status=403)
 
 
 def api_login_required(view: Callable[..., HttpResponse]) -> Callable[..., HttpResponse]:
