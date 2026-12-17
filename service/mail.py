@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 
 
 # Why no email is sent while the links in them could point to another server, see links_unsafe()
-LINKS_UNSAFE = (
+MAIL_LINKS_UNSAFE = (
     "Sending emails is turned off: the links in emails would use the host of the request, and DJANGO_ALLOWED_HOSTS "
     "accepts any host, so a forged host could make them point to another server. Set KRAKEN_BASE_URL to the address "
     "of the web interface, or DJANGO_ALLOWED_HOSTS to its host names."
@@ -97,7 +97,7 @@ def send_now(to: str, subject: str, body: str, config: dict[str, Any] | None = N
     """
     config = effective.email_settings() if config is None else config
     if links_unsafe():
-        raise ValueError(LINKS_UNSAFE)
+        raise ValueError(MAIL_LINKS_UNSAFE)
     if not is_configured(config):
         raise ValueError("Set the SMTP server and the sender first.")
     _message(config, to, subject, body).send()
@@ -177,7 +177,7 @@ def send(to: str, subject: str, body: str) -> bool:
     """
     config = effective.email_settings()
     if links_unsafe():
-        logger.error("Cannot send the email %r. %s", subject, LINKS_UNSAFE)
+        logger.error("Cannot send the email %r. %s", subject, MAIL_LINKS_UNSAFE)
         return False
     if not is_configured(config):
         logger.warning("Cannot send the email %r: no SMTP server or no sender is set.", subject)
@@ -216,7 +216,7 @@ def link_host_error() -> str | None:
     config = effective.email_settings()
     if not (config["host"] and config["sender"]) or not links_unsafe():
         return None
-    return LINKS_UNSAFE
+    return MAIL_LINKS_UNSAFE
 
 
 def absolute_url(request: HttpRequest, path: str) -> str:

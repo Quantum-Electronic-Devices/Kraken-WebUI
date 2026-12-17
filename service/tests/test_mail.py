@@ -62,8 +62,8 @@ class MailTests(TestCase):
         self.assertFalse(mail.is_configured())
         with self.assertLogs("service.mail", "ERROR") as logs:
             self.assertFalse(mail.send("bob@example.com", "Subject", "Body"))
-        self.assertEqual(logs.records[0].getMessage(), f"Cannot send the email 'Subject'. {mail.LINKS_UNSAFE}")
-        with self.assertRaisesMessage(ValueError, mail.LINKS_UNSAFE):
+        self.assertEqual(logs.records[0].getMessage(), f"Cannot send the email 'Subject'. {mail.MAIL_LINKS_UNSAFE}")
+        with self.assertRaisesMessage(ValueError, mail.MAIL_LINKS_UNSAFE):
             mail.send_now("bob@example.com", "Subject", "Body")
         self.assertEqual(django_mail.outbox, [])
         with override_settings(KRAKEN_BASE_URL="https://kraken.example.com"):
