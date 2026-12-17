@@ -5,12 +5,18 @@ from typing import Any
 from django import forms
 from django.contrib.auth.models import AbstractUser
 
+from core.ratelimit import RateLimit
 from service.users import clean_user_data, email_in_use
 
 PROFILE_FIELDS = ("first_name", "last_name", "email")
 # The error of an address of another user. Unlike the user management of the admins, it does not name that user: any
 # user could find out the username that belongs to an address.
 EMAIL_IN_USE = "The email address is already used by another user."
+EMAIL_CHANGES_LIMIT = "Too many email changes. Try again later."
+
+# The new email addresses a user may try per hour: the answer tells whether an address is used by another user, so the
+# limit keeps a user from testing a list of addresses
+EMAIL_CHANGES_PER_USER = RateLimit(5, 60 * 60)
 
 
 class ProfileForm(forms.Form):
@@ -66,8 +72,12 @@ class ProfileForm(forms.Form):
     def clean(self) -> dict[str, Any]:
         cleaned, errors = clean_user_data(super().clean() or {}, frozenset(PROFILE_FIELDS))
         self._merge(cleaned, errors)
-        if "email" in cleaned and email_in_use(cleaned["email"], exclude=self.user) is not None:
-            errors["email"] = [EMAIL_IN_USE]
+        email = cleaned.get("email")
+        if email and email.lower() != (self.user.email or "").lower():
+            if not EMAIL_CHANGES_PER_USER.hit(str(self.user.pk)):
+                errors["email"] = [EMAIL_CHANGES_LIMIT]
+            elif email_in_use(email, exclude=self.user) is not None:
+                errors["email"] = [EMAIL_IN_USE]
         self.cleaned_data.update(cleaned)
         for name, messages in errors.items():
             for message in messages:
