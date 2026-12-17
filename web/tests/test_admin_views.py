@@ -41,6 +41,12 @@ class AdminPageTests(TestCase):
             self.client.force_login(user)
             for name in PAGES:
                 self.assertEqual(self.client.get(reverse(name)).status_code, 403, (user, name))
+        # The page tells why and who is signed in, and leads back
+        response = self.client.get(reverse(PAGES[0]))
+        self.assertContains(response, "<title>No access | Kraken</title>", status_code=403)
+        self.assertContains(response, "Only administrators may use the admin pages.", status_code=403)
+        self.assertContains(response, f"signed in as <strong>{self.editor.username}</strong> (editor)", status_code=403)
+        self.assertContains(response, f'href="{reverse("web:topology")}">Back to the topology', status_code=403)
 
     def test_refusal_is_logged_without_a_traceback(self):
         """A user who opens an admin page is refused with one warning, not with the traceback of an error."""
@@ -48,7 +54,7 @@ class AdminPageTests(TestCase):
         with self.assertLogs("django.request", "WARNING") as logs:
             response = self.client.get(reverse("web:admin-users"))
         self.assertEqual(response.status_code, 403)
-        self.assertContains(response, "403 Forbidden", status_code=403)
+        self.assertContains(response, "No access to this page", status_code=403)
         [refused] = logs.records
         self.assertEqual(refused.getMessage(), "Forbidden: /admin/users/ (user alice, 127.0.0.1)")
         self.assertFalse(refused.exc_info)
