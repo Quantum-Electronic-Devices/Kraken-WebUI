@@ -80,7 +80,7 @@ def page_not_found(request: HttpRequest, exception: Exception) -> HttpResponse:
     message = exception.args[0] if exception.args and isinstance(exception.args[0], str) else ""
     if request.path.startswith("/api/"):
         return error_response(message or "Not found.", status=404)
-    return render(request, "404.html", {"message": message, "request_path": request.path}, status=404)
+    return render(request, "404.html", {"message": message}, status=404)
 
 
 def api_login_required(view: Callable[..., HttpResponse]) -> Callable[..., HttpResponse]:

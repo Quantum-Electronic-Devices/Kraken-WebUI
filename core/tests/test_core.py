@@ -274,13 +274,13 @@ class PageNotFoundTests(TestCase):
         self.user = User.objects.create_user("viewer", password="pw-viewer-1")
 
     def test_unknown_page(self):
-        """An unknown page gets a page like the others, that names the address and leads back to the topology."""
+        """An unknown page gets a page like the others, that leads back to the topology."""
         self.client.force_login(self.user)
         with self.assertLogs("django.request", "WARNING") as logs:
             response = self.client.get("/no/such/page/")
         self.assertContains(response, "<title>Not found | Kraken</title>", status_code=404)
         self.assertContains(response, "Page not found", status_code=404)
-        self.assertContains(response, 'There is no page at <span class="mono">/no/such/page/</span>.', status_code=404)
+        self.assertNotContains(response, "message-card__text", status_code=404)  # No message of the view
         self.assertContains(response, f'href="{reverse("web:topology")}">Back to the topology', status_code=404)
         self.assertNotContains(response, "URLconf", status_code=404)  # Not the patterns tried
         self.assertEqual(logs.records[0].getMessage(), "Not Found: /no/such/page/ (user viewer, 127.0.0.1)")
