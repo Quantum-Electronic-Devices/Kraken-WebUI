@@ -382,6 +382,8 @@ class EmailConfirmationTests(ProfileTestCase):
         super().setUp()
         verification.MAILS_PER_ADDRESS.reset()
         self.addCleanup(verification.MAILS_PER_ADDRESS.reset)
+        verification.CONFIRMATIONS_PER_USER.reset()
+        self.addCleanup(verification.CONFIRMATIONS_PER_USER.reset)
         mail.outbox.clear()
         patcher = mock.patch("service.mail.run_in_background", side_effect=run_now)
         patcher.start()

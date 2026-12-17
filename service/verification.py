@@ -4,7 +4,9 @@ Whether a user confirmed the email address, and the links that confirm it.
 The flag is kept in :class:`service.models.UserProfile`. Addresses set by an admin, and those stored before the flag
 existed, count as confirmed. An address a user enters on the profile page does not: the user gets a link to it, valid
 for :data:`CONFIRMATION_MAX_AGE` seconds. The link is signed with the secret key and names the user and the address,
-so it is void once the address changes again. At most :data:`MAILS_PER_ADDRESS` links per hour are sent to an address.
+so it is void once the address changes again. At most :data:`MAILS_PER_ADDRESS` links per hour are sent to an address,
+and a user gets at most :data:`CONFIRMATIONS_PER_USER` links per hour, to whatever addresses: the user chooses where
+they go, so without it the web interface would mail as many strangers as the user enters addresses.
 """
 
 import logging
@@ -26,6 +28,8 @@ CONFIRMATION_MAX_AGE = 24 * 60 * 60
 SALT = "kraken.email-confirmation"
 # The emails sent to one address (confirmations and password resets) per hour
 MAILS_PER_ADDRESS = RateLimit(3, 60 * 60)
+# The confirmation links mailed for one user per hour, to all addresses the user enters
+CONFIRMATIONS_PER_USER = RateLimit(5, 60 * 60)
 
 CONFIRMATION_SUBJECT = "Confirm your email address for Kraken"
 CONFIRMATION_BODY = """Hello {name},
@@ -100,9 +104,15 @@ def send_confirmation(request: HttpRequest, user: Any) -> bool:
     Returns
     -------
     bool
-        False if no email is sent: no SMTP server or sender is set, or the limit of the address is reached.
+        False if no email is sent: no SMTP server or sender is set, or the limit of the user or of the address is
+        reached.
     """
-    if not mail.is_configured() or not allow_mail(user.email):
+    if not mail.is_configured():
+        return False
+    if not CONFIRMATIONS_PER_USER.hit(str(user.pk)):
+        logger.warning("Not sending another confirmation link for %s within the hour.", user.get_username())
+        return False
+    if not allow_mail(user.email):
         return False
     url = mail.absolute_url(request, reverse("confirm-email", args=[make_token(user)]))
     body = CONFIRMATION_BODY.format(name=user.get_full_name() or user.get_username(), email=user.email, url=url)
