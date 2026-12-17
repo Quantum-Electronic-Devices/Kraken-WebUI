@@ -12,7 +12,7 @@ from realtime import events
 from service import datapool
 from service.tests.helpers import DEFAULT_DATA_DATABASE, isolate_settings
 
-datapool_monitor = datapool.Monitor  # The class, while a test replaces it
+RealMonitor = datapool.Monitor  # The class, while a test replaces it
 
 CONFIG = DEFAULT_DATA_DATABASE | {"host": "pg:5433", "username": "kraken", "password": "secret"}
 OPTIONS = {
@@ -239,7 +239,7 @@ class MonitorTests(SimpleTestCase):
         """
         config = dict(DEFAULT_DATA_DATABASE)
         patcher = mock.patch.object(
-            datapool, "Monitor", lambda: datapool_monitor(settings=lambda: config, connect=self.connector)
+            datapool, "Monitor", lambda: RealMonitor(settings=lambda: config, connect=self.connector)
         )
         patcher.start()
         try:
