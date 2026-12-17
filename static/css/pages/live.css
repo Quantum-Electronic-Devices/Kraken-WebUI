@@ -91,7 +91,7 @@
   padding: 8px 10px;
   border-radius: 0;
   border: 1px solid transparent;
-  background: #111111;
+  background: var(--channel-bg);
   font-size: 0.8125rem;
   cursor: pointer;
   transition:
@@ -339,7 +339,7 @@
   text-align: left;
   font-weight: 500;
   background: none;
-  border-top: 1px solid #1c1c1c;
+  border-top: 1px solid var(--border-faint);
   white-space: nowrap;
 }
 .live-stats tbody th .live-swatch {

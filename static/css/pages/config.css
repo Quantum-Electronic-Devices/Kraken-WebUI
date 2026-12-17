@@ -456,7 +456,7 @@
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
-  color: #d4d4d4;
+  color: var(--text-dim);
   max-height: 60vh;
   overflow: auto;
 }

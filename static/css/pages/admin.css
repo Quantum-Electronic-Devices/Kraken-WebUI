@@ -46,8 +46,8 @@
 }
 .source-tag--environment,
 .source-tag--host {
-  background: rgba(184, 184, 184, 0.12);
-  color: #d4d4d4;
+  background: var(--neutral-tint);
+  color: var(--text-dim);
 }
 .source-tag--ui {
   background: var(--accent-tint);
@@ -133,7 +133,7 @@
 .admin-field .input:disabled,
 .admin-select:disabled {
   color: var(--faint);
-  background: #141414;
+  background: var(--control-disabled-bg);
   border-color: var(--border);
   cursor: default;
 }
@@ -198,7 +198,7 @@
   color: var(--muted);
 }
 .admin-secret__clear:disabled {
-  background: #141414;
+  background: var(--control-disabled-bg);
   border-color: var(--border);
   color: var(--border-grey);
   cursor: default;
@@ -315,8 +315,8 @@
   }
 }
 .tag.role-tag--viewer {
-  background: rgba(184, 184, 184, 0.12);
-  color: #d4d4d4;
+  background: var(--neutral-tint);
+  color: var(--text-dim);
 }
 .tag.role-tag--editor {
   background: var(--secondary-tint);
