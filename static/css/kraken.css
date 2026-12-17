@@ -964,3 +964,39 @@ input[type="checkbox"] {
   width: 190px;
   background: transparent;
 }
+
+/* ---- Error pages, e.g. 403 (templates/403.html) ---- */
+.page--message {
+  align-items: center;
+  padding-top: 72px;
+}
+.message-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 560px;
+  padding: 32px;
+}
+.message-card h1 {
+  margin: 0;
+}
+.message-card__code {
+  margin: 0;
+  font-size: 3rem;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--accent);
+}
+.message-card__text {
+  margin: 0;
+}
+.message-card .muted {
+  margin: 0;
+}
+.message-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
+}
