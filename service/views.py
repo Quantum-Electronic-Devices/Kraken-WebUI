@@ -30,6 +30,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST
 
 from config.env import is_set
+from configdb.repository import parse_revision
 from core.api import ADMIN_REQUIRED_MESSAGE, admin_required, async_admin_required, error_response, parse_json_body
 from core.version import app_version
 from realtime import events
@@ -176,7 +177,8 @@ async def settings_view(request: HttpRequest) -> HttpResponseBase:
     field, null clears it (the default is used again), omitted fields are kept. Fields set in the environment cannot
     be changed (409), invalid values are rejected with the errors per field (422). Returns the new ``GET`` body.
 
-    The header ``If-Match: "<revision>"`` (the ``revision`` of the ``GET`` body, the quotes are optional) makes the
+    The header ``If-Match: "<revision>"`` (the ``revision`` of the ``GET`` body, the quotes are optional; a weak tag
+    ``W/"<revision>"`` counts like the strong one, see :func:`configdb.repository.parse_revision`) makes the
     save depend on the settings it is based on: if another admin saved since, nothing is stored and the response is
     ``412`` with the current ``GET`` body in ``details``, which the page merges with its edits. Without the header the
     values are stored regardless.
@@ -190,7 +192,7 @@ async def settings_view(request: HttpRequest) -> HttpResponseBase:
         except ValueError as exc:
             return error_response(str(exc), status=400)
         user = await request.auser()
-        revision = request.headers.get("If-Match", "").strip().strip('"') or None
+        revision = parse_revision(request.headers.get("If-Match", "")) or None
         loop = asyncio.get_running_loop()
         async with _save_queues.setdefault(loop, asyncio.Lock()):
             try:

@@ -162,6 +162,10 @@ class SettingsTests(ApiTestCase):
         # Based on the current revision, the quotes are optional
         response = self.send("patch", SETTINGS_URL, {"realtime_history_size": 60}, HTTP_IF_MATCH=saved["revision"])
         self.assertEqual(response.status_code, 200)
+        # A weak tag, as sent back after a proxy compressed the response, counts like the strong one
+        current = response.json()["revision"]
+        response = self.send("patch", SETTINGS_URL, {"realtime_history_size": 65}, HTTP_IF_MATCH=f'W/"{current}"')
+        self.assertEqual((response.status_code, ServiceSettings.objects.get().realtime_history_size), (200, 65))
         # Without the header the values are stored regardless
         response = self.send("patch", SETTINGS_URL, {"realtime_history_size": 70})
         self.assertEqual((response.status_code, ServiceSettings.objects.get().realtime_history_size), (200, 70))
