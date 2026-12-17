@@ -72,15 +72,17 @@ def environment_only() -> dict[str, Any]:
     }
 
 
+@sync_to_async
 def settings_body() -> dict[str, Any]:
-    """Return the body of ``GET settings/``. Reads the database, so it must not be called from the event loop."""
+    """Return the body of ``GET settings/``. Reads the database in a thread: await it."""
     instance = ServiceSettings.objects.select_related("updated_by").filter(pk=1).first()
     return {"fields": effective.describe(), "environment_only": environment_only(), **effective.change_of(instance)}
 
 
+@sync_to_async
 def update_settings(data: dict[str, Any], user: Any) -> list[str]:
     """
-    Validate and store the values sent by the settings page.
+    Validate and store the values sent by the settings page. Writes the database in a thread: await it.
 
     Parameters
     ----------
@@ -139,14 +141,14 @@ async def settings_view(request: HttpRequest) -> HttpResponseBase:
             return error_response(str(exc), status=400)
         user = await request.auser()
         try:
-            changed = await sync_to_async(update_settings)(data, user)
+            changed = await update_settings(data, user)
         except (LockedFieldsError, InvalidValuesError) as exc:
             return _settings_error(exc)
         if changed:
             logger.info("service: %s changed %s", user.get_username(), ", ".join(changed))
             await apply_settings(changed)
             events.notify(events.SETTINGS)  # the "Live" line of the other settings pages
-    return JsonResponse(await sync_to_async(settings_body)())
+    return JsonResponse(await settings_body())
 
 
 @require_POST
@@ -211,8 +213,9 @@ this is a test email of the Kraken web interface. The SMTP settings work.
 """
 
 
+@sync_to_async(thread_sensitive=False)
 def _send_test_email(user: Any, config: dict[str, Any]) -> dict[str, Any]:
-    """Send the test email to the address of `user`; the result like that of a connection test."""
+    """Send the test email to the address of `user`, in a thread: await it. The result is like a connection test."""
     start = time.monotonic()
     try:
         mail.send_now(
@@ -263,7 +266,7 @@ async def test_email(request: HttpRequest) -> HttpResponseBase:
             }
         )
     config = await sync_to_async(effective.email_settings)(cleaned)
-    result = await sync_to_async(_send_test_email, thread_sensitive=False)(user, config)
+    result = await _send_test_email(user, config)
     if result["ok"]:
         logger.info("service: %s sent a test email", user.get_username())
     return JsonResponse(result)
