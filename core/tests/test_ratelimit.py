@@ -1,8 +1,10 @@
-"""Tests of the rate limit in memory."""
+"""Tests of the rate limit and the stalling gate in memory."""
+
+import asyncio
 
 from django.test import SimpleTestCase
 
-from core.ratelimit import RateLimit
+from core.ratelimit import RateLimit, StallGate
 
 
 class RateLimitTests(SimpleTestCase):
@@ -37,3 +39,88 @@ class RateLimitTests(SimpleTestCase):
     def test_default_clock(self):
         """The monotonic clock is used by default."""
         self.assertTrue(RateLimit(1, 1).hit("a"))
+
+
+class StallGateTests(SimpleTestCase):
+    """One caller per key and interval: a faster one waits, and of a burst only the latest passes."""
+
+    def setUp(self):
+        self.now = 1000.0
+        self.slept: list[float] = []
+
+        async def sleep(seconds):
+            # Until a moment in time, so that callers waiting at once wait at the same time, like with a real clock
+            until = self.now + seconds
+            self.slept.append(seconds)
+            await asyncio.sleep(0)  # Let the other callers run meanwhile
+            self.now = max(self.now, until)
+
+        self.gate = StallGate(1.0, clock=lambda: self.now, sleep=sleep)
+
+    def test_waits(self):
+        """A caller right after another waits until the interval is over, then passes; another key does not wait."""
+
+        async def run():
+            self.assertEqual(await self.gate.wait("ip:a", "user:alice"), 0)
+            self.now += 0.25
+            self.assertEqual(await self.gate.wait("ip:b", "user:bob"), 0)
+            self.assertEqual(await self.gate.wait("ip:c", "user:alice"), 0.75)  # The same user from elsewhere
+
+        asyncio.run(run())
+        self.assertEqual(self.slept, [0.75])
+
+    def test_latest_of_a_burst(self):
+        """Of three quick callers with the same key the middle one is dropped; the latest passes after the interval."""
+
+        async def run():
+            first = await self.gate.wait("ip:a")
+            return first, *await asyncio.gather(self.gate.wait("ip:a"), self.gate.wait("ip:a"))
+
+        self.assertEqual(asyncio.run(run()), (0, None, 1.0))
+
+    def test_dropped_caller_gives_up_its_other_keys(self):
+        """A caller replaced on one key no longer holds its other keys, so they do not keep anybody waiting."""
+
+        async def run():
+            await self.gate.wait("ip:a", "user:alice")
+            dropped, passed = await asyncio.gather(
+                self.gate.wait("ip:a", "user:alice"), self.gate.wait("ip:a", "user:bob")
+            )
+            self.assertEqual(self.gate._waiting, {})  # pylint: disable=protected-access
+            return dropped, passed
+
+        self.assertEqual(asyncio.run(run()), (None, 1.0))
+
+    def test_old_keys_are_forgotten(self):
+        """The keys whose last caller passed more than an interval ago are dropped from memory."""
+
+        async def run():
+            await self.gate.wait("ip:a")
+            self.now += 5
+            await self.gate.wait("ip:b")
+
+        asyncio.run(run())
+        self.assertEqual(list(self.gate._passed), ["ip:b"])  # pylint: disable=protected-access
+        self.gate.reset()
+        self.assertEqual(self.gate._passed, {})  # pylint: disable=protected-access
+
+    def test_waiting_blocks_nothing_else(self):
+        """With the real clock, a waiting caller lets other work of the event loop run meanwhile."""
+        gate = StallGate(0.05)
+        order = []
+
+        async def caller():
+            await gate.wait("ip:a")
+            order.append("first")
+            await gate.wait("ip:a")
+            order.append("second")
+
+        async def other():
+            await asyncio.sleep(0.01)
+            order.append("other")
+
+        async def run():
+            await asyncio.gather(caller(), other())
+
+        asyncio.run(run())
+        self.assertEqual(order, ["first", "other", "second"])

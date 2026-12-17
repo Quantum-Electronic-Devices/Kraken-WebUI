@@ -5,14 +5,14 @@ from django.urls import include, path
 
 from core.views import health_check
 from web import password_reset
-from web.views import LoginView, confirm_email, profile, profile_api, profile_confirmation
+from web.views import confirm_email, login, profile, profile_api, profile_confirmation
 
 # Unknown pages get a page like the other pages, unknown API endpoints a JSON error
 handler404 = "core.api.page_not_found"
 
 urlpatterns = [
     path("health/", health_check, name="health_check"),
-    path("accounts/login/", LoginView.as_view(), name="login"),
+    path("accounts/login/", login, name="login"),
     path("accounts/logout/", LogoutView.as_view(), name="logout"),
     path("accounts/profile/", profile, name="profile"),
     path("accounts/confirm-email/<str:token>/", confirm_email, name="confirm-email"),
