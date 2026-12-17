@@ -336,7 +336,7 @@ class ProfileApiTests(ProfileTestCase):
 
     def test_email_changes_are_limited(self):
         """
-        A user may try 5 new addresses per hour, also with a request that is not saved because of another error: the
+        A user may try 3 new addresses per hour, also with a request that is not saved because of another error: the
         answer tells whether an address is used by another user. The own address, in any case, is not counted.
         """
 
@@ -346,7 +346,7 @@ class ProfileApiTests(ProfileTestCase):
             return response.json()["details"]["errors"].get("email")
 
         self.assertEqual(email_error("bob@example.com"), ["The email address is already used by another user."])
-        for number in range(4):
+        for number in range(2):
             self.assertIsNone(email_error(f"free{number}@example.com"))
         for own in ("alice@example.com", "ALICE@example.com"):
             self.assertIsNone(email_error(own))

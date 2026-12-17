@@ -16,7 +16,7 @@ EMAIL_CHANGES_LIMIT = "Too many email changes. Try again later."
 
 # The new email addresses a user may try per hour: the answer tells whether an address is used by another user, so the
 # limit keeps a user from testing a list of addresses
-EMAIL_CHANGES_PER_USER = RateLimit(5, 60 * 60)
+EMAIL_CHANGES_PER_USER = RateLimit(3, 60 * 60)
 
 
 class ProfileForm(forms.Form):
