@@ -469,6 +469,37 @@ class StreamTests(SocketTestCase):
         await commit(bob.delete)
         self.assertEqual([user["username"] for user in (await self.receive(admin))["data"]["users"]], ["alice"])
 
+    async def test_demoted_admin(self):
+        """An admin who is demoted while connected gets no further updates of the streams of the admins."""
+        self.user.is_superuser = True
+        await self.save_user()
+        admin = await self.login_and_connect()
+        await self.subscribe(admin, "users", "settings")
+        self.assertEqual([(await self.receive(admin))["stream"] for _ in range(2)], ["users", "settings"])
+        self.user.is_superuser = False
+        await self.save_user()  # The connection stays open: the session is still valid
+        self.assertEqual(
+            await self.receive(admin),
+            {"type": "error", "message": "Only admins may subscribe to 'users'.", "stream": "users"},
+        )
+        events.notify(events.SETTINGS)
+        self.assertEqual(
+            await self.receive(admin),
+            {"type": "error", "message": "Only admins may subscribe to 'settings'.", "stream": "settings"},
+        )
+
+        @sync_to_async
+        def create_bob():
+            with self.captureOnCommitCallbacks(execute=True):
+                get_user_model().objects.create_user("bob", password="secret", email="bob@lab")
+
+        await create_bob()
+        events.notify(events.SETTINGS)
+        self.assertTrue(await admin.receive_nothing(0.2))
+        # The other streams are kept
+        await self.subscribe(admin, "profile")
+        self.assertEqual((await self.receive(admin))["stream"], "profile")
+
     async def test_disconnect(self):
         """Closing the connection stops its updates and pending timers."""
         communicator = await self.login_and_connect()

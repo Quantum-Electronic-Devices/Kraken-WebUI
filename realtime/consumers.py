@@ -25,7 +25,8 @@ subscribe, the current state is sent at once; after that, an update follows when
 :mod:`realtime.events`). Nothing is sent without a change. The channels change with every data point, so they are sent
 at most once per ``CHANNELS_INTERVAL``; the other streams at most once per ``UPDATE_INTERVAL``, which merges bursts,
 e.g. when the nodes announce themselves again. An update that would repeat the last one of its stream is not sent.
-``error`` messages answer an invalid request; the connection stays open.
+``error`` messages answer an invalid request; the connection stays open. An admin who is demoted while connected gets
+an ``error`` instead of the next update of the streams of the admins, which end with it.
 
 ``hello`` is the first message of every connection: the primary key of its user. The session cookie is shared by the
 tabs of a browser, so after a logout and a login as another user in one tab, the others reconnect as the new user: they
@@ -59,6 +60,7 @@ from channels.auth import get_user
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
 from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.contrib.sessions.backends.base import SessionBase
 from django.utils import timezone
 
@@ -395,7 +397,7 @@ class LiveConsumer(AsyncWebsocketConsumer):
 
     async def subscribe(self, stream: str) -> None:
         """Subscribe to a stream and send its current state."""
-        if stream in ADMIN_STREAMS and not self.scope["user"].is_superuser:
+        if stream in ADMIN_STREAMS and not await self.is_admin():
             await self.send_error(f"Only admins may subscribe to {stream!r}.", stream=stream)
             return
         if stream not in self._streams:
@@ -404,6 +406,14 @@ class LiveConsumer(AsyncWebsocketConsumer):
                 return
             self._streams[stream] = _Stream(CHANNELS_INTERVAL if stream == events.CHANNELS else UPDATE_INTERVAL)
         await self.push(stream, force=True)
+
+    async def is_admin(self) -> bool:
+        """
+        Return whether the user of the connection is an admin now. Read from the database: the user of the handshake
+        may have been demoted (or promoted) since, which keeps the session, and so the connection, valid.
+        """
+        users = get_user_model().objects.filter(pk=self.user_pk, is_active=True, is_superuser=True)
+        return bool(await database_sync_to_async(users.exists)())
 
     def unsubscribe(self, stream: str) -> None:
         """Stop the updates of a stream. Unsubscribing an unknown stream is a no-op."""
@@ -470,6 +480,11 @@ class LiveConsumer(AsyncWebsocketConsumer):
         """
         stream = self._streams.get(name)
         if stream is None or self._closed:
+            return
+        if name in ADMIN_STREAMS and not force and not await self.is_admin():
+            # Demoted since the stream was subscribed
+            self.unsubscribe(name)
+            await self.send_error(f"Only admins may subscribe to {name!r}.", stream=name)
             return
         data = await self.data(name)
         if name not in self._streams or self._closed:
