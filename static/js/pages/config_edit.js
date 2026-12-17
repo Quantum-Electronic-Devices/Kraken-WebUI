@@ -23,8 +23,7 @@ import { clear, h, icon } from "../lib/dom.js";
 import { formatDateTime } from "../lib/format.js";
 import { onPageRestore } from "../lib/page.js";
 import { sharedSocket } from "../lib/socket.js";
-import { connectionState, reportConnection } from "../lib/connection.js";
-import { errorAlert, loadWithRetry, unavailableMessage } from "../lib/retry.js";
+import { loadPage } from "../lib/retry.js";
 import { findCollection, hasHint, readOnlyFields, referencedSlugs } from "../config/descriptors.js";
 import { applyClientErrors, applyErrors } from "../config/errors.js";
 import {
@@ -266,8 +265,7 @@ export async function mount(
   // The live devices of GET /api/live/devices/, for the device types that name the channels
   let liveDevices = [];
   // While the configuration database or the server is unavailable, the load is retried (lib/retry.js)
-  let attempt = 0;
-  const loaded = await loadWithRetry(
+  const loaded = await loadPage(
     async () => {
       const schema = await getJSON(root.dataset.schemaUrl, { fetchFn });
       try {
@@ -286,26 +284,7 @@ export async function mount(
       liveDevices = live?.devices ?? [];
       return true;
     },
-    {
-      onError: (error) => {
-        const connection = connectionState(error);
-        if (connection === "expired" && attempt === 0) {
-          failed(error);
-          return;
-        }
-        attempt += 1;
-        reportConnection(connection, doc);
-        if (connection !== "expired") {
-          clear(root).append(
-            errorAlert(
-              unavailableMessage(error, "configuration") ?? `Could not load the configuration: ${error.message}`,
-            ),
-          );
-        }
-      },
-      alive: () => root.isConnected,
-      setTimeoutFn,
-    },
+    { root, subject: "configuration", doc, location, setTimeoutFn },
   );
   if (!loaded) {
     return null;

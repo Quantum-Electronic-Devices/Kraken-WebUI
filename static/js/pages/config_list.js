@@ -7,12 +7,11 @@
  * The documents of all collections stay in memory and are updated live from the change stream (config/stream.js).
  */
 
-import { ApiError, getJSON, loginRedirect } from "../lib/api.js";
-import { clear, h, icon, updateChildren, warningIcon } from "../lib/dom.js";
+import { ApiError, getJSON } from "../lib/api.js";
+import { h, icon, updateChildren, warningIcon } from "../lib/dom.js";
 import { findInSearchField, onPageRestore } from "../lib/page.js";
 import { sharedSocket } from "../lib/socket.js";
-import { connectionState, reportConnection } from "../lib/connection.js";
-import { errorAlert, loadWithRetry, unavailableMessage } from "../lib/retry.js";
+import { loadPage } from "../lib/retry.js";
 import { findCollection, referencedSlugs } from "../config/descriptors.js";
 import { locText } from "../config/errors.js";
 import { listColumns } from "../config/columns.js";
@@ -451,25 +450,11 @@ export async function mount(
   };
 
   // While the configuration database or the server is unavailable, the load is retried (lib/retry.js)
-  let attempt = 0;
-  const loaded = await loadWithRetry(async () => (await load(), true), {
-    onError: (error) => {
-      const connection = connectionState(error);
-      if (connection === "expired" && attempt === 0) {
-        loginRedirect(location);
-        return;
-      }
-      attempt += 1;
-      reportConnection(connection, doc);
-      if (connection !== "expired") {
-        clear(root).append(
-          errorAlert(
-            unavailableMessage(error, "configuration") ?? `Could not load the configuration: ${error.message}`,
-          ),
-        );
-      }
-    },
-    alive: () => root.isConnected,
+  const loaded = await loadPage(async () => (await load(), true), {
+    root,
+    subject: "configuration",
+    doc,
+    location,
     setTimeoutFn,
   });
   if (!loaded) {
