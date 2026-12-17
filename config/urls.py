@@ -7,6 +7,9 @@ from core.views import health_check
 from web import password_reset
 from web.views import LoginView, confirm_email, profile, profile_api, profile_confirmation
 
+# Unknown pages get a page like the other pages, unknown API endpoints a JSON error
+handler404 = "core.api.page_not_found"
+
 urlpatterns = [
     path("health/", health_check, name="health_check"),
     path("accounts/login/", LoginView.as_view(), name="login"),

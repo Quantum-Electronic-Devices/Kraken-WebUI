@@ -59,6 +59,30 @@ def csrf_failure(request: HttpRequest, reason: str = "") -> HttpResponse:
     return render(request, "registration/csrf_failure.html", context, status=403)
 
 
+def page_not_found(request: HttpRequest, exception: Exception) -> HttpResponse:
+    """
+    Report a page or an API endpoint that does not exist (the ``handler404`` of the URL configuration). API requests
+    get a JSON error, other requests a page that leads back to the topology. Django logs the request.
+
+    Parameters
+    ----------
+    request: HttpRequest
+        The request.
+    exception: Exception
+        The :class:`~django.http.Http404` raised. Its message is shown if it is a text, e.g. "Unknown collection 'x'."
+        It is not, if no URL matched: then the message names the URL patterns tried.
+
+    Returns
+    -------
+    HttpResponse
+        A ``404`` response.
+    """
+    message = exception.args[0] if exception.args and isinstance(exception.args[0], str) else ""
+    if request.path.startswith("/api/"):
+        return error_response(message or "Not found.", status=404)
+    return render(request, "404.html", {"message": message, "request_path": request.path}, status=404)
+
+
 def api_login_required(view: Callable[..., HttpResponse]) -> Callable[..., HttpResponse]:
     """Return 401 instead of redirecting to the login page for anonymous API requests. Works for sync views only."""
 
