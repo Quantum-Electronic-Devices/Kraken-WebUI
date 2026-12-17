@@ -215,7 +215,7 @@ this is a test email of the Kraken web interface. The SMTP settings work.
 
 @sync_to_async(thread_sensitive=False)
 def _send_test_email(user: Any, config: dict[str, Any]) -> dict[str, Any]:
-    """Send the test email to the address of `user`, in a thread: await it. The result like that of a connection test."""
+    """Send the test email to the address of `user`, in a thread: await it. The result is like a connection test."""
     start = time.monotonic()
     try:
         mail.send_now(
