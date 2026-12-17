@@ -404,7 +404,7 @@ class EmailConfirmationTests(ProfileTestCase):
     def test_invalid_link(self):
         """A void link confirms nothing; a signed-in user is sent to the profile page."""
         response = self.client.get(reverse("confirm-email", args=["void"]))
-        self.assertContains(response, "This link is invalid or has expired")
+        self.assertContains(response, "This link is invalid, has expired or the email address was changed since.")
         self.assertContains(response, f'href="{self.url}"')
         self.assertEqual(self.client.post(reverse("confirm-email", args=["void"])).status_code, 405)
 

@@ -5,7 +5,7 @@
     {% if confirmed_user %}
     <div class="alert alert--success" role="status"><span>{{ confirmed_user.email }} is confirmed. Thank you.</span></div>
     {% else %}
-    <div class="alert alert--error" role="alert"><span>This link is invalid or has expired, or the email address was changed since. Ask for a new link on your profile page.</span></div>
+    <div class="alert alert--error" role="alert"><span>This link is invalid, has expired or the email address was changed since. Ask for a new link on your profile page.</span></div>
     {% endif %}
     <a class="button button--primary login__submit" href="{% if user.is_authenticated %}{% url 'profile' %}{% else %}{% url 'login' %}{% endif %}">{% if user.is_authenticated %}Go to your profile{% else %}Sign in{% endif %}</a>
 {% endblock %}
