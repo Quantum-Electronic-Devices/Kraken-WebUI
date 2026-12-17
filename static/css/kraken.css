@@ -887,6 +887,12 @@ input[type="checkbox"] {
   display: inline-block;
   animation: spin 0.8s linear infinite;
 }
+/* A button that waits for the server (e.g. "Sign in") is blue, not grey like a disabled one: it is working */
+.button.button--busy:disabled {
+  color: var(--info);
+  border-color: var(--info);
+  background: var(--info-tint);
+}
 @keyframes spin {
   to {
     transform: rotate(360deg);
