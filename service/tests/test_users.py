@@ -176,9 +176,14 @@ class UpdateTests(UserApiTestCase):
 
     def test_email_set_by_admin_is_confirmed(self):
         """An address an admin sets counts as confirmed, also for a user who had not confirmed theirs."""
+        User.objects.filter(pk=self.viewer.pk).update(email="viewer@example.com")
         verification.set_verified(self.viewer, False)
         response = self.send("patch", user_url(self.viewer), {"first_name": "Vic"})
         self.assertFalse(response.json()["email_verified"])  # The address was not changed
+        # The form of the users page sends the address with the name, also if only the name was changed
+        response = self.send("patch", user_url(self.viewer), {"first_name": "Vic", "email": "viewer@example.com"})
+        self.assertFalse(response.json()["email_verified"])
+        self.assertFalse(UserProfile.objects.get(user=self.viewer).email_verified)
         response = self.send("patch", user_url(self.viewer), {"email": "vic@example.com"})
         self.assertTrue(response.json()["email_verified"])
         response = self.send("post", USERS_URL, {"username": "dora", "password": PASSWORD, "email": "dora@example.com"})
