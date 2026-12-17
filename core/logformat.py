@@ -95,3 +95,33 @@ class RejectedHostFilter(logging.Filter):
         record.levelno = logging.WARNING
         record.levelname = logging.getLevelName(logging.WARNING)
         return logging.getLogger(record.name).isEnabledFor(logging.WARNING)
+
+
+class RequestClientFilter(logging.Filter):
+    """
+    Name the user and the address of the client in the messages Django logs about a request, e.g.
+    ``Forbidden: /admin/ (user alice, 203.0.113.7)``.
+
+    The user is only named if the request has loaded it already (Django caches it on the request): loading it here
+    could query the database from the event loop. Without a loaded user, only the address is given. The address is the
+    one uvicorn reports, behind a reverse proxy that of the client if uvicorn trusts the proxy (``--proxy-headers`` and
+    ``FORWARDED_ALLOW_IPS``).
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        """Append the user and the address to the message of a record that carries the request."""
+        meta = getattr(getattr(record, "request", None), "META", None)
+        if meta is None or getattr(record, "client_named", False):  # Once, also if the filter runs again
+            return True
+        record.client_named = True
+        request = record.request  # type: ignore[attr-defined]
+        user = getattr(request, "_cached_user", None) or getattr(request, "_acached_user", None)
+        parts = []
+        if user is not None:
+            parts.append(f"user {user.get_username()}" if user.is_authenticated else "not signed in")
+        if meta.get("REMOTE_ADDR"):
+            parts.append(meta["REMOTE_ADDR"])
+        if parts:
+            record.msg = f"{record.getMessage()} ({', '.join(parts)})"
+            record.args = ()
+        return True
