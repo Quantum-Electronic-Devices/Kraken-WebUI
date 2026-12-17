@@ -5,7 +5,7 @@ from typing import Any
 from django import forms
 from django.contrib.auth.models import AbstractUser
 
-from core.ratelimit import RateLimit
+from core.ratelimit import EMAIL_CHANGES_PER_USER
 from service.users import clean_user_data, email_in_use
 
 PROFILE_FIELDS = ("first_name", "last_name", "email")
@@ -13,10 +13,6 @@ PROFILE_FIELDS = ("first_name", "last_name", "email")
 # user could find out the username that belongs to an address.
 EMAIL_IN_USE = "The email address is already used by another user."
 EMAIL_CHANGES_LIMIT = "Too many email changes. Try again later."
-
-# The new email addresses a user may try per hour: the answer tells whether an address is used by another user, so the
-# limit keeps a user from testing a list of addresses
-EMAIL_CHANGES_PER_USER = RateLimit(3, 60 * 60)
 
 
 class ProfileForm(forms.Form):

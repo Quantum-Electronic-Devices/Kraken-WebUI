@@ -14,7 +14,6 @@ from service import verification
 from service.tests.helpers import DEFAULT_WEB, isolate_settings
 from service.tests.test_mail import CONFIGURED, run_now
 from service.users import last_change
-from web import forms
 
 PASSWORD = "Correct-Horse-42!"
 NEW_PASSWORD = "Another-Horse-17!"
@@ -36,8 +35,8 @@ class ProfileTestCase(TestCase):
 
     def setUp(self):
         isolate_settings(self)
-        forms.EMAIL_CHANGES_PER_USER.reset()
-        self.addCleanup(forms.EMAIL_CHANGES_PER_USER.reset)
+        ratelimit.reset_all()
+        self.addCleanup(ratelimit.reset_all)
         self.client.force_login(self.alice)
         self.url = reverse("profile")
 
@@ -381,10 +380,6 @@ class EmailConfirmationTests(ProfileTestCase):
 
     def setUp(self):
         super().setUp()
-        verification.MAILS_PER_ADDRESS.reset()
-        self.addCleanup(verification.MAILS_PER_ADDRESS.reset)
-        ratelimit.CONFIRMATIONS_PER_USER.reset()
-        self.addCleanup(ratelimit.CONFIRMATIONS_PER_USER.reset)
         mail.outbox.clear()
         patcher = mock.patch("service.mail.run_in_background", side_effect=run_now)
         patcher.start()
