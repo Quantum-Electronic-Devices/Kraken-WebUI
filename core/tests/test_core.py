@@ -14,7 +14,7 @@ from django.http import HttpResponse
 from django.test import RequestFactory, SimpleTestCase, TestCase
 from django.urls import reverse
 
-from config.env import env, is_set, optional_text, text
+from config.env import env, is_set, optional_text, text, variable_source
 from core.api import (
     admin_required,
     api_login_required,
@@ -96,6 +96,13 @@ class EnvTests(SimpleTestCase):
             with mock.patch.dict(os.environ, {}, clear=True):
                 env.read_env(os.path.join(tmp_dir, "missing.env"))
                 self.assertFalse(is_set("MQTT_HOST"))
+
+    def test_source(self):
+        """A variable set before .env was read comes from the environment, also as a _FILE secret; else from .env."""
+        environment = "the environment, which wins over .env"
+        self.assertEqual(variable_source("DJANGO_DEBUG", {"DJANGO_DEBUG"}), environment)
+        self.assertEqual(variable_source("DJANGO_DEBUG", {"DJANGO_DEBUG_FILE"}), environment)
+        self.assertEqual(variable_source("DJANGO_DEBUG", {"MQTT_HOST"}), ".env")
 
     @skipUnless(SAMPLE_DOTENV.exists(), ".env.example is not part of the Docker image")
     def test_sample_dotenv(self):

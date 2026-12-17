@@ -498,12 +498,21 @@ python manage.py collectstatic --noinput  # only required if DJANGO_DEBUG is not
 ```
 
 Start MongoDB and Mosquitto, e.g. with `docker compose up mongodb mongo-seed mosquitto`, then run the server with
-`python manage.py serve`, which starts uvicorn (the live data needs ASGI). The variables can be exported or put in a
-`.env` file (see `.env.example`):
+`python manage.py serve`, which starts uvicorn (the live data needs ASGI). Put the variables in a `.env` file next to
+`manage.py` (see `.env.example`):
 
 ```bash
-export DJANGO_DEBUG=true DJANGO_DATABASE_PATH=data/webui.sqlite3
-export CONFIG_DATABASE_HOST="mongodb://localhost:27017/?directConnection=true" MQTT_HOST=localhost
+DJANGO_DEBUG=true
+DJANGO_DATABASE_PATH=data/webui.sqlite3
+CONFIG_DATABASE_HOST=mongodb://localhost:27017/?directConnection=true
+MQTT_HOST=localhost
+```
+
+A variable set in the environment, e.g. with `export`, wins over `.env` and stays set in that shell, so a later change
+in `.env` has no effect until it is removed with `unset`. In debug mode the startup log tells where `DJANGO_DEBUG` is
+set. Then:
+
+```bash
 python manage.py migrate
 python manage.py createsuperuser
 python manage.py serve --reload

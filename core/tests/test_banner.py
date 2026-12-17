@@ -54,9 +54,12 @@ class BannerTests(SimpleTestCase):
         with override_settings(ALLOWED_HOSTS=[]):
             self.assertEqual(host_names(), "no host name (DJANGO_ALLOWED_HOSTS is empty)")
 
-    @override_settings(DEBUG=True)
+    @override_settings(DEBUG=True, DEBUG_SOURCE=".env")
     def test_debug(self):
-        """In debug mode a warning follows."""
+        """In debug mode a warning follows, which tells where DJANGO_DEBUG is set."""
         with self.assertLogs("core.banner", "WARNING") as logs:
             log_banner()
-        self.assertEqual(logs.records[-1].getMessage(), "Debug mode is on. Never use it in production (DJANGO_DEBUG).")
+        self.assertEqual(
+            logs.records[-1].getMessage(),
+            "Debug mode is on: DJANGO_DEBUG is set in .env. Never use it in production.",
+        )
