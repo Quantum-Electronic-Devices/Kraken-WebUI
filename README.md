@@ -171,6 +171,10 @@ Inactive users cannot sign in. The web interface keeps email addresses unique (s
 but `createsuperuser` and `manage.py shell` do not check this: an email address shared by several active users cannot
 be used to sign in, those users sign in with their username.
 
+Each client address and each username may try to sign in once per second; a faster attempt is refused (status 429)
+without checking the password, and logged as a warning. Behind a reverse proxy, the client address is the one in its
+`X-Forwarded-For` header if `FORWARDED_ALLOW_IPS` names the proxy, otherwise all clients share the address of the proxy.
+
 ### User accounts
 
 Every user has a profile page at `/accounts/profile/` (the username in the site header links to it) to change their

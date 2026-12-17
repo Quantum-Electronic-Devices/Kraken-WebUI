@@ -12,6 +12,7 @@ from django.urls import reverse
 from service import effective
 from service.models import ServiceSettings
 from service.tests.helpers import DEFAULT_WEB, isolate_settings
+from web import views
 
 
 class PageTests(TestCase):
@@ -213,6 +214,58 @@ class LoginTests(TestCase):
 
     def setUp(self):
         isolate_settings(self)
+        for limit in (views.LOGIN_ATTEMPTS_PER_IP, views.LOGIN_ATTEMPTS_PER_USER):
+            limit.reset()
+            self.addCleanup(limit.reset)
+        # The clock of the throttle: every call is 10 s later, unless a test sets `step`
+        self.now, self.step = 0.0, 10.0
+
+        def clock():
+            self.now += self.step
+            return self.now
+
+        for limit in (views.LOGIN_ATTEMPTS_PER_IP, views.LOGIN_ATTEMPTS_PER_USER):
+            patcher = mock.patch.object(limit, "_clock", clock)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_attempts_are_throttled(self):
+        """One sign-in attempt per second per client address and per username; a throttled one checks no password."""
+        url = reverse("login")
+        self.step = 0.0
+        self.client.post(url, {"username": "alice", "password": "wrong"})
+        # The same client half a second later: refused, even with the right password
+        self.now += 0.5
+        with (
+            self.assertLogs("web.views", "WARNING") as logs,
+            mock.patch("django.contrib.auth.forms.authenticate") as authenticate,
+        ):
+            response = self.client.post(url, {"username": " Alice ", "password": "pw-123456!"})
+        authenticate.assert_not_called()
+        self.assertContains(response, "Too many sign-in attempts. Wait a second and try again.", status_code=429)
+        self.assertContains(response, 'value=" Alice "', status_code=429)
+        self.assertNotIn("_auth_user_id", self.client.session)
+        self.assertEqual(logs.output, ["WARNING:web.views:web: sign-in attempt for 'alice' from 127.0.0.1 throttled"])
+        # Another client, the same username: refused as well
+        with self.assertLogs("web.views", "WARNING"):
+            response = self.client.post(url, {"username": "ALICE", "password": "x"}, REMOTE_ADDR="192.0.2.7")
+        self.assertEqual(response.status_code, 429)
+        # Another username from another client is checked
+        response = self.client.post(url, {"username": "bob", "password": "x"}, REMOTE_ADDR="192.0.2.8")
+        self.assertContains(response, "Please enter a correct username")
+        # More than a second later the attempt is checked again
+        self.now += 1.0
+        response = self.client.post(url, {"username": "alice", "password": "pw-123456!"})
+        self.assertRedirects(response, "/", fetch_redirect_response=False)
+
+    def test_throttled_without_address(self):
+        """A request without a client address is throttled under the empty address."""
+        self.step = 0.0
+        self.client.post(reverse("login"), {"username": "bob", "password": "x"}, REMOTE_ADDR="")
+        with self.assertLogs("web.views", "WARNING") as logs:
+            response = self.client.post(reverse("login"), {"username": "carol", "password": "x"}, REMOTE_ADDR="")
+        self.assertEqual(response.status_code, 429)
+        self.assertIn("from an unknown address throttled", logs.output[0])
 
     def remember_me(self):
         """Log in with "keep me signed in" and return the session age in seconds."""

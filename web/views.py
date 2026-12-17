@@ -26,6 +26,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 
 from configdb.schema import COLLECTIONS
 from core.api import api_login_required, error_response, parse_json_body
+from core.ratelimit import RateLimit
 from core.version import app_version
 from service import effective, mail, verification
 from service.users import record_change
@@ -35,6 +36,10 @@ from web.live_line import config_live_line, profile_live_line
 logger = logging.getLogger(__name__)
 
 SECONDS_PER_DAY = 24 * 60 * 60
+# At most one sign-in attempt per second, per client address and per username, so that passwords cannot be guessed fast
+LOGIN_ATTEMPTS_PER_IP = RateLimit(1, 1.0)
+LOGIN_ATTEMPTS_PER_USER = RateLimit(1, 1.0)
+LOGIN_THROTTLED = "Too many sign-in attempts. Wait a second and try again."
 
 
 class LoginView(auth_views.LoginView):
@@ -48,6 +53,22 @@ class LoginView(auth_views.LoginView):
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         # "Forgot your password?" only while the web interface can send emails, see web.password_reset
         return super().get_context_data(**kwargs) | {"password_reset": mail.is_configured()}
+
+    def post(self, request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
+        """
+        Sign in, unless the client or the username tried within the last second: then the form is shown again with
+        ``LOGIN_THROTTLED`` and the status 429, without checking the password.
+        """
+        client = request.META.get("REMOTE_ADDR", "")
+        typed = request.POST.get("username", "")
+        username = typed.strip().casefold()
+        if not LOGIN_ATTEMPTS_PER_IP.hit(client) or not LOGIN_ATTEMPTS_PER_USER.hit(username):
+            logger.warning("web: sign-in attempt for %r from %s throttled", username, client or "an unknown address")
+            # An unbound form: binding it would check the password when the template reads its errors
+            form = self.get_form_class()(request, initial={"username": typed})
+            context = self.get_context_data(form=form, throttled=LOGIN_THROTTLED)
+            return self.render_to_response(context, status=429)
+        return super().post(request, *args, **kwargs)
 
     def form_valid(self, form: Any) -> HttpResponse:
         response = super().form_valid(form)
