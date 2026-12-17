@@ -11,6 +11,8 @@
  * reconnect is reported like a `reset`.
  */
 
+import { formatClock } from "../lib/format.js";
+
 /** The tooltip of the "Live" line of the configuration and topology pages while it is green. */
 export const LIVE_HINT = "Changes are written to MongoDB. The running Kraken nodes pick them up immediately.";
 /** The reason shown while the stream is disconnected. */
@@ -91,8 +93,7 @@ export function applyChange(documents, change) {
 export function clockTime(value, fallback = new Date()) {
   const parsed = value ? new Date(value) : null;
   const date = parsed && !Number.isNaN(parsed.getTime()) ? parsed : fallback;
-  const pad = (number) => String(number).padStart(2, "0");
-  return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+  return formatClock(date);
 }
 
 /** Calls `fn` `delay` ms after the last call of the returned function (timers injectable for tests). */

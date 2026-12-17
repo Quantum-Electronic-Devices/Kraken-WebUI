@@ -14,7 +14,7 @@
 import { getJSON } from "../lib/api.js";
 import { reportConnection } from "../lib/connection.js";
 import { h, icon, s } from "../lib/dom.js";
-import { formatRate, formatValue } from "../lib/format.js";
+import { formatDateTime, formatRate, formatValue } from "../lib/format.js";
 import { sharedSocket } from "../lib/socket.js";
 import { DEFAULT_CAPACITY, RingBuffer } from "../live/buffer.js";
 import { MAX_PLOTTED, defaultSelection, groupTopics, indexGraph, matchesFilter } from "../live/channels.js";
@@ -80,15 +80,7 @@ export function topicQuery(topics, since = null) {
 
 /** A Unix timestamp as local "YYYY-MM-DD HH:MM:SS", or an en dash. */
 export function formatTime(timestamp) {
-  if (timestamp === null || timestamp === undefined) {
-    return "–";
-  }
-  const date = new Date(timestamp * 1000);
-  const pad = (number) => String(number).padStart(2, "0");
-  return (
-    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
-    `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
-  );
+  return formatDateTime(timestamp, { seconds: true });
 }
 
 const unitLabel = (unit) => unit || "no unit";
