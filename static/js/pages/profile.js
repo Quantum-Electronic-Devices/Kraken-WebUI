@@ -21,7 +21,8 @@ import { h } from "../lib/dom.js";
 import { showLive } from "../lib/live_line.js";
 import { sharedSocket } from "../lib/socket.js";
 import { guardUnload, handleAuthError, plural } from "../admin/common.js";
-import { bannerSummary, displayValue, sameValue, threeWay } from "../config/merge.js";
+import { sameValue, threeWay } from "../config/merge.js";
+import { conflictBox, mergeBanner } from "../config/merge_ui.js";
 import { clockTime } from "../config/stream.js";
 
 /** The fields that are merged, the inputs of the same names. */
@@ -60,7 +61,11 @@ export function mount(
     status = h("span", { class: "admin-status", role: "status" });
     saveButton.before(status);
   }
-  const banner = h("div", { class: "alert alert--warning admin-banner", role: "alert", hidden: true });
+  const mergeNote = mergeBanner("admin", {
+    onReview: () => input(state.conflicts.keys().next().value).focus(),
+    onDiscard: () => discard(),
+  });
+  const banner = mergeNote.el;
   form.querySelector(".page-head").after(banner);
   const liveEl = doc.getElementById("live-line");
   const verificationEl = doc.getElementById("email-verification");
@@ -102,8 +107,7 @@ export function mount(
       setStatus("");
     }
     state.resolveShown = count > 0;
-    reviewButton.hidden = count === 0;
-    dismissButton.hidden = count > 0;
+    mergeNote.setConflicts(count);
   };
   /** Remove the marks of an earlier merge or save from a field: the tag, the conflict and the errors. */
   const unmark = (name) => {
@@ -131,30 +135,13 @@ export function mount(
   /** Show the new value below the input of a field both changed. */
   const showConflict = (name, value) => {
     state.conflicts.get(name)?.box.remove();
-    const box = h(
-      "div",
-      { class: "admin-theirs" },
-      h("strong", { class: "admin-theirs__who" }, `${SOMEONE.charAt(0).toUpperCase()}${SOMEONE.slice(1)} set`),
-      h("code", { class: "admin-theirs__value" }, value === "" ? "empty" : displayValue(value)),
-      h(
-        "span",
-        { class: "admin-theirs__actions" },
-        h(
-          "button",
-          {
-            type: "button",
-            class: "button button--small admin-use-theirs",
-            on: { click: () => ((input(name).value = value), resolve(name), markChanged()) },
-          },
-          "Use theirs",
-        ),
-        h(
-          "button",
-          { type: "button", class: "button button--small admin-keep-mine", on: { click: () => resolve(name) } },
-          "Keep mine",
-        ),
-      ),
-    );
+    const box = conflictBox("admin", {
+      title: `${SOMEONE.charAt(0).toUpperCase()}${SOMEONE.slice(1)} set`,
+      value,
+      empty: "empty",
+      onUseTheirs: () => ((input(name).value = value), resolve(name), markChanged()),
+      onKeepMine: () => resolve(name),
+    });
     fieldOf(name).classList.add("admin-conflict");
     fieldOf(name).append(box);
     state.conflicts.set(name, { value, box });
@@ -190,17 +177,10 @@ export function mount(
       // An earlier "Saved" no longer applies
       setStatus("");
     } else {
-      banner.hidden = false;
-      banner.replaceChildren(
-        h(
-          "div",
-          { class: "admin-banner__body" },
-          h("strong", {}, `Your profile was changed at ${clockTime(now().toISOString())} while you were editing.`),
-          " ",
-          bannerSummary(SOMEONE, { conflicts: state.conflicts.size, taken: result.take.length }),
-        ),
-        h("div", { class: "admin-banner__actions" }, reviewButton, discardButton, dismissButton),
-      );
+      mergeNote.show(`Your profile was changed at ${clockTime(now().toISOString())} while you were editing.`, SOMEONE, {
+        conflicts: state.conflicts.size,
+        taken: result.take.length,
+      });
     }
     refresh();
   };
@@ -347,25 +327,6 @@ export function mount(
     }
     return result;
   }
-  const reviewButton = h(
-    "button",
-    {
-      type: "button",
-      class: "button button--small admin-review",
-      on: { click: () => input(state.conflicts.keys().next().value).focus() },
-    },
-    "Review conflicts",
-  );
-  const discardButton = h(
-    "button",
-    { type: "button", class: "button button--small admin-discard", on: { click: discard } },
-    "Discard mine, load theirs",
-  );
-  const dismissButton = h(
-    "button",
-    { type: "button", class: "button button--small admin-dismiss", on: { click: () => (banner.hidden = true) } },
-    "Dismiss",
-  );
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     save();

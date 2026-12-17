@@ -1,0 +1,65 @@
+/**
+ * The elements the pages show after a three-way merge (config/merge.js) of a version saved elsewhere: the banner
+ * "… changed … while you were editing" with its buttons, and the box of the other value below a field both changed.
+ * Used by the configuration editor (pages/config_edit.js), the service settings (pages/admin_settings.js), the users
+ * (pages/admin_users.js) and the profile (pages/profile.js).
+ *
+ * `prefix` is the prefix of the CSS classes: "config" (css/pages/config.css) or "admin" (css/pages/admin.css).
+ */
+
+import { h } from "../lib/dom.js";
+import { bannerSummary, displayValue } from "./merge.js";
+
+function button(prefix, name, label, onClick) {
+  return h(
+    "button",
+    { type: "button", class: `button button--small ${prefix}-${name}`, on: { click: onClick } },
+    label,
+  );
+}
+
+/**
+ * The box of a conflict: `title` (e.g. "alice set"), the value of the other version and the buttons "Use theirs" and
+ * "Keep mine". An empty text is shown as `empty` if given.
+ */
+export function conflictBox(prefix, { title, value, empty = null, onUseTheirs, onKeepMine }) {
+  return h(
+    "div",
+    { class: `${prefix}-theirs` },
+    h("strong", { class: `${prefix}-theirs__who` }, title),
+    h("code", { class: `${prefix}-theirs__value` }, value === "" && empty !== null ? empty : displayValue(value)),
+    h(
+      "span",
+      { class: `${prefix}-theirs__actions` },
+      button(prefix, "use-theirs", "Use theirs", onUseTheirs),
+      button(prefix, "keep-mine", "Keep mine", onKeepMine),
+    ),
+  );
+}
+
+/**
+ * The banner, hidden until `show()`. Returns {el, show, setConflicts}:
+ *  - `show(title, name, counts)` shows the sentence `title` and what happened to the fields, see bannerSummary(),
+ *  - `setConflicts(count)` offers "Review conflicts" (`onReview`) while there are conflicts and "Dismiss" otherwise.
+ * "Discard mine, load theirs" (`onDiscard`) is always offered.
+ */
+export function mergeBanner(prefix, { onReview, onDiscard }) {
+  const el = h("div", { class: `alert alert--warning ${prefix}-banner`, role: "alert", hidden: true });
+  const reviewButton = button(prefix, "review", "Review conflicts", onReview);
+  const discardButton = button(prefix, "discard", "Discard mine, load theirs", onDiscard);
+  const dismissButton = button(prefix, "dismiss", "Dismiss", () => (el.hidden = true));
+  return {
+    el,
+    show(title, name, counts) {
+      el.hidden = false;
+      el.replaceChildren(
+        h("div", { class: `${prefix}-banner__body` }, h("strong", {}, title), " ", bannerSummary(name, counts)),
+        h("div", { class: `${prefix}-banner__actions` }, reviewButton, discardButton, dismissButton),
+      );
+    },
+    setConflicts(count) {
+      reviewButton.hidden = count === 0;
+      dismissButton.hidden = count > 0;
+    },
+  };
+}

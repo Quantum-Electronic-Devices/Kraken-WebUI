@@ -18,7 +18,8 @@ import { ApiError, getJSON, sendJSON } from "../lib/api.js";
 import { clear, h } from "../lib/dom.js";
 import { newerChange, readLast, showLive } from "../lib/live_line.js";
 import { sharedSocket } from "../lib/socket.js";
-import { bannerSummary, displayValue, sameValue, threeWay } from "../config/merge.js";
+import { sameValue, threeWay } from "../config/merge.js";
+import { conflictBox, mergeBanner } from "../config/merge_ui.js";
 import { clockTime } from "../config/stream.js";
 import { adminTabs, errorAlert, guardUnload, handleAuthError, plural } from "../admin/common.js";
 import {
@@ -107,7 +108,11 @@ export async function mount(
   tabs.actions.append(status, unsaved, saveButton);
   const tbody = h("tbody", {});
   const noticeSlot = h("div", { class: "admin-notice-slot" });
-  const banner = h("div", { class: "alert alert--warning admin-banner", role: "alert", hidden: true });
+  const mergeNote = mergeBanner("admin", {
+    onReview: () => state.edit.form.inputs[state.edit.conflicts.keys().next().value].focus(),
+    onDiscard: () => discard(),
+  });
+  const banner = mergeNote.el;
 
   const failed = (error) => {
     if (!handleAuthError(error, location)) {
@@ -151,8 +156,7 @@ export async function mount(
     if (edit) {
       edit.form.button.disabled = edit.conflicts.size > 0;
     }
-    reviewButton.hidden = !edit?.conflicts.size;
-    dismissButton.hidden = Boolean(edit?.conflicts.size);
+    mergeNote.setConflicts(edit?.conflicts.size ?? 0);
   }
 
   const render = () => {
@@ -400,34 +404,13 @@ export async function mount(
   const showConflict = (name, value) => {
     const edit = state.edit;
     const field = edit.form.fields[name];
-    const box = h(
-      "div",
-      { class: "admin-theirs" },
-      h(
-        "strong",
-        { class: "admin-theirs__who" },
-        `${SOMEONE.charAt(0).toUpperCase()}${SOMEONE.slice(1)} set ${EDIT_LABELS[name]}`,
-      ),
-      h("code", { class: "admin-theirs__value" }, value === "" ? "empty" : displayValue(value)),
-      h(
-        "span",
-        { class: "admin-theirs__actions" },
-        h(
-          "button",
-          {
-            type: "button",
-            class: "button button--small admin-use-theirs",
-            on: { click: () => ((field.control.value = value), resolve(name)) },
-          },
-          "Use theirs",
-        ),
-        h(
-          "button",
-          { type: "button", class: "button button--small admin-keep-mine", on: { click: () => resolve(name) } },
-          "Keep mine",
-        ),
-      ),
-    );
+    const box = conflictBox("admin", {
+      title: `${SOMEONE.charAt(0).toUpperCase()}${SOMEONE.slice(1)} set ${EDIT_LABELS[name]}`,
+      value,
+      empty: "empty",
+      onUseTheirs: () => ((field.control.value = value), resolve(name)),
+      onKeepMine: () => resolve(name),
+    });
     field.el.classList.add("admin-conflict");
     // A conflict that changed again keeps its place
     const previous = edit.conflicts.get(name);
@@ -460,16 +443,10 @@ export async function mount(
       showConflict(name, theirs[name]);
     }
     if (result.dirty) {
-      banner.hidden = false;
-      banner.replaceChildren(
-        h(
-          "div",
-          { class: "admin-banner__body" },
-          h("strong", {}, `${user.username} was changed at ${clockTime(now().toISOString())} while you were editing.`),
-          " ",
-          bannerSummary(SOMEONE, { conflicts: edit.conflicts.size, taken: result.take.length }),
-        ),
-        h("div", { class: "admin-banner__actions" }, reviewButton, discardButton, dismissButton),
+      mergeNote.show(
+        `${user.username} was changed at ${clockTime(now().toISOString())} while you were editing.`,
+        SOMEONE,
+        { conflicts: edit.conflicts.size, taken: result.take.length },
       );
     }
     refreshEdit();
@@ -485,25 +462,6 @@ export async function mount(
     }
     banner.hidden = true;
   };
-  const reviewButton = h(
-    "button",
-    {
-      type: "button",
-      class: "button button--small admin-review",
-      on: { click: () => state.edit.form.inputs[state.edit.conflicts.keys().next().value].focus() },
-    },
-    "Review conflicts",
-  );
-  const discardButton = h(
-    "button",
-    { type: "button", class: "button button--small admin-discard", on: { click: discard } },
-    "Discard mine, load theirs",
-  );
-  const dismissButton = h(
-    "button",
-    { type: "button", class: "button button--small admin-dismiss", on: { click: () => (banner.hidden = true) } },
-    "Dismiss",
-  );
 
   /** Show the users saved elsewhere, see the module docstring. */
   function merge(next) {
