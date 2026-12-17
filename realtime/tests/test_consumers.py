@@ -473,6 +473,44 @@ class StreamTests(SocketTestCase):
         await commit(bob.delete)
         self.assertEqual([user["username"] for user in (await self.receive(admin))["data"]["users"]], ["alice"])
 
+    async def test_demoted_admin(self):
+        """An admin who is demoted while connected gets no further update of the streams of the admins."""
+        self.user.is_superuser = True
+        await self.save_user()
+        admin = await self.login_and_connect()
+        await self.subscribe(admin, "users", "settings", "status")
+        for stream in ("users", "settings", "status"):
+            self.assertEqual((await self.receive(admin))["stream"], stream)
+        await sync_to_async(get_user_model().objects.create_user)("bob", password="secret", email="bob@lab")
+        # The session stays valid, so the connection stays open: saving the user pushes the users to the admins
+        self.user.is_superuser = False
+        await self.save_user()
+        refused = {"type": "error", "message": "Only admins may subscribe to 'users'.", "stream": "users"}
+        self.assertEqual(await self.receive(admin), refused)
+        events.notify(events.USERS)
+        events.notify(events.SETTINGS)
+        refused = {"type": "error", "message": "Only admins may subscribe to 'settings'.", "stream": "settings"}
+        self.assertEqual(await self.receive(admin), refused)
+        self.assertTrue(await admin.receive_nothing(0.2))
+        # Not subscribed anymore, and the other streams go on
+        events.notify(events.USERS)
+        events.notify(events.SETTINGS)
+        events.notify(events.STATUS)
+        self.assertTrue(await admin.receive_nothing(0.2))
+        await self.subscribe(admin, "users", "status")
+        message = await self.receive(admin)
+        self.assertEqual((message["type"], message["stream"]), ("error", "users"))
+        self.assertEqual((await self.receive(admin))["stream"], "status")
+
+    async def test_promoted_admin(self):
+        """A user who becomes an admin while connected can subscribe to the streams of the admins."""
+        communicator = await self.login_and_connect()
+        self.user.is_superuser = True
+        await self.save_user()
+        await self.subscribe(communicator, "users")
+        message = await self.receive(communicator)
+        self.assertEqual((message["type"], message["stream"]), ("update", "users"))
+
     async def test_disconnect(self):
         """Closing the connection stops its updates and pending timers."""
         communicator = await self.login_and_connect()
