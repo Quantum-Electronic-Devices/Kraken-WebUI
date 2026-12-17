@@ -42,6 +42,17 @@ class AdminPageTests(TestCase):
             for name in PAGES:
                 self.assertEqual(self.client.get(reverse(name)).status_code, 403, (user, name))
 
+    def test_refusal_is_logged_without_a_traceback(self):
+        """A user who opens an admin page is refused with one warning, not with the traceback of an error."""
+        self.client.force_login(self.viewer)
+        with self.assertLogs("django.request", "WARNING") as logs:
+            response = self.client.get(reverse("web:admin-users"))
+        self.assertEqual(response.status_code, 403)
+        self.assertContains(response, "403 Forbidden", status_code=403)
+        [refused] = logs.records
+        self.assertEqual(refused.getMessage(), "Forbidden: /admin/users/")
+        self.assertFalse(refused.exc_info)
+
     def test_admin_redirects_to_the_settings(self):
         """/admin/ opens the service settings. The Django admin app is not installed, so the path is free."""
         self.client.force_login(self.admin)
