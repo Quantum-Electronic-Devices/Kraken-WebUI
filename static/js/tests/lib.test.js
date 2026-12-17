@@ -259,6 +259,9 @@ describe("format", () => {
     assert.equal(pad2(12), "12");
     assert.equal(formatClock(date), "09:04:05");
     assert.equal(formatClock(date, { seconds: false }), "09:04");
+    assert.equal(formatClock(null), "–");
+    assert.equal(formatClock(undefined), "–");
+    assert.equal(formatClock(new Date(Number.NaN)), "–");
     assert.equal(formatDateTime(date.getTime() / 1000), "2026-12-02 09:04");
     assert.equal(formatDateTime(date.getTime() / 1000, { seconds: true }), "2026-12-02 09:04:05");
   });

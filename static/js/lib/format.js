@@ -43,8 +43,11 @@ export function pad2(number) {
   return String(number).padStart(2, "0");
 }
 
-/** The local time of a Date as "HH:MM:SS", without `seconds` as "HH:MM". */
+/** The local time of a Date as "HH:MM:SS", without `seconds` as "HH:MM"; "–" without a valid date. */
 export function formatClock(date, { seconds = true } = {}) {
+  if (!(date instanceof Date) || Number.isNaN(date.getTime())) {
+    return "–";
+  }
   const time = `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
   return seconds ? `${time}:${pad2(date.getSeconds())}` : time;
 }
