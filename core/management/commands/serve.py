@@ -15,8 +15,13 @@ busy, especially with uvicorn's fallback reloader (``StatReload``), which polls 
 ``dev`` dependency group installs ``watchfiles``, so that uvicorn waits for change notifications of the operating
 system instead. Changes of the tests (the ``tests`` packages and the test runner) do not restart the server: it does not
 run them.
+
+With ``--reload`` the static files are also served from the source tree, like in debug mode, also when debug mode is
+off: the pages then never use the list of hashed files written by ``collectstatic``, so a new or changed JavaScript or
+CSS file works at once. The command sets ``KRAKEN_SERVE_RELOAD`` for the server it starts, see ``config/settings.py``.
 """
 
+import os
 from argparse import ArgumentParser
 from pathlib import Path
 from typing import Any
@@ -29,6 +34,8 @@ from config.env import env
 APPLICATION = "config.asgi:application"
 # The log config of uvicorn, relative to the project directory (see core.logformat)
 LOG_CONFIG = "config/uvicorn_logging.json"
+# Tells the settings of the started server to serve the static files from the source tree, see the module docstring
+RELOAD_VARIABLE = "KRAKEN_SERVE_RELOAD"
 
 
 def reload_dirs(base_dir: Path) -> list[str]:
@@ -84,6 +91,9 @@ class Command(BaseCommand):
         port = options["port"] or env.int("UVICORN_PORT", default=8000)
         self.stdout.write(f"Serving the web interface on http://{host}:{port}/")
         reload = options["reload"]
+        if reload:
+            # The server processes of uvicorn inherit the environment and load the settings again
+            os.environ[RELOAD_VARIABLE] = "true"
         # The same options as the Docker image. FORWARDED_ALLOW_IPS is read by uvicorn from the environment, which
         # includes the variables of .env at this point.
         uvicorn.run(
