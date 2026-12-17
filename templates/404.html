@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Not found{% endblock %}
+{% block page_class %} page--message{% endblock %}
+{% block content %}
+<section class="card card--accent message-card" aria-labelledby="message-title">
+    <p class="message-card__code mono" aria-hidden="true">404</p>
+    <h1 id="message-title">Page not found</h1>
+    <p class="muted">The link may be outdated, or the address was mistyped.</p>
+    <div class="message-card__actions">
+        <a class="button button--primary" href="{% url 'web:topology' %}">Back to the topology</a>
+    </div>
+</section>
+{% endblock %}
