@@ -81,13 +81,15 @@ class ProfileForm(forms.Form):
         cleaned, errors = clean_user_data(values, frozenset(PROFILE_FIELDS))
         self._merge(cleaned, errors)
         email = cleaned.get("email")
-        if self.email_changes(email):
-            if not EMAIL_CHANGES_PER_USER.hit(str(self.user.pk)):
+        if "email" not in errors and self.email_changes(email):
+            # The password first: without it, nothing about the new address is checked or counted
+            self._check_password(errors)
+            if "current_password" in errors:
+                pass
+            elif not EMAIL_CHANGES_PER_USER.hit(str(self.user.pk)):
                 errors["email"] = [EMAIL_CHANGES_LIMIT]
             elif email_in_use(email, exclude=self.user) is not None:
                 errors["email"] = [EMAIL_IN_USE]
-            if "email" not in errors:
-                self._check_password(errors)
         self.cleaned_data.update(cleaned)
         for name, messages in errors.items():
             for message in messages:

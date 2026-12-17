@@ -262,6 +262,14 @@ class EmailPasswordTests(ProfileTestCase):
         self.alice.refresh_from_db()
         self.assertEqual(self.alice.email, "alice@example.org")
 
+    def test_wrong_password_reveals_nothing(self):
+        """Without the right password the new address is neither checked nor counted as an email change."""
+        for _ in range(4):
+            response = self.save(email=self.bob.email, current_password="wrong")
+            self.assert_not_saved(response, forms.PASSWORD_INCORRECT)
+            self.assertNotContains(response, forms.EMAIL_IN_USE)
+            self.assertNotContains(response, forms.EMAIL_CHANGES_LIMIT)
+
     def test_password_checks_are_limited(self):
         """The password is checked at most five times per user and window, also a correct one."""
         for _ in range(5):
