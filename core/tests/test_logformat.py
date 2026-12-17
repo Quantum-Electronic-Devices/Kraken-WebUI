@@ -10,6 +10,7 @@ from unittest import mock
 
 from django.conf import settings
 from django.test import SimpleTestCase
+from django.utils.log import configure_logging
 
 from core.logformat import TIME_FORMAT, LevelPrefixFormatter, RejectedHostFilter
 
@@ -126,3 +127,19 @@ class RejectedHostFilterTests(SimpleTestCase):
         self.assertFalse(RejectedHostFilter().filter(rejected))
         logger.setLevel(logging.WARNING)
         self.assertTrue(RejectedHostFilter().filter(rejected))
+
+
+class DjangoHandlerTests(SimpleTestCase):
+    """Django's messages are written once, by the handler of the application."""
+
+    def test_no_console_handler(self):
+        """
+        Django gives its logger a console handler of its own, which writes in debug mode: every message of Django
+        would be logged twice, once without the time. It is removed when the logging is set up.
+        """
+        configure_logging(settings.LOGGING_CONFIG, settings.LOGGING)  # Like django.setup()
+        logger = logging.getLogger("django")
+        self.assertEqual([handler for handler in logger.handlers if isinstance(handler, logging.StreamHandler)], [])
+        self.assertTrue(logger.propagate)  # To the handler of the root logger
+        # The level of Django's messages is kept
+        self.assertEqual(logger.level, logging.INFO)

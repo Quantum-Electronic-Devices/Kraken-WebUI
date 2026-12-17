@@ -6,12 +6,17 @@ local time (``TZ``), with milliseconds, like the log of the Kraken sensor daemon
 The application logs through the settings (``LOGGING``). uvicorn configures its own loggers before the application is
 imported, so it is given the same formatter with ``config/uvicorn_logging.json`` (``--log-config``, also used by
 ``manage.py serve``): its lines (startup, access log, errors) look the same.
+
+Django has a console handler of its own on the logger ``django``, which writes in debug mode. Its messages also reach
+the handler of the application, so each would be logged twice, once without the time: :func:`configure` removes it.
 """
 
 import copy
 import logging
+import logging.config
 import re
 import sys
+from typing import Any
 
 # The colours of the levels, as uvicorn shows them (ANSI escape codes)
 LEVEL_COLOURS = {
@@ -26,6 +31,23 @@ RESET = "\033[0m"
 PREFIX_WIDTH = 9
 # The time in front of every message, completed with the milliseconds
 TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
+
+
+def configure(config: dict[str, Any]) -> None:
+    """
+    Set up the logging with ``settings.LOGGING`` (the setting ``LOGGING_CONFIG``), then remove the console handler
+    Django added to the logger ``django`` before, see the module docstring.
+
+    Parameters
+    ----------
+    config: dict
+        The logging configuration, ``settings.LOGGING``.
+    """
+    logging.config.dictConfig(config)
+    django_logger = logging.getLogger("django")
+    for handler in list(django_logger.handlers):
+        if isinstance(handler, logging.StreamHandler):
+            django_logger.removeHandler(handler)
 
 
 class LevelPrefixFormatter(logging.Formatter):
