@@ -857,7 +857,7 @@ describe("live page CSV export", () => {
     const lines = blobs[0].parts[0].trim().split("\r\n");
     assert.equal(lines[0], "timestamp,topic,value,unit");
     assert.equal(lines.length, 4);
-    assert.match(lines[1], /,lab1\/temperature,22.3,°C$/);
+    assert.match(lines[1], /,"lab1\/temperature",22.3,"°C"$/);
     timeouts[0].fn();
     assert.deepEqual(revoked, ["blob:1"]);
   });

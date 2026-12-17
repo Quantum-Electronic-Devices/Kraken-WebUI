@@ -2,15 +2,21 @@
 
 import { pad2 } from "../lib/format.js";
 
-/** Quote a CSV field if needed (RFC 4180). */
+/**
+ * A CSV field (RFC 4180): a text is always quoted, with its quotes doubled, so that a spreadsheet takes it as text, e.g.
+ * a topic starting with "=". Numbers stay unquoted, a missing value is empty.
+ */
 export function csvField(value) {
-  const text = value === null || value === undefined ? "" : String(value);
-  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+  if (value === null || value === undefined) {
+    return "";
+  }
+  return typeof value === "string" ? `"${value.replaceAll('"', '""')}"` : String(value);
 }
 
 /**
  * Build a CSV document from a list of series {topic, unit, timestamps, values}. The rows are sorted by timestamp
- * (stable, so series order breaks ties). Columns: timestamp (ISO 8601, UTC), topic, value (empty for NaN), unit.
+ * (stable, so series order breaks ties). Columns: timestamp (ISO 8601, UTC), topic, value (empty for NaN), unit. The texts
+ * are quoted, see csvField().
  */
 export function toCSV(series) {
   const rows = [];

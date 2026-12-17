@@ -150,10 +150,14 @@ describe("statistics formatting", () => {
 });
 
 describe("CSV export", () => {
-  it("quotes fields when needed", () => {
+  it("quotes every text, but not numbers", () => {
     assert.equal(csvField(null), "");
     assert.equal(csvField(undefined), "");
     assert.equal(csvField(1.5), "1.5");
+    assert.equal(csvField(-0.25), "-0.25");
+    assert.equal(csvField("V"), '"V"');
+    assert.equal(csvField(""), '""');
+    assert.equal(csvField("=1+1"), '"=1+1"');
     assert.equal(csvField('a,"b"'), '"a,""b"""');
     assert.equal(csvField("a\nb"), '"a\nb"');
   });
@@ -166,9 +170,9 @@ describe("CSV export", () => {
     assert.equal(
       csv,
       "timestamp,topic,value,unit\r\n" +
-        "1970-01-01T00:00:01.000Z,a,1.5,V\r\n" +
-        '1970-01-01T00:00:02.000Z,"b,c",20,°C\r\n' +
-        "1970-01-01T00:00:03.000Z,a,,V\r\n",
+        '"1970-01-01T00:00:01.000Z","a",1.5,"V"\r\n' +
+        '"1970-01-01T00:00:02.000Z","b,c",20,"°C"\r\n' +
+        '"1970-01-01T00:00:03.000Z","a",,"V"\r\n',
     );
     assert.equal(toCSV([]), "timestamp,topic,value,unit\r\n");
   });
