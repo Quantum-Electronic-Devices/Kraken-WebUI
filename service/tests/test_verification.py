@@ -9,6 +9,7 @@ from django.core import mail as django_mail
 from django.core import signing
 from django.test import RequestFactory, TestCase, override_settings
 
+from core import ratelimit
 from service import verification
 from service.tests.helpers import DEFAULT_EMAIL, isolate_settings
 from service.tests.test_mail import CONFIGURED, run_now
@@ -20,8 +21,9 @@ class VerificationTests(TestCase):
 
     def setUp(self):
         isolate_settings(self)
-        verification.MAILS_PER_ADDRESS.reset()
-        self.addCleanup(verification.MAILS_PER_ADDRESS.reset)
+        for limit in (verification.MAILS_PER_ADDRESS, ratelimit.CONFIRMATIONS_PER_USER):
+            limit.reset()
+            self.addCleanup(limit.reset)
         django_mail.outbox.clear()
         self.user = get_user_model().objects.create_user("alice", email="Alice@Example.com", first_name="Alice")
         patcher = mock.patch("service.mail.run_in_background", side_effect=run_now)
@@ -89,6 +91,26 @@ class VerificationTests(TestCase):
             ["WARNING:service.verification:Not sending another email to Alice@example.com within the hour."],
         )
         self.assertEqual(len(django_mail.outbox), 3)
+
+    def test_limit_per_user(self):
+        """A user gets at most five links per hour, to whatever addresses; other users are not affected."""
+        request = RequestFactory().get("/")
+        for number in range(5):
+            self.user.email = f"stranger{number}@example.com"
+            self.assertTrue(verification.send_confirmation(request, self.user))
+        self.user.email = "stranger5@example.com"
+        with self.assertLogs("service.verification", "WARNING") as logs:
+            self.assertFalse(verification.send_confirmation(request, self.user))
+        self.assertEqual(
+            logs.output,
+            ["WARNING:service.verification:Not sending another confirmation link for alice within the hour."],
+        )
+        self.assertEqual([sent.to for sent in django_mail.outbox], [[f"stranger{n}@example.com"] for n in range(5)])
+        # The refused link does not count for the address
+        other = get_user_model().objects.create_user("bob", email="stranger5@example.com")
+        for _ in range(3):
+            self.assertTrue(verification.send_confirmation(request, other))
+        self.assertEqual(len(django_mail.outbox), 8)
 
     def test_send_without_settings(self):
         """Without an SMTP server, no link is sent and nothing is counted."""
