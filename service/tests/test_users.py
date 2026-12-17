@@ -204,7 +204,7 @@ class UpdateTests(UserApiTestCase):
         self.viewer.refresh_from_db()
         self.assertTrue(self.viewer.is_superuser and self.viewer.is_staff)
         self.assertEqual(
-            logs.output[0].split(":", 2)[2], "service: admin changed user 'viewer': email, first_name, is_active, role"
+            logs.output[0].split(":", 2)[2], "service: admin changed user 'viewer': email, first_name, role"
         )
 
         response = self.send("patch", user_url(self.viewer), {"role": "viewer", "is_active": False})
@@ -325,6 +325,20 @@ class LastChangeTests(UserApiTestCase):
         self.assertGreaterEqual(last_change()["updated_at"], first)
         self.assertEqual(self.send("delete", user_url(self.admin)).status_code, 409)  # Refused: no change
         self.send("delete", user_url(self.editor))
+        self.assert_changed_by("admin")
+
+    def test_unchanged_user(self):
+        """Saving a user without a change records nothing and logs nothing; only the changed fields are logged."""
+        unchanged = {"role": "viewer", "first_name": "", "last_name": "", "email": "", "is_active": True}
+        with self.assertNoLogs("service", level="INFO"):
+            response = self.send("patch", user_url(self.viewer), unchanged)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["username"], "viewer")
+        self.assertEqual(last_change(), {"updated_at": None, "updated_by": None})
+        with self.assertLogs("service", level="INFO") as logs:
+            response = self.send("patch", user_url(self.viewer), unchanged | {"first_name": "Vic", "role": "editor"})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("service: admin changed user 'viewer': first_name, role", logs.output[0])
         self.assert_changed_by("admin")
 
     def test_deleted_author(self):
