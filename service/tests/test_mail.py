@@ -1,5 +1,8 @@
 """Tests of sending emails (service.mail) and of the sender setting."""
 
+import smtplib
+import socket
+import ssl
 import threading
 from unittest import mock
 
@@ -87,11 +90,55 @@ class MailTests(TestCase):
         """A failure is logged, not raised."""
         with (
             mock.patch("service.mail.run_in_background", side_effect=run_now),
-            mock.patch("django.core.mail.backends.locmem.EmailBackend.send_messages", side_effect=OSError("down")),
-            self.assertLogs("service.mail", "WARNING") as logs,
+            mock.patch(
+                "django.core.mail.backends.locmem.EmailBackend.send_messages",
+                side_effect=socket.gaierror(socket.EAI_NONAME, "Name or service not known"),
+            ),
+            self.assertLogs("service.mail", "ERROR") as logs,
         ):
             self.assertTrue(mail.send("bob@example.com", "Subject", "Body"))
-        self.assertEqual(logs.output, ["WARNING:service.mail:Cannot send the email 'Subject': OSError: down"])
+        self.assertEqual(
+            logs.output,
+            [
+                "ERROR:service.mail:Cannot send the email 'Subject' through the SMTP server smtp.example.com:587: "
+                "the hostname smtp.example.com is unknown."
+            ],
+        )
+
+    def test_describe_error(self):
+        """The errors of smtplib, ssl and socket in words; others with their type."""
+        expired = ssl.SSLCertVerificationError(1, "certificate verify failed")
+        expired.verify_message = "certificate has expired"  # Set by the ssl module
+        wrong_version = ssl.SSLError(1, "[SSL: WRONG_VERSION_NUMBER] wrong version number")
+        wrong_version.reason = "WRONG_VERSION_NUMBER"
+        cases = [
+            (
+                smtplib.SMTPSenderRefused(553, b"5.7.1 Not yours", "kraken@example.com"),
+                None,
+                "the server refused the sender kraken@example.com (553 5.7.1 Not yours)",
+            ),
+            (
+                smtplib.SMTPRecipientsRefused({"a@x": (550, b"No"), "b@x": (550, b"No")}),
+                None,
+                "the server refused the recipient a@x, b@x",
+            ),
+            (
+                smtplib.SMTPServerDisconnected("Connection unexpectedly closed"),
+                None,
+                "the server closed the connection",
+            ),
+            (socket.gaierror(socket.EAI_NONAME, "Name or service not known"), None, "the hostname is unknown"),
+            (TimeoutError(), None, "the server did not answer in time"),
+            (expired, None, "the certificate of the server is not valid: certificate has expired"),
+            (ssl.SSLCertVerificationError(1, "x"), None, "the certificate of the server is not valid: x"),
+            (wrong_version, None, "the encryption failed: WRONG_VERSION_NUMBER"),
+            (ssl.SSLError(1, "x"), None, "the encryption failed: x"),
+            (OSError(101, "Network is unreachable"), None, "network is unreachable"),
+            (OSError("down"), None, "OSError: down"),
+            (RuntimeError(), None, "RuntimeError"),
+        ]
+        for exc, host, text in cases:
+            self.assertEqual(mail.describe_error(exc, host), text, msg=repr(exc))
 
     def test_send_without_settings(self):
         """Without a host and a sender, nothing is sent."""

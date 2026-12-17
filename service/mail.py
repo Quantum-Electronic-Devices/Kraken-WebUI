@@ -5,13 +5,17 @@ Django's SMTP backend sends the emails (``settings.EMAIL_BACKEND``; the test run
 backend). The settings are read for every email, so a change on the admin settings page applies to the next one.
 
 :func:`send` sends in a thread of its own: a request never waits for the SMTP server, and it takes about as long
-whether an email is sent or not, which does not tell whether an account exists. Failures are logged.
+whether an email is sent or not, which does not tell whether an account exists. Failures are logged as errors,
+explained by :func:`describe_error`.
 :func:`send_now` sends at once and raises, for the test email of the settings page.
 
 The links in the emails start with ``settings.KRAKEN_BASE_URL`` (see :func:`absolute_url`).
 """
 
 import logging
+import smtplib
+import socket
+import ssl
 import threading
 from collections.abc import Callable
 from typing import Any
@@ -85,6 +89,53 @@ def run_in_background(function: Callable[[], None]) -> threading.Thread:
     return thread
 
 
+def _reply(exc: smtplib.SMTPResponseException) -> str:
+    """The code and text of the reply of the SMTP server."""
+    text = exc.smtp_error.decode(errors="replace") if isinstance(exc.smtp_error, bytes) else str(exc.smtp_error)
+    return f"{exc.smtp_code} {text}"
+
+
+def describe_error(exc: BaseException, host: str | None = None) -> str:  # pylint: disable=too-many-return-statements
+    """
+    Explain why talking to the SMTP server failed, e.g. "the hostname smtp.example.com is unknown".
+
+    Parameters
+    ----------
+    exc: BaseException
+        The error of :mod:`smtplib`, :mod:`ssl` or :mod:`socket`.
+    host: str or None, default=None
+        The SMTP server, for an unknown hostname.
+
+    Returns
+    -------
+    str
+        The reason, starting in lower case, without a final period. Unknown errors with their type.
+    """
+    if isinstance(exc, smtplib.SMTPAuthenticationError):
+        return f"the server refused the username or password ({_reply(exc)})"
+    if isinstance(exc, smtplib.SMTPSenderRefused):
+        return f"the server refused the sender {exc.sender} ({_reply(exc)})"
+    if isinstance(exc, smtplib.SMTPResponseException):
+        return f"the server replied {_reply(exc)}"
+    if isinstance(exc, smtplib.SMTPRecipientsRefused):
+        return "the server refused the recipient " + ", ".join(exc.recipients)
+    if isinstance(exc, smtplib.SMTPServerDisconnected):
+        return "the server closed the connection"
+    if isinstance(exc, socket.gaierror):
+        return f"the hostname {host} is unknown" if host else "the hostname is unknown"
+    if isinstance(exc, ConnectionRefusedError):
+        return "the server refused the connection (check the port)"
+    if isinstance(exc, TimeoutError):
+        return "the server did not answer in time"
+    if isinstance(exc, ssl.SSLCertVerificationError):
+        return f"the certificate of the server is not valid: {getattr(exc, 'verify_message', None) or exc}"
+    if isinstance(exc, ssl.SSLError):
+        return f"the encryption failed: {getattr(exc, 'reason', None) or exc}"
+    if isinstance(exc, OSError) and exc.strerror:
+        return exc.strerror[0].lower() + exc.strerror[1:]
+    return f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
+
+
 def send(to: str, subject: str, body: str) -> bool:
     """
     Send an email in the background, see the module docstring.
@@ -112,7 +163,13 @@ def send(to: str, subject: str, body: str) -> bool:
         try:
             message.send()
         except Exception as exc:  # pylint: disable=broad-exception-caught
-            logger.warning("Cannot send the email %r: %s: %s", subject, type(exc).__name__, exc)
+            logger.error(
+                "Cannot send the email %r through the SMTP server %s:%s: %s.",
+                subject,
+                config["host"],
+                config["port"],
+                describe_error(exc, config["host"]),
+            )
         else:
             logger.info("Sent the email %r.", subject)
 
