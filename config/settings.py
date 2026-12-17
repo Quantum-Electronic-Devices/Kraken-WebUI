@@ -40,9 +40,11 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    # Serves the static files with their own conditional and range requests, so it must come before GZipMiddleware:
+    # a gzipped 304 or 206 response breaks its Content-Length and Content-Range
+    "servestatic.middleware.ServeStaticMiddleware",
     # Compresses the responses, e.g. the schema of the configuration with the functions of all device types
     "django.middleware.gzip.GZipMiddleware",
-    "servestatic.middleware.ServeStaticMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "core.middleware.NeverCacheApiMiddleware",
