@@ -8,6 +8,9 @@ from django.contrib.auth.models import AbstractUser
 from service.users import clean_user_data, email_in_use
 
 PROFILE_FIELDS = ("first_name", "last_name", "email")
+# The error of an address of another user. Unlike the user management of the admins, it does not name that user: any
+# user could find out the username that belongs to an address.
+EMAIL_IN_USE = "The email address is already used by another user."
 
 
 class ProfileForm(forms.Form):
@@ -16,7 +19,8 @@ class ProfileForm(forms.Form):
 
     The values are validated like those of the user management of the admin settings
     (:func:`service.users.clean_user_data`): the email address is optional, but no other user may have it, ignoring
-    the case (:func:`service.users.email_in_use`), so that it can be used to sign in.
+    the case (:func:`service.users.email_in_use`), so that it can be used to sign in. The error does not tell who has
+    the address.
 
     Someone else, e.g. an admin, may change the values while the page is open. The page sends the values it was loaded
     with (``base_<field>``, see :attr:`base`) and the values are merged three-way, like the admin settings: a field the
@@ -62,8 +66,8 @@ class ProfileForm(forms.Form):
     def clean(self) -> dict[str, Any]:
         cleaned, errors = clean_user_data(super().clean() or {}, frozenset(PROFILE_FIELDS))
         self._merge(cleaned, errors)
-        if "email" in cleaned and (message := email_in_use(cleaned["email"], exclude=self.user)) is not None:
-            errors["email"] = [message]
+        if "email" in cleaned and email_in_use(cleaned["email"], exclude=self.user) is not None:
+            errors["email"] = [EMAIL_IN_USE]
         self.cleaned_data.update(cleaned)
         for name, messages in errors.items():
             for message in messages:
