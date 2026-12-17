@@ -50,7 +50,7 @@ import { LIVE_HINT } from "../config/stream.js";
 import { formatDateTime } from "../lib/format.js";
 import { h } from "../lib/dom.js";
 import { setKnownNodes } from "../config/nodes.js";
-import { FakeEventSource, FakeLiveSocket, fakeFetch, jsonResponse, tick } from "./helpers.js";
+import { FakeLiveSocket, changeStream, fakeFetch, jsonResponse, tick } from "./helpers.js";
 
 // Generated with topology.graph.build_graph from sample documents: two Kraken nodes, four hosts (one disabled, one
 // without hostname), generic, Tinkerforge and LabNode sensors, an orphan, an invalid document and a topic conflict.
@@ -2107,13 +2107,13 @@ describe("topology page", () => {
       title: LIVE_HINT,
       dataset: { lastAt: "2026-12-15T13:02:00Z", lastUser: "bob" },
     });
-    const root = h("div", { id: "topology", dataset: { ...URLS, streamUrl: "/stream/" } }, line);
+    const root = h("div", { id: "topology", dataset: URLS }, line);
     document.body.replaceChildren(root);
     const fetchFn = fakeFetch({ "/g": graph(), "/c": LIVE });
+    const socket = new FakeLiveSocket();
     const controller = await mount(root, {
       fetchFn,
-      EventSourceClass: FakeEventSource,
-      socket: null,
+      socket,
       setTimeoutFn: () => 0,
       clearTimeoutFn: () => {},
       now: () => Date.parse("2026-12-15T14:30:00Z"),
@@ -2122,7 +2122,7 @@ describe("topology page", () => {
     assert.equal(head.querySelector("h1").textContent, "Sensor topology");
     assert.equal(head.querySelector("#live-line"), line, "the line of the server is kept");
     assert.equal(root.querySelector(".page-head__lead"), null);
-    const source = FakeEventSource.instances.at(-1);
+    const source = changeStream(socket);
     source.emit("status", { live: false, reason: "The change stream is down." });
     assert.equal(line.textContent, "Live updates unavailable");
     assert.equal(line.title, "The change stream is down.");
@@ -2164,23 +2164,23 @@ describe("topology page", () => {
   it("reloads the graph after changes of the configuration, debounced", async () => {
     const delays = [];
     let next = graph();
-    const root = h("div", { id: "topology", dataset: { ...URLS, streamUrl: "/stream/" } });
+    const root = h("div", { id: "topology", dataset: URLS });
     const fetchFn = fakeFetch({
       "/g": () => (next ? jsonResponse(next) : jsonResponse({ error: "Down" }, 503)),
       "/c": LIVE,
       "/doc/tinkerforge-sensors/s-tf/": { id: "s-tf" },
     });
     const cleared = [];
+    const socket = new FakeLiveSocket();
     const controller = await mount(root, {
       fetchFn,
-      EventSourceClass: FakeEventSource,
-      socket: null,
+      socket,
       setTimeoutFn: (fn, ms) => delays.push({ fn, ms }),
       clearTimeoutFn: (id) => cleared.push(id),
       query: "?collection=tinkerforge-sensors&id=s-tf",
     });
-    const source = FakeEventSource.instances.at(-1);
-    assert.equal(source.url, "/stream/");
+    const source = changeStream(socket);
+    assert.ok(source.subscribed);
     const graphCalls = () => fetchFn.calls.filter((call) => call.url === "/g").length;
     // A renamed sensor and one more host
     next.nodes.find((node) => node.id === TF).label = "Renamed bricklet";
@@ -2217,19 +2217,18 @@ describe("topology page", () => {
     assert.equal(nodeEl(root, TF), null);
     assert.ok(nodeEl(root, DMM));
     controller.stop();
-    assert.equal(source.closed, true);
-    FakeEventSource.instances = [];
+    assert.equal(source.subscribed, false);
   });
 
   it("keeps the search when the graph is drawn again after a change", async () => {
     const delays = [];
     const next = graph();
-    const root = h("div", { id: "topology", dataset: { ...URLS, streamUrl: "/stream/" } });
+    const root = h("div", { id: "topology", dataset: URLS });
     const fetchFn = fakeFetch({ "/g": () => jsonResponse(next), "/c": LIVE });
+    const socket = new FakeLiveSocket();
     const controller = await mount(root, {
       fetchFn,
-      EventSourceClass: FakeEventSource,
-      socket: null,
+      socket,
       setTimeoutFn: (fn) => delays.push(fn),
       clearTimeoutFn: () => {},
     });
@@ -2241,9 +2240,7 @@ describe("topology page", () => {
     // The DMM becomes a hit, the humidity bricklet no longer is one
     next.nodes.find((node) => node.id === DMM).label = "DMM bricklet";
     next.nodes.find((node) => node.id === TF).label = "Humidity sensor";
-    FakeEventSource.instances
-      .at(-1)
-      .emit("change", { op: "update", slug: "generic-sensors", id: "s-dmm", document: {} });
+    changeStream(socket).emit("change", { op: "update", slug: "generic-sensors", id: "s-dmm", document: {} });
     delays.at(-1)();
     await tick();
     await tick();
@@ -2252,7 +2249,6 @@ describe("topology page", () => {
     assert.equal(nodeEl(root, DMM).classList.contains("topo-node--dim"), false);
     assert.equal(nodeEl(root, TF), null);
     controller.stop();
-    FakeEventSource.instances = [];
   });
 
   it("mounts automatically only when the mount element is present", async () => {

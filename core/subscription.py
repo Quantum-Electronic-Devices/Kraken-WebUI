@@ -1,5 +1,6 @@
 """
-Building blocks of the in-process hubs that fan out events to the Server-Sent Events streams.
+Building blocks of the in-process hubs that fan out events to the pages (the event streams of the WebSocket, see
+:mod:`realtime.consumers`).
 
 Used by the live data hub (:mod:`realtime.hub`) and the change hub of the configuration database
 (:mod:`configdb.changes`). Like the hubs, these classes are not thread-safe and must only be used from the event loop
@@ -9,26 +10,11 @@ that runs the ASGI application.
 from __future__ import annotations
 
 import asyncio
-import weakref
 from collections import deque
 from types import TracebackType
 from typing import Any, Generic, Protocol, Self, TypeVar
 
 T = TypeVar("T")
-
-# The open subscriptions of all hubs, so that they can be closed at once when the server shuts down
-_open_subscriptions: weakref.WeakSet[BufferedSubscription[Any]] = weakref.WeakSet()
-# The event loops whose server shuts down. A stream subscribes when its response starts, which can be after the
-# shutdown began (a request that came in just before): its subscription is closed at once, so the stream ends as well.
-_closing_loops: weakref.WeakSet[asyncio.AbstractEventLoop] = weakref.WeakSet()
-
-
-def _running_loop() -> asyncio.AbstractEventLoop | None:
-    """The event loop running in this thread, if any."""
-    try:
-        return asyncio.get_running_loop()
-    except RuntimeError:
-        return None
 
 
 class Hub(Protocol):
@@ -58,9 +44,6 @@ class BufferedSubscription(Generic[T]):
         self._buffer: deque[T] = deque(maxlen=maxlen)
         self._event = asyncio.Event()
         self.closed = False
-        _open_subscriptions.add(self)
-        if _running_loop() in _closing_loops:
-            self.close()
 
     def _append(self, item: T) -> None:
         """Add an item to the buffer and wake up the waiting consumers."""
@@ -113,7 +96,6 @@ class BufferedSubscription(Generic[T]):
         """Unregister from the hub and wake up all waiting consumers. Closing twice is a no-op."""
         if not self.closed:
             self.closed = True
-            _open_subscriptions.discard(self)
             self._hub.unsubscribe(self)
             self._event.set()
 
@@ -126,18 +108,6 @@ class BufferedSubscription(Generic[T]):
     ) -> None:
         """Close the subscription."""
         self.close()
-
-
-def close_all_subscriptions() -> None:
-    """
-    Close the open subscriptions of all hubs. The Server-Sent Events streams end with their subscription, so the server
-    does not have to wait for them when it shuts down. Called from the event loop of the server, later subscriptions
-    in that loop are closed at once.
-    """
-    if (loop := _running_loop()) is not None:
-        _closing_loops.add(loop)
-    for subscription in list(_open_subscriptions):
-        subscription.close()
 
 
 async def cancel_task(task: asyncio.Task[Any] | None) -> None:

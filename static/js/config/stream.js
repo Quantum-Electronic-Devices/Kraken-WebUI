@@ -1,74 +1,64 @@
 /**
- * Live updates of the configuration database: the client of the change stream `GET /api/config/stream/`
- * (Server-Sent Events, URL name configdb:stream) and small helpers shared by the configuration and topology pages.
+ * Live updates of the configuration database: the client of the event stream "config-changes" of the WebSocket of the
+ * page (lib/socket.js, see realtime/consumers.py) and small helpers shared by the configuration and topology pages.
  *
  * Events of the stream:
- *  - `status` {live, reason?}: whether changes are streamed (sent first on every connection and on every change),
+ *  - `status` {live, reason?}: whether changes are streamed (sent first on every subscription and on every change),
  *  - `change` {op: "insert" | "update" | "delete", slug, id, document, revision, user, time},
  *  - `reset` {}: events may have been missed, the page must reload its data.
  *
- * EventSource reconnects on its own (the server sends `retry: 5000`). While it is disconnected, events are lost, so a
- * reconnect is reported like a `reset`.
+ * The socket reconnects on its own. While it is disconnected, events are lost, so a reconnect is reported like a
+ * `reset`.
  */
 
 import { formatClock } from "../lib/format.js";
 
 /** The tooltip of the "Live" line of the configuration and topology pages while it is green. */
 export const LIVE_HINT = "Changes are written to MongoDB. The running Kraken nodes pick them up immediately.";
-/** The reason shown while the stream is disconnected. */
+/** The reason shown while the socket is disconnected. */
 export const LOST_REASON = "the connection to the server was lost, reconnecting …";
-/** The reason shown once the browser gave up (e.g. the session expired). */
+/** The reason shown once the socket gave up (the session expired). */
 export const CLOSED_REASON = "the connection to the server was closed, reload the page";
 
-const EVENTSOURCE_CLOSED = 2;
-
-function parse(event) {
-  try {
-    return JSON.parse(event.data);
-  } catch {
-    return null;
-  }
-}
+/** The event stream of the changes, see realtime/consumers.py. */
+export const CONFIG_CHANGES = "config-changes";
 
 /**
- * Subscribe to the change stream at `url`. Returns {source, close()} or null if there is no URL or no EventSource.
+ * Follow the changes of the configuration database over `socket` (a LiveSocket). Returns {close()} or null without a
+ * socket.
  *
  * `onStatus({live, reason})` is called for `status` events and when the connection is lost; `onChange(change)` for
  * every `change` event; `onReset()` for `reset` events and after a reconnect.
  */
-export function openConfigStream(
-  url,
-  { EventSourceClass = globalThis.EventSource, onStatus = () => {}, onChange = () => {}, onReset = () => {} } = {},
-) {
-  if (!url || !EventSourceClass) {
+export function openConfigStream(socket, { onStatus = () => {}, onChange = () => {}, onReset = () => {} } = {}) {
+  if (!socket) {
     return null;
   }
-  const source = new EventSourceClass(url);
   let lost = false;
-  source.addEventListener("open", () => {
-    if (lost) {
+  const removeState = socket.onState((state) => {
+    if (state === "lost" || state === "expired") {
+      lost = true;
+      onStatus({ live: false, reason: state === "expired" ? CLOSED_REASON : LOST_REASON });
+    } else if (state === "open" && lost) {
       lost = false;
       onReset();
     }
   });
-  source.addEventListener("error", () => {
-    lost = true;
-    onStatus({ live: false, reason: source.readyState === EVENTSOURCE_CLOSED ? CLOSED_REASON : LOST_REASON });
-  });
-  source.addEventListener("status", (event) => {
-    const status = parse(event);
-    if (status) {
-      onStatus(status);
+  const unsubscribe = socket.listen(CONFIG_CHANGES, (event, data) => {
+    if (event === "status" && data) {
+      onStatus(data);
+    } else if (event === "change" && data?.op && data.slug) {
+      onChange(data);
+    } else if (event === "reset") {
+      onReset();
     }
   });
-  source.addEventListener("change", (event) => {
-    const change = parse(event);
-    if (change && change.op && change.slug) {
-      onChange(change);
-    }
-  });
-  source.addEventListener("reset", () => onReset());
-  return { source, close: () => source.close() };
+  return {
+    close: () => {
+      removeState();
+      unsubscribe();
+    },
+  };
 }
 
 /**

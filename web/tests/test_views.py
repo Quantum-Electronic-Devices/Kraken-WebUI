@@ -63,7 +63,7 @@ class PageTests(TestCase):
         # The "Live" line of the configuration, rendered with the page, instead of a lead
         self.assertContains(response, '<p id="live-line" class="live-line status-dot ')
         self.assertNotContains(response, "page-head__lead")
-        self.assertContains(response, 'data-stream-url="/api/config/stream/"')
+        self.assertNotContains(response, "data-stream-url")
         self.assertContains(response, 'data-node-logs-url="/api/live/nodes/00000000-0000-0000-0000-000000000000/logs/"')
         self.assertContains(response, 'aria-current="page">Topology')
         self.assertContains(response, "js/pages/topology.js")
@@ -135,7 +135,7 @@ class PageTests(TestCase):
         """The live page passes preselected topics as JSON."""
         self.client.force_login(self.user)
         response = self.client.get(reverse("web:live"), {"topic": ["a/b", "c"]})
-        self.assertContains(response, 'data-stream-url="/api/live/stream/"')
+        self.assertNotContains(response, "data-stream-url")
         self.assertContains(response, '<script id="live-selected-topics" type="application/json">["a/b", "c"]</script>')
         self.assertContains(response, "uPlot.min.css")
         self.assertContains(response, 'breadcrumbs__item--current" aria-current="page">Live data</span>')
@@ -151,7 +151,7 @@ class PageTests(TestCase):
         self.client.force_login(self.user)
         response = self.client.get(reverse("web:config-list", args=["tinkerforge-sensors"]))
         self.assertContains(response, 'data-collection="tinkerforge-sensors"')
-        self.assertContains(response, 'data-stream-url="/api/config/stream/"')
+        self.assertNotContains(response, "data-stream-url")
         self.assertContains(response, 'data-can-edit="false"')
         # The "Live" line is rendered with the page, so it does not push the page down once loaded
         self.assertContains(response, '<p id="live-line" class="live-line status-dot ')
@@ -189,7 +189,7 @@ class PageTests(TestCase):
         doc_id = uuid4()
         response = self.client.get(reverse("web:config-edit", args=["hosts", doc_id]))
         self.assertContains(response, f'data-doc-id="{doc_id}"')
-        self.assertContains(response, 'data-stream-url="/api/config/stream/"')
+        self.assertNotContains(response, "data-stream-url")
         self.assertContains(response, 'class="breadcrumbs__item breadcrumbs__item--current" aria-current="page">Edit')
         self.assertContains(response, "<title>Edit | Sensor hosts | Configuration | Kraken</title>")
         response = self.client.get(reverse("web:config-new", args=["hosts"]))

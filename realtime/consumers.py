@@ -7,12 +7,15 @@ From the browser::
 
     {"type": "subscribe", "streams": ["status", "datadb", "configdb", "devices", "channels", "logs:<node_id>"]}
     {"type": "subscribe", "streams": ["profile", "users"]}
+    {"type": "subscribe", "streams": ["config-changes"]}
+    {"type": "subscribe", "streams": ["data"], "topics": ["sensors/lab1/#", ...]}
     {"type": "unsubscribe", "streams": ["logs:<node_id>"]}
 
 From the server::
 
     {"type": "hello", "user": <user id>}
     {"type": "update", "stream": "status", "data": {...}}
+    {"type": "event", "stream": "config-changes", "event": "change", "data": {...}}
     {"type": "error", "message": "...", "stream": "..."}
 
 The ``data`` of an update is the document the JSON API returns for the stream: ``status`` as ``GET /api/live/status/``,
@@ -26,6 +29,23 @@ subscribe, the current state is sent at once; after that, an update follows when
 at most once per ``CHANNELS_INTERVAL``; the other streams at most once per ``UPDATE_INTERVAL``, which merges bursts,
 e.g. when the nodes announce themselves again. An update that would repeat the last one of its stream is not sent.
 ``error`` messages answer an invalid request; the connection stays open.
+
+The event streams ``config-changes`` and ``data`` send events as they happen instead of the current state; an event
+that was missed, e.g. while the connection was lost, is not sent again, so the pages reload their data after a
+reconnect. All logged-in users may subscribe to them.
+
+``config-changes``
+    The changes of the configuration database, see :mod:`configdb.changes`: first a ``status`` event
+    (``{"live": true}`` or ``{"live": false, "reason": "..."}``), then ``change`` events (``{"op": "insert" | "update" |
+    "delete", "slug": ..., "id": ..., "document": {...} | null, "revision": ... | null, "user": ... | null, "time":
+    "2026-12-04T10:32:07.123Z"}``), ``reset`` events (``{}``: events may have been missed, reload everything) and a
+    ``status`` event whenever the status changes.
+``data``
+    The live data points of the topics matching the MQTT topic filters ``topics`` (all topics if there is none, at
+    most ``MAX_TOPIC_FILTERS``), see :mod:`realtime.hub`. The points arriving during ``BATCH_INTERVAL`` are sent as one
+    ``data`` event, a list of points (``{"topic": ..., "timestamp": 1700000000.5, "value": 21.5, "unit": "°C", "uuid":
+    ..., "sid": 0}``; NaN and +-Infinity are ``null``). If the page cannot keep up, the oldest points are dropped and
+    an ``overflow`` event (``{"dropped": 42}``) comes first. Subscribing again replaces the topics.
 
 ``hello`` is the first message of every connection: the primary key of its user. The session cookie is shared by the
 tabs of a browser, so after a logout and a login as another user in one tab, the others reconnect as the new user: they
@@ -63,9 +83,13 @@ from django.contrib.sessions.backends.base import SessionBase
 from django.utils import timezone
 
 from configdb import status as config_status
+from configdb.changes import STATUS, get_change_hub, status_event
 from configdb.repository import get_repository
+from configdb.watcher import ensure_watcher_started
 from realtime import events, snapshots
+from realtime.hub import get_hub
 from realtime.mqtt import ensure_listener_started
+from realtime.topics import parse_topic_filters
 from service.datapool import ensure_monitor_started
 
 logger = logging.getLogger(__name__)
@@ -80,6 +104,17 @@ UPDATE_INTERVAL = 0.1
 MAX_STREAMS = 32
 # The session of a connection is checked again this many seconds after it expires, so that it surely is expired.
 SESSION_CHECK_DELAY = 1.0
+# The time in seconds data points are collected before they are sent as one event.
+BATCH_INTERVAL = 0.2
+# The maximum time in seconds a new subscription of the changes waits for the first status of a watcher just started.
+STATUS_TIMEOUT = 2.0
+# The status sent if the watcher has not reported a status yet.
+CONNECTING_REASON = "Connecting to the configuration database."
+
+# The event streams, see the module docstring
+CONFIG_CHANGES = "config-changes"
+DATA = "data"
+EVENT_STREAMS = frozenset({CONFIG_CHANGES, DATA})
 
 FIXED_STREAMS: dict[str, Callable[[], Any]] = {
     events.STATUS: snapshots.status,
@@ -132,7 +167,7 @@ def parse_stream(name: Any) -> str:
         If there is no such stream.
     """
     if isinstance(name, str):
-        if name in FIXED_STREAMS or name in DATABASE_STREAMS:
+        if name in FIXED_STREAMS or name in DATABASE_STREAMS or name in EVENT_STREAMS:
             return name
         if name.startswith(events.LOGS_PREFIX):
             try:
@@ -140,6 +175,30 @@ def parse_stream(name: Any) -> str:
             except ValueError:
                 pass
     raise ValueError(f"Unknown stream {name!r}.")
+
+
+def parse_topics(topics: Any) -> tuple[str, ...]:
+    """
+    Validate the topic filters of a subscription of the stream ``data``.
+
+    Parameters
+    ----------
+    topics: Any
+        The ``topics`` sent by the browser.
+
+    Returns
+    -------
+    tuple of str
+        The unique topic filters; empty for all topics.
+
+    Raises
+    ------
+    ValueError
+        If it is not a list of valid topic filters or there are more than ``MAX_TOPIC_FILTERS``.
+    """
+    if not isinstance(topics, list) or not all(isinstance(topic, str) for topic in topics):
+        raise ValueError("Expected a list of topic filters.")
+    return parse_topic_filters(topics)
 
 
 def snapshot(stream: str) -> Any:
@@ -259,7 +318,7 @@ def users_changed() -> None:
         consumer.call_soon_threadsafe(consumer.on_change, events.USERS)
 
 
-class LiveConsumer(AsyncWebsocketConsumer):
+class LiveConsumer(AsyncWebsocketConsumer):  # pylint: disable=too-many-instance-attributes
     """One WebSocket connection of a page, see the module docstring."""
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
@@ -267,6 +326,7 @@ class LiveConsumer(AsyncWebsocketConsumer):
         self.user_pk: Any = None
         self.session_key: str | None = None
         self._streams: dict[str, _Stream] = {}
+        self._event_streams: dict[str, asyncio.Task[None]] = {}
         self._tasks: set[asyncio.Task[None]] = set()
         self._session_timer: asyncio.TimerHandle | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -303,6 +363,7 @@ class LiveConsumer(AsyncWebsocketConsumer):
             if stream.timer is not None:
                 stream.timer.cancel()
         self._streams.clear()
+        self._event_streams.clear()  # Their tasks are cancelled below
         if self._session_timer is not None:
             self._session_timer.cancel()
         for task in list(self._tasks):
@@ -381,10 +442,17 @@ class LiveConsumer(AsyncWebsocketConsumer):
             except ValueError as exc:
                 await self.send_error(str(exc), stream=name if isinstance(name, str) else None)
                 continue
-            if kind == "subscribe":
-                await self.subscribe(stream)
-            else:
+            if kind == "unsubscribe":
                 self.unsubscribe(stream)
+            elif stream == DATA:
+                try:
+                    topic_filters = parse_topics(request.get("topics", []))
+                except ValueError as exc:
+                    await self.send_error(f"Invalid topic filter: {exc}", stream=DATA)
+                    continue
+                await self.subscribe(stream, topic_filters)
+            else:
+                await self.subscribe(stream)
 
     async def send_error(self, message: str, stream: str | None = None) -> None:
         """Send an ``error`` message."""
@@ -393,15 +461,30 @@ class LiveConsumer(AsyncWebsocketConsumer):
             error["stream"] = stream
         await self.send(text_data=json.dumps(error))
 
-    async def subscribe(self, stream: str) -> None:
-        """Subscribe to a stream and send its current state."""
+    async def subscribe(self, stream: str, topic_filters: tuple[str, ...] = ()) -> None:
+        """
+        Subscribe to a stream and send its current state, or start an event stream.
+
+        Parameters
+        ----------
+        stream: str
+            A valid stream name, see :func:`parse_stream`.
+        topic_filters: tuple of str, default=()
+            The valid topic filters of the stream ``data``; all topics if empty.
+        """
         if stream in ADMIN_STREAMS and not self.scope["user"].is_superuser:
             await self.send_error(f"Only admins may subscribe to {stream!r}.", stream=stream)
             return
-        if stream not in self._streams:
-            if len(self._streams) >= MAX_STREAMS:
-                await self.send_error(f"At most {MAX_STREAMS} streams per connection.", stream=stream)
-                return
+        subscribed = stream in self._streams or stream in self._event_streams
+        if not subscribed and len(self._streams) + len(self._event_streams) >= MAX_STREAMS:
+            await self.send_error(f"At most {MAX_STREAMS} streams per connection.", stream=stream)
+            return
+        if stream in EVENT_STREAMS:
+            self.unsubscribe(stream)  # Subscribing again starts over, e.g. with other topics
+            coroutine = self.follow_data(topic_filters) if stream == DATA else self.follow_changes()
+            self._event_streams[stream] = self._spawn(coroutine)
+            return
+        if not subscribed:
             self._streams[stream] = _Stream(CHANNELS_INTERVAL if stream == events.CHANNELS else UPDATE_INTERVAL)
         await self.push(stream, force=True)
 
@@ -410,6 +493,71 @@ class LiveConsumer(AsyncWebsocketConsumer):
         state = self._streams.pop(stream, None)
         if state is not None and state.timer is not None:
             state.timer.cancel()
+        task = self._event_streams.pop(stream, None)
+        if task is not None:
+            task.cancel()
+
+    # ---- Event streams ----
+
+    async def send_event(self, stream: str, event: str, data: Any) -> None:
+        """
+        Send an event of an event stream.
+
+        Parameters
+        ----------
+        stream: str
+            The event stream.
+        event: str
+            The type of the event, e.g. ``change``.
+        data: Any
+            The JSON-encodable payload.
+        """
+        message = {"type": "event", "stream": stream, "event": event, "data": data}
+        try:
+            await self.send(text_data=json.dumps(message, separators=(",", ":"), allow_nan=False))
+        except OSError:
+            # The browser is gone; the disconnect follows.
+            logger.debug("Could not send the event of %s: the connection is closed.", stream)
+
+    async def follow_changes(self) -> None:
+        """Send the events of the configuration database, the stream ``config-changes``, until it is unsubscribed."""
+        ensure_watcher_started()
+        hub = get_change_hub()
+        with hub.subscribe() as subscription:
+            if hub.status is None:  # The watcher has just been started
+                await subscription.wait(STATUS_TIMEOUT)
+            last_status = hub.status or status_event(False, CONNECTING_REASON)
+            await self.send_event(CONFIG_CHANGES, last_status.name, last_status.data)
+            while not subscription.closed:
+                await subscription.wait()
+                for event in subscription.drain():
+                    if event.name == STATUS:
+                        if event == last_status:
+                            continue
+                        last_status = event
+                    await self.send_event(CONFIG_CHANGES, event.name, event.data)
+
+    async def follow_data(self, topic_filters: tuple[str, ...]) -> None:
+        """
+        Send the live data points in batches, the stream ``data``, until it is unsubscribed.
+
+        Parameters
+        ----------
+        topic_filters: tuple of str
+            Valid MQTT topic filters. If empty, all topics are sent.
+        """
+        ensure_listener_started()
+        with get_hub().subscribe(topic_filters) as subscription:
+            while not subscription.closed:
+                await subscription.wait()
+                # Collect the points arriving during the batch interval, so that they are sent as one event.
+                await asyncio.sleep(BATCH_INTERVAL)
+                dropped = subscription.take_dropped()
+                if dropped:
+                    await self.send_event(DATA, "overflow", {"dropped": dropped})
+                points = subscription.drain()
+                if points:
+                    await self.send_event(DATA, "data", [point.as_dict() for point in points])
 
     # ---- Updates ----
 
@@ -435,11 +583,12 @@ class LiveConsumer(AsyncWebsocketConsumer):
         self._streams[name].timer = None
         self._spawn(self.push(name))
 
-    def _spawn(self, coroutine: Any) -> None:
+    def _spawn(self, coroutine: Any) -> asyncio.Task[None]:
         """Run a coroutine as a task of the connection, cancelled when it closes."""
         task = asyncio.get_running_loop().create_task(coroutine)
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
+        return task
 
     async def data(self, name: str) -> Any:
         """

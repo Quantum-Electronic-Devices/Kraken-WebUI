@@ -3,76 +3,72 @@ import { afterEach, describe, it } from "node:test";
 
 import { buildForm } from "../config/form.js";
 import { canonical, changedFields, sameValue, threeWay } from "../config/merge.js";
-import { CLOSED_REASON, LOST_REASON, applyChange, clockTime, debounce, openConfigStream } from "../config/stream.js";
+import {
+  CLOSED_REASON,
+  CONFIG_CHANGES,
+  LOST_REASON,
+  applyChange,
+  clockTime,
+  debounce,
+  openConfigStream,
+} from "../config/stream.js";
 import { collectionOf, documentsOf } from "./config_fixtures.js";
-import { FakeEventSource } from "./helpers.js";
+import { FakeLiveSocket } from "./helpers.js";
 
 afterEach(() => {
-  FakeEventSource.instances = [];
   document.body.replaceChildren();
 });
 
 describe("config stream client", () => {
-  it("does nothing without URL or EventSource", () => {
-    assert.equal(openConfigStream("", { EventSourceClass: FakeEventSource }), null);
-    assert.equal(openConfigStream("/s/", { EventSourceClass: undefined }), null);
-    assert.equal(FakeEventSource.instances.length, 0);
+  it("does nothing without a socket", () => {
+    assert.equal(openConfigStream(null), null);
   });
 
   it("dispatches status, change and reset events", () => {
+    const socket = new FakeLiveSocket();
     const seen = [];
-    const stream = openConfigStream("/api/config/stream/", {
-      EventSourceClass: FakeEventSource,
+    const stream = openConfigStream(socket, {
       onStatus: (status) => seen.push(["status", status]),
       onChange: (change) => seen.push(["change", change.op]),
       onReset: () => seen.push(["reset"]),
     });
-    const [source] = FakeEventSource.instances;
-    assert.equal(source.url, "/api/config/stream/");
-    assert.equal(stream.source, source);
-    source.emit("open");
-    source.emit("status", { live: true });
-    source.emit("status", "not json");
-    source.emit("change", { op: "update", slug: "hosts", id: "x" });
-    source.emit("change", { op: "update" }); // no collection: ignored
-    source.emit("change", "{");
-    source.emit("reset", {});
+    assert.deepEqual(socket.listens, [[CONFIG_CHANGES, {}]]);
+    socket.setState("open"); // not after a loss: no reset
+    socket.emit(CONFIG_CHANGES, "status", { live: true });
+    socket.emit(CONFIG_CHANGES, "status", null);
+    socket.emit(CONFIG_CHANGES, "change", { op: "update", slug: "hosts", id: "x" });
+    socket.emit(CONFIG_CHANGES, "change", { op: "update" }); // no collection: ignored
+    socket.emit(CONFIG_CHANGES, "change", null);
+    socket.emit(CONFIG_CHANGES, "reset", {});
+    socket.emit(CONFIG_CHANGES, "other", {});
     assert.deepEqual(seen, [["status", { live: true }], ["change", "update"], ["reset"]]);
     stream.close();
-    assert.equal(source.closed, true);
+    assert.equal(socket.listeners.size, 0);
+    assert.equal(socket.stateListeners.size, 0);
   });
 
   it("reports a lost connection and treats the reconnect as a reset", () => {
+    const socket = new FakeLiveSocket();
     const seen = [];
-    openConfigStream("/s/", {
-      EventSourceClass: FakeEventSource,
+    openConfigStream(socket, {
       onStatus: (status) => seen.push(status),
       onReset: () => seen.push("reset"),
     });
-    const [source] = FakeEventSource.instances;
-    source.emit("error");
-    source.emit("open");
-    source.emit("open"); // no second reset
-    source.close();
-    source.emit("error");
+    socket.setState("lost");
+    socket.setState("open");
+    socket.setState("open"); // no second reset
+    socket.setState("expired");
     assert.deepEqual(seen, [{ live: false, reason: LOST_REASON }, "reset", { live: false, reason: CLOSED_REASON }]);
   });
 
   it("has no-op callbacks by default", () => {
-    openConfigStream("/s/", { EventSourceClass: FakeEventSource });
-    const [source] = FakeEventSource.instances;
-    source.emit("error");
-    source.emit("open");
-    source.emit("status", { live: true });
-    source.emit("change", { op: "delete", slug: "hosts", id: "x" });
-    source.emit("reset");
-    const original = globalThis.EventSource;
-    globalThis.EventSource = FakeEventSource;
-    try {
-      assert.ok(openConfigStream("/s/").source instanceof FakeEventSource);
-    } finally {
-      globalThis.EventSource = original;
-    }
+    const socket = new FakeLiveSocket();
+    openConfigStream(socket);
+    socket.setState("lost");
+    socket.setState("open");
+    socket.emit(CONFIG_CHANGES, "status", { live: true });
+    socket.emit(CONFIG_CHANGES, "change", { op: "delete", slug: "hosts", id: "x" });
+    socket.emit(CONFIG_CHANGES, "reset", {});
   });
 });
 

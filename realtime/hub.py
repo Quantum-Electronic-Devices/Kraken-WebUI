@@ -3,7 +3,8 @@ The in-process hub that distributes the live sensor data to the browsers.
 
 The MQTT listener (see :mod:`realtime.mqtt`) publishes every data point to the hub. The hub keeps a ring buffer of the
 most recent points of every channel, so that a freshly opened plot can be pre-filled, and fans the points out to all
-subscribers, typically one per open Server-Sent Events stream.
+subscribers, typically one per page that shows the live data (the stream ``data`` of its WebSocket, see
+:mod:`realtime.consumers`).
 
 Each subscriber has a bounded buffer. If a subscriber cannot keep up, e.g. because a browser tab is in the background
 or the network is slow, the oldest points in its buffer are discarded. Publishing never blocks, so a slow subscriber
@@ -378,8 +379,7 @@ class LiveDataHub:
             If a topic filter is invalid.
         """
         subscription = Subscription(self, topic_filters, maxsize or self.queue_size)
-        if not subscription.closed:  # Closed at once if the server shuts down, see core.subscription
-            self._subscriptions.add(subscription)
+        self._subscriptions.add(subscription)
         return subscription
 
     def unsubscribe(self, subscription: Subscription) -> None:

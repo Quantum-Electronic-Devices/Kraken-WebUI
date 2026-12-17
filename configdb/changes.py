@@ -2,8 +2,8 @@
 The in-process hub that distributes the changes of the configuration database to the browsers.
 
 The change stream watcher (see :mod:`configdb.watcher`) publishes every change of a document to the hub, which fans it
-out to all subscribers, typically one per open Server-Sent Events stream (see :func:`configdb.views.stream`). There are
-three kinds of events, see :class:`StreamEvent`:
+out to all subscribers, typically one per page that follows the changes (the stream ``config-changes`` of its
+WebSocket, see :mod:`realtime.consumers`). There are three kinds of events, see :class:`StreamEvent`:
 
 ``status``
     ``{"live": true}`` while the watcher receives the changes from MongoDB, otherwise ``{"live": false, "reason":
@@ -28,7 +28,6 @@ The hub is not thread-safe. It must only be used from the event loop that runs t
 from __future__ import annotations
 
 import asyncio
-import json
 import threading
 from collections import OrderedDict
 from dataclasses import dataclass
@@ -62,17 +61,6 @@ class StreamEvent:
 
     name: str
     data: dict[str, Any]
-
-    def format(self) -> str:
-        """
-        Format the event as a Server-Sent Event.
-
-        Returns
-        -------
-        str
-            The ``event`` and ``data`` fields, terminated by an empty line.
-        """
-        return f"event: {self.name}\ndata: {json.dumps(self.data, separators=(',', ':'))}\n\n"
 
 
 def format_time(value: datetime) -> str:
@@ -268,8 +256,7 @@ class ChangeHub:
             The new subscription. It must be closed when it is no longer needed.
         """
         subscription = Subscription(self, maxsize or self.queue_size)
-        if not subscription.closed:  # Closed at once if the server shuts down, see core.subscription
-            self._subscriptions.add(subscription)
+        self._subscriptions.add(subscription)
         return subscription
 
     def unsubscribe(self, subscription: Subscription) -> None:

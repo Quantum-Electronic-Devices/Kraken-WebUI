@@ -20,12 +20,16 @@ from django.test import AsyncClient, SimpleTestCase, TestCase
 from django.utils import timezone
 
 from config.asgi import application
-from realtime import consumers, events, snapshots
-from realtime.hub import get_hub, reset_hub
+from configdb.changes import change_event, get_change_hub, reset_change_hub, reset_event, status_event
+from realtime import consumers, events
+from realtime import hub as hub_module
+from realtime import snapshots
+from realtime.hub import LiveDataHub, get_hub, reset_hub
 from realtime.presence import PresenceRegistry
 from realtime.tests.communicator import WebsocketCommunicator
 from realtime.tests.test_hub import make_point
 from realtime.tests.test_presence import NO_LOGS, NODE, info, log_entry, logs
+from realtime.topics import MAX_TOPIC_FILTERS
 from service import verification
 from service.users import record_change
 
@@ -481,6 +485,165 @@ class StreamTests(SocketTestCase):
         get_hub().publish(make_point("lab/a"))
 
 
+class EventStreamTests(SocketTestCase):
+    """The changes of the configuration database and the live data, sent as events."""
+
+    def setUp(self):
+        super().setUp()
+        reset_change_hub()
+        self.addCleanup(reset_change_hub)
+        patcher = mock.patch.object(consumers, "ensure_watcher_started")
+        self.ensure_watcher_started = patcher.start()
+        self.addCleanup(patcher.stop)
+        timing = mock.patch.multiple(consumers, BATCH_INTERVAL=0.01, STATUS_TIMEOUT=0.01)
+        timing.start()
+        self.addCleanup(timing.stop)
+
+    async def subscribe_data(self, communicator, topics=None):
+        """Subscribe to the live data, of all topics or of the topic filters, and wait until it is subscribed."""
+        request = {"type": "subscribe", "streams": ["data"]}
+        if topics is not None:
+            request["topics"] = topics
+        await communicator.send_json_to(request)
+        await self.wait_for_subscribers(get_hub(), lambda count: count == 1)
+
+    async def wait_for_subscribers(self, hub, condition):
+        """Wait until the number of subscribers of the hub satisfies the condition."""
+        for _ in range(100):
+            if condition(hub.subscriber_count):
+                return
+            await asyncio.sleep(0.01)
+        self.fail(f"{hub.subscriber_count} subscribers")
+
+    async def test_config_changes(self):
+        """The current status first, then changes, resets and status changes; an unchanged status is not repeated."""
+        hub = get_change_hub()
+        hub.publish(status_event(True))
+        communicator = await self.login_and_connect()
+        await self.subscribe(communicator, "config-changes")
+        self.assertEqual(
+            await self.receive(communicator),
+            {"type": "event", "stream": "config-changes", "event": "status", "data": {"live": True}},
+        )
+        self.ensure_watcher_started.assert_called_once_with()
+        hub.publish(status_event(True))
+        hub.publish(change_event("delete", "hosts", "a", None, "alice"))
+        hub.publish(reset_event())
+        hub.publish(status_event(False, "down"))
+        message = await self.receive(communicator)
+        self.assertEqual(message["event"], "change")
+        self.assertEqual((message["data"]["op"], message["data"]["user"]), ("delete", "alice"))
+        self.assertEqual((await self.receive(communicator))["event"], "reset")
+        self.assertEqual((await self.receive(communicator))["data"], {"live": False, "reason": "down"})
+        await self.subscribe(communicator, "config-changes", kind="unsubscribe")
+        await self.wait_for_subscribers(hub, lambda count: count == 0)
+        hub.publish(reset_event())
+        self.assertTrue(await communicator.receive_nothing(0.1))
+
+    async def test_config_changes_before_the_first_status(self):
+        """Without a status of the watcher, the stream reports that it connects; a status that follows soon is sent."""
+        communicator = await self.login_and_connect()
+        await self.subscribe(communicator, "config-changes")
+        self.assertEqual(
+            (await self.receive(communicator))["data"],
+            {"live": False, "reason": "Connecting to the configuration database."},
+        )
+        reset_change_hub()
+        hub = get_change_hub()
+        asyncio.get_running_loop().call_later(0.05, hub.publish, status_event(True))
+        with mock.patch.object(consumers, "STATUS_TIMEOUT", 1):
+            await self.subscribe(communicator, "config-changes")  # Subscribing again starts over
+            self.assertEqual((await self.receive(communicator))["data"], {"live": True})
+
+    async def test_data(self):
+        """Points arriving during the batch interval are sent as one event, other topics are filtered out."""
+        communicator = await self.login_and_connect()
+        await self.subscribe_data(communicator, ["lab/+"])
+        self.ensure_listener_started.assert_called()
+        hub = get_hub()
+        hub.publish(make_point("lab/a", timestamp=1.0, value=math.inf))
+        hub.publish(make_point("other/a", timestamp=1.0))
+        hub.publish(make_point("lab/b", timestamp=2.0))
+        message = await self.receive(communicator)
+        self.assertEqual((message["type"], message["stream"], message["event"]), ("event", "data", "data"))
+        self.assertEqual([point["topic"] for point in message["data"]], ["lab/a", "lab/b"])
+        self.assertEqual(
+            message["data"][0],
+            {
+                "topic": "lab/a",
+                "timestamp": 1.0,
+                "value": None,  # Infinity is not valid JSON
+                "unit": "°C",
+                "uuid": "00000000-0000-0000-0000-000000000001",
+                "sid": 0,
+            },
+        )
+        # Subscribing again replaces the topics
+        await communicator.send_json_to({"type": "subscribe", "streams": ["data"], "topics": ["other/#"]})
+        await asyncio.sleep(0.05)
+        self.assertEqual(hub.subscriber_count, 1)
+        hub.publish(make_point("lab/a", timestamp=3.0))
+        hub.publish(make_point("other/a", timestamp=3.0))
+        self.assertEqual([point["topic"] for point in (await self.receive(communicator))["data"]], ["other/a"])
+        await self.subscribe(communicator, "data", kind="unsubscribe")
+        await self.wait_for_subscribers(hub, lambda count: count == 0)
+
+    async def test_data_overflow(self):
+        """If the page cannot keep up, the oldest points are dropped and the page is told."""
+        hub_module._hub = LiveDataHub(history_size=10, queue_size=2)  # pylint: disable=protected-access
+        communicator = await self.login_and_connect()
+        await self.subscribe_data(communicator)
+        with mock.patch.object(consumers, "BATCH_INTERVAL", 0.1):
+            for timestamp in (1.0, 2.0, 3.0):
+                get_hub().publish(make_point(timestamp=timestamp))
+            self.assertEqual(
+                await self.receive(communicator),
+                {"type": "event", "stream": "data", "event": "overflow", "data": {"dropped": 1}},
+            )
+            message = await self.receive(communicator)
+        self.assertEqual([point["timestamp"] for point in message["data"]], [2.0, 3.0])
+
+    async def test_invalid_topics(self):
+        """Invalid topic filters are answered with an error for the stream; nothing is subscribed."""
+        communicator = await self.login_and_connect()
+        too_many = [f"t{index}" for index in range(MAX_TOPIC_FILTERS + 1)]
+        for topics in (["a/#/b"], "lab/a", [1], too_many):
+            await communicator.send_json_to({"type": "subscribe", "streams": ["data"], "topics": topics})
+            message = await self.receive(communicator)
+            self.assertEqual((message["type"], message["stream"]), ("error", "data"))
+            self.assertTrue(message["message"].startswith("Invalid topic filter: "))
+        self.assertEqual(get_hub().subscriber_count, 0)
+
+    async def test_stream_limit(self):
+        """The event streams count against the limit of streams."""
+        communicator = await self.login_and_connect()
+        with mock.patch.object(consumers, "MAX_STREAMS", 1):
+            await self.subscribe(communicator, "config-changes", "status")
+            received = {(await self.receive(communicator))["type"] for _ in range(2)}
+        self.assertEqual(received, {"event", "error"})
+
+    async def test_disconnect(self):
+        """Closing the connection ends its event streams."""
+        communicator = await self.login_and_connect()
+        await self.subscribe_data(communicator)
+        await self.subscribe(communicator, "config-changes")
+        await self.receive(communicator)
+        await communicator.disconnect()
+        self.communicators.remove(communicator)
+        await self.wait_for_subscribers(get_hub(), lambda count: count == 0)
+        self.assertEqual(get_change_hub().subscriber_count, 0)
+
+    async def test_hub_closed(self):
+        """An event stream ends with its hub, e.g. when the hub of a test is reset."""
+        communicator = await self.login_and_connect()
+        await self.subscribe_data(communicator)
+        await self.subscribe(communicator, "config-changes")
+        await self.receive(communicator)
+        get_hub().close()
+        get_change_hub().close()
+        self.assertTrue(await communicator.receive_nothing(0.1))
+
+
 class ConsumerUnitTests(SimpleTestCase):
     """Edge cases of the consumer that a real connection hardly reaches."""
 
@@ -515,6 +678,14 @@ class ConsumerUnitTests(SimpleTestCase):
             await consumer.push("profile", force=True)
         consumer.send.assert_not_awaited()
 
+    async def test_send_event_after_close(self):
+        """An event for a closed connection is logged at debug level."""
+        consumer = consumers.LiveConsumer()
+        consumer.send = mock.AsyncMock(side_effect=OSError("closed"))
+        with self.assertLogs("realtime.consumers", level="DEBUG") as captured:
+            await consumer.send_event("data", "data", [])
+        self.assertIn("Could not send the event of data", captured.output[0])
+
     async def test_disconnect_cancels_tasks(self):
         """Updates still being sent when the connection closes are cancelled."""
         consumer = consumers.LiveConsumer()
@@ -536,6 +707,8 @@ class ConsumerUnitTests(SimpleTestCase):
         self.assertEqual(consumers.parse_stream("status"), "status")
         self.assertEqual(consumers.parse_stream("profile"), "profile")
         self.assertEqual(consumers.parse_stream("users"), "users")
+        self.assertEqual(consumers.parse_stream("config-changes"), "config-changes")
+        self.assertEqual(consumers.parse_stream("data"), "data")
         self.assertEqual(consumers.parse_stream(f"logs:{NODE.upper()}"), f"logs:{NODE}")
         for name in ("logs", "logs:", "logs:1", None, ["status"]):
             with self.assertRaises(ValueError):

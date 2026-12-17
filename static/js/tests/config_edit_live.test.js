@@ -5,7 +5,7 @@ import { OUTSIDE, bannerSummary, capitalize, displayValue, mount } from "../page
 import { clockTime } from "../config/stream.js";
 import { NO_CHANGES } from "../config/merge.js";
 import { HOST_ID, data, schema } from "./config_fixtures.js";
-import { FakeEventSource, fakeFetch, jsonResponse, tick } from "./helpers.js";
+import { FakeLiveSocket, changeStream, fakeFetch, jsonResponse, tick } from "./helpers.js";
 
 const URL = `/api/config/hosts/${HOST_ID}/`;
 const TIME = "2026-12-04T14:32:07Z";
@@ -14,7 +14,7 @@ const NOW = new Date(2026, 11, 4, 15, 0, 1).getTime();
 
 const host = (extra = {}) => ({ ...data().documents.hosts.documents[0], _revision: "r1", ...extra });
 
-function page({ stream = true } = {}) {
+function page() {
   document.body.replaceChildren();
   const crumb = document.createElement("span");
   crumb.className = "breadcrumbs__item--current";
@@ -29,9 +29,6 @@ function page({ stream = true } = {}) {
     graphUrl: "/api/topology/graph/",
     canEdit: "true",
   });
-  if (stream) {
-    root.dataset.streamUrl = "/api/config/stream/";
-  }
   document.body.append(crumb, root);
   return root;
 }
@@ -46,7 +43,7 @@ async function editor({
   window = undefined,
 } = {}) {
   const fixture = data();
-  const root = page({ stream });
+  const root = page();
   if (newDoc) {
     root.dataset.docId = "";
   }
@@ -57,16 +54,17 @@ async function editor({
     "/api/config/hosts/": fixture.documents.hosts,
   });
   const location = { pathname: "/", search: "", assigned: [], assign: (url) => location.assigned.push(url) };
+  const socket = new FakeLiveSocket();
   const state = await mount(root, {
     fetchFn,
     document,
-    EventSourceClass: FakeEventSource,
+    socket: stream ? socket : null,
     ...(now ? { now } : {}),
     location,
     confirm: () => true,
     window,
   });
-  return { root, state, fetchFn, source: FakeEventSource.instances.at(-1), location };
+  return { root, state, fetchFn, source: changeStream(socket), location };
 }
 
 const input = (root, name) => root.querySelector(`[name=${name}]`);
@@ -89,20 +87,14 @@ const tags = (root) =>
   [...root.querySelectorAll(".config-updated-tag")].map((tag) => tag.closest(".field").querySelector("[name]").name);
 
 afterEach(() => {
-  FakeEventSource.instances = [];
   document.body.replaceChildren();
 });
 
 describe("config editor: live updates", () => {
   it("subscribes for existing documents only", async () => {
-    let { source } = await editor();
-    assert.equal(source.url, "/api/config/stream/");
-    FakeEventSource.instances = [];
-    await editor({ stream: false });
-    await editor({ newDoc: true });
-    assert.equal(FakeEventSource.instances.length, 0);
-    ({ source } = await editor());
-    assert.ok(source);
+    assert.ok((await editor()).source.subscribed);
+    assert.equal((await editor({ stream: false })).source.subscribed, false);
+    assert.equal((await editor({ newDoc: true })).source.subscribed, false);
   });
 
   it("notes when live updates are unavailable", async () => {

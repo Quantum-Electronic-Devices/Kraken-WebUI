@@ -1,31 +1,19 @@
-"""Tests of the live data API incl. the Server-Sent Events stream."""
+"""Tests of the live data API."""
 
-import asyncio
 import json
 import math
-from collections.abc import AsyncIterator
 from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import User  # pylint: disable=imported-auth-user  # For the type hints
-from django.http import StreamingHttpResponse
 from django.test import TestCase
 from django.urls import reverse
 
-from realtime import hub as hub_module
 from realtime import snapshots, views
-from realtime.hub import LiveDataHub, get_hub, reset_hub
+from realtime.hub import get_hub, reset_hub
 from realtime.presence import PresenceRegistry
 from realtime.tests.test_hub import make_point
-
-
-def parse_events(chunk):
-    """Parse a chunk of Server-Sent Events into a list of (event, data) tuples."""
-    events = []
-    for block in chunk.decode().strip().split("\n\n"):
-        fields = dict(line.split(": ", 1) for line in block.split("\n"))
-        events.append((fields["event"], json.loads(fields["data"])))
-    return events
+from realtime.topics import MAX_TOPIC_FILTERS
 
 
 class ViewTestCase(TestCase):
@@ -44,9 +32,6 @@ class ViewTestCase(TestCase):
         patcher = mock.patch.object(views, "ensure_listener_started")
         self.ensure_listener_started = patcher.start()
         self.addCleanup(patcher.stop)
-        timing = mock.patch.multiple(views, BATCH_INTERVAL=0.01, KEEPALIVE_INTERVAL=0.05)
-        timing.start()
-        self.addCleanup(timing.stop)
 
 
 class AuthTests(ViewTestCase):
@@ -54,7 +39,7 @@ class AuthTests(ViewTestCase):
 
     async def test_anonymous(self):
         """Anonymous users get a 401 JSON error."""
-        urls = [reverse(f"realtime:{name}") for name in ("stream", "channels", "history", "devices", "status")]
+        urls = [reverse(f"realtime:{name}") for name in ("channels", "history", "devices", "status")]
         urls.append(reverse("realtime:node_logs", args=["4a7c2b8e-0000-4000-8000-000000000001"]))
         for name in urls:
             response = await self.async_client.get(name)
@@ -97,11 +82,11 @@ class JsonViewTests(ViewTestCase):
     async def test_invalid_topic_filters(self):
         """Invalid or too many filters are rejected."""
         await self.login_and_publish()
-        for name in ("stream", "channels", "history"):
+        for name in ("channels", "history"):
             response = await self.async_client.get(reverse(f"realtime:{name}"), {"topic": "a/#/b"})
             self.assertEqual(response.status_code, 400, msg=name)
             self.assertIn("details", response.json())
-        topics = [f"t{i}" for i in range(views.MAX_TOPIC_FILTERS + 1)]
+        topics = [f"t{i}" for i in range(MAX_TOPIC_FILTERS + 1)]
         response = await self.async_client.get(reverse("realtime:channels"), {"topic": topics})
         self.assertEqual(response.status_code, 400)
 
@@ -180,100 +165,3 @@ class JsonViewTests(ViewTestCase):
         self.assertEqual(data["state"], "stopped")
         self.assertFalse(data["connected"])
         self.assertEqual((data["channels"], data["subscribers"]), (2, 0))
-
-
-class StreamTests(ViewTestCase):
-    """The Server-Sent Events stream."""
-
-    async def open_stream(self, params=None):
-        """Log in, open the stream and consume the retry field."""
-        await self.async_client.aforce_login(self.user)
-        response = await self.async_client.get(reverse("realtime:stream"), params or {})
-        self.assertEqual(response.status_code, 200)
-        assert isinstance(response, StreamingHttpResponse)
-        content = response.streaming_content
-        assert isinstance(content, AsyncIterator)
-        self.assertEqual(await anext(content), f"retry: {views.RETRY_MILLISECONDS}\n\n".encode())
-        return response, content
-
-    async def test_headers(self):
-        """The response is an uncached, unbuffered event stream."""
-        response, content = await self.open_stream()
-        self.assertEqual(response["Content-Type"], "text/event-stream")
-        self.assertEqual(response["Cache-Control"], "no-cache")
-        self.assertEqual(response["X-Accel-Buffering"], "no")
-        self.ensure_listener_started.assert_called_once()
-        await content.aclose()
-
-    async def test_batching_and_filters(self):
-        """Points arriving during the batch interval are sent as one event, other topics are filtered out."""
-        _, content = await self.open_stream({"topic": ["lab/+"]})
-        hub = get_hub()
-        self.assertEqual(hub.subscriber_count, 1)
-        hub.publish(make_point("lab/a", timestamp=1.0, value=math.inf))
-        hub.publish(make_point("other/a", timestamp=1.0))
-        asyncio.get_running_loop().call_later(0.001, hub.publish, make_point("lab/b", timestamp=2.0))
-        events = parse_events(await anext(content))
-        self.assertEqual(len(events), 1)
-        event, data = events[0]
-        self.assertEqual(event, "data")
-        self.assertEqual([point["topic"] for point in data], ["lab/a", "lab/b"])
-        self.assertEqual(
-            data[0],
-            {
-                "topic": "lab/a",
-                "timestamp": 1.0,
-                "value": None,
-                "unit": "°C",
-                "uuid": "00000000-0000-0000-0000-000000000001",
-                "sid": 0,
-            },
-        )
-        await content.aclose()
-
-    async def test_keepalive(self):
-        """A comment is sent if there is no data."""
-        _, content = await self.open_stream()
-        self.assertEqual(await anext(content), b": keepalive\n\n")
-        get_hub().publish(make_point())
-        self.assertEqual(parse_events(await anext(content))[0][0], "data")
-        self.assertEqual(await anext(content), b": keepalive\n\n")
-        await content.aclose()
-
-    async def test_overflow(self):
-        """If the browser cannot keep up, the oldest points are dropped and the client is told."""
-        hub_module._hub = LiveDataHub(history_size=10, queue_size=2)  # pylint: disable=protected-access
-        _, content = await self.open_stream()
-        for timestamp in (1.0, 2.0, 3.0):
-            get_hub().publish(make_point(timestamp=timestamp))
-        events = parse_events(await anext(content))
-        self.assertEqual(events[0], ("overflow", {"dropped": 1}))
-        self.assertEqual(events[1][0], "data")
-        self.assertEqual([point["timestamp"] for point in events[1][1]], [2.0, 3.0])
-        await content.aclose()
-
-    async def test_disconnect_cancels(self):
-        """A client disconnect cancels the stream, which unsubscribes from the hub."""
-        _, content = await self.open_stream()
-        task = asyncio.create_task(anext(content))
-        await asyncio.sleep(0.001)
-        self.assertEqual(get_hub().subscriber_count, 1)
-        task.cancel()
-        with self.assertRaises(asyncio.CancelledError):
-            await task
-        self.assertEqual(get_hub().subscriber_count, 0)
-
-    async def test_aclose_unsubscribes(self):
-        """Closing the generator unsubscribes from the hub."""
-        stream = views.event_stream(())
-        await anext(stream)
-        self.assertEqual(get_hub().subscriber_count, 1)
-        await stream.aclose()
-        self.assertEqual(get_hub().subscriber_count, 0)
-
-    async def test_hub_closed(self):
-        """The stream ends if the hub is closed, e.g. on shutdown."""
-        _, content = await self.open_stream()
-        asyncio.get_running_loop().call_later(0.001, get_hub().close)
-        with self.assertRaises(StopAsyncIteration):
-            await anext(content)

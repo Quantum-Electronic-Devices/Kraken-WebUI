@@ -40,9 +40,8 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
-    # Compresses the responses, e.g. the schema of the configuration with the functions of all device types, but not
-    # the event streams
-    "core.middleware.NoStreamGZipMiddleware",
+    # Compresses the responses, e.g. the schema of the configuration with the functions of all device types
+    "django.middleware.gzip.GZipMiddleware",
     "servestatic.middleware.ServeStaticMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -75,7 +74,7 @@ TEMPLATES = [
     },
 ]
 
-# The web interface is served via ASGI, because the live data is streamed to the browser (Server-Sent Events).
+# The web interface is served via ASGI, because the live data is pushed to the browser over a WebSocket.
 ASGI_APPLICATION = "config.asgi.application"
 
 # The Django database only holds the user accounts and sessions of the web interface. The sensor configuration lives
@@ -236,8 +235,8 @@ SECURE_CSP = {
     "style-src": [CSP.SELF],
     "img-src": [CSP.SELF, "data:"],
     "font-src": [CSP.SELF],
-    # fetch() of the JSON API, the EventSource of the live data stream and the WebSocket of the live state ('self'
-    # includes ws: and wss: of the same host in current browsers)
+    # fetch() of the JSON API and the WebSocket of the live state and the live data ('self' includes ws: and wss: of
+    # the same host in current browsers)
     "connect-src": [CSP.SELF],
     "base-uri": [CSP.SELF],
     "object-src": [CSP.NONE],

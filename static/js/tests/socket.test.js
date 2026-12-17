@@ -71,6 +71,48 @@ describe("live socket", () => {
     assert.deepEqual(socket.messages.at(-1), { type: "subscribe", streams: ["channels"] });
   });
 
+  it("follows event streams with their params, again after a reconnect, without replaying events", () => {
+    const { live, timers, current } = setup();
+    const events = [];
+    const stop = live.listen("data", (event, data) => events.push([event, data]), { topics: ["a/#"] });
+    assert.equal(FakeWebSocket.instances.length, 1, "listening connects");
+    current().open();
+    assert.deepEqual(current().messages, [{ type: "subscribe", streams: ["data"], topics: ["a/#"] }]);
+    current().push({ type: "event", stream: "data", event: "data", data: [1] });
+    current().push({ type: "event", stream: "other", event: "data", data: [2] }); // not followed
+    // Listening again replaces the handler and the params
+    const again = live.listen("data", (event, data) => events.push(["again", event, data]), { topics: ["b"] });
+    assert.deepEqual(current().messages.at(-1), { type: "subscribe", streams: ["data"], topics: ["b"] });
+    current().push({ type: "event", stream: "data", event: "overflow", data: { dropped: 1 } });
+    stop(); // replaced already: no unsubscribe
+    assert.equal(current().messages.length, 2);
+    live.listen("config-changes", (event) => events.push([event]));
+    assert.deepEqual(current().messages.at(-1), { type: "subscribe", streams: ["config-changes"] });
+    current().serverClose();
+    timers.at(-1).fn();
+    current().open();
+    assert.deepEqual(current().messages, [
+      { type: "subscribe", streams: ["data"], topics: ["b"] },
+      { type: "subscribe", streams: ["config-changes"] },
+    ]);
+    current().push({ type: "event", stream: "config-changes", event: "reset", data: {} });
+    again();
+    assert.deepEqual(current().messages.at(-1), { type: "unsubscribe", streams: ["data"] });
+    current().push({ type: "event", stream: "data", event: "data", data: [3] });
+    assert.deepEqual(events, [["data", [1]], ["again", "overflow", { dropped: 1 }], ["reset"]]);
+  });
+
+  it("removes a state listener", () => {
+    const { live, current } = setup();
+    const seen = [];
+    const remove = live.onState((state) => seen.push(state));
+    live.subscribe("status", () => {});
+    current().open();
+    remove();
+    current().serverClose();
+    assert.deepEqual(seen, ["open"]);
+  });
+
   it("shares a stream between subscribers and unsubscribes when the last one is gone", () => {
     const { live, current } = setup();
     const first = [];

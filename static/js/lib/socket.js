@@ -6,9 +6,15 @@
  * open) and again whenever it changes. The data is the document of the JSON API: "status" (/api/live/status/),
  * "devices" (/api/live/devices/), "channels" (/api/live/channels/) and "logs:<node_id>" (/api/live/nodes/<id>/logs/).
  *
+ * `listen(stream, onEvent, params)` follows an event stream: "config-changes" (the changes of the configuration
+ * database) or "data" (the live data points, `params` {topics: [MQTT topic filters]}). `onEvent(event, data)` is called
+ * for every event as it comes, e.g. ("change", {...}) or ("data", [points]); nothing is replayed. Listening again
+ * replaces the handler and the params, e.g. other topics. Events sent while the connection was lost are missed, so a
+ * page reloads its data when the socket is open again after a loss.
+ *
  * `onState(listener)` reports the connection: "open", "lost" (closed, reconnecting with backoff) or "expired" (the
- * server closed it with UNAUTHORIZED: the session is gone, no reconnect). After a reconnect the streams are subscribed
- * again, so the server sends their current state again. `reconnect()` connects at once, e.g. when the browser is
+ * server closed it with UNAUTHORIZED: the session is gone, no reconnect); it returns a function that removes the
+ * listener. After a reconnect the streams are subscribed again, so the server sends their current state again. `reconnect()` connects at once, e.g. when the browser is
  * online again; it also tries an expired connection again, as the user may have logged in again in another tab.
  * `renew()` replaces the connection at once, e.g. when the session key changed.
  *
@@ -49,6 +55,7 @@ export class LiveSocket {
     this.user = user; // the primary key of the user the page was rendered for, as a string; null: any
     this.onUserChange = onUserChange;
     this.handlers = new Map(); // stream -> Set of onUpdate
+    this.listeners = new Map(); // event stream -> {onEvent, params}
     this.latest = new Map(); // stream -> the last data, for handlers subscribing later
     this.stateListeners = new Set();
     this.state = "idle"; // idle, connecting, open, lost, expired, closed
@@ -81,9 +88,29 @@ export class LiveSocket {
     };
   }
 
-  /** Call `listener(state)` on every change of the connection: "open", "lost" or "expired". */
+  /**
+   * Call `onEvent(event, data)` for every event of the event stream `stream`, subscribed with `params` (e.g. {topics}).
+   * Returns a function that unsubscribes.
+   */
+  listen(stream, onEvent, params = {}) {
+    const listener = { onEvent, params };
+    this.listeners.set(stream, listener);
+    this.send({ type: "subscribe", streams: [stream], ...params });
+    if (this.state === "idle") {
+      this.connect();
+    }
+    return () => {
+      if (this.listeners.get(stream) === listener) {
+        this.listeners.delete(stream);
+        this.send({ type: "unsubscribe", streams: [stream] });
+      }
+    };
+  }
+
+  /** Call `listener(state)` on every change of the connection: "open", "lost" or "expired". Returns a remover. */
   onState(listener) {
     this.stateListeners.add(listener);
+    return () => this.stateListeners.delete(listener);
   }
 
   setState(state) {
@@ -110,6 +137,9 @@ export class LiveSocket {
       this.attempts = 0;
       if (this.handlers.size) {
         this.send({ type: "subscribe", streams: [...this.handlers.keys()] });
+      }
+      for (const [stream, { params }] of this.listeners) {
+        this.send({ type: "subscribe", streams: [stream], ...params });
       }
       this.setState("open");
     });
@@ -144,6 +174,10 @@ export class LiveSocket {
         this.close(); // nothing of the other user may be shown
         this.onUserChange();
       }
+      return;
+    }
+    if (message?.type === "event") {
+      this.listeners.get(message.stream)?.onEvent(message.event, message.data);
       return;
     }
     if (message?.type !== "update" || !this.handlers.has(message.stream)) {

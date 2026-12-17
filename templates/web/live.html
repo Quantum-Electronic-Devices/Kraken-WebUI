@@ -5,7 +5,6 @@
 {% block content %}
 {{ selected_topics|json_script:"live-selected-topics" }}
 <div id="live"
-     data-stream-url="{% url 'realtime:stream' %}"
      data-channels-url="{% url 'realtime:channels' %}"
      data-history-url="{% url 'realtime:history' %}"
      data-graph-url="{% url 'topology:graph' %}"

@@ -2,26 +2,12 @@
 Views of the live data JSON API.
 
 All views are async, because the hub and the MQTT listener live on the event loop of the ASGI server. Every view
-starts the MQTT listener if it is not running yet.
-
-The live stream (``stream/``) uses Server-Sent Events. The stream starts with a ``retry:`` field. Data points are
-collected for ``BATCH_INTERVAL`` seconds and then sent as one ``data`` event containing a JSON array::
-
-    retry: 5000
-
-    event: data
-    data: [{"topic":"sensors/lab1/temperature","timestamp":1700000000.5,"value":21.5,"unit":"°C","uuid":"...","sid":0}]
-
-If the browser cannot keep up, the oldest points are dropped and an ``overflow`` event with the number of dropped
-points is sent: ``event: overflow`` / ``data: {"dropped": 42}``. If there is no data, a ``: keepalive`` comment is sent
-every ``KEEPALIVE_INTERVAL`` seconds.
+starts the MQTT listener if it is not running yet. The live data itself is pushed to the pages over their WebSocket
+(the stream ``data``, see :mod:`realtime.consumers`).
 
 Values that are NaN or +-Infinity (overloads) are not valid JSON and are sent as ``null`` everywhere in this API.
 """
 
-import asyncio
-import json
-from collections.abc import AsyncGenerator
 from typing import Any
 from uuid import UUID
 
@@ -30,20 +16,10 @@ from django.http.response import HttpResponseBase
 from django.views.decorators.http import require_GET
 
 from core.api import async_api_login_required, error_response
-from core.sse import event_stream_response
 from realtime import snapshots
-from realtime.hub import Subscription, get_hub, json_safe
+from realtime.hub import get_hub, json_safe
 from realtime.mqtt import ensure_listener_started
-from realtime.topics import validate_topic_filter
-
-# The time in seconds data points are collected before they are sent as one event.
-BATCH_INTERVAL = 0.2
-# The maximum time in seconds without any data before a keepalive comment is sent.
-KEEPALIVE_INTERVAL = 15.0
-# The time in milliseconds the browser waits before reconnecting a lost stream.
-RETRY_MILLISECONDS = 5000
-# The maximum number of topic filters per request.
-MAX_TOPIC_FILTERS = 100
+from realtime.topics import parse_topic_filters
 
 
 def _json_response(data: Any) -> JsonResponse:
@@ -70,96 +46,7 @@ def get_topic_filters(request: HttpRequest) -> tuple[str, ...]:
     ValueError
         If a filter is invalid or there are too many filters.
     """
-    topic_filters = tuple(dict.fromkeys(request.GET.getlist("topic")))
-    if len(topic_filters) > MAX_TOPIC_FILTERS:
-        raise ValueError(f"At most {MAX_TOPIC_FILTERS} topics are allowed.")
-    for topic_filter in topic_filters:
-        validate_topic_filter(topic_filter)
-    return topic_filters
-
-
-def format_batch(subscription: Subscription) -> str:
-    """
-    Format the buffered points of a subscription as Server-Sent Events.
-
-    Parameters
-    ----------
-    subscription: Subscription
-        The subscription.
-
-    Returns
-    -------
-    str
-        An ``overflow`` event if points were dropped, followed by a ``data`` event if there are points. An empty string
-        if there is nothing to send.
-    """
-    chunks = []
-    dropped = subscription.take_dropped()
-    if dropped:
-        chunks.append(f"event: overflow\ndata: {json.dumps({'dropped': dropped})}\n\n")
-    points = subscription.drain()
-    if points:
-        data = json.dumps([point.as_dict() for point in points], separators=(",", ":"), allow_nan=False)
-        chunks.append(f"event: data\ndata: {data}\n\n")
-    return "".join(chunks)
-
-
-async def event_stream(topic_filters: tuple[str, ...]) -> AsyncGenerator[str]:
-    """
-    Generate the Server-Sent Events of the live stream.
-
-    The subscription is created when the generator is first iterated and closed when the generator is closed or
-    cancelled, i.e. when the client disconnects.
-
-    Parameters
-    ----------
-    topic_filters: tuple of str
-        Valid MQTT topic filters. If empty, all topics are streamed.
-
-    Yields
-    ------
-    str
-        The events.
-    """
-    loop = asyncio.get_running_loop()
-    with get_hub().subscribe(topic_filters) as subscription:
-        yield f"retry: {RETRY_MILLISECONDS}\n\n"
-        last_write = loop.time()
-        while not subscription.closed:
-            if await subscription.wait(max(0.0, KEEPALIVE_INTERVAL - (loop.time() - last_write))):
-                # Collect the points arriving during the batch interval, so that they are sent as one event.
-                await asyncio.sleep(BATCH_INTERVAL)
-                chunk = format_batch(subscription)
-                if chunk:
-                    yield chunk
-                    last_write = loop.time()
-            else:
-                yield ": keepalive\n\n"
-                last_write = loop.time()
-
-
-@require_GET
-@async_api_login_required
-async def stream(request: HttpRequest) -> HttpResponseBase:
-    """
-    Stream the live data as Server-Sent Events, see the module docstring for the format.
-
-    Parameters
-    ----------
-    request: HttpRequest
-        The request. Optional ``topic`` query parameters (MQTT topic filters, may be repeated) restrict the stream.
-
-    Returns
-    -------
-    HttpResponseBase
-        The ``text/event-stream`` response or a 400 error if a topic filter is invalid.
-    """
-    try:
-        topic_filters = get_topic_filters(request)
-    except ValueError as exc:
-        return error_response("Invalid topic filter.", status=400, details=str(exc))
-    ensure_listener_started()
-    return event_stream_response(event_stream(topic_filters))
+    return parse_topic_filters(request.GET.getlist("topic"))
 
 
 @require_GET

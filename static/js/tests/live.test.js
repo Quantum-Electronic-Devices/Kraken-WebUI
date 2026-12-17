@@ -19,34 +19,6 @@ import {
 
 const NOW = 1_800_000_000; // seconds
 
-class FakeEventSource {
-  static instances = [];
-
-  constructor(url) {
-    this.url = url;
-    this.readyState = 0;
-    this.listeners = {};
-    this.closed = false;
-    FakeEventSource.instances.push(this);
-  }
-
-  addEventListener(type, fn) {
-    (this.listeners[type] ??= []).push(fn);
-  }
-
-  emit(type, data) {
-    const event = data === undefined ? {} : { data: JSON.stringify(data) };
-    for (const fn of this.listeners[type] ?? []) {
-      fn(event);
-    }
-  }
-
-  close() {
-    this.closed = true;
-    this.readyState = 2;
-  }
-}
-
 class FakeUPlot {
   static instances = [];
 
@@ -155,7 +127,6 @@ function setupDom(preset) {
   const root = document.createElement("div");
   root.id = "live";
   Object.assign(root.dataset, {
-    streamUrl: "/api/live/stream/",
     channelsUrl: "/api/live/channels/",
     historyUrl: "/api/live/history/",
     graphUrl: "/api/topology/graph/",
@@ -164,7 +135,7 @@ function setupDom(preset) {
   return root;
 }
 
-async function setup({ preset = [], routes = {}, nowMs = NOW * 1000, status } = {}) {
+async function setup({ preset = [], routes = {}, nowMs = NOW * 1000, status, withSocket = true } = {}) {
   const root = setupDom(preset);
   if (status !== undefined) {
     root.dataset.statusUrl = "/api/live/status/";
@@ -178,7 +149,8 @@ async function setup({ preset = [], routes = {}, nowMs = NOW * 1000, status } = 
   const clock = { ms: nowMs };
   const unauthorized = [];
   const reports = [];
-  const socket = new FakeLiveSocket();
+  const socket = withSocket ? new FakeLiveSocket("connecting") : null;
+  currentSocket = socket;
   const fetchFn = fakeFetch({
     "/api/live/channels/": CHANNELS,
     "/api/topology/graph/": GRAPH,
@@ -193,7 +165,6 @@ async function setup({ preset = [], routes = {}, nowMs = NOW * 1000, status } = 
   };
   const page = mount(root, {
     fetchFn,
-    EventSourceClass: FakeEventSource,
     socket,
     uPlot: FakeUPlot,
     setIntervalFn: (fn, ms) => intervals.push({ fn, ms }),
@@ -239,14 +210,39 @@ async function settle() {
   }
 }
 
-const lastSource = () => FakeEventSource.instances.at(-1);
+let currentSocket = null; // the socket of the last setup()
+
+/** The subscriptions of the stream "data" of the last setup(). */
+const dataListens = () => currentSocket.listens.filter(([stream]) => stream === "data");
+
+/**
+ * The last subscription of the stream "data", driven like an event source: emit("data" | "overflow", data) sends an
+ * event, emit("open"), emit("error") and emit("closed") change the state of the socket.
+ */
+function lastSource() {
+  const socket = currentSocket;
+  const listener = socket.listeners.get("data");
+  const states = { open: "open", error: "lost", closed: "expired" };
+  return {
+    topics: dataListens().at(-1)?.[1].topics,
+    emit(type, data) {
+      if (type in states) {
+        socket.setState(states[type]);
+      } else {
+        listener.onEvent(type, data);
+      }
+    },
+    get closed() {
+      return socket.listeners.get("data") !== listener;
+    },
+  };
+}
 const rowOf = (root, topic) =>
   [...root.querySelectorAll(".live-channel")].find((row) => row.textContent.includes(topic));
 const statsRows = (root) =>
   [...root.querySelectorAll(".live-stats tbody tr")].map((tr) => [...tr.children].map((cell) => cell.textContent));
 
 beforeEach(() => {
-  FakeEventSource.instances = [];
   FakeUPlot.instances = [];
 });
 
@@ -308,16 +304,18 @@ describe("live page sidebar", () => {
     const { page, root } = await setup({ preset: ["lab9/unknown", "lab1/humidity"] });
     assert.deepEqual(page.selected, ["lab9/unknown", "lab1/humidity"]);
     assert.equal(rowOf(root, "lab9/unknown").querySelector(".live-channel__value").textContent, "no data");
-    assert.equal(lastSource().url, "/api/live/stream/?topic=lab9%2Funknown&topic=lab1%2Fhumidity");
+    assert.deepEqual(lastSource().topics, ["lab9/unknown", "lab1/humidity"]);
   });
 
   it("toggles channels with the checkboxes", async () => {
     const { page, root, urls, flush } = await setup();
     const first = lastSource();
+    first.emit("open");
     const pressure = rowOf(root, "lab2/pressure").querySelector("input");
     pressure.checked = true;
     pressure.dispatchEvent(new Event("change"));
     assert.ok(first.closed);
+    assert.equal(page.statusEl.textContent, "Streaming from MQTT", "subscribed again on the open socket");
     assert.deepEqual(page.selected.at(-1), "lab2/pressure");
     assert.equal(page.colours.get("lab2/pressure"), "#ff8a82");
     const humidity = rowOf(root, "lab1/humidity").querySelector("input");
@@ -369,11 +367,8 @@ describe("live page sidebar", () => {
 describe("live page data flow", () => {
   it("opens one stream for the selection and pre-fills the buffers from the history", async () => {
     const { page, fetchFn } = await setup();
-    assert.equal(FakeEventSource.instances.length, 1);
-    assert.equal(
-      lastSource().url,
-      "/api/live/stream/?topic=lab1%2Fdmm%2Fvoltage&topic=lab1%2Fhumidity&topic=lab1%2Ftemperature",
-    );
+    assert.equal(dataListens().length, 1);
+    assert.deepEqual(lastSource().topics, ["lab1/dmm/voltage", "lab1/humidity", "lab1/temperature"]);
     const history = fetchFn.calls.filter((call) => call.url.startsWith("/api/live/history/"));
     assert.equal(history.length, 1);
     assert.doesNotMatch(history[0].url, /since/);
@@ -405,6 +400,12 @@ describe("live page data flow", () => {
     assert.equal(rowOf(root, "lab1/humidity").querySelector(".live-channel__value").textContent, "–");
   });
 
+  it("shows the stream as closed without the socket of the page", async () => {
+    const { page } = await setup({ withSocket: false });
+    assert.equal(page.selected.length, 3);
+    assert.equal(page.statusEl.textContent, "Stream closed");
+  });
+
   it("shows reconnects and fills the gap from the history afterwards", async () => {
     const { page, fetchFn, reports } = await setup();
     const source = lastSource();
@@ -421,8 +422,7 @@ describe("live page data flow", () => {
     assert.match(urls[0], new RegExp(`since=${NOW - 10}$`));
     source.emit("open"); // a plain open does not reload
     assert.equal(fetchFn.calls.length, before + 1);
-    source.readyState = 2;
-    source.emit("error");
+    source.emit("closed");
     assert.equal(page.statusEl.textContent, "Stream closed");
   });
 
@@ -503,11 +503,14 @@ describe("live page data flow", () => {
 
   it("closes the stream when nothing is selected", async () => {
     const { page, root, flush } = await setup({ preset: ["lab1/humidity"] });
+    const source = lastSource();
     const input = rowOf(root, "lab1/humidity").querySelector("input");
     input.checked = false;
     input.dispatchEvent(new Event("change"));
-    assert.ok(lastSource().closed);
-    assert.equal(page.source, null);
+    assert.ok(source.closed);
+    assert.equal(page.stopStream, null);
+    assert.equal(page.statusEl.textContent, "No channels selected");
+    source.emit("error"); // nothing streamed: the state of the socket is not shown
     assert.equal(page.statusEl.textContent, "No channels selected");
     assert.equal(page.exportButton.disabled, true);
     flush();
@@ -524,7 +527,7 @@ describe("live page data flow", () => {
     assert.equal(unauthorized.length, 1);
     assert.equal(intervals.length, 0);
     assert.deepEqual(socket.streams, []);
-    assert.equal(FakeEventSource.instances.length, 0);
+    assert.equal(dataListens().length, 0);
   });
 
   it("shows load errors and works without the configuration database", async () => {
@@ -758,6 +761,7 @@ describe("live page plots", () => {
 
   it("resizes the charts on window resize", async () => {
     const { listeners, flush, page, win } = await setup();
+    const source = lastSource();
     listeners.resize();
     listeners.resize();
     flush();
@@ -765,7 +769,7 @@ describe("live page plots", () => {
     page.destroy();
     assert.equal(listeners.resize, undefined);
     assert.ok(FakeUPlot.instances.every((chart) => chart.destroyed));
-    assert.ok(lastSource().closed);
+    assert.ok(source.closed);
     assert.ok(win);
   });
 
@@ -966,27 +970,24 @@ describe("live page mounting", () => {
       history: { replaceState: () => {} },
       addEventListener: () => {},
     };
-    await withGlobals(
-      { fetch: emptyApi(), EventSource: FakeEventSource, requestAnimationFrame: (fn) => fn() },
-      async () => {
-        const page = mount(setupDom([]), { uPlot: FakeUPlot, win, setIntervalFn: () => 0 });
-        await page.ready;
-        assert.equal(page.deps.fetchFn, globalThis.fetch);
-        assert.ok(page.deps.now() > 0);
-        const seen = [];
-        const listener = (event) => seen.push(event.detail.state);
-        document.addEventListener(CONNECTION_EVENT, listener);
-        page.deps.onUnauthorized();
-        page.deps.report("lost");
-        document.removeEventListener(CONNECTION_EVENT, listener);
-        assert.deepEqual(seen, ["expired", "lost"]);
-        assert.equal(win.assigned, undefined, "no redirect: the header asks to log in again");
-        const defaults = mount(setupDom([]), { uPlot: FakeUPlot, setIntervalFn: () => 0 });
-        await defaults.ready;
-        assert.equal(defaults.deps.win, globalThis.window);
-        defaults.destroy();
-      },
-    );
+    await withGlobals({ fetch: emptyApi(), requestAnimationFrame: (fn) => fn() }, async () => {
+      const page = mount(setupDom([]), { uPlot: FakeUPlot, win, setIntervalFn: () => 0 });
+      await page.ready;
+      assert.equal(page.deps.fetchFn, globalThis.fetch);
+      assert.ok(page.deps.now() > 0);
+      const seen = [];
+      const listener = (event) => seen.push(event.detail.state);
+      document.addEventListener(CONNECTION_EVENT, listener);
+      page.deps.onUnauthorized();
+      page.deps.report("lost");
+      document.removeEventListener(CONNECTION_EVENT, listener);
+      assert.deepEqual(seen, ["expired", "lost"]);
+      assert.equal(win.assigned, undefined, "no redirect: the header asks to log in again");
+      const defaults = mount(setupDom([]), { uPlot: FakeUPlot, setIntervalFn: () => 0 });
+      await defaults.ready;
+      assert.equal(defaults.deps.win, globalThis.window);
+      defaults.destroy();
+    });
   });
 
   it("mounts automatically only when the page is present", async () => {

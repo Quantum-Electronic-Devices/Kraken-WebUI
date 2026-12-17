@@ -7,7 +7,6 @@ from realtime import views
 app_name = "realtime"
 
 urlpatterns: list[URLPattern] = [
-    path("stream/", views.stream, name="stream"),
     path("channels/", views.channels, name="channels"),
     path("history/", views.history, name="history"),
     path("devices/", views.devices, name="devices"),

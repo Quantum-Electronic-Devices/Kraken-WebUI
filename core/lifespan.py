@@ -5,8 +5,9 @@ services when it shuts down.
 
 The services (the MQTT listener, the watcher of the configuration database, the monitor and the connection pool of
 the data database) are started lazily from the event loop of the server, when they are first needed. uvicorn sends
-the shutdown after the open connections have ended (the streams are ended by :mod:`core.shutdown`), then they are
-stopped here, so that they disconnect cleanly instead of being cut off with the process.
+the shutdown after the open connections have ended (it closes the WebSockets of the pages at once, which then
+reconnect to the next server), then they are stopped here, so that they disconnect cleanly instead of being cut off
+with the process.
 """
 
 from __future__ import annotations

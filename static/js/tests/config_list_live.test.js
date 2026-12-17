@@ -4,7 +4,7 @@ import { afterEach, describe, it } from "node:test";
 import { FLASH_TIME, GRAPH_DELAY, LIVE_HINT, mount, newestModification } from "../pages/config_list.js";
 import { formatDateTime } from "../lib/format.js";
 import { data, schema } from "./config_fixtures.js";
-import { FakeEventSource, fakeFetch, jsonResponse, tick } from "./helpers.js";
+import { FakeLiveSocket, changeStream, fakeFetch, jsonResponse, tick } from "./helpers.js";
 
 const SLUGS = ["hosts", "generic-sensors", "tinkerforge-sensors", "labnode-sensors"];
 const T1 = "2026-12-07T13:02:00.000Z";
@@ -12,7 +12,7 @@ const T2 = "2026-12-07T13:05:00.000Z";
 const T3 = "2026-12-07T14:41:00.000Z";
 
 /** The server-rendered page: title, tabs and the mount element; `line` the attributes of the "Live" line. */
-function page(slug = "hosts", { stream = true, line = null } = {}) {
+function page(slug = "hosts", { line = null } = {}) {
   document.body.replaceChildren();
   const head = document.createElement("div");
   head.className = "page-head";
@@ -49,9 +49,6 @@ function page(slug = "hosts", { stream = true, line = null } = {}) {
     topologyUrl: "/",
     graphUrl: "/api/topology/graph/",
   });
-  if (stream) {
-    root.dataset.streamUrl = "/api/config/stream/";
-  }
   document.body.append(head, tabs, root);
   return root;
 }
@@ -80,15 +77,16 @@ async function list(slug = "hosts", { routes = {}, stream = true, window = undef
     ...Object.fromEntries(SLUGS.map((item) => [`/api/config/${item}/`, fixture.documents[item]])),
     ...routes,
   });
-  const root = page(slug, { stream, line });
+  const root = page(slug, { line });
   const timer = timers();
-  const collection = await mount(root, { fetchFn, document, EventSourceClass: FakeEventSource, ...timer, window });
+  const socket = new FakeLiveSocket();
+  const collection = await mount(root, { fetchFn, document, socket: stream ? socket : null, ...timer, window });
   return {
     root,
     fetchFn,
     timer,
     collection,
-    source: FakeEventSource.instances.at(-1),
+    source: changeStream(socket),
     live: document.getElementById("live-line"),
   };
 }
@@ -100,14 +98,13 @@ const flashed = (root) =>
 const host = (index, extra = {}) => ({ ...data().documents.hosts.documents[index], _revision: "r2", ...extra });
 
 afterEach(() => {
-  FakeEventSource.instances = [];
   document.body.replaceChildren();
 });
 
 describe("config list: live updates", () => {
   it("shows the live state under the title", async () => {
     const { source, live } = await list();
-    assert.equal(source.url, "/api/config/stream/");
+    assert.ok(source.subscribed);
     assert.equal(live.previousElementSibling.tagName, "H1");
     // The newest modification of the loaded documents
     assert.match(live.textContent, /^Live · last change 2026-11-2\d \d\d:\d\d$/);
@@ -283,8 +280,8 @@ describe("config list: live updates", () => {
   });
 
   it("works without stream and without page title", async () => {
-    const { live } = await list("hosts", { stream: false });
-    assert.equal(FakeEventSource.instances.length, 0);
+    const { live, source } = await list("hosts", { stream: false });
+    assert.equal(source.subscribed, false);
     assert.match(live.textContent, /^Live · last change /);
     document.querySelector(".page-head").remove();
     const root = page("hosts");
@@ -292,7 +289,7 @@ describe("config list: live updates", () => {
     await mount(root, {
       fetchFn: fakeFetch({ "/api/config/schema/": schema(), "/api/config/hosts/": data().documents.hosts }),
       document,
-      EventSourceClass: undefined,
+      socket: null,
     });
     assert.equal(document.getElementById("live-line"), null);
   });
@@ -304,17 +301,22 @@ describe("config list: live updates", () => {
       "/api/config/schema/": schema(),
       ...Object.fromEntries(SLUGS.map((item) => [`/api/config/${item}/`, fixture.documents[item]])),
     });
+    const socket = new FakeLiveSocket();
     const original = globalThis.setInterval;
     globalThis.setInterval = () => assert.fail("no interval timer");
     try {
-      await mount(root, { fetchFn, document, EventSourceClass: FakeEventSource, setTimeoutFn: () => 0 });
+      await mount(root, { fetchFn, document, socket, setTimeoutFn: () => 0 });
     } finally {
       globalThis.setInterval = original;
     }
     const sensor = fixture.documents["tinkerforge-sensors"].documents[0];
-    FakeEventSource.instances
-      .at(-1)
-      .emit("change", { op: "update", slug: "tinkerforge-sensors", id: sensor.id, document: sensor, user: "alice" });
+    changeStream(socket).emit("change", {
+      op: "update",
+      slug: "tinkerforge-sensors",
+      id: sensor.id,
+      document: sensor,
+      user: "alice",
+    });
     assert.match(
       document.getElementById("live-line").textContent,
       /^Live · last change \d{4}-\d\d-\d\d \d\d:\d\d by alice$/,

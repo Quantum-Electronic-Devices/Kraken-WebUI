@@ -4,13 +4,13 @@
  * The mount element (#topology) carries the URLs in data-* attributes: graphUrl, channelsUrl, historyUrl, devicesUrl (the
  * devices the hosts of the Kraken nodes see: runtime-matched sensors are linked to these hosts only), liveUrl,
  * configUrl (the configuration pages), nodeLogsUrl (the logs of the Kraken node with the zero UUID; the page puts in the id
- * of the selected node), documentUrl (the configdb JSON API, used for the "Modified" date) and streamUrl
- * (the change stream of the configuration database: the graph is reloaded after changes), schemaUrl (the schema of the
+ * of the selected node), documentUrl (the configdb JSON API, used for the "Modified" date), schemaUrl (the schema of the
  * collections, for the names of the channels of the device types, see config/channels.js) and canEdit ("true" if the
  * user may create configs, e.g. for a device without one).
  *
  * The live values, the devices and the Kraken nodes, and the logs of the node in the panel are loaded once and then
- * pushed by the server over the WebSocket of the page (lib/socket.js) whenever they change.
+ * pushed by the server over the WebSocket of the page (lib/socket.js) whenever they change. So are the changes of the
+ * configuration database (config/stream.js): the graph is reloaded after changes.
  */
 
 import { getJSON, loginRedirect } from "../lib/api.js";
@@ -99,7 +99,7 @@ function emptyState(urls) {
  * `now` (ms) is the clock of the value tooltips ("Last value 3 h ago").
  * If the config database or the server is unavailable, the error is shown and the graph is loaded again every
  * RETRY_INTERVAL ms, as long as `root` is in the document.
- * Changes of the configuration database (data-stream-url) reload the graph, debounced by RELOAD_DELAY ms.
+ * Changes of the configuration database (over `socket`) reload the graph, debounced by RELOAD_DELAY ms.
  * Resolves to a controller {state, select(id), refresh(), stop(), reloadGraph()} once the graph is shown, or to null if there
  * is no graph to show.
  */
@@ -110,7 +110,6 @@ export async function mount(
     socket = sharedSocket(),
     setTimeoutFn = globalThis.setTimeout,
     clearTimeoutFn = globalThis.clearTimeout,
-    EventSourceClass = globalThis.EventSource,
     redirect = loginRedirect,
     report = reportConnection,
     query = globalThis.location.search,
@@ -582,8 +581,7 @@ export async function mount(
     }
   };
   const graphChanged = debounce(reloadGraph, RELOAD_DELAY, { setTimeoutFn, clearTimeoutFn });
-  const stream = openConfigStream(urls.streamUrl, {
-    EventSourceClass,
+  const stream = openConfigStream(socket, {
     onStatus: (status) => {
       liveLine.status = status;
       updateLiveLine();
