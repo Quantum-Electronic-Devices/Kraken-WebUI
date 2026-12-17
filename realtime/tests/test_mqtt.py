@@ -117,25 +117,73 @@ class HostParsingTests(SimpleTestCase):
 
     def test_parse_host(self):
         """Hostnames, IPv4 and IPv6 addresses with optional port."""
-        self.assertEqual(parse_host("broker"), ("broker", 1883))
-        self.assertEqual(parse_host("broker:0"), ("broker", 1883))
-        self.assertEqual(parse_host("mqtt_broker.example.com.:8883"), ("mqtt_broker.example.com.", 8883))
-        self.assertEqual(parse_host("192.168.1.2:1884"), ("192.168.1.2", 1884))
-        self.assertEqual(parse_host("[::1]:1884"), ("::1", 1884))
-        self.assertEqual(parse_host("[::1]"), ("::1", 1883))
-        for host in ("", "a:b:c", "broker:65536", "[zz]:1883", "bad host", "-broker", "a" * 256):
+        good = {
+            "example.com": ("example.com", 1883),
+            "my-site.org": ("my-site.org", 1883),
+            "sub.example.com": ("sub.example.com", 1883),
+            "api.dev.example.org": ("api.dev.example.org", 1883),
+            "api.example.org.": ("api.example.org.", 1883),
+            "xn--caf-dma.com": ("xn--caf-dma.com", 1883),
+            "localhost": ("localhost", 1883),
+            "broker:0": ("broker", 1883),
+            "mqtt-broker.example.com.:8883": ("mqtt-broker.example.com.", 8883),
+            "192.168.1.2:1884": ("192.168.1.2", 1884),
+            "[2001:0db8:85a3:0000:0000:8a2e:0370:7334]": ("2001:db8:85a3::8a2e:370:7334", 1883),
+            "[2001:db8:85a3:0:0:8a2e:370:7334]": ("2001:db8:85a3::8a2e:370:7334", 1883),
+            "[2001:db8:85a3::8a2e:370:7334]": ("2001:db8:85a3::8a2e:370:7334", 1883),
+            "[da7a:ba5e:da7a:ba5e:da7a:ba5e:da7a:ba5e]:3306": ("da7a:ba5e:da7a:ba5e:da7a:ba5e:da7a:ba5e", 3306),
+            "[::1]": ("::1", 1883),
+            "[::1]:1884": ("::1", 1884),
+            "a" * 63 + ".com": ("a" * 63 + ".com", 1883),
+        }
+        for host, parsed in good.items():
+            self.assertEqual(parse_host(host), parsed, msg=host)
+        bad = (
+            "",
+            "bad_domain",
+            "-bad.com",
+            "bad-.com",
+            "[::]",
+            "0.0.0.0",
+            "999.1.1.1",
+            "example.123",
+            "[192.168.1.2]",
+            "a" * 64 + ".com",  # A label of more than 63 characters
+            ("a" * 63 + ".") * 4 + "com",  # More than 253 characters
+            "a..com",
+            "a:b:c",
+            "broker:65536",
+            "[zz]:1883",
+            "bad host",
+        )
+        for host in bad:
             with self.assertRaises(ValueError, msg=host):
                 parse_host(host)
 
     def test_parse_server(self):
         """A single hostname or IP address without a port, e.g. the SMTP server."""
         self.assertEqual(parse_server("smtp.example.com"), "smtp.example.com")
-        self.assertEqual(parse_server("mail_relay."), "mail_relay.")
+        self.assertEqual(parse_server("localhost"), "localhost")
         self.assertEqual(parse_server("192.168.1.2"), "192.168.1.2")
         self.assertEqual(parse_server("::1"), "::1")
         self.assertEqual(parse_server("[2001:DB8::1]"), "2001:db8::1")
-        for server in ("", "smtp.example.com:587", "bad host", "-smtp", "[smtp]", "a" * 256, "smtp://example.com"):
+        bad = (
+            "",
+            "smtp.example.com:587",
+            "[::1]:25",
+            "bad host",
+            "-smtp",
+            "mail_relay",
+            "[smtp]",
+            "smtp://example.com",
+            "a" * 64 + ".example.com",  # A label of more than 63 characters
+            ("a" * 63 + ".") * 4 + "com",  # More than 253 characters
+        )
+        for server in bad:
             with self.assertRaisesRegex(ValueError, "not a valid hostname or IP address", msg=server):
+                parse_server(server)
+        for server in ("[::]", "::", "0.0.0.0"):
+            with self.assertRaisesRegex(ValueError, "the unspecified address, not a host", msg=server):
                 parse_server(server)
 
     def test_parse_hosts(self):
