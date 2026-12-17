@@ -148,6 +148,9 @@ PASSWORD_RESETS_PER_IP = RateLimit(3, 60 * 60)
 # The sign-in attempts, per client address and per username (web.views.login): one per second, so that passwords
 # cannot be guessed fast. A faster attempt waits instead of being refused, and of a burst only the latest is checked.
 LOGIN_ATTEMPTS = StallGate(1.0)
+# The checks of the current password per user in 15 minutes when the email address changes on the profile (web.forms),
+# so that they cannot be used to guess the password
+PASSWORD_CHECKS_PER_USER = RateLimit(5, 15 * 60)
 
 LIMITS = (
     MAILS_PER_ADDRESS,
@@ -155,6 +158,7 @@ LIMITS = (
     EMAIL_CHANGES_PER_USER,
     PASSWORD_RESETS_PER_IP,
     LOGIN_ATTEMPTS,
+    PASSWORD_CHECKS_PER_USER,
 )
 
 

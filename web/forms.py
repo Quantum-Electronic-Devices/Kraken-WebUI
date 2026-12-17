@@ -5,7 +5,7 @@ from typing import Any
 from django import forms
 from django.contrib.auth.models import AbstractUser
 
-from core.ratelimit import EMAIL_CHANGES_PER_USER, RateLimit
+from core.ratelimit import EMAIL_CHANGES_PER_USER, PASSWORD_CHECKS_PER_USER
 from service.users import clean_user_data, email_in_use
 
 PROFILE_FIELDS = ("first_name", "last_name", "email")
@@ -18,8 +18,6 @@ EMAIL_CHANGES_LIMIT = "Too many email changes. Try again later."
 PASSWORD_REQUIRED = "Enter your current password to change your email address."
 PASSWORD_INCORRECT = "The password is not correct."
 PASSWORD_TRIES_EXCEEDED = "Too many password attempts. Try again later."
-# The password checks of the email changes per user, so that they cannot be used to guess the password
-PASSWORD_CHECKS_PER_USER = RateLimit(5, 15 * 60)
 
 
 class ProfileForm(forms.Form):
@@ -81,7 +79,7 @@ class ProfileForm(forms.Form):
         cleaned, errors = clean_user_data(values, frozenset(PROFILE_FIELDS))
         self._merge(cleaned, errors)
         email = cleaned.get("email")
-        if "email" not in errors and self.email_changes(email):
+        if email and "email" not in errors and self.email_changes(email):
             # The password first: without it, nothing about the new address is checked or counted
             self._check_password(errors)
             if "current_password" in errors:

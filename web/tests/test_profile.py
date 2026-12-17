@@ -15,7 +15,6 @@ from service.tests.helpers import DEFAULT_WEB, isolate_settings
 from service.tests.test_mail import CONFIGURED, run_now
 from service.users import last_change
 from web import forms
-from web.forms import PASSWORD_CHECKS_PER_USER
 
 PASSWORD = "Correct-Horse-42!"
 NEW_PASSWORD = "Another-Horse-17!"
@@ -39,7 +38,6 @@ class ProfileTestCase(TestCase):
         isolate_settings(self)
         ratelimit.reset_all()
         self.addCleanup(ratelimit.reset_all)
-        PASSWORD_CHECKS_PER_USER.reset()
         self.client.force_login(self.alice)
         self.url = reverse("profile")
 
