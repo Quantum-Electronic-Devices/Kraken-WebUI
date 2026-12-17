@@ -39,7 +39,7 @@ from collections.abc import AsyncGenerator, Callable
 from typing import Any
 from uuid import UUID
 
-from django.http import HttpRequest, HttpResponse, JsonResponse, StreamingHttpResponse
+from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.http.response import HttpResponseBase
 from django.views.decorators.http import require_GET
 
@@ -50,7 +50,7 @@ from core.api import (
     parse_json_body,
     staff_required_for_writes,
 )
-from core.shutdown import install_shutdown_handlers
+from core.sse import event_stream_response
 from service import mongo_uri
 
 from .changes import STATUS, StreamEvent, get_change_hub, status_event
@@ -287,10 +287,5 @@ async def stream(request: HttpRequest) -> HttpResponseBase:  # pylint: disable=u
     HttpResponseBase
         The ``text/event-stream`` response.
     """
-    # The stream ends at once, when the server shuts down. See core.shutdown.
-    install_shutdown_handlers()
     ensure_watcher_started()
-    response = StreamingHttpResponse(event_stream(), content_type="text/event-stream")
-    response["Cache-Control"] = "no-cache"
-    response["X-Accel-Buffering"] = "no"  # Disable the buffering of reverse proxies like nginx
-    return response
+    return event_stream_response(event_stream())
