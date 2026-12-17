@@ -9,10 +9,10 @@ from django.contrib.auth.models import User  # pylint: disable=imported-auth-use
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
+from core import ratelimit
 from service import effective
 from service.models import ServiceSettings
 from service.tests.helpers import DEFAULT_WEB, isolate_settings
-from web import views
 
 
 class PageTests(TestCase):
@@ -214,9 +214,8 @@ class LoginTests(TestCase):
 
     def setUp(self):
         isolate_settings(self)
-        for limit in (views.LOGIN_ATTEMPTS_PER_IP, views.LOGIN_ATTEMPTS_PER_USER):
-            limit.reset()
-            self.addCleanup(limit.reset)
+        ratelimit.reset_all()
+        self.addCleanup(ratelimit.reset_all)
         # The clock of the throttle: every call is 10 s later, unless a test sets `step`
         self.now, self.step = 0.0, 10.0
 
@@ -224,7 +223,7 @@ class LoginTests(TestCase):
             self.now += self.step
             return self.now
 
-        for limit in (views.LOGIN_ATTEMPTS_PER_IP, views.LOGIN_ATTEMPTS_PER_USER):
+        for limit in (ratelimit.LOGIN_ATTEMPTS_PER_IP, ratelimit.LOGIN_ATTEMPTS_PER_USER):
             patcher = mock.patch.object(limit, "_clock", clock)
             patcher.start()
             self.addCleanup(patcher.stop)

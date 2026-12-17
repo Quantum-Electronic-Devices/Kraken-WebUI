@@ -26,7 +26,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 
 from configdb.schema import COLLECTIONS
 from core.api import api_login_required, error_response, parse_json_body
-from core.ratelimit import RateLimit
+from core.ratelimit import LOGIN_ATTEMPTS_PER_IP, LOGIN_ATTEMPTS_PER_USER
 from core.version import app_version
 from service import effective, mail, verification
 from service.users import record_change
@@ -36,9 +36,6 @@ from web.live_line import config_live_line, profile_live_line
 logger = logging.getLogger(__name__)
 
 SECONDS_PER_DAY = 24 * 60 * 60
-# At most one sign-in attempt per second, per client address and per username, so that passwords cannot be guessed fast
-LOGIN_ATTEMPTS_PER_IP = RateLimit(1, 1.0)
-LOGIN_ATTEMPTS_PER_USER = RateLimit(1, 1.0)
 LOGIN_THROTTLED = "Too many sign-in attempts. Wait a second and try again."
 
 

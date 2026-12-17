@@ -72,8 +72,19 @@ CONFIRMATIONS_PER_USER = RateLimit(5, 60 * 60)
 EMAIL_CHANGES_PER_USER = RateLimit(3, 60 * 60)
 # The password reset links a client (IP address) may ask for per hour (web.password_reset)
 PASSWORD_RESETS_PER_IP = RateLimit(3, 60 * 60)
+# The sign-in attempts per second, per client address and per username (web.views.LoginView), so that passwords cannot
+# be guessed fast
+LOGIN_ATTEMPTS_PER_IP = RateLimit(1, 1.0)
+LOGIN_ATTEMPTS_PER_USER = RateLimit(1, 1.0)
 
-LIMITS = (MAILS_PER_ADDRESS, CONFIRMATIONS_PER_USER, EMAIL_CHANGES_PER_USER, PASSWORD_RESETS_PER_IP)
+LIMITS = (
+    MAILS_PER_ADDRESS,
+    CONFIRMATIONS_PER_USER,
+    EMAIL_CHANGES_PER_USER,
+    PASSWORD_RESETS_PER_IP,
+    LOGIN_ATTEMPTS_PER_IP,
+    LOGIN_ATTEMPTS_PER_USER,
+)
 
 
 def reset_all() -> None:
