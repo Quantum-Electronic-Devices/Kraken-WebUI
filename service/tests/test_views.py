@@ -188,16 +188,14 @@ class SettingsTests(ApiTestCase):
             save({"mqtt_topics": "lab/#"}, headers={"If-Match": revision}),
             save({"config_db_timeout": 2.5}),
         )
-        self.assertEqual([first.status_code, second.status_code, third.status_code], [200, 412, 200])
-        self.assertEqual(
-            steps,
-            [
-                ("start", ["realtime_history_size"]),
-                ("end", ["realtime_history_size"]),
-                ("start", ["config_db_timeout"]),
-                ("end", ["config_db_timeout"]),
-            ],
-        )
+        # The saves may reach the queue in any order: of the two based on the same revision, one is refused
+        self.assertEqual(sorted([first.status_code, second.status_code]), [200, 412])
+        self.assertEqual(third.status_code, 200)
+        stored = ["realtime_history_size"] if first.status_code == 200 else ["mqtt_topics"]
+        # Applied one after the other, never overlapping
+        self.assertEqual([step for step, _ in steps], ["start", "end", "start", "end"])
+        self.assertEqual((steps[0][1], steps[2][1]), (steps[1][1], steps[3][1]))
+        self.assertCountEqual([steps[0][1], steps[2][1]], [stored, ["config_db_timeout"]])
 
     def test_secret_key_is_never_returned(self):
         """Only whether a secret key is configured is returned."""
