@@ -16,12 +16,13 @@
 
 import { ApiError, getJSON, sendJSON } from "../lib/api.js";
 import { clear, h } from "../lib/dom.js";
+import { capitalize, plural } from "../lib/format.js";
 import { followConnection, lastChange, newerChange, readLast, showLive } from "../lib/live_line.js";
 import { sharedSocket } from "../lib/socket.js";
 import { sameValue, threeWay } from "../config/merge.js";
 import { conflictBox, mergeBanner } from "../config/merge_ui.js";
 import { clockTime } from "../config/stream.js";
-import { adminTabs, errorAlert, guardUnload, handleAuthError, plural } from "../admin/common.js";
+import { adminTabs, errorAlert, guardUnload, handleAuthError } from "../admin/common.js";
 import {
   changedDetails,
   createPanel,
@@ -401,7 +402,7 @@ export async function mount(
     const edit = state.edit;
     const field = edit.form.fields[name];
     const box = conflictBox("admin", {
-      title: `${SOMEONE.charAt(0).toUpperCase()}${SOMEONE.slice(1)} set ${EDIT_LABELS[name]}`,
+      title: `${capitalize(SOMEONE)} set ${EDIT_LABELS[name]}`,
       value,
       empty: "empty",
       onUseTheirs: () => ((field.control.value = value), resolve(name)),

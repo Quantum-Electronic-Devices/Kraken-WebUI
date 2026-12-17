@@ -20,9 +20,10 @@
 
 import { ApiError, getJSON, sendJSON } from "../lib/api.js";
 import { clear, h } from "../lib/dom.js";
+import { capitalize, plural } from "../lib/format.js";
 import { findLiveLine, followConnection, lastChange, newerChange, readLast, showLive } from "../lib/live_line.js";
 import { sharedSocket } from "../lib/socket.js";
-import { adminTabs, errorAlert, guardUnload, handleAuthError, plural, setAlert } from "../admin/common.js";
+import { adminTabs, errorAlert, guardUnload, handleAuthError, setAlert } from "../admin/common.js";
 import { changedValues, displayText, sectionsOf, sourceLegend } from "../admin/fields.js";
 import { NO_CHANGES, threeWay } from "../config/merge.js";
 import { conflictBox, mergeBanner } from "../config/merge_ui.js";
@@ -188,11 +189,10 @@ export async function mount(
       setStatus("");
     } else {
       const at = clockTime(change.updated_at);
-      mergeNote.show(
-        `${who.charAt(0).toUpperCase()}${who.slice(1)} changed the settings at ${at} while you were editing.`,
-        who,
-        { conflicts: state.conflicts.size, taken: result.take.length },
-      );
+      mergeNote.show(`${capitalize(who)} changed the settings at ${at} while you were editing.`, who, {
+        conflicts: state.conflicts.size,
+        taken: result.take.length,
+      });
     }
     refresh();
   };

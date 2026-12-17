@@ -5,7 +5,17 @@ import { ApiError, csrfToken, getJSON, loginRedirect, loginUrl, sendJSON } from 
 import { CONNECTION_EVENT, connectionState, reportConnection } from "../lib/connection.js";
 import { COPY_FEEDBACK_MS, copyButton } from "../lib/clipboard.js";
 import { clear, h, icon, s, stateBadge, updateChildren, warningIcon } from "../lib/dom.js";
-import { base58, formatClock, formatDateTime, formatRate, formatValue, hostAddress, pad2 } from "../lib/format.js";
+import {
+  base58,
+  capitalize,
+  formatClock,
+  formatDateTime,
+  formatRate,
+  formatValue,
+  hostAddress,
+  pad2,
+  plural,
+} from "../lib/format.js";
 import { findInSearchField, onPageRestore } from "../lib/page.js";
 import { RETRY_INTERVAL, loadPage } from "../lib/retry.js";
 import { resetSharedSocket } from "../lib/socket.js";
@@ -218,6 +228,14 @@ describe("dom", () => {
 });
 
 describe("format", () => {
+  it("pluralizes and capitalizes", () => {
+    assert.equal(plural(1, "unsaved change"), "1 unsaved change");
+    assert.equal(plural(2, "unsaved change"), "2 unsaved changes");
+    assert.equal(plural(0, "conflict"), "0 conflicts");
+    assert.equal(capitalize("someone"), "Someone");
+    assert.equal(capitalize(""), "");
+  });
+
   it("encodes Tinkerforge UIDs", () => {
     assert.equal(base58(125633), "Dm6");
     assert.equal(base58(0), "1");

@@ -3,11 +3,6 @@
 import { ApiError, loginRedirect } from "../lib/api.js";
 import { h, icon, s } from "../lib/dom.js";
 
-/** "1 unsaved change", "2 unsaved changes" */
-export function plural(count, word) {
-  return `${count} ${word}${count === 1 ? "" : "s"}`;
-}
-
 /** The padlock of settings locked by an environment variable. */
 export function lockIcon() {
   const attrs = { fill: "none", stroke: "currentColor", "stroke-width": "2.4", "stroke-linecap": "round" };

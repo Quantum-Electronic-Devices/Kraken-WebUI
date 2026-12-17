@@ -18,9 +18,10 @@
 
 import { ApiError, sendJSON } from "../lib/api.js";
 import { h } from "../lib/dom.js";
+import { capitalize, plural } from "../lib/format.js";
 import { followConnection, showLive } from "../lib/live_line.js";
 import { sharedSocket } from "../lib/socket.js";
-import { guardUnload, handleAuthError, plural } from "../admin/common.js";
+import { guardUnload, handleAuthError } from "../admin/common.js";
 import { sameValue, threeWay } from "../config/merge.js";
 import { conflictBox, mergeBanner } from "../config/merge_ui.js";
 import { clockTime } from "../config/stream.js";
@@ -134,7 +135,7 @@ export function mount(
   const showConflict = (name, value) => {
     state.conflicts.get(name)?.box.remove();
     const box = conflictBox("admin", {
-      title: `${SOMEONE.charAt(0).toUpperCase()}${SOMEONE.slice(1)} set`,
+      title: `${capitalize(SOMEONE)} set`,
       value,
       empty: "empty",
       onUseTheirs: () => ((input(name).value = value), resolve(name), markChanged()),

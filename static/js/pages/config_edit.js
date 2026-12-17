@@ -20,7 +20,7 @@
 import { ApiError, getJSON, loginRedirect, sendJSON } from "../lib/api.js";
 import { copyButton, copyText } from "../lib/clipboard.js";
 import { clear, h, icon } from "../lib/dom.js";
-import { formatDateTime } from "../lib/format.js";
+import { capitalize, formatDateTime, plural } from "../lib/format.js";
 import { onPageRestore } from "../lib/page.js";
 import { sharedSocket } from "../lib/socket.js";
 import { loadPage } from "../lib/retry.js";
@@ -134,19 +134,10 @@ export function summaryBox(box, title, entries, note = null) {
   );
 }
 
-function plural(count, word) {
-  return `${count} ${word}${count === 1 ? "" : "s"}`;
-}
-
 /** The name of whoever changed the document if the server does not know it (written outside the web UI). */
 export const OUTSIDE = "someone outside the web UI";
 /** The name of whoever changed the document if it is unknown (412 or reload without user). */
 export const SOMEONE = "someone";
-
-/** The first letter in upper case. */
-export function capitalize(text) {
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
 
 // The texts of the merge, shared with the service settings (config/merge.js)
 export { bannerSummary, displayValue };

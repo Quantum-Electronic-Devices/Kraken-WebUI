@@ -1,6 +1,7 @@
 /** The sections of the service settings page: one card per settings group and the read-only startup settings. */
 
 import { h, icon } from "../lib/dom.js";
+import { capitalize } from "../lib/format.js";
 import { fieldControl, linkHostCredentials } from "./fields.js";
 
 /** The inline result of a connection test: {ok, message, latency_ms}. */
@@ -92,7 +93,7 @@ const GOOD_WHEN_OFF = new Set(["debug"]);
 
 /** "csrf_trusted_origins" -> "Csrf trusted origins" for keys without a label. */
 export function startupLabel(key) {
-  return STARTUP_LABELS[key] ?? key.charAt(0).toUpperCase() + key.slice(1).replaceAll("_", " ");
+  return STARTUP_LABELS[key] ?? capitalize(key.replaceAll("_", " "));
 }
 
 function startupValue(key, value) {

@@ -75,3 +75,13 @@ export function formatRate(rate) {
   }
   return `${rate >= 10 ? Math.round(rate) : Number(rate.toPrecision(2))} msg/s`;
 }
+
+/** "1 unsaved change", "2 unsaved changes" */
+export function plural(count, word) {
+  return `${count} ${word}${count === 1 ? "" : "s"}`;
+}
+
+/** The first letter in upper case: "someone" → "Someone". */
+export function capitalize(text) {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}

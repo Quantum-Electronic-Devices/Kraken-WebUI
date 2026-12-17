@@ -6,6 +6,8 @@
  * apply to all three versions alike. The comparison is per top level field.
  */
 
+import { plural } from "../lib/format.js";
+
 /** JSON with the keys of all objects sorted, so that the key order does not matter. */
 export function canonical(value) {
   if (Array.isArray(value)) {
@@ -68,10 +70,6 @@ export function changedFields(base, mine) {
   const changes = Object.fromEntries(Object.entries(mine).filter(([key, value]) => !sameValue(value, base[key])));
   const removed = Object.keys(base).filter((key) => base[key] !== undefined && mine[key] === undefined);
   return { changes, removed };
-}
-
-function plural(count, word) {
-  return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
 
 /** A value of the other version as shown in a conflict box. */

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 
-import { OUTSIDE, bannerSummary, capitalize, displayValue, mount } from "../pages/config_edit.js";
+import { OUTSIDE, bannerSummary, displayValue, mount } from "../pages/config_edit.js";
 import { clockTime } from "../config/stream.js";
 import { NO_CHANGES } from "../config/merge.js";
 import { HOST_ID, data, schema } from "./config_fixtures.js";
@@ -260,7 +260,6 @@ describe("config editor: live updates", () => {
     assert.equal(displayValue(undefined), "none");
     assert.equal(displayValue({ a: 1 }), '{"a":1}');
     assert.equal(displayValue("x"), "x");
-    assert.equal(capitalize("someone"), "Someone");
     assert.equal(bannerSummary("x"), "Your changes are kept and will be saved on top of the new version.");
     assert.equal(
       bannerSummary("x", { conflicts: 1, taken: 2 }),
