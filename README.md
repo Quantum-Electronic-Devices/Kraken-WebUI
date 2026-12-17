@@ -33,12 +33,12 @@ A web interface for the [LabKraken sensor daemon](https://github.com/PatrickBaus
   database models of the daemon (the package `kraken-config-models`, see [Dependencies](#dependencies)), so the
   editor validates the same fields the daemon does. The daemon watches the
   database (change streams) and applies changes immediately. The web interface watches it too: changes made by other
-  users, the daemon or mongosh show up live in every open window (Server-Sent Events at `/api/config/stream/`).
+  users, the daemon or mongosh show up live in every open window (pushed over the WebSocket of the page).
   Every document carries a revision (`_revision`, also sent as `ETag`); changes must send it in the `If-Match` header
   and are refused with `412` if the document was changed in the meantime, so nobody overwrites a newer version.
 - **Topology graph**: an overview of which daemon node serves which hosts and which sensors are attached to them.
 - **Live data**: the web interface subscribes to the MQTT broker the daemon publishes to and streams the
-  measurements to the browser (Server-Sent Events) for live plots. A short history per channel is kept in memory, so
+  measurements to the browser (over the WebSocket of the page) for live plots. A short history per channel is kept in memory, so
   a freshly opened plot is not empty. The state of the MQTT connection, the latest value of every channel, the
   Kraken nodes, their hosts and the devices the hosts see, and the logs of the nodes are pushed to the pages over a
   WebSocket (`/ws/live/`) whenever they change, so the pages do not poll the JSON API.

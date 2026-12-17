@@ -4,8 +4,6 @@ The JSON API of the configuration database.
 ``GET schema/``
     All collections with their label, description, form descriptors (see :mod:`configdb.schema_ui`), JSON schema and
     the channels of their device types (see :mod:`configdb.device_types`, null for collections without device types).
-``GET stream/``
-    The changes of all collections as Server-Sent Events, see :func:`stream`.
 ``GET <slug>/``, ``POST <slug>/``
     List all documents of a collection or create a new one (``201``).
 ``GET|PUT|PATCH|DELETE <slug>/<uuid>/``
@@ -33,27 +31,21 @@ channel, its row in the sensor data database, and ``"_data_db"``: whether that d
 the sections are left out and a save does not change the rows, see :mod:`configdb.repository`.
 """
 
-import asyncio
 import logging
-from collections.abc import AsyncGenerator, Callable
+from collections.abc import Callable
 from typing import Any
 from uuid import UUID
 
 from django.http import HttpRequest, HttpResponse, JsonResponse
-from django.http.response import HttpResponseBase
-from django.views.decorators.http import require_GET
 
 from core.api import (
     api_login_required,
-    async_api_login_required,
     error_response,
     parse_json_body,
     staff_required_for_writes,
 )
-from core.sse import event_stream_response
 from service import mongo_uri
 
-from .changes import STATUS, StreamEvent, get_change_hub, status_event
 from .device_types import device_types
 from .repository import (
     DatabaseRefused,
@@ -66,16 +58,7 @@ from .repository import (
 )
 from .schema import COLLECTIONS
 from .schema_ui import describe_model
-from .watcher import ensure_watcher_started
 
-# The maximum time in seconds without any event before a keepalive comment is sent.
-KEEPALIVE_INTERVAL = 15.0
-# The time in milliseconds the browser waits before reconnecting a lost stream.
-RETRY_MILLISECONDS = 5000
-# The maximum time in seconds a new stream waits for the first status of a watcher that has just been started.
-STATUS_TIMEOUT = 2.0
-# The status sent if the watcher has not reported a status yet.
-CONNECTING_REASON = "Connecting to the configuration database."
 PRECONDITION_REQUIRED_MESSAGE = "If-Match header with the document revision is required."
 
 
@@ -210,82 +193,3 @@ def document(request: HttpRequest, slug: str, doc_id: UUID) -> HttpResponse:
         return _document_response(repository.update(slug, doc_id, data, partial, revision=revision, user=user))
 
     return _handle(request, ("GET", "PUT", "PATCH", "DELETE"), action)
-
-
-async def event_stream() -> AsyncGenerator[str]:
-    """
-    Generate the Server-Sent Events of the change stream, see :func:`stream`.
-
-    The subscription is created when the generator is first iterated and closed when the generator is closed or
-    cancelled, i.e. when the client disconnects.
-
-    Yields
-    ------
-    str
-        The ``retry`` field, the events and keepalive comments.
-    """
-    loop = asyncio.get_running_loop()
-    hub = get_change_hub()
-    with hub.subscribe() as subscription:
-        yield f"retry: {RETRY_MILLISECONDS}\n\n"
-        if hub.status is None:  # The watcher has just been started
-            await subscription.wait(STATUS_TIMEOUT)
-        last_status: StreamEvent = hub.status or status_event(False, CONNECTING_REASON)
-        yield last_status.format()
-        last_write = loop.time()
-        while not subscription.closed:
-            if await subscription.wait(max(0.0, KEEPALIVE_INTERVAL - (loop.time() - last_write))):
-                chunks = []
-                for event in subscription.drain():
-                    if event.name == STATUS:
-                        if event == last_status:
-                            continue
-                        last_status = event
-                    chunks.append(event.format())
-                if chunks:
-                    yield "".join(chunks)
-                    last_write = loop.time()
-            else:
-                yield ": keepalive\n\n"
-                last_write = loop.time()
-
-
-@require_GET
-@async_api_login_required
-async def stream(request: HttpRequest) -> HttpResponseBase:  # pylint: disable=unused-argument
-    """
-    Stream the changes of the configuration database as Server-Sent Events. All logged-in users may read it.
-
-    The stream starts with ``retry: 5000`` and a ``status`` event. The events (see :mod:`configdb.changes`)::
-
-        event: status
-        data: {"live": true}
-
-        event: status
-        data: {"live": false, "reason": "The configuration database is not a replica set, ..."}
-
-        event: change
-        data: {"op": "update", "slug": "hosts", "id": "<uuid>", "document": {..., "_revision": "<revision>"},
-               "revision": "<revision>", "user": "alice", "time": "2026-12-04T10:32:07.123Z"}
-
-        event: reset
-        data: {}
-
-    ``op`` is ``insert``, ``update`` (also for a replacement) or ``delete``; ``document`` and ``revision`` are ``null``
-    for a deletion. ``user`` is the user of the web interface who made the change, ``null`` if unknown. A ``status``
-    event is sent again whenever the status changes. ``reset`` means that events may have been missed: the client
-    reloads all documents. If there is no event, a ``: keepalive`` comment is sent every ``KEEPALIVE_INTERVAL``
-    seconds.
-
-    Parameters
-    ----------
-    request: HttpRequest
-        The request.
-
-    Returns
-    -------
-    HttpResponseBase
-        The ``text/event-stream`` response.
-    """
-    ensure_watcher_started()
-    return event_stream_response(event_stream())

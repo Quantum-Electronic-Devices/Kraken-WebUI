@@ -1,8 +1,8 @@
 /**
  * Live data page: the channel sidebar, one uPlot chart per unit pair, the statistics table and the CSV export.
  *
- * Data flow: on every selection change one EventSource is (re)opened, filtered to the selected topics, and then the
- * ring buffers are pre-filled from the history API. Stream and history points are merged by timestamp, so the order
+ * Data flow: on every selection change the stream "data" of the WebSocket of the page (lib/socket.js) is subscribed
+ * again, filtered to the selected topics, and then the ring buffers are pre-filled from the history API. Stream and history points are merged by timestamp, so the order
  * of arrival does not matter and nothing is duplicated. After a reconnect or an overflow the history is fetched again
  * with `since` = the oldest "newest point" of the buffers, which fills the gap. Redraws are throttled to one per
  * animation frame; while paused the buffers keep filling but the plots and the statistics are frozen.
@@ -45,7 +45,6 @@ export const MAX_AGE = 3600;
 export const TICK_INTERVAL = 1000;
 export const CHART_HEIGHT = 220;
 export const NO_DATA_TEXT = "No data in this time window";
-const EVENTSOURCE_CLOSED = 2;
 
 const STATUS = {
   idle: ["No channels selected", null],
@@ -113,7 +112,6 @@ export class LivePage {
     this.root = root;
     this.deps = deps;
     this.urls = {
-      stream: root.dataset.streamUrl,
       channels: root.dataset.channelsUrl,
       history: root.dataset.historyUrl,
       graph: root.dataset.graphUrl,
@@ -133,8 +131,8 @@ export class LivePage {
     this.frozenEnd = null;
     this.offset = 0; // server clock minus browser clock in seconds, from the newest streamed point
     this.viewRange = { start: 0, end: 0 };
-    this.source = null;
-    this.hadError = false;
+    this.stopStream = null; // unsubscribes the stream "data"
+    this.hadError = false; // the socket was lost: the gap is filled from the history when it is open again
     this.dropped = 0;
     this.frame = null;
     this.pendingPlots = false;
@@ -366,6 +364,7 @@ export class LivePage {
 
   async begin() {
     this.started = true;
+    this.watchSocket();
     const [channels, graph] = await Promise.all([
       this.load(this.urls.channels, this.errorAlert, "Could not load the channels:"),
       this.load(
@@ -494,40 +493,55 @@ export class LivePage {
   // ---- Stream ----
 
   openStream() {
-    this.source?.close();
-    this.source = null;
-    this.hadError = false;
+    this.stopStream?.();
+    this.stopStream = null;
     if (!this.selected.length) {
       this.setStatus("idle");
       return;
     }
-    const source = new this.deps.EventSourceClass(`${this.urls.stream}?${topicQuery(this.selected)}`);
-    source.addEventListener("open", () => this.onOpen());
-    source.addEventListener("error", () => this.onError(source));
-    source.addEventListener("data", (event) => this.onData(event));
-    source.addEventListener("overflow", (event) => this.onOverflow(event));
-    this.source = source;
-    this.setStatus("connecting");
+    const { socket } = this.deps;
+    if (!socket) {
+      this.setStatus("closed");
+      return;
+    }
+    this.stopStream = socket.listen("data", (event, data) => this.onEvent(event, data), { topics: this.selected });
+    this.setStatus(socket.state === "open" ? "connected" : "connecting");
   }
 
-  onOpen() {
-    this.setStatus("connected");
-    this.deps.report("ok");
-    if (this.hadError) {
-      this.hadError = false;
-      this.backfill(); // fill the gap while the stream was down
+  /** Follow the connection of the socket of the page; the stream "data" is subscribed again after a reconnect. */
+  watchSocket() {
+    if (this.deps.socket) {
+      this.subscriptions.push(this.deps.socket.onState((state) => this.onSocketState(state)));
     }
   }
 
-  onError(source) {
-    this.hadError = true;
-    this.deps.report("lost"); // the header checks whether the server is down or the session expired (401)
-    this.setStatus(source.readyState === EVENTSOURCE_CLOSED ? "closed" : "reconnecting");
+  onSocketState(state) {
+    if (state === "open") {
+      this.deps.report("ok");
+      if (this.hadError) {
+        this.hadError = false;
+        this.backfill(); // fill the gap while the stream was down
+      }
+    } else {
+      this.hadError = true;
+      this.deps.report("lost"); // the header checks whether the server is down or the session expired
+    }
+    if (this.selected.length) {
+      this.setStatus({ open: "connected", lost: "reconnecting" }[state] ?? "closed");
+    }
   }
 
-  onData(event) {
+  onEvent(event, data) {
+    if (event === "data") {
+      this.onData(data);
+    } else if (event === "overflow") {
+      this.onOverflow(data);
+    }
+  }
+
+  onData(points) {
     let newest = -Infinity;
-    for (const point of JSON.parse(event.data)) {
+    for (const point of points) {
       const buffer = this.buffers.get(point.topic);
       if (buffer) {
         buffer.push(point.timestamp, point.value);
@@ -542,8 +556,8 @@ export class LivePage {
     this.requestRender();
   }
 
-  onOverflow(event) {
-    this.dropped += JSON.parse(event.data).dropped;
+  onOverflow(data) {
+    this.dropped += data.dropped;
     const message = `${formatCount(this.dropped)} points dropped, the browser is too slow.`;
     this.showAlert(this.overflowAlert, this.dropped > 0 ? message : "");
     this.backfill(); // the dropped points may still be in the server's history
@@ -943,8 +957,8 @@ export class LivePage {
   }
 
   destroy() {
-    this.source?.close();
-    this.source = null;
+    this.stopStream?.();
+    this.stopStream = null;
     for (const unsubscribe of this.subscriptions.splice(0)) {
       unsubscribe();
     }
@@ -965,7 +979,6 @@ export function mount(root, deps = {}) {
   const doc = deps.doc ?? globalThis.document;
   const page = new LivePage(root, {
     fetchFn: globalThis.fetch,
-    EventSourceClass: globalThis.EventSource,
     socket: sharedSocket(doc),
     setIntervalFn: globalThis.setInterval,
     clearIntervalFn: globalThis.clearInterval,

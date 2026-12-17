@@ -316,7 +316,7 @@ export function newestModification(store) {
 }
 
 /**
- * Load and render the page. Then follow the change stream (data-stream-url): changes of any loaded collection update
+ * Load and render the page. Then follow the changes over the WebSocket of the page (`socket`, config/stream.js): changes of any loaded collection update
  * the table, the references and the tab counts, changed rows flash, and a reset reloads everything. The Kraken nodes
  * of the hosts follow the stream "devices" of the WebSocket (`socket`): a node that comes online, goes offline or
  * changes its label is shown at once. Resolves to the collection, or null if loading failed.
@@ -328,7 +328,6 @@ export async function mount(
     fetchFn = globalThis.fetch,
     location = globalThis.location,
     document: doc = globalThis.document,
-    EventSourceClass = globalThis.EventSource,
     setTimeoutFn = globalThis.setTimeout,
     clearTimeoutFn = globalThis.clearTimeout,
     window: win = globalThis.window,
@@ -532,7 +531,7 @@ export async function mount(
       render();
     });
   }
-  openConfigStream(root.dataset.streamUrl, { EventSourceClass, onStatus, onChange, onReset: reload });
+  openConfigStream(socket, { onStatus, onChange, onReset: reload });
   return page.collection;
 }
 

@@ -1,7 +1,6 @@
 """Tests of the change hub of the configuration database."""
 
 import asyncio
-import json
 import threading
 from datetime import UTC, datetime, timedelta, timezone
 from unittest import mock
@@ -33,23 +32,21 @@ def make_change(revision="r1"):
 
 
 class EventTests(SimpleTestCase):
-    """The events and their format."""
+    """The events."""
 
-    def test_format(self):
-        """Events are formatted as Server-Sent Events with compact JSON."""
-        self.assertEqual(status_event(True).format(), 'event: status\ndata: {"live":true}\n\n')
-        self.assertEqual(
-            status_event(False, "down").format(), 'event: status\ndata: {"live":false,"reason":"down"}\n\n'
-        )
+    def test_status_and_reset(self):
+        """The status tells whether the changes are received, and why not; a reset has no data."""
+        self.assertEqual(status_event(True), StreamEvent("status", {"live": True}))
+        self.assertEqual(status_event(False, "down").data, {"live": False, "reason": "down"})
         self.assertEqual(status_event(False).data, {"live": False, "reason": ""})
-        self.assertEqual(reset_event().format(), "event: reset\ndata: {}\n\n")
+        self.assertEqual(reset_event(), StreamEvent("reset", {}))
 
     def test_change_event(self):
         """Change events carry the document, its revision, the user and the time."""
         event = make_change()
         self.assertEqual(event.name, "change")
         self.assertEqual(
-            json.loads(event.format().split("data: ", 1)[1]),
+            event.data,
             {
                 "op": "update",
                 "slug": "hosts",

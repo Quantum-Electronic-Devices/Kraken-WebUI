@@ -232,7 +232,6 @@ export async function mount(
     location = globalThis.location,
     confirm = globalThis.confirm,
     document: doc = globalThis.document,
-    EventSourceClass = globalThis.EventSource,
     now = () => Date.now(),
     clipboard = globalThis.navigator?.clipboard,
     setTimeoutFn = globalThis.setTimeout,
@@ -948,7 +947,7 @@ export async function mount(
     });
   }
   if (state.doc) {
-    live.stream = openConfigStream(root.dataset.streamUrl, { EventSourceClass, onStatus, onChange, onReset: reload });
+    live.stream = openConfigStream(socket, { onStatus, onChange, onReset: reload });
     // After the back button the browser may show the document as it was left: load it again and merge the changes
     onPageRestore(reload, win);
   }

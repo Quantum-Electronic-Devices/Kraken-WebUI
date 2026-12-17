@@ -123,8 +123,8 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --start-interval=2s 
 
 # The entrypoint applies the database migrations, then starts the command.
 ENTRYPOINT ["docker-entrypoint.sh"]
-# Exactly one worker: the live data hub (MQTT subscription and history buffer) lives in the process. The live data
-# streams (Server-Sent Events) never end by themselves, so a shutdown must not wait for them forever.
+# Exactly one worker: the live data hub (MQTT subscription and history buffer) lives in the process. On a shutdown,
+# uvicorn closes the WebSockets of the pages at once and waits at most 5 s for the other open requests.
 # Behind a reverse proxy, set FORWARDED_ALLOW_IPS to the address of the proxy (read by uvicorn).
 # The address and port come from UVICORN_HOST and UVICORN_PORT (set above, read by uvicorn), so they can be changed
 # with environment variables. Command line flags would take precedence over them, so they are not passed here.

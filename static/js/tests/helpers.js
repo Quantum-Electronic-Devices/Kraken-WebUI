@@ -26,36 +26,6 @@ export function fakeFetch(routes) {
 
 export const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-/** An EventSource stub: tests emit events with `emit(type, data)`. All instances are recorded. */
-export class FakeEventSource {
-  static instances = [];
-
-  constructor(url) {
-    this.url = url;
-    this.readyState = 0;
-    this.listeners = {};
-    this.closed = false;
-    FakeEventSource.instances.push(this);
-  }
-
-  addEventListener(type, fn) {
-    (this.listeners[type] ??= []).push(fn);
-  }
-
-  /** Dispatch an event; `data` is sent as JSON, a string as is. */
-  emit(type, data) {
-    const event = data === undefined ? {} : { data: typeof data === "string" ? data : JSON.stringify(data) };
-    for (const fn of this.listeners[type] ?? []) {
-      fn(event);
-    }
-  }
-
-  close() {
-    this.closed = true;
-    this.readyState = 2;
-  }
-}
-
 /** A WebSocket stub: tests open, close and push messages with `open()`, `serverClose(code)` and `push(message)`. */
 export class FakeWebSocket {
   static instances = [];
@@ -110,12 +80,34 @@ export class FakeWebSocket {
   }
 }
 
-/** A stand-in for the LiveSocket of a page: `update(stream, data)` calls the subscribers. Records the subscriptions. */
+/**
+ * A stand-in for the LiveSocket of a page: `update(stream, data)` calls the subscribers, `emit(stream, event, data)`
+ * the listener of an event stream and `setState(state)` the state listeners. Records the subscriptions.
+ */
 export class FakeLiveSocket {
-  constructor() {
+  constructor(state = "open") {
     this.handlers = new Map();
-    this.stateListeners = [];
+    this.listeners = new Map(); // event stream -> {onEvent, params}
+    this.listens = []; // [stream, params] of every listen()
+    this.stateListeners = new Set();
     this.reconnects = 0;
+    this.state = state;
+  }
+
+  listen(stream, onEvent, params = {}) {
+    const listener = { onEvent, params };
+    this.listeners.set(stream, listener);
+    this.listens.push([stream, params]);
+    return () => {
+      if (this.listeners.get(stream) === listener) {
+        this.listeners.delete(stream);
+      }
+    };
+  }
+
+  /** Send an event of an event stream to its listener. */
+  emit(stream, event, data) {
+    this.listeners.get(stream)?.onEvent(event, data);
   }
 
   subscribe(stream, onUpdate) {
@@ -136,11 +128,13 @@ export class FakeLiveSocket {
   }
 
   onState(listener) {
-    this.stateListeners.push(listener);
+    this.stateListeners.add(listener);
+    return () => this.stateListeners.delete(listener);
   }
 
   setState(state) {
-    for (const listener of this.stateListeners) {
+    this.state = state;
+    for (const listener of [...this.stateListeners]) {
       listener(state);
     }
   }
@@ -152,4 +146,26 @@ export class FakeLiveSocket {
   renew() {
     this.renewals = (this.renewals ?? 0) + 1;
   }
+}
+
+/**
+ * The change stream "config-changes" of a FakeLiveSocket, driven like an event source: `emit("change", data)` sends an
+ * event, `emit("error")` loses the connection and `emit("open")` opens it again.
+ */
+export function changeStream(socket) {
+  return {
+    emit(type, data) {
+      if (type === "error") {
+        socket.setState("lost");
+      } else if (type === "open") {
+        socket.setState("open");
+      } else {
+        socket.emit("config-changes", type, data);
+      }
+    },
+    /** Whether the page follows the changes. */
+    get subscribed() {
+      return socket.listeners.has("config-changes");
+    },
+  };
 }
