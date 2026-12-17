@@ -37,7 +37,7 @@ import {
   withoutDataDb,
 } from "../config/form.js";
 import { NO_CHANGES, bannerSummary, changedFields, displayValue, sameValue, threeWay } from "../config/merge.js";
-import { conflictBox, mergeBanner } from "../config/merge_ui.js";
+import { conflictBox, mergeBanner, resolveText, statusSetter } from "../config/merge_ui.js";
 import { knownNodeIds, krakenNodeIds, loadKnownNodes, setKnownNodes } from "../config/nodes.js";
 import { fieldTitle } from "../config/present.js";
 import { DISCOVERED_KINDS, unconfiguredDevices } from "../config/unconfigured.js";
@@ -334,10 +334,7 @@ export async function mount(
     alert.hidden = false;
     alert.replaceChildren(icon("warning"), h("span", {}, message));
   };
-  const setStatus = (text, kind = null) => {
-    status.textContent = text;
-    status.className = kind ? `config-status config-status--${kind}` : "config-status";
-  };
+  const setStatus = statusSetter(status, "config-status");
   const resetMessages = () => {
     alert.hidden = true;
     summary.hidden = true;
@@ -464,7 +461,7 @@ export async function mount(
     saveButton.disabled = blocked();
     const count = live.conflicts.size;
     if (count) {
-      setStatus(`Resolve ${plural(count, "conflict")} to save`, "warning");
+      setStatus(resolveText(count), "warning");
     } else if (live.pending) {
       setStatus("Fix the raw JSON to compare the changes", "warning");
     } else if (status.classList.contains("config-status--warning")) {

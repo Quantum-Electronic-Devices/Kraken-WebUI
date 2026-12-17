@@ -8,6 +8,7 @@
  */
 
 import { h } from "../lib/dom.js";
+import { plural } from "../lib/format.js";
 import { bannerSummary, displayValue } from "./merge.js";
 
 function button(prefix, name, label, onClick) {
@@ -62,4 +63,20 @@ export function mergeBanner(prefix, { onReview, onDiscard }) {
       dismissButton.hidden = count > 0;
     },
   };
+}
+
+/**
+ * Return the function that sets the text next to the save button: `setStatus(text, kind)` with `kind` e.g. "warning"
+ * adds the class `<base>--<kind>`.
+ */
+export function statusSetter(status, base) {
+  return (text, kind = null) => {
+    status.textContent = text;
+    status.className = kind ? `${base} ${base}--${kind}` : base;
+  };
+}
+
+/** The status while conflicts are unresolved: "Resolve 2 conflicts to save". */
+export function resolveText(count) {
+  return `Resolve ${plural(count, "conflict")} to save`;
 }

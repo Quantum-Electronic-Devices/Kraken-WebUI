@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { conflictBox, mergeBanner } from "../config/merge_ui.js";
+import { conflictBox, mergeBanner, resolveText, statusSetter } from "../config/merge_ui.js";
 
 describe("conflictBox", () => {
   it("shows who set which value, with the two choices", () => {
@@ -88,5 +88,18 @@ describe("mergeBanner", () => {
     assert.equal(banner.el.hidden, false);
     assert.equal(banner.el.querySelector(".admin-dismiss"), dismiss);
     assert.equal(banner.el.querySelectorAll("button").length, 3);
+  });
+});
+
+describe("status", () => {
+  it("sets the text and the class next to the save button", () => {
+    const status = document.createElement("span");
+    const setStatus = statusSetter(status, "admin-status");
+    setStatus(resolveText(2), "warning");
+    assert.equal(status.textContent, "Resolve 2 conflicts to save");
+    assert.equal(status.className, "admin-status admin-status--warning");
+    setStatus("Saved");
+    assert.deepEqual([status.textContent, status.className], ["Saved", "admin-status"]);
+    assert.equal(resolveText(1), "Resolve 1 conflict to save");
   });
 });

@@ -20,13 +20,13 @@
 
 import { ApiError, getJSON, sendJSON } from "../lib/api.js";
 import { clear, h } from "../lib/dom.js";
-import { capitalize, plural } from "../lib/format.js";
+import { capitalize } from "../lib/format.js";
 import { findLiveLine, followConnection, lastChange, newerChange, readLast, showLive } from "../lib/live_line.js";
 import { sharedSocket } from "../lib/socket.js";
 import { adminTabs, errorAlert, guardUnload, handleAuthError, setAlert } from "../admin/common.js";
 import { changedValues, displayText, sectionsOf, sourceLegend } from "../admin/fields.js";
 import { NO_CHANGES, threeWay } from "../config/merge.js";
-import { conflictBox, mergeBanner } from "../config/merge_ui.js";
+import { conflictBox, mergeBanner, resolveText, statusSetter } from "../config/merge_ui.js";
 import { clockTime } from "../config/stream.js";
 import { buildSection, startupPanel } from "../admin/sections.js";
 
@@ -95,10 +95,7 @@ export async function mount(
 
   const allControls = () => state.sections.flatMap((section) => section.controls);
   /** The text next to the save button; `kind` "warning" instead of the green of "Saved". */
-  const setStatus = (text, kind = null) => {
-    status.textContent = text;
-    status.className = ["admin-status", kind ? `admin-status--${kind}` : null].filter(Boolean).join(" ");
-  };
+  const setStatus = statusSetter(status, "admin-status");
   const controlOf = (name) => allControls().find((control) => control.name === name);
   const render = (data) => {
     state.body = data;
@@ -118,7 +115,7 @@ export async function mount(
     const count = state.conflicts.size;
     saveButton.disabled = state.saving || count > 0;
     if (count) {
-      setStatus(`Resolve ${plural(count, "conflict")} to save`, "warning");
+      setStatus(resolveText(count), "warning");
     } else if (status.classList.contains("admin-status--warning")) {
       setStatus("");
     }
