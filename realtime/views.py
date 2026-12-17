@@ -25,12 +25,12 @@ from collections.abc import AsyncGenerator
 from typing import Any
 from uuid import UUID
 
-from django.http import HttpRequest, JsonResponse, StreamingHttpResponse
+from django.http import HttpRequest, JsonResponse
 from django.http.response import HttpResponseBase
 from django.views.decorators.http import require_GET
 
 from core.api import async_api_login_required, error_response
-from core.shutdown import install_shutdown_handlers
+from core.sse import event_stream_response
 from realtime import snapshots
 from realtime.hub import Subscription, get_hub, json_safe
 from realtime.mqtt import ensure_listener_started
@@ -158,13 +158,8 @@ async def stream(request: HttpRequest) -> HttpResponseBase:
         topic_filters = get_topic_filters(request)
     except ValueError as exc:
         return error_response("Invalid topic filter.", status=400, details=str(exc))
-    # The stream ends at once, when the server shuts down. See core.shutdown.
-    install_shutdown_handlers()
     ensure_listener_started()
-    response = StreamingHttpResponse(event_stream(topic_filters), content_type="text/event-stream")
-    response["Cache-Control"] = "no-cache"
-    response["X-Accel-Buffering"] = "no"  # Disable the buffering of reverse proxies like nginx
-    return response
+    return event_stream_response(event_stream(topic_filters))
 
 
 @require_GET
