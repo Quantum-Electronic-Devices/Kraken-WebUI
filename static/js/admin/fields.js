@@ -73,12 +73,12 @@ const OVERRIDE_PARTS = {
   data_db_name: "the database name",
 };
 
-// The fields that a server (not a host URL) overrides, with the source tag shown then.
-const OVERRIDE_SOURCES = { email_port: "server" };
+// The fields that a server (not a database URL) overrides: their note names the server.
+const SERVER_OVERRIDES = new Set(["email_port"]);
 
 /** The note shown under a field, while the host overrides it. */
 export function overrideNoteText(name) {
-  if (OVERRIDE_SOURCES[name] === "server") {
+  if (SERVER_OVERRIDES.has(name)) {
     return "Taken from the SMTP server. Remove the port from the SMTP server to set it here.";
   }
   return `Taken from the host URL. Remove ${OVERRIDE_PARTS[name] ?? "it"} from the host URL to set it here.`;
@@ -96,8 +96,7 @@ export function serverPort(server) {
 
 const SOURCES = {
   environment: { label: "environment", title: "Set by an environment variable, locked here" },
-  host: { label: "host URL", title: "Taken from the credentials in the host URL, locked here" },
-  server: { label: "server", title: "Taken from the port of the server, locked here" },
+  host: { label: "host URL", title: "Taken from the host URL, locked here" },
   ui: { label: "set here", title: "Stored by this page" },
   default: { label: "default", title: "Built-in default" },
 };
@@ -108,7 +107,7 @@ export function sourceTag(source) {
   return h(
     "span",
     { class: ["source-tag", `source-tag--${SOURCES[source] ? source : "default"}`], title: info.title },
-    ["environment", "host", "server"].includes(source) ? lockIcon() : null,
+    source === "environment" || source === "host" ? lockIcon() : null,
     info.label,
   );
 }
@@ -416,7 +415,7 @@ function plainControl(field, id) {
     cleared = false;
     control.disabled = field.locked || overridden;
     control.value = overridden ? text : initial;
-    label.setSource(overridden ? (OVERRIDE_SOURCES[field.name] ?? "host") : field.source);
+    label.setSource(overridden ? "host" : field.source);
     showReset();
     if (hint) {
       hint.hidden = overridden;
@@ -548,7 +547,7 @@ function secretControl(field, id) {
     applyButton.hidden = true;
     clearButton.hidden = overridden || (!field.locked && field.source !== "ui");
     note.hidden = true;
-    label.setSource(overridden ? (OVERRIDE_SOURCES[field.name] ?? "host") : field.source);
+    label.setSource(overridden ? "host" : field.source);
     if (locked) {
       locked.hidden = overridden;
     }

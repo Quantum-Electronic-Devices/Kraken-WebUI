@@ -602,7 +602,7 @@ describe("admin settings fields", () => {
     type(server.control, "smtp.example.com:465");
     assert.equal(port.control.disabled, true);
     assert.equal(port.control.value, "465");
-    assert.equal(port.el.querySelector(".source-tag").textContent, "server");
+    assert.equal(port.el.querySelector(".source-tag").textContent, "host URL");
     assert.equal(port.el.querySelector(".admin-override").textContent, overrideNoteText("email_port"));
     assert.deepEqual(changedValues(controls), { email_host: "smtp.example.com:465" });
     type(server.control, "smtp.example.com");
@@ -630,9 +630,6 @@ describe("admin settings fields", () => {
       overrideNoteText("email_port"),
       "Taken from the SMTP server. Remove the port from the SMTP server to set it here.",
     );
-    const tag = sourceTag("server");
-    assert.equal(tag.textContent, "server");
-    assert.ok(tag.querySelector("svg"));
   });
 
   it("locks the parts given in the PostgreSQL URL, also while typing", () => {
