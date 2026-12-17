@@ -98,7 +98,7 @@ from service.fields import (  # pylint: disable=unused-import  # GROUPS and CONN
 )
 
 if TYPE_CHECKING:
-    from service.models import ServiceSettings
+    from service.models import AccountsChange, ServiceSettings
 
 logger = logging.getLogger(__name__)
 
@@ -376,14 +376,15 @@ def values_of(instance: "ServiceSettings") -> dict[str, Any]:
     return {name: value for name, value in values.items() if value is not None}
 
 
-def change_of(instance: "ServiceSettings | None") -> dict[str, Any]:
+def change_of(instance: "ServiceSettings | AccountsChange | None") -> dict[str, Any]:
     """
-    Return when and by whom the settings were last changed on the settings page.
+    Return when and by whom the settings were last changed on the settings page, or the user accounts (see
+    :func:`service.users.last_change`).
 
     Parameters
     ----------
-    instance: ServiceSettings or None
-        The stored settings, None if nothing was stored yet.
+    instance: ServiceSettings, AccountsChange or None
+        The stored settings or the stored change of the user accounts, None if nothing was stored yet.
 
     Returns
     -------

@@ -8,6 +8,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.utils import timezone
 
+from service.effective import change_of
 from service.models import SINGLETON_PK, AccountsChange
 from service.roles import ROLES, role_of
 from service.verification import is_verified
@@ -227,10 +228,4 @@ def last_change() -> dict[str, Any]:
         ``{"updated_at": str or None, "updated_by": str or None}``, the time in ISO 8601 format. The user is None if
         unknown, e.g. deleted since.
     """
-    change = AccountsChange.objects.select_related("updated_by").filter(pk=SINGLETON_PK).first()
-    updated_at = change.updated_at if change is not None else None
-    updated_by = change.updated_by if change is not None else None
-    return {
-        "updated_at": updated_at.isoformat() if updated_at is not None else None,
-        "updated_by": updated_by.get_username() if updated_by is not None else None,
-    }
+    return change_of(AccountsChange.objects.select_related("updated_by").filter(pk=SINGLETON_PK).first())
