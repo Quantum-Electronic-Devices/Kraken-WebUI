@@ -31,27 +31,48 @@ def parse_host(host: str) -> tuple[str, int]:
     ValueError
         If the host is not a valid hostname, address or port.
     """
+    hostname, port = _parse_host_port(host, f"'{host}' is not a valid hostname.")
+    return hostname, port or DEFAULT_MQTT_PORT
+
+
+def _parse_host_port(host: str, invalid: str) -> tuple[str, int]:
+    """
+    Parse "hostname[:port]" or "[IPv6 address][:port]", the syntax shared by :func:`parse_host` and
+    :func:`parse_server`.
+
+    Parameters
+    ----------
+    host: str
+        The host to parse.
+    invalid: str
+        The message of the error if `host` has not this syntax or its hostname is invalid.
+
+    Returns
+    -------
+    tuple of str and int
+        The hostname, or the address in its normal form (IPv6 without brackets), and the port, 0 if not given.
+
+    Raises
+    ------
+    ValueError
+        If the host is not a valid hostname, address or port.
+    """
     match = HOST_PORT_REGEX.match(host)
     if match is None:
-        raise ValueError(f"'{host}' is not a valid hostname.")
-    port = int(match.group("port")) if match.group("port") else 0
+        raise ValueError(invalid)
+    port = int(match.group("port") or 0)
     if port > 65535:
         raise ValueError(f"'{host}' has an invalid port number.")
-    port = port or DEFAULT_MQTT_PORT
-
     if match.group("ipv6") is not None:
         address = ip_address(match.group("ipv6"))
         if address is None or ":" not in address:
             raise ValueError(f"'{host}' is not a valid IPv6 address.")
         return address, port
-
     hostname = match.group("hostname")
     address = ip_address(hostname)
-    if address is not None:
-        return address, port
-    if not is_hostname(hostname):
-        raise ValueError(f"'{host}' is not a valid hostname.")
-    return hostname, port
+    if address is None and not is_hostname(hostname):
+        raise ValueError(invalid)
+    return address or hostname, port
 
 
 def ip_address(text: str) -> str | None:
@@ -107,22 +128,9 @@ def parse_server(server: str) -> tuple[str, int | None]:
     bare = ip_address(server) if server.count(":") > 1 and not server.startswith("[") else None
     if bare is not None:  # An IPv6 address without brackets, so without a port
         return bare, None
-    match = HOST_PORT_REGEX.match(server)
-    if match is None:
-        raise ValueError(f"'{server}' is not a valid hostname or IP address, optionally with a port.")
-    port = int(match.group("port") or 0)
-    if port > 65535:
-        raise ValueError(f"'{server}' has an invalid port number.")
-    if match.group("ipv6") is not None:
-        address = ip_address(match.group("ipv6"))
-        if address is None or ":" not in address:
-            raise ValueError(f"'{server}' is not a valid IPv6 address.")
-        return address, port or None
-    hostname = match.group("hostname")
-    address = ip_address(hostname)
-    if address is None and not is_hostname(hostname):
-        raise ValueError(f"'{server}' is not a valid hostname or IP address, optionally with a port.")
-    return address or hostname, port or None
+    invalid = f"'{server}' is not a valid hostname or IP address, optionally with a port."
+    host, port = _parse_host_port(server, invalid)
+    return host, port or None
 
 
 def format_server(host: str, port: int | None) -> str:
