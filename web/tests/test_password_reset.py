@@ -87,7 +87,9 @@ class PasswordResetTests(TestCase):
         self.assertTrue(self.alice.check_password(NEW_PASSWORD))
         self.assertContains(self.client.get(reverse("password-reset-complete")), "Your new password is set.")
         # Used once
-        self.assertContains(self.client.get(self.link(), follow=True), "This link is invalid, has expired or was used already.")
+        self.assertContains(
+            self.client.get(self.link(), follow=True), "This link is invalid, has expired or was used already."
+        )
 
     def test_expired_link(self):
         """The link is void after 30 minutes."""
@@ -95,7 +97,9 @@ class PasswordResetTests(TestCase):
         later = time.time() + 31 * 60
         with mock.patch("django.contrib.auth.tokens.PasswordResetTokenGenerator._now") as now:
             now.return_value = datetime.fromtimestamp(later)
-            self.assertContains(self.client.get(self.link(), follow=True), "This link is invalid, has expired or was used already.")
+            self.assertContains(
+                self.client.get(self.link(), follow=True), "This link is invalid, has expired or was used already."
+            )
 
     def test_no_link(self):
         """Unknown, shared, unconfirmed and inactive addresses get no email, but the same answer."""
