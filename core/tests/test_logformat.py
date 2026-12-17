@@ -9,10 +9,12 @@ from typing import Any
 from unittest import mock
 
 from django.conf import settings
-from django.test import SimpleTestCase
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import AnonymousUser
+from django.test import RequestFactory, SimpleTestCase, TestCase
 from django.utils.log import configure_logging
 
-from core.logformat import TIME_FORMAT, LevelPrefixFormatter, RejectedHostFilter
+from core.logformat import TIME_FORMAT, LevelPrefixFormatter, RejectedHostFilter, RequestClientFilter
 
 # The local time of the records and how the formatter writes it
 CREATED = time.mktime((2026, 12, 16, 8, 40, 5, 0, 0, -1)) + 0.853
@@ -114,6 +116,7 @@ class RejectedHostFilterTests(SimpleTestCase):
             NOW
             + re.escape(
                 "WARNING:  Invalid HTTP_HOST header: 'hal45:8000'. You may need to add 'hal45' to DJANGO_ALLOWED_HOSTS."
+                " (127.0.0.1)"
             )
             + "$",
         )
@@ -143,3 +146,39 @@ class DjangoHandlerTests(SimpleTestCase):
         self.assertTrue(logger.propagate)  # To the handler of the root logger
         # The level of Django's messages is kept
         self.assertEqual(logger.level, logging.INFO)
+
+
+class RequestClientFilterTests(TestCase):
+    """The messages about a request name the user, if the request loaded it, and the address of the client."""
+
+    def record(self, request=None):
+        """A record like those of django.request, with the request if given."""
+        made = logging.LogRecord("django.request", logging.WARNING, __file__, 1, "Forbidden: %s", ("/x/",), None)
+        if request is not None:
+            made.request = request
+        return made
+
+    def test_request(self):
+        """A viewer opening an admin page: the warning names the user and the address."""
+        user = get_user_model().objects.create_user("alice", password="pw-123456!")
+        self.client.force_login(user)
+        with self.assertLogs("django.request", "WARNING") as logs:
+            self.assertEqual(self.client.get("/admin/settings/", REMOTE_ADDR="203.0.113.7").status_code, 403)
+        expected = "WARNING:django.request:Forbidden: /admin/settings/ (user alice, 203.0.113.7)"
+        self.assertEqual(logs.output, [expected])
+
+    def test_record(self):
+        """Without a loaded user only the address; a record without a request is kept as it is."""
+        request = RequestFactory().get("/x/")
+        named = self.record(request)
+        self.assertTrue(RequestClientFilter().filter(named))
+        self.assertEqual(named.getMessage(), "Forbidden: /x/ (127.0.0.1)")
+        setattr(request, "_cached_user", AnonymousUser())  # As Django caches it on the request
+        named = self.record(request)
+        RequestClientFilter().filter(named)
+        self.assertEqual(named.getMessage(), "Forbidden: /x/ (not signed in, 127.0.0.1)")
+        del request.META["REMOTE_ADDR"]
+        delattr(request, "_cached_user")
+        for unnamed in (self.record(request), self.record()):
+            self.assertTrue(RequestClientFilter().filter(unnamed))
+            self.assertEqual(unnamed.getMessage(), "Forbidden: /x/")

@@ -205,10 +205,18 @@ LOGGING = {
     "disable_existing_loggers": False,
     # The messages of the application look like those of uvicorn ("INFO:     message")
     "formatters": {"level_prefix": {"()": "core.logformat.LevelPrefixFormatter"}},
-    "filters": {"rejected_host": {"()": "core.logformat.RejectedHostFilter"}},
+    "filters": {
+        "rejected_host": {"()": "core.logformat.RejectedHostFilter"},
+        "request_client": {"()": "core.logformat.RequestClientFilter"},
+    },
     "handlers": {"console": {"class": "logging.StreamHandler", "formatter": "level_prefix"}},
-    # A request for a host name that is not allowed is a warning without the traceback, see RejectedHostFilter
-    "loggers": {"django.security.DisallowedHost": {"filters": ["rejected_host"]}},
+    # A request for a host name that is not allowed is a warning without the traceback, see RejectedHostFilter. The
+    # messages about a request name the user and the address of the client, see RequestClientFilter.
+    "loggers": {
+        "django.security.DisallowedHost": {"filters": ["rejected_host", "request_client"]},
+        "django.request": {"filters": ["request_client"]},
+        "django.security.csrf": {"filters": ["request_client"]},
+    },
     # The environment/default layer; a level set on the admin settings page is applied by service.apply.
     "root": {"handlers": ["console"], "level": LOG_LEVEL},
 }

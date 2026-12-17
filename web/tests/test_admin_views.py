@@ -50,7 +50,7 @@ class AdminPageTests(TestCase):
         self.assertEqual(response.status_code, 403)
         self.assertContains(response, "403 Forbidden", status_code=403)
         [refused] = logs.records
-        self.assertEqual(refused.getMessage(), "Forbidden: /admin/users/")
+        self.assertEqual(refused.getMessage(), "Forbidden: /admin/users/ (user alice, 127.0.0.1)")
         self.assertFalse(refused.exc_info)
 
     def test_admin_redirects_to_the_settings(self):
