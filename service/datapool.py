@@ -36,6 +36,7 @@ from asgiref.sync import sync_to_async
 from psycopg_pool import ConnectionPool
 
 from realtime import events
+from realtime.hosts import format_host
 from service import effective, postgres
 
 logger = logging.getLogger(__name__)
@@ -135,8 +136,7 @@ async def write_problem(conn: Any) -> str | None:
         row = await (await conn.execute(PRIMARY_QUERY)).fetchone()
         if not row or not row[0]:
             return STANDBY_REASON
-        host, port = row
-        return PRIMARY_REASON.format(primary=f"[{host}]:{port}" if ":" in host else f"{host}:{port}")
+        return PRIMARY_REASON.format(primary=format_host(row))
     if read_only:
         return READ_ONLY_REASON
     if not has_table:
@@ -267,7 +267,7 @@ def server_of(conn: Any) -> str:
     host, port = conn.info.host, conn.info.port
     if host.startswith("/"):
         return f"{host} (port {port})"
-    return f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+    return format_host((host, port))
 
 
 _monitor: Monitor | None = None  # pylint: disable=invalid-name
