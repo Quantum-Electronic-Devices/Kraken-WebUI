@@ -51,6 +51,7 @@ from core.api import (
     staff_required_for_writes,
 )
 from core.sse import event_stream_response
+from realtime.sessions import StreamSession, watch_session
 from service import mongo_uri
 
 from .changes import STATUS, StreamEvent, get_change_hub, status_event
@@ -212,12 +213,17 @@ def document(request: HttpRequest, slug: str, doc_id: UUID) -> HttpResponse:
     return _handle(request, ("GET", "PUT", "PATCH", "DELETE"), action)
 
 
-async def event_stream() -> AsyncGenerator[str]:
+async def event_stream(session: StreamSession | None = None) -> AsyncGenerator[str]:
     """
     Generate the Server-Sent Events of the change stream, see :func:`stream`.
 
     The subscription is created when the generator is first iterated and closed when the generator is closed or
-    cancelled, i.e. when the client disconnects.
+    cancelled, i.e. when the client disconnects, or when the session of the request ends.
+
+    Parameters
+    ----------
+    session: tuple or None, default=None
+        The user and the session of the request: the stream ends with the session, see :mod:`realtime.sessions`.
 
     Yields
     ------
@@ -226,7 +232,7 @@ async def event_stream() -> AsyncGenerator[str]:
     """
     loop = asyncio.get_running_loop()
     hub = get_change_hub()
-    with hub.subscribe() as subscription:
+    with hub.subscribe() as subscription, watch_session(session, subscription.close):
         yield f"retry: {RETRY_MILLISECONDS}\n\n"
         if hub.status is None:  # The watcher has just been started
             await subscription.wait(STATUS_TIMEOUT)
@@ -252,7 +258,7 @@ async def event_stream() -> AsyncGenerator[str]:
 
 @require_GET
 @async_api_login_required
-async def stream(request: HttpRequest) -> HttpResponseBase:  # pylint: disable=unused-argument
+async def stream(request: HttpRequest) -> HttpResponseBase:
     """
     Stream the changes of the configuration database as Server-Sent Events. All logged-in users may read it.
 
@@ -288,4 +294,5 @@ async def stream(request: HttpRequest) -> HttpResponseBase:  # pylint: disable=u
         The ``text/event-stream`` response.
     """
     ensure_watcher_started()
-    return event_stream_response(event_stream())
+    session = ((await request.auser()).pk, request.session.session_key)
+    return event_stream_response(event_stream(session))

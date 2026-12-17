@@ -34,6 +34,7 @@ from core.sse import event_stream_response
 from realtime import snapshots
 from realtime.hub import Subscription, get_hub, json_safe
 from realtime.mqtt import ensure_listener_started
+from realtime.sessions import StreamSession, watch_session
 from realtime.topics import validate_topic_filter
 
 # The time in seconds data points are collected before they are sent as one event.
@@ -104,17 +105,19 @@ def format_batch(subscription: Subscription) -> str:
     return "".join(chunks)
 
 
-async def event_stream(topic_filters: tuple[str, ...]) -> AsyncGenerator[str]:
+async def event_stream(topic_filters: tuple[str, ...], session: StreamSession | None = None) -> AsyncGenerator[str]:
     """
     Generate the Server-Sent Events of the live stream.
 
     The subscription is created when the generator is first iterated and closed when the generator is closed or
-    cancelled, i.e. when the client disconnects.
+    cancelled, i.e. when the client disconnects, or when the session of the request ends.
 
     Parameters
     ----------
     topic_filters: tuple of str
         Valid MQTT topic filters. If empty, all topics are streamed.
+    session: tuple or None, default=None
+        The user and the session of the request: the stream ends with the session, see :mod:`realtime.sessions`.
 
     Yields
     ------
@@ -122,7 +125,7 @@ async def event_stream(topic_filters: tuple[str, ...]) -> AsyncGenerator[str]:
         The events.
     """
     loop = asyncio.get_running_loop()
-    with get_hub().subscribe(topic_filters) as subscription:
+    with get_hub().subscribe(topic_filters) as subscription, watch_session(session, subscription.close):
         yield f"retry: {RETRY_MILLISECONDS}\n\n"
         last_write = loop.time()
         while not subscription.closed:
@@ -159,7 +162,8 @@ async def stream(request: HttpRequest) -> HttpResponseBase:
     except ValueError as exc:
         return error_response("Invalid topic filter.", status=400, details=str(exc))
     ensure_listener_started()
-    return event_stream_response(event_stream(topic_filters))
+    session = ((await request.auser()).pk, request.session.session_key)
+    return event_stream_response(event_stream(topic_filters, session))
 
 
 @require_GET
