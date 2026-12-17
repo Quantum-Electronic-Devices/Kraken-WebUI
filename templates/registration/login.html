@@ -19,6 +19,6 @@
         <label class="checkbox"><input type="checkbox" name="remember_me" value="1">Keep me signed in on this computer</label>
         <input type="hidden" name="next" value="{{ next }}">
         <button class="button button--primary login__submit" type="submit">Sign in</button>
-        <p class="login__note">No account or forgot your password? Ask a Kraken admin.</p>
+        {% if password_reset %}<p class="login__note"><a href="{% url 'password-reset' %}">Forgot your password?</a> · No account? Ask a Kraken admin.</p>{% else %}<p class="login__note">No account or forgot your password? Ask a Kraken admin.</p>{% endif %}
     </form>
 {% endblock %}

@@ -27,7 +27,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 from configdb.schema import COLLECTIONS
 from core.api import api_login_required, error_response, parse_json_body
 from core.version import app_version
-from service import effective, verification
+from service import effective, mail, verification
 from service.users import record_change
 from web.forms import PROFILE_FIELDS, ProfileForm
 from web.live_line import config_live_line, profile_live_line
@@ -44,6 +44,10 @@ class LoginView(auth_views.LoginView):
     """
 
     extra_context = {"version": app_version()}
+
+    def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
+        # "Forgot your password?" only while the web interface can send emails, see web.password_reset
+        return super().get_context_data(**kwargs) | {"password_reset": mail.is_configured()}
 
     def form_valid(self, form: Any) -> HttpResponse:
         response = super().form_valid(form)

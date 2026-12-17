@@ -192,11 +192,16 @@ class AuthTests(SocketTestCase):
         await self.assert_closed(communicator, consumers.UNAUTHORIZED)
 
     async def test_new_password(self):
-        """A new password ends the other sessions of the user."""
-        communicator = await self.login_and_connect()
+        """
+        A new password ends the other sessions of the user. The connection only closes: it keeps the session in the
+        store for the HTTP requests of the browser, which may still be running (SessionInterrupted).
+        """
+        session_key = await self.session_key()
+        communicator = await self.connect(session_key)
         self.user.set_password("changed")
         await self.save_user()
         await self.assert_closed(communicator, consumers.UNAUTHORIZED)
+        self.assertTrue(await Session.objects.filter(session_key=session_key).aexists())
 
     async def test_session_expires(self):
         """The session is checked again when it expires."""
