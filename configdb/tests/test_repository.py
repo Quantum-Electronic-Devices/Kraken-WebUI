@@ -430,6 +430,7 @@ class RevisionTests(SimpleTestCase):
         """The If-Match value may be quoted."""
         self.assertEqual(parse_revision(' "abc" '), "abc")
         self.assertEqual(parse_revision("abc"), "abc")
+        self.assertEqual(parse_revision(' W/"abc" '), "abc")  # A weak entity tag, e.g. from a proxy
         self.assertEqual(parse_revision('"'), '"')
 
     def test_version_filter(self):
