@@ -1,5 +1,7 @@
 /** CSV export of the visible window. */
 
+import { pad2 } from "../lib/format.js";
+
 /** Quote a CSV field if needed (RFC 4180). */
 export function csvField(value) {
   const text = value === null || value === undefined ? "" : String(value);
@@ -26,7 +28,6 @@ export function toCSV(series) {
 
 /** The download file name for a local date: kraken-live-20261202-110405.csv */
 export function csvFilename(date) {
-  const pad = (number) => String(number).padStart(2, "0");
-  const day = `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}`;
-  return `kraken-live-${day}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}.csv`;
+  const day = `${date.getFullYear()}${pad2(date.getMonth() + 1)}${pad2(date.getDate())}`;
+  return `kraken-live-${day}-${pad2(date.getHours())}${pad2(date.getMinutes())}${pad2(date.getSeconds())}.csv`;
 }

@@ -1,5 +1,7 @@
 /** Pure helpers for the uPlot charts: colours, grouping by unit, data alignment and axis labels. */
 
+import { formatClock } from "../lib/format.js";
+
 /** The QED palette: red, white, amber, then colours that differ in lightness. Cycled if exhausted. */
 export const PALETTE = [
   "#ff2d21",
@@ -120,10 +122,5 @@ export function axisSize(labels) {
 /** Tick labels of the time axis in local 24 h time: HH:MM, or HH:MM:SS if the ticks are less than a minute apart. */
 export function timeTickLabels(splits) {
   const seconds = splits.length > 1 && splits[1] - splits[0] < 60;
-  const pad = (number) => String(number).padStart(2, "0");
-  return splits.map((split) => {
-    const date = new Date(split * 1000);
-    const text = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
-    return seconds ? `${text}:${pad(date.getSeconds())}` : text;
-  });
+  return splits.map((split) => formatClock(new Date(split * 1000), { seconds }));
 }

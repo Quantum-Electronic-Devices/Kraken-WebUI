@@ -5,7 +5,7 @@ import { ApiError, csrfToken, getJSON, loginRedirect, loginUrl, sendJSON } from 
 import { CONNECTION_EVENT, connectionState, reportConnection } from "../lib/connection.js";
 import { COPY_FEEDBACK_MS, copyButton } from "../lib/clipboard.js";
 import { clear, h, icon, s, stateBadge, updateChildren, warningIcon } from "../lib/dom.js";
-import { base58, formatDateTime, formatRate, formatValue, hostAddress } from "../lib/format.js";
+import { base58, formatClock, formatDateTime, formatRate, formatValue, hostAddress, pad2 } from "../lib/format.js";
 import { findInSearchField, onPageRestore } from "../lib/page.js";
 import { resetSharedSocket } from "../lib/socket.js";
 import {
@@ -251,6 +251,16 @@ describe("format", () => {
     assert.equal(formatDateTime(undefined), "–");
     assert.equal(formatDateTime(""), "–");
     assert.equal(formatDateTime("garbage"), "–");
+  });
+
+  it("formats the time of day", () => {
+    const date = new Date(2026, 11, 2, 9, 4, 5);
+    assert.equal(pad2(7), "07");
+    assert.equal(pad2(12), "12");
+    assert.equal(formatClock(date), "09:04:05");
+    assert.equal(formatClock(date, { seconds: false }), "09:04");
+    assert.equal(formatDateTime(date.getTime() / 1000), "2026-12-02 09:04");
+    assert.equal(formatDateTime(date.getTime() / 1000, { seconds: true }), "2026-12-02 09:04:05");
   });
 
   it("formats rates", () => {

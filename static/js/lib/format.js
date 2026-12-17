@@ -38,6 +38,17 @@ export function formatValue(value, unit = "", digits = 6) {
   return unit ? `${text} ${unit}` : text;
 }
 
+/** Two digits: "07". */
+export function pad2(number) {
+  return String(number).padStart(2, "0");
+}
+
+/** The local time of a Date as "HH:MM:SS", without `seconds` as "HH:MM". */
+export function formatClock(date, { seconds = true } = {}) {
+  const time = `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+  return seconds ? `${time}:${pad2(date.getSeconds())}` : time;
+}
+
 /**
  * Format an ISO 8601 date-time or a unix timestamp (seconds) as "YYYY-MM-DD HH:MM" in local time, with `seconds` as
  * "YYYY-MM-DD HH:MM:SS".
@@ -50,9 +61,8 @@ export function formatDateTime(value, { seconds = false } = {}) {
   if (Number.isNaN(date.getTime())) {
     return "–";
   }
-  const pad = (number) => String(number).padStart(2, "0");
-  const time = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-  return seconds ? `${time}:${pad(date.getSeconds())}` : time;
+  const day = `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+  return `${day} ${formatClock(date, { seconds })}`;
 }
 
 /** A message rate in Hz as "12 msg/s" or "0.2 msg/s". */
