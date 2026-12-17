@@ -20,6 +20,15 @@ export function base58(uid) {
   return out;
 }
 
+/**
+ * "192.168.1.40:1234": a host with its port. An IPv6 address is put in brackets, "[2001:db8::1]:1234", so that the
+ * port can be told from the address.
+ */
+export function hostAddress(hostname, port) {
+  const host = String(hostname);
+  return `${host.includes(":") && !host.startsWith("[") ? `[${host}]` : host}:${port}`;
+}
+
 /** Format a measured value with up to `digits` significant digits. null/NaN/undefined become an en dash. */
 export function formatValue(value, unit = "", digits = 6) {
   if (value === null || value === undefined || (typeof value === "number" && !Number.isFinite(value))) {

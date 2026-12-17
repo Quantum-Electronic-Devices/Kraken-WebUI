@@ -8,7 +8,7 @@
  */
 
 import { h, stateBadge, warningIcon } from "../lib/dom.js";
-import { formatDateTime } from "../lib/format.js";
+import { formatDateTime, hostAddress } from "../lib/format.js";
 import { SCALAR_WIDGETS, editableFields } from "./descriptors.js";
 import { UNASSIGNED_WARNING, isUnassigned, knownNode, nodeDisplay } from "./nodes.js";
 import { COLUMN_PRIORITY, MONO_FIELDS, fieldTitle, isTinkerforgeUid, uidBase58 } from "./present.js";
@@ -41,9 +41,9 @@ export function nodeCell(nodeId) {
   );
 }
 
-/** "192.168.1.40:1234 · pad 22" */
+/** "192.168.1.40:1234 · pad 22", an IPv6 address in brackets */
 export function addressText(doc) {
-  const parts = [`${doc.hostname}:${doc.port}`];
+  const parts = [hostAddress(doc.hostname, doc.port)];
   for (const key of ["pad", "sad"]) {
     if (!empty(doc[key])) {
       parts.push(`${key} ${doc[key]}`);

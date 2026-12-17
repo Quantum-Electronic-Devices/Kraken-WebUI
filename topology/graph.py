@@ -158,6 +158,12 @@ def _text(value: Any) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+def _address(hostname: Any, port: Any) -> str:
+    """Return ``hostname:port``, an IPv6 address in brackets, so that the port can be told from the address."""
+    host = str(hostname)
+    return f"[{host}]:{port}" if ":" in host and not host.startswith("[") else f"{host}:{port}"
+
+
 class _GraphBuilder:
     """Collects nodes and edges while the graph is built."""
 
@@ -420,7 +426,7 @@ def _add_hosts(graph: _GraphBuilder, hosts: Iterable[dict[str, Any]]) -> dict[st
         node = graph.add_node(
             f"host:{doc_id}",
             "host",
-            _text(doc.get("label")) or (f"{hostname}:{port}" if hostname is not None else doc_id),
+            _text(doc.get("label")) or (_address(hostname, port) if hostname is not None else doc_id),
             enabled=enabled,
             invalid=_is_invalid(doc),
             data={

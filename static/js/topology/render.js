@@ -2,7 +2,7 @@
 
 import { copyButton } from "../lib/clipboard.js";
 import { h, icon, s, stateBadge, warningIcon } from "../lib/dom.js";
-import { formatDateTime, formatValue } from "../lib/format.js";
+import { formatDateTime, formatValue, hostAddress } from "../lib/format.js";
 import { MAX_PLOTTED } from "../live/channels.js";
 import { newConfigUrl } from "../config/unconfigured.js";
 import { COLUMNS, edgePath, sparklinePoints } from "./layout.js";
@@ -83,7 +83,9 @@ export function nodeSubtitle(node) {
     }
     case "host": {
       const address =
-        data.hostname === null || data.hostname === undefined ? (data.driver ?? "") : `${data.hostname}:${data.port}`;
+        data.hostname === null || data.hostname === undefined
+          ? (data.driver ?? "")
+          : hostAddress(data.hostname, data.port);
       const text = data.pad === null || data.pad === undefined ? address : `${address} · pad ${data.pad}`;
       return text;
     }
@@ -393,7 +395,7 @@ export function panelFields(node, parents) {
         modified,
         field(
           "Address",
-          data.hostname === null || data.hostname === undefined ? "–" : `${data.hostname}:${data.port}`,
+          data.hostname === null || data.hostname === undefined ? "–" : hostAddress(data.hostname, data.port),
           { mono: true },
         ),
         ...(data.pad === null || data.pad === undefined

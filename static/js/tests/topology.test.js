@@ -764,6 +764,10 @@ describe("topology rendering", () => {
     assert.equal(nodeSubtitle({ ...node("host:h-tf"), online: false }), "192.168.1.60:4223");
     assert.equal(nodeSubtitle({ ...node("host:h-gpib"), online: true }), "192.168.1.40:1234 · pad 22");
     assert.equal(nodeSubtitle(node("host:h-null")), "generic_ethernet");
+    const ipv6 = { ...node("host:h-tf"), data: { ...node("host:h-tf").data, hostname: "2001:db8::1" } };
+    assert.equal(nodeSubtitle(ipv6), "[2001:db8::1]:4223");
+    const address = panelFields(ipv6, []).find((el) => el.querySelector("dt").textContent === "Address");
+    assert.equal(address.querySelector("dd").textContent, "[2001:db8::1]:4223");
     assert.equal(onlineState(node("kraken:any")), null);
     // A Kraken node that never published its status is offline, one with an unknown state has no state
     assert.equal(onlineState(node(KRAKEN)), false);

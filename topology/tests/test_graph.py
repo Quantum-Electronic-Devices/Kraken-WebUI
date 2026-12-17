@@ -12,6 +12,7 @@ NODE_B = "22222222-2222-2222-2222-222222222222"
 HOST_TF = "aaaaaaaa-0000-0000-0000-000000000001"
 HOST_GPIB = "aaaaaaaa-0000-0000-0000-000000000002"
 HOST_LN = "aaaaaaaa-0000-0000-0000-000000000003"
+HOST_V6 = "aaaaaaaa-0000-0000-0000-000000000004"
 SENSOR_DMM = "bbbbbbbb-0000-0000-0000-000000000001"
 SENSOR_TF = "cccccccc-0000-0000-0000-000000000001"
 SENSOR_LN = "dddddddd-0000-0000-0000-000000000001"
@@ -334,12 +335,14 @@ class LabelTests(GraphTestCase):
         hosts = [
             host(HOST_TF, label=None, hostname="tf.lab", port=4223),
             host(HOST_GPIB, label="", hostname=None),
+            host(HOST_V6, label=None, hostname="2001:db8::1", port=5025),
         ]
         generic_sensors = [generic(SENSOR_DMM, HOST_GPIB, label=None)]
         tinkerforge = [uid_sensor(SENSOR_TF, 42, {}, label="")]
         labnode = [uid_sensor(SENSOR_LN, None, {}, label=None)]
         nodes = self.nodes(build_graph(hosts, generic_sensors, tinkerforge, labnode))
         self.assertEqual(nodes[f"host:{HOST_TF}"]["label"], "tf.lab:4223")
+        self.assertEqual(nodes[f"host:{HOST_V6}"]["label"], "[2001:db8::1]:5025")  # The port can be told from it
         self.assertEqual(nodes[f"host:{HOST_GPIB}"]["label"], HOST_GPIB)
         self.assertEqual(nodes[f"sensor:generic:{SENSOR_DMM}"]["label"], SENSOR_DMM)
         self.assertEqual(nodes[f"sensor:tinkerforge:{SENSOR_TF}"]["label"], "UID 42")

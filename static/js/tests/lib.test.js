@@ -5,7 +5,7 @@ import { ApiError, csrfToken, getJSON, loginRedirect, loginUrl, sendJSON } from 
 import { CONNECTION_EVENT, connectionState, reportConnection } from "../lib/connection.js";
 import { COPY_FEEDBACK_MS, copyButton } from "../lib/clipboard.js";
 import { clear, h, icon, s, stateBadge, updateChildren, warningIcon } from "../lib/dom.js";
-import { base58, formatDateTime, formatRate, formatValue } from "../lib/format.js";
+import { base58, formatDateTime, formatRate, formatValue, hostAddress } from "../lib/format.js";
 import { findInSearchField, onPageRestore } from "../lib/page.js";
 import { resetSharedSocket } from "../lib/socket.js";
 import {
@@ -222,6 +222,15 @@ describe("format", () => {
     assert.equal(base58(0), "1");
     assert.equal(base58(57), "Z");
     assert.throws(() => base58(-1), RangeError);
+  });
+
+  it("joins a host and its port, an IPv6 address in brackets", () => {
+    assert.equal(hostAddress("192.168.1.40", 1234), "192.168.1.40:1234");
+    assert.equal(hostAddress("bench.lab", "5025"), "bench.lab:5025");
+    assert.equal(hostAddress("2001:db8::1", 5025), "[2001:db8::1]:5025");
+    assert.equal(hostAddress("[2001:db8::1]", 5025), "[2001:db8::1]:5025");
+    // The daemon also takes an IPv4 address as a number
+    assert.equal(hostAddress(3232235777, 1234), "3232235777:1234");
   });
 
   it("formats values", () => {
