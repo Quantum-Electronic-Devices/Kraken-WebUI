@@ -28,6 +28,8 @@ import { clockTime } from "../config/stream.js";
 
 /** The fields that are merged, the inputs of the same names. */
 export const FIELDS = ["first_name", "last_name", "email"];
+/** The text next to the save button once the address that a link was sent to is confirmed, e.g. in another tab. */
+export const CONFIRMED_STATUS = "Your email address is confirmed";
 /** The fields of the password change, changed if filled in. */
 export const PASSWORDS = ["old_password", "new_password1", "new_password2"];
 /** The text next to the save button if nothing changed. */
@@ -80,10 +82,16 @@ export function mount(
     saving: false,
     pending: null,
     resolveShown: false,
+    // The text next to the save button tells to open the link mailed to the address
+    linkSent: false,
   };
 
   /** The text next to the save button; `kind` "warning" instead of the green of "Saved". */
-  const setStatus = statusSetter(status, "admin-status");
+  const showStatus = statusSetter(status, "admin-status");
+  const setStatus = (text, kind = null) => {
+    state.linkSent = false;
+    showStatus(text, kind);
+  };
   /** Whether a field differs from the values saved last; a password field if it is filled in. */
   const isChanged = (name) =>
     PASSWORDS.includes(name) ? input(name).value !== "" : input(name).value !== input(`base_${name}`).value;
@@ -212,6 +220,7 @@ export function mount(
     try {
       const result = await sendJSON(verificationEl.dataset.url, "POST", undefined, { fetchFn, doc });
       setStatus(result.message);
+      state.linkSent = true;
     } catch (error) {
       if (!handleAuthError(error, location)) {
         setStatus(error.message, "warning");
@@ -224,11 +233,17 @@ export function mount(
     { type: "button", class: "button button--small profile-verification__resend", on: { click: resend } },
     "Send the link again",
   );
-  /** A profile saved elsewhere: merge it into the form and show whether its address is confirmed. */
+  /**
+   * A profile saved elsewhere: merge it into the form and show whether its address is confirmed. Once it is, the text
+   * next to the save button no longer tells to open the link.
+   */
   const update = (data) => {
     merge(data);
     if ("email_verified" in data) {
       showVerification(data.email, data.email_verified);
+      if (data.email_verified && state.linkSent) {
+        setStatus(CONFIRMED_STATUS);
+      }
     }
     if (data.role && roleEl) {
       roleEl.className = `tag role-tag--${data.role}`;
@@ -313,6 +328,7 @@ export function mount(
     if (result) {
       saved(result.values);
       setStatus(result.message);
+      state.linkSent = !result.email_verified;
       showVerification(result.values.email, result.email_verified);
       if (result.password_changed) {
         // The session has a new key: the server closes the connection of the old one

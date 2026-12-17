@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { LIVE_HINT, NO_CHANGES, autoMount, mount } from "../pages/profile.js";
+import { CONFIRMED_STATUS, LIVE_HINT, NO_CHANGES, autoMount, mount } from "../pages/profile.js";
 import { LOST_REASON } from "../lib/live_line.js";
 import { FakeLiveSocket, fakeFetch, jsonResponse } from "./helpers.js";
 
@@ -406,8 +406,14 @@ describe("profile page", () => {
     answer = jsonResponse({ error: "Authentication required." }, 401);
     await state.resend();
     assert.deepEqual(location.assigned, ["/accounts/login/?next=%2Faccounts%2Fprofile%2F"]);
-    // Confirmed in another tab: the stream tells
+    // Confirmed in another tab: the stream tells. The last text tells no longer to open the link.
+    await state.resend();
+    answer = jsonResponse({ message: "Sent the link to alice@example.com" });
+    await state.resend();
+    state.update({ ...BASE, email_verified: false });
+    assert.equal(state.status.textContent, "Sent the link to alice@example.com", "not confirmed yet");
     state.update({ ...BASE, email_verified: true });
+    assert.equal(state.status.textContent, CONFIRMED_STATUS);
     assert.equal(verification.textContent, "Confirmed");
     assert.ok(verification.classList.contains("profile-verification--ok"));
     // Without an address there is nothing to confirm; a change without the flag leaves it alone
@@ -430,5 +436,23 @@ describe("profile page", () => {
       document.getElementById("email-verification").textContent,
       "Not confirmed yet: open the link sent to new@example.com.Send the link again",
     );
+    // Confirmed: the text of the save no longer tells to open the link
+    state.update({ ...values, email_verified: true });
+    assert.equal(state.status.textContent, CONFIRMED_STATUS);
+    assert.equal(document.getElementById("email-verification").textContent, "Confirmed");
+  });
+
+  it("keeps the text of a later save when the address is confirmed", async () => {
+    const values = { ...BASE, email: "new@example.com" };
+    const { form, state } = live({
+      verified: "true",
+      api: { message: "Saved · open the link sent to new@example.com to confirm it", values, email_verified: false },
+    });
+    type(form, "email", "new@example.com");
+    await state.save();
+    await state.save(); // no changes: a text that says nothing about the link
+    assert.equal(state.status.textContent, NO_CHANGES);
+    state.update({ ...values, email_verified: true });
+    assert.equal(state.status.textContent, NO_CHANGES);
   });
 });
