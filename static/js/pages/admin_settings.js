@@ -20,7 +20,8 @@ import { newerChange, readLast, showLive } from "../lib/live_line.js";
 import { sharedSocket } from "../lib/socket.js";
 import { adminTabs, errorAlert, guardUnload, handleAuthError, plural, setAlert } from "../admin/common.js";
 import { changedValues, displayText, sectionsOf, sourceLegend } from "../admin/fields.js";
-import { NO_CHANGES, bannerSummary, displayValue, threeWay } from "../config/merge.js";
+import { NO_CHANGES, threeWay } from "../config/merge.js";
+import { conflictBox, mergeBanner } from "../config/merge_ui.js";
 import { clockTime } from "../config/stream.js";
 import { buildSection, startupPanel } from "../admin/sections.js";
 
@@ -85,7 +86,11 @@ export async function mount(
   const saveButton = h("button", { type: "button", class: "button button--primary admin-save" }, "Save changes");
   tabs.actions.append(status, saveButton);
   const alert = h("div", { class: "alert alert--error", role: "alert", hidden: true });
-  const banner = h("div", { class: "alert alert--warning admin-banner", role: "alert", hidden: true });
+  const mergeNote = mergeBanner("admin", {
+    onReview: () => controlOf(state.conflicts.keys().next().value).control.focus(),
+    onDiscard: () => render(state.body),
+  });
+  const banner = mergeNote.el;
   const grid = h("div", { class: "admin-grid" });
   const startupSlot = h("div", {});
   // conflicts: field name -> {value: the text of theirs, name: who set it, box}
@@ -120,8 +125,7 @@ export async function mount(
     } else if (status.classList.contains("admin-status--warning")) {
       setStatus("");
     }
-    reviewButton.hidden = count === 0;
-    dismissButton.hidden = count > 0;
+    mergeNote.setConflicts(count);
   };
   const resolve = (name) => {
     state.conflicts.get(name)?.box.remove();
@@ -134,30 +138,13 @@ export async function mount(
   /** Show the value of the other version below the control of a field both changed. */
   const showConflict = (name, value, who) => {
     const control = controlOf(name);
-    const box = h(
-      "div",
-      { class: "admin-theirs" },
-      h("strong", { class: "admin-theirs__who" }, `${who} set`),
-      h("code", { class: "admin-theirs__value" }, value === "" ? "none (the default)" : displayValue(value)),
-      h(
-        "span",
-        { class: "admin-theirs__actions" },
-        h(
-          "button",
-          {
-            type: "button",
-            class: "button button--small admin-use-theirs",
-            on: { click: () => (control.reset(), resolve(name)) },
-          },
-          "Use theirs",
-        ),
-        h(
-          "button",
-          { type: "button", class: "button button--small admin-keep-mine", on: { click: () => resolve(name) } },
-          "Keep mine",
-        ),
-      ),
-    );
+    const box = conflictBox("admin", {
+      title: `${who} set`,
+      value,
+      empty: "none (the default)",
+      onUseTheirs: () => (control.reset(), resolve(name)),
+      onKeepMine: () => resolve(name),
+    });
     control.el.classList.add("admin-conflict");
     control.el.append(box);
     state.conflicts.set(name, { value, name: who, box });
@@ -205,43 +192,14 @@ export async function mount(
       setStatus("");
     } else {
       const at = clockTime(change.updated_at);
-      banner.hidden = false;
-      banner.replaceChildren(
-        h(
-          "div",
-          { class: "admin-banner__body" },
-          h(
-            "strong",
-            {},
-            `${who.charAt(0).toUpperCase()}${who.slice(1)} changed the settings at ${at} while you were editing.`,
-          ),
-          " ",
-          bannerSummary(who, { conflicts: state.conflicts.size, taken: result.take.length }),
-        ),
-        h("div", { class: "admin-banner__actions" }, reviewButton, discardButton, dismissButton),
+      mergeNote.show(
+        `${who.charAt(0).toUpperCase()}${who.slice(1)} changed the settings at ${at} while you were editing.`,
+        who,
+        { conflicts: state.conflicts.size, taken: result.take.length },
       );
     }
     refresh();
   };
-  const reviewButton = h(
-    "button",
-    {
-      type: "button",
-      class: "button button--small admin-review",
-      on: { click: () => controlOf(state.conflicts.keys().next().value).control.focus() },
-    },
-    "Review conflicts",
-  );
-  const discardButton = h(
-    "button",
-    { type: "button", class: "button button--small admin-discard", on: { click: () => render(state.body) } },
-    "Discard mine, load theirs",
-  );
-  const dismissButton = h(
-    "button",
-    { type: "button", class: "button button--small admin-dismiss", on: { click: () => (banner.hidden = true) } },
-    "Dismiss",
-  );
   const resetMessages = () => {
     setAlert(alert, null);
     setStatus("");

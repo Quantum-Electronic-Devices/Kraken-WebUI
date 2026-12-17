@@ -1,0 +1,92 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import { conflictBox, mergeBanner } from "../config/merge_ui.js";
+
+describe("conflictBox", () => {
+  it("shows who set which value, with the two choices", () => {
+    const clicked = [];
+    const box = conflictBox("config", {
+      title: "alice set",
+      value: { port: 1234 },
+      onUseTheirs: () => clicked.push("theirs"),
+      onKeepMine: () => clicked.push("mine"),
+    });
+    assert.equal(box.className, "config-theirs");
+    assert.equal(box.querySelector(".config-theirs__who").textContent, "alice set");
+    assert.equal(box.querySelector(".config-theirs__value").textContent, '{"port":1234}');
+    const buttons = [...box.querySelectorAll(".config-theirs__actions button")];
+    assert.deepEqual(
+      buttons.map((button) => [button.className, button.type, button.textContent]),
+      [
+        ["button button--small config-use-theirs", "button", "Use theirs"],
+        ["button button--small config-keep-mine", "button", "Keep mine"],
+      ],
+    );
+    buttons.forEach((button) => button.click());
+    assert.deepEqual(clicked, ["theirs", "mine"]);
+  });
+
+  it("names an empty text only if asked to", () => {
+    const options = { title: "Someone else set", value: "", onUseTheirs() {}, onKeepMine() {} };
+    assert.equal(conflictBox("admin", options).querySelector(".admin-theirs__value").textContent, "");
+    assert.equal(
+      conflictBox("admin", { ...options, empty: "empty" }).querySelector(".admin-theirs__value").textContent,
+      "empty",
+    );
+    assert.equal(
+      conflictBox("admin", { ...options, value: "x", empty: "empty" }).querySelector(".admin-theirs__value")
+        .textContent,
+      "x",
+    );
+  });
+});
+
+describe("mergeBanner", () => {
+  it("is hidden until it is shown and offers the buttons that apply", () => {
+    const clicked = [];
+    const banner = mergeBanner("admin", {
+      onReview: () => clicked.push("review"),
+      onDiscard: () => clicked.push("discard"),
+    });
+    assert.equal(banner.el.className, "alert alert--warning admin-banner");
+    assert.equal(banner.el.getAttribute("role"), "alert");
+    assert.equal(banner.el.hidden, true);
+    assert.equal(banner.el.childElementCount, 0);
+
+    banner.show("Alice changed the settings at 14:02:00 while you were editing.", "alice", { conflicts: 1, taken: 2 });
+    banner.setConflicts(1);
+    assert.equal(banner.el.hidden, false);
+    assert.equal(
+      banner.el.querySelector(".admin-banner__body").textContent,
+      "Alice changed the settings at 14:02:00 while you were editing. 1 field you changed was also changed by alice. " +
+        "Pick a value for each before saving. 2 fields you did not touch were updated to the new value.",
+    );
+    assert.equal(
+      banner.el.querySelector(".admin-banner__body strong").textContent,
+      "Alice changed the settings at 14:02:00 while you were editing.",
+    );
+    const [review, discard, dismiss] = banner.el.querySelectorAll(".admin-banner__actions button");
+    assert.deepEqual(
+      [review, discard, dismiss].map((button) => [button.className, button.textContent, button.hidden]),
+      [
+        ["button button--small admin-review", "Review conflicts", false],
+        ["button button--small admin-discard", "Discard mine, load theirs", false],
+        ["button button--small admin-dismiss", "Dismiss", true],
+      ],
+    );
+    review.click();
+    discard.click();
+    assert.deepEqual(clicked, ["review", "discard"]);
+
+    // Without conflicts the banner can be dismissed; shown again, it keeps its buttons
+    banner.setConflicts(0);
+    assert.deepEqual([review.hidden, dismiss.hidden], [true, false]);
+    dismiss.click();
+    assert.equal(banner.el.hidden, true);
+    banner.show("Alice changed the settings at 14:03:00 while you were editing.", "alice", { taken: 1 });
+    assert.equal(banner.el.hidden, false);
+    assert.equal(banner.el.querySelector(".admin-dismiss"), dismiss);
+    assert.equal(banner.el.querySelectorAll("button").length, 3);
+  });
+});

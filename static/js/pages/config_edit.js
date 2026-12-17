@@ -38,6 +38,7 @@ import {
   withoutDataDb,
 } from "../config/form.js";
 import { NO_CHANGES, bannerSummary, changedFields, displayValue, sameValue, threeWay } from "../config/merge.js";
+import { conflictBox, mergeBanner } from "../config/merge_ui.js";
 import { knownNodeIds, krakenNodeIds, loadKnownNodes, setKnownNodes } from "../config/nodes.js";
 import { fieldTitle } from "../config/present.js";
 import { DISCOVERED_KINDS, unconfiguredDevices } from "../config/unconfigured.js";
@@ -339,7 +340,11 @@ export async function mount(
   const title = () => (state.doc ? state.doc.label || "(no label)" : `New ${thing}`);
   const heading = h("h1", {}, title());
   const liveNote = h("p", { class: "config-live-note", hidden: true });
-  const banner = h("div", { class: "alert alert--warning config-banner", role: "alert", hidden: true });
+  const mergeNote = mergeBanner("config", {
+    onReview: () => [...live.conflicts.keys()].map((key) => state.form.control(key))[0].focus(),
+    onDiscard: () => discard(),
+  });
+  const banner = mergeNote.el;
   const deletedAlert = h("div", { class: "alert alert--error config-deleted", role: "alert", hidden: true });
   const alert = h("div", { class: "alert alert--error", role: "alert", hidden: true });
   const status = h("span", { class: "config-status", role: "status" });
@@ -496,8 +501,7 @@ export async function mount(
     } else if (status.classList.contains("config-status--warning")) {
       setStatus("");
     }
-    reviewButton.hidden = count === 0;
-    dismissButton.hidden = count > 0;
+    mergeNote.setConflicts(count);
   };
   const detachConflict = (key) => {
     const conflict = live.conflicts.get(key);
@@ -526,26 +530,12 @@ export async function mount(
       resolved();
     };
     conflict.box?.remove();
-    conflict.box = h(
-      "div",
-      { class: "config-theirs" },
-      h("strong", { class: "config-theirs__who" }, `${conflict.name} set`),
-      h("code", { class: "config-theirs__value" }, displayValue(conflict.value)),
-      h(
-        "span",
-        { class: "config-theirs__actions" },
-        h(
-          "button",
-          { type: "button", class: "button button--small config-use-theirs", on: { click: useTheirs } },
-          "Use theirs",
-        ),
-        h(
-          "button",
-          { type: "button", class: "button button--small config-keep-mine", on: { click: keepMine } },
-          "Keep mine",
-        ),
-      ),
-    );
+    conflict.box = conflictBox("config", {
+      title: `${conflict.name} set`,
+      value: conflict.value,
+      onUseTheirs: useTheirs,
+      onKeepMine: keepMine,
+    });
     control.el.classList.add("config-conflict");
     control.el.append(conflict.box);
   };
@@ -566,19 +556,8 @@ export async function mount(
       .append(h("span", { class: "config-updated-tag" }, user ? `updated by ${user}` : "updated"));
   };
 
-  const showBanner = (name, at, counts) => {
-    banner.hidden = false;
-    banner.replaceChildren(
-      h(
-        "div",
-        { class: "config-banner__body" },
-        h("strong", {}, `${capitalize(name)} changed this ${thing} at ${at} while you were editing.`),
-        " ",
-        bannerSummary(name, counts),
-      ),
-      h("div", { class: "config-banner__actions" }, reviewButton, discardButton, dismissButton),
-    );
-  };
+  const showBanner = (name, at, counts) =>
+    mergeNote.show(`${capitalize(name)} changed this ${thing} at ${at} while you were editing.`, name, counts);
 
   /**
    * Merge a newer version of the document (from the stream, a 412 or a reload) into the editor. `name` is who changed
@@ -700,25 +679,6 @@ export async function mount(
     banner.hidden = true;
     refresh();
   };
-  const reviewButton = h(
-    "button",
-    {
-      type: "button",
-      class: "button button--small config-review",
-      on: { click: () => [...live.conflicts.keys()].map((key) => state.form.control(key))[0].focus() },
-    },
-    "Review conflicts",
-  );
-  const discardButton = h(
-    "button",
-    { type: "button", class: "button button--small config-discard", on: { click: discard } },
-    "Discard mine, load theirs",
-  );
-  const dismissButton = h(
-    "button",
-    { type: "button", class: "button button--small config-dismiss", on: { click: () => (banner.hidden = true) } },
-    "Dismiss",
-  );
 
   /** Switch between the form and raw JSON editing. Returns false if the raw JSON could not be parsed. */
   const setRaw = (raw) => {
