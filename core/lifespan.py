@@ -1,7 +1,8 @@
 """
 The ASGI lifespan of the web interface: log the banner when the server starts (:mod:`core.banner`), refuse to start
-with an invalid host in the environment (:func:`service.effective.environment_errors`), and stop the background
-services when it shuts down.
+with an invalid host in the environment (:func:`service.effective.environment_errors`), log an error if sending emails
+is turned off because their links could point to another server (:func:`service.mail.link_host_error`), and stop the
+background services when it shuts down.
 
 The services (the MQTT listener, the watcher of the configuration database, the monitor and the connection pool of
 the data database) are started lazily from the event loop of the server, when they are first needed. uvicorn sends
@@ -22,6 +23,7 @@ from core.banner import log_banner
 from realtime.mqtt import stop_listener
 from service.datapool import reset_pool, stop_monitor
 from service.effective import environment_errors
+from service.mail import link_host_error
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +66,9 @@ async def lifespan(scope: dict[str, Any], receive: Receive, send: Send) -> None:
                     logger.critical("Cannot start Kraken-WebUI: %s is invalid: %s", variable, error)
                 await send({"type": "lifespan.startup.failed", "message": "Invalid " + ", ".join(errors)})
                 return
+            # Not a reason to refuse to start: no email is sent while the links are unsafe, see service.mail
+            if link_error := await asyncio.to_thread(link_host_error):
+                logger.error("%s", link_error)
             await send({"type": "lifespan.startup.complete"})
         elif message["type"] == "lifespan.shutdown":
             await stop_services()

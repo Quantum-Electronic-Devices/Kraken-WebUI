@@ -33,11 +33,25 @@ class LifespanTests(IsolatedAsyncioTestCase):
             mock.patch.object(lifespan_module, "stop_services") as stop,
             mock.patch.object(lifespan_module, "log_banner") as banner,
             mock.patch.object(lifespan_module, "environment_errors", return_value={}),
+            mock.patch.object(lifespan_module, "link_host_error", return_value=None),
         ):
             sent = await self.run_lifespan("lifespan.startup", "lifespan.shutdown")
         banner.assert_called_once_with()
         stop.assert_awaited_once_with()
         self.assertEqual(sent, ["lifespan.startup.complete", "lifespan.shutdown.complete"])
+
+    async def test_link_host_error(self):
+        """Unsafe links in the emails are logged as an error, and the server starts anyway."""
+        with (
+            mock.patch.object(lifespan_module, "stop_services"),
+            mock.patch.object(lifespan_module, "log_banner"),
+            mock.patch.object(lifespan_module, "environment_errors", return_value={}),
+            mock.patch.object(lifespan_module, "link_host_error", return_value="Set KRAKEN_BASE_URL."),
+            self.assertLogs("core.lifespan", "ERROR") as logs,
+        ):
+            sent = await self.run_lifespan("lifespan.startup", "lifespan.shutdown")
+        self.assertEqual(sent, ["lifespan.startup.complete", "lifespan.shutdown.complete"])
+        self.assertEqual(logs.output, ["ERROR:core.lifespan:Set KRAKEN_BASE_URL."])
 
     async def test_invalid_environment(self):
         """With an invalid host in the environment, the startup fails and names the variable."""
