@@ -1,5 +1,6 @@
-"""Tests of the middleware shared by all apps: no caching of the API."""
+"""Tests of the middleware shared by all apps: no caching of the API, and the order of the middleware."""
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.http import HttpResponse
 from django.http.response import HttpResponseBase
@@ -44,3 +45,18 @@ class NeverCacheApiSettingsTests(TestCase):
         user = get_user_model().objects.create_user("viewer", password="pw")
         self.client.force_login(user)
         self.assertIn("no-store", self.client.get("/api/config/schema/")["Cache-Control"])
+
+
+class MiddlewareOrderTests(SimpleTestCase):
+    """The static files are served before the responses are compressed."""
+
+    def test_static_files_are_not_compressed(self):
+        """
+        ServeStatic answers conditional and range requests itself (304, 206): GZipMiddleware must not see these
+        responses, a compressed body breaks their Content-Length ("Too much data for declared Content-Length" on a
+        reload) and Content-Range.
+        """
+        middleware = settings.MIDDLEWARE
+        static = middleware.index("servestatic.middleware.ServeStaticMiddleware")
+        self.assertEqual(static, middleware.index("django.middleware.security.SecurityMiddleware") + 1)
+        self.assertLess(static, middleware.index("django.middleware.gzip.GZipMiddleware"))
