@@ -1,14 +1,17 @@
 """Tests of the user management API and its guard rails."""
 
+import threading
 from unittest import mock
 
 from django.contrib.auth import get_user_model
-from django.db import IntegrityError
+from django.db import IntegrityError, connection
+from django.test import Client, TransactionTestCase
 from django.urls import reverse
 
-from service import verification
+from service import verification, views
 from service.models import AccountsChange, UserProfile
 from service.tests.base import PASSWORD, ApiTestCase
+from service.tests.helpers import isolate_settings
 from service.users import guard_admin_change, last_change
 
 User = get_user_model()
@@ -280,6 +283,72 @@ class UpdateTests(UserApiTestCase):
         """Another admin can be demoted while an active admin remains."""
         other = User.objects.create_user("other", password=PASSWORD, is_staff=True, is_superuser=True)
         self.assertEqual(self.send("patch", user_url(other), {"role": "editor"}).status_code, 200)
+
+
+class AdminQueueTests(TransactionTestCase):
+    """Changes that can remove an admin are made one at a time (service.users.admin_change)."""
+
+    def setUp(self):
+        isolate_settings(self)
+        self.alice = User.objects.create_user("alice", password=PASSWORD, is_staff=True, is_superuser=True)
+        self.bob = User.objects.create_user("bob", password=PASSWORD, is_staff=True, is_superuser=True)
+
+    def change_at_once(self, *changes):
+        """Send the requests (actor, method, target, data) in threads, each waiting for the others after its check."""
+        guard = views.guard_admin_change
+        meet = threading.Barrier(len(changes), timeout=0.5)
+
+        def checked(*args, **kwargs):
+            reason = guard(*args, **kwargs)
+            try:
+                meet.wait()  # Without the queue, all requests pass the check before any of them writes
+            except threading.BrokenBarrierError:
+                pass  # The others wait for this one
+            return reason
+
+        responses = {}
+
+        def send(client, actor, method, target, data):
+            try:
+                responses[actor.username] = getattr(client, method)(
+                    user_url(target), data=data, content_type="application/json"
+                )
+            finally:
+                connection.close()
+
+        clients = []
+        for actor, *_ in changes:
+            clients.append(Client())
+            clients[-1].force_login(actor)
+        with mock.patch.object(views, "guard_admin_change", side_effect=checked):
+            threads = [
+                threading.Thread(target=send, args=(client, *change)) for client, change in zip(clients, changes)
+            ]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        return responses
+
+    def test_admins_demoting_each_other(self):
+        """Two admins demoting each other at the same time: the second is refused, one admin is left."""
+        responses = self.change_at_once(
+            (self.alice, "patch", self.bob, '{"role": "viewer"}'),
+            (self.bob, "patch", self.alice, '{"role": "viewer"}'),
+        )
+        self.assertEqual(sorted(response.status_code for response in responses.values()), [200, 403])
+        refused = next(response for response in responses.values() if response.status_code == 403)
+        self.assertEqual(refused.json()["error"], "Only administrators may use the admin settings.")
+        self.assertEqual(User.objects.filter(is_superuser=True, is_active=True).count(), 1)
+
+    def test_admins_deleting_each_other(self):
+        """Two admins deleting each other at the same time: one admin is left."""
+        responses = self.change_at_once(
+            (self.alice, "delete", self.bob, ""),
+            (self.bob, "delete", self.alice, ""),
+        )
+        self.assertEqual(sorted(response.status_code for response in responses.values()), [204, 403])
+        self.assertEqual(User.objects.filter(is_superuser=True, is_active=True).count(), 1)
 
 
 class DeleteTests(UserApiTestCase):
