@@ -1,7 +1,8 @@
 """
 Views of the admin settings JSON API. All endpoints are restricted to admins (superusers).
 
-* ``settings/``: ``GET`` the effective settings, ``PATCH`` the values stored on the settings page.
+* ``settings/``: ``GET`` the effective settings, ``PATCH`` the values stored on the settings page. The saves are
+  queued: one after the other, each stored and applied before the next starts (see :func:`settings_view`).
 * ``settings/test/``: ``POST`` a connection test of a database, the MQTT broker or the SMTP server.
 * ``settings/test-email/``: ``POST`` an email to the admin's own address.
 * ``users/``: ``GET`` the user accounts, ``POST`` a new one.
@@ -11,8 +12,10 @@ The settings views are async: a change is applied on the event loop of the ASGI 
 (see :mod:`service.apply`). Every successful change is logged at INFO level, without the values of secrets.
 """
 
+import asyncio
 import logging
 import time
+import weakref
 from typing import Any
 
 from asgiref.sync import sync_to_async
@@ -80,15 +83,40 @@ def environment_only() -> dict[str, Any]:
     }
 
 
+# The revision of settings that were never saved on the settings page
+INITIAL_REVISION = "initial"
+STALE_SETTINGS_MESSAGE = "The settings were changed by someone else."
+# The queue of the settings saves of each event loop, see settings_view
+_save_queues: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = weakref.WeakKeyDictionary()
+
+
+def settings_revision(instance: ServiceSettings | None) -> str:
+    """
+    Return the revision of the stored settings: the time of their last change, :data:`INITIAL_REVISION` if they were
+    never saved.
+    """
+    updated_at = instance.updated_at if instance is not None else None
+    return updated_at.isoformat() if updated_at is not None else INITIAL_REVISION
+
+
 @sync_to_async
 def settings_body() -> dict[str, Any]:
     """Return the body of ``GET settings/``. Reads the database in a thread: await it."""
     instance = ServiceSettings.objects.select_related("updated_by").filter(pk=1).first()
-    return {"fields": effective.describe(), "environment_only": environment_only(), **effective.change_of(instance)}
+    return {
+        "fields": effective.describe(),
+        "environment_only": environment_only(),
+        **effective.change_of(instance),
+        "revision": settings_revision(instance),
+    }
+
+
+class StaleSettingsError(Exception):
+    """The settings were saved by someone else since the revision a save is based on."""
 
 
 @sync_to_async
-def update_settings(data: dict[str, Any], user: Any) -> list[str]:
+def update_settings(data: dict[str, Any], user: Any, revision: str | None = None) -> list[str]:
     """
     Validate and store the values sent by the settings page. Writes the database in a thread: await it.
 
@@ -98,6 +126,8 @@ def update_settings(data: dict[str, Any], user: Any) -> list[str]:
         The changed fields. A string sets a value, null clears it. Omitted fields are kept.
     user: User
         The admin making the change.
+    revision: str or None, default=None
+        The revision the change is based on (see :func:`settings_revision`). None stores the values regardless.
 
     Returns
     -------
@@ -108,10 +138,14 @@ def update_settings(data: dict[str, Any], user: Any) -> list[str]:
     ------
     LockedFieldsError
     InvalidValuesError
+    StaleSettingsError
+        If the settings were saved since `revision`. Nothing is stored.
     """
     cleaned = clean_values(data)
     with transaction.atomic():
         instance = ServiceSettings.load()
+        if revision is not None and revision != settings_revision(instance):
+            raise StaleSettingsError(STALE_SETTINGS_MESSAGE)
         changed = [name for name, value in cleaned.items() if getattr(instance, name) != value]
         if changed:
             for name in changed:
@@ -141,6 +175,14 @@ async def settings_view(request: HttpRequest) -> HttpResponseBase:
     ``PATCH`` with ``{"<field>": <value>, ...}`` stores the values and applies them right away. A value sets the
     field, null clears it (the default is used again), omitted fields are kept. Fields set in the environment cannot
     be changed (409), invalid values are rejected with the errors per field (422). Returns the new ``GET`` body.
+
+    The header ``If-Match: "<revision>"`` (the ``revision`` of the ``GET`` body, the quotes are optional) makes the
+    save depend on the settings it is based on: if another admin saved since, nothing is stored and the response is
+    ``412`` with the current ``GET`` body in ``details``, which the page merges with its edits. Without the header the
+    values are stored regardless.
+
+    The saves are queued: each one is stored and applied before the next one starts, so two saves at the same moment
+    are applied in order, and the second one is checked against the first.
     """
     if request.method == "PATCH":
         try:
@@ -148,14 +190,19 @@ async def settings_view(request: HttpRequest) -> HttpResponseBase:
         except ValueError as exc:
             return error_response(str(exc), status=400)
         user = await request.auser()
-        try:
-            changed = await update_settings(data, user)
-        except (LockedFieldsError, InvalidValuesError) as exc:
-            return _settings_error(exc)
-        if changed:
-            logger.info("service: %s changed %s", user.get_username(), ", ".join(changed))
-            await apply_settings(changed)
-            events.notify(events.SETTINGS)  # the "Live" line of the other settings pages
+        revision = request.headers.get("If-Match", "").strip().strip('"') or None
+        loop = asyncio.get_running_loop()
+        async with _save_queues.setdefault(loop, asyncio.Lock()):
+            try:
+                changed = await update_settings(data, user, revision)
+            except StaleSettingsError as exc:
+                return error_response(str(exc), status=412, details=await settings_body())
+            except (LockedFieldsError, InvalidValuesError) as exc:
+                return _settings_error(exc)
+            if changed:
+                logger.info("service: %s changed %s", user.get_username(), ", ".join(changed))
+                await apply_settings(changed)
+                events.notify(events.SETTINGS)  # the "Live" line of the other settings pages
     return JsonResponse(await settings_body())
 
 
