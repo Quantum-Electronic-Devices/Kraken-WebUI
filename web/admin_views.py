@@ -16,6 +16,7 @@ from django.core.exceptions import PermissionDenied
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
+from django.views.defaults import permission_denied
 
 from web.live_line import settings_live_line, users_live_line
 
@@ -38,7 +39,8 @@ def admin_page(view: Callable[..., HttpResponse]) -> Callable[..., HttpResponse]
     @wraps(view)
     def wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
         if not request.user.is_superuser:
-            raise PermissionDenied("Only administrators may use the admin pages.")
+            # The 403 page of Django, returned instead of raised: a raised PermissionDenied is logged with its traceback
+            return permission_denied(request, PermissionDenied("Only administrators may use the admin pages."))
         return view(request, *args, **kwargs)
 
     return login_required(wrapper)
