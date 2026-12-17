@@ -16,7 +16,8 @@
   font-size: 0.75rem;
   color: var(--warning, var(--secondary-text));
 }
-.profile-verification[hidden] {
+.profile-verification[hidden],
+.admin-field[hidden] {
   display: none;
 }
 .profile-verification--ok {

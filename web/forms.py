@@ -5,7 +5,7 @@ from typing import Any
 from django import forms
 from django.contrib.auth.models import AbstractUser
 
-from core.ratelimit import EMAIL_CHANGES_PER_USER
+from core.ratelimit import EMAIL_CHANGES_PER_USER, RateLimit
 from service.users import clean_user_data, email_in_use
 
 PROFILE_FIELDS = ("first_name", "last_name", "email")
@@ -13,6 +13,13 @@ PROFILE_FIELDS = ("first_name", "last_name", "email")
 # user could find out the username that belongs to an address.
 EMAIL_IN_USE = "The email address is already used by another user."
 EMAIL_CHANGES_LIMIT = "Too many email changes. Try again later."
+# A new email address needs the current password: someone at an unattended session could otherwise set their own address
+# and take the account over with "Forgot your password?"
+PASSWORD_REQUIRED = "Enter your current password to change your email address."
+PASSWORD_INCORRECT = "The password is not correct."
+PASSWORD_TRIES_EXCEEDED = "Too many password attempts. Try again later."
+# The password checks of the email changes per user, so that they cannot be used to guess the password
+PASSWORD_CHECKS_PER_USER = RateLimit(5, 15 * 60)
 
 
 class ProfileForm(forms.Form):
@@ -29,11 +36,15 @@ class ProfileForm(forms.Form):
     user did not change takes the current value, a field only the user changed keeps theirs, and a field both changed
     differently is a conflict. A conflict is not saved: the field shows the current value in its error, and saving again
     keeps the user's value, because the page then sends the current value as its base.
+
+    A new email address (not only in another case, and not an empty one) needs the current password
+    (``current_password``), checked at most ``PASSWORD_CHECKS_PER_USER`` times per user and window.
     """
 
     first_name = forms.CharField(label="First name", required=False, strip=False)
     last_name = forms.CharField(label="Last name", required=False, strip=False)
     email = forms.CharField(label="Email", required=False, strip=False)
+    current_password = forms.CharField(label="Current password", required=False, strip=False)
 
     def __init__(self, user: AbstractUser, *args: Any, **kwargs: Any) -> None:
         kwargs.setdefault("initial", {name: getattr(user, name) for name in PROFILE_FIELDS})
@@ -66,19 +77,38 @@ class ProfileForm(forms.Form):
         self.data = merged_data
 
     def clean(self) -> dict[str, Any]:
-        cleaned, errors = clean_user_data(super().clean() or {}, frozenset(PROFILE_FIELDS))
+        values = {name: value for name, value in (super().clean() or {}).items() if name in PROFILE_FIELDS}
+        cleaned, errors = clean_user_data(values, frozenset(PROFILE_FIELDS))
         self._merge(cleaned, errors)
         email = cleaned.get("email")
-        if email and email.lower() != (self.user.email or "").lower():
+        if self.email_changes(email):
             if not EMAIL_CHANGES_PER_USER.hit(str(self.user.pk)):
                 errors["email"] = [EMAIL_CHANGES_LIMIT]
             elif email_in_use(email, exclude=self.user) is not None:
                 errors["email"] = [EMAIL_IN_USE]
+            if "email" not in errors:
+                self._check_password(errors)
         self.cleaned_data.update(cleaned)
         for name, messages in errors.items():
             for message in messages:
                 self.add_error(name, message)
         return self.cleaned_data
+
+    def email_changes(self, email: str | None) -> bool:
+        """
+        Whether `email` is a new address: another one than the current, ignoring the case. Removing the address is not.
+        """
+        return email is not None and email != "" and email.casefold() != self.user.email.casefold()
+
+    def _check_password(self, errors: dict[str, list[str]]) -> None:
+        """Check the current password of a change of the email address, see the class docstring."""
+        password = self.cleaned_data.get("current_password", "")
+        if not password:
+            errors["current_password"] = [PASSWORD_REQUIRED]
+        elif not PASSWORD_CHECKS_PER_USER.hit(str(self.user.pk)):
+            errors["current_password"] = [PASSWORD_TRIES_EXCEEDED]
+        elif not self.user.check_password(password):
+            errors["current_password"] = [PASSWORD_INCORRECT]
 
     def save(self) -> list[str]:
         """

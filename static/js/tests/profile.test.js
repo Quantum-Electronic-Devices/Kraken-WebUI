@@ -44,7 +44,7 @@ function page({
         verified === null
           ? ""
           : `<p id="email-verification" data-url="${CONFIRMATION_URL}" data-verified="${verified}"></p>`
-      }</div></section>
+      }${field("current_password", "", errors.current_password)}</div></section>
       <section><div class="admin-fields">${["old_password", "new_password1", "new_password2"]
         .map((name) => field(name, "", errors[name]))
         .join("")}</div></section>
@@ -309,6 +309,7 @@ describe("profile page", () => {
       old_password: "secret",
       new_password1: "",
       new_password2: "",
+      current_password: "",
     });
     // The own change arrives while saving, and a later one of someone else
     await socket.update("profile", values);
@@ -330,6 +331,51 @@ describe("profile page", () => {
     assert.equal(changed(form, "old_password"), false);
     // The new session key needs a new connection
     assert.equal(socket.renewals, 1);
+  });
+
+  it("asks for the current password only while the email address is changed", async () => {
+    const values = { ...BASE, email: "ally@example.com" };
+    const { form, state, fetchFn } = live({ api: { message: "Saved", values, password_changed: false } });
+    const passwordField = () => form.elements.namedItem("current_password").closest(".admin-field");
+    assert.equal(passwordField().hidden, true);
+    // Another case is not another address
+    type(form, "email", "ALICE@example.com");
+    assert.equal(passwordField().hidden, true);
+    type(form, "email", "ally@example.com");
+    assert.equal(passwordField().hidden, false);
+    type(form, "current_password", "secret");
+    // Typing the password alone is no change
+    assert.equal(changed(form, "current_password"), false);
+    // Changing the address back hides the password and forgets it
+    type(form, "email", "alice@example.com");
+    assert.equal(passwordField().hidden, true);
+    assert.equal(value(form, "current_password"), "");
+    type(form, "email", "ally@example.com");
+    type(form, "current_password", "secret");
+    await state.save();
+    assert.equal(JSON.parse(fetchFn.calls[0].init.body).current_password, "secret");
+    // Saved: the address is the stored one, the password is cleared and hidden
+    assert.equal(value(form, "current_password"), "");
+    assert.equal(passwordField().hidden, true);
+  });
+
+  it("shows the error of the current password below it", async () => {
+    const details = {
+      errors: { current_password: ["The password is not correct."] },
+      values: { ...BASE, email: "ally@example.com" },
+      merged: [],
+      base: BASE,
+    };
+    const api = () => jsonResponse({ error: "Not saved: correct the marked fields.", details }, 422);
+    const { form, state } = live({ api });
+    type(form, "email", "ally@example.com");
+    type(form, "current_password", "wrong");
+    await state.save();
+    const passwordField = form.elements.namedItem("current_password").closest(".admin-field");
+    assert.equal(passwordField.hidden, false);
+    assert.equal(passwordField.querySelector(".field__error").textContent, "The password is not correct.");
+    // Kept for another try
+    assert.equal(value(form, "current_password"), "wrong");
   });
 
   it("saves the name without renewing the connection", async () => {

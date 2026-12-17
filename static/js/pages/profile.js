@@ -13,6 +13,9 @@
  * "Use theirs" or "Keep mine" for each before saving. The base inputs then hold the new values, so that the server
  * keeps the values of the form (see web.forms.ProfileForm, which merges the same way if the page was not live).
  *
+ * A new email address needs the current password (web.forms.ProfileForm): its field is shown only while the address
+ * differs from the saved one, ignoring the case, and is cleared when it is hidden or saved.
+ *
  * The "Live" line under the title shows whether the page follows the changes.
  */
 
@@ -32,6 +35,8 @@ export const FIELDS = ["first_name", "last_name", "email"];
 export const CONFIRMED_STATUS = "Your email address is confirmed";
 /** The fields of the password change, changed if filled in. */
 export const PASSWORDS = ["old_password", "new_password1", "new_password2"];
+/** The input of the current password, needed for a new email address. */
+export const CURRENT_PASSWORD = "current_password";
 /** The text next to the save button if nothing changed. */
 export const NO_CHANGES = "No changes to save";
 /** The tooltip of the "Live" line while it is green. */
@@ -100,6 +105,16 @@ export function mount(
   const markChanged = () => {
     for (const name of [...FIELDS, ...PASSWORDS]) {
       input(name).classList.toggle("input--changed", isChanged(name));
+    }
+    askPassword();
+  };
+  /** Show the current password while the email address is changed; a hidden one is cleared. */
+  const askPassword = () => {
+    const password = input(CURRENT_PASSWORD);
+    const asks = input("email").value.toLowerCase() !== input("base_email").value.toLowerCase();
+    fieldOf(CURRENT_PASSWORD).hidden = !asks;
+    if (!asks) {
+      password.value = "";
     }
   };
   /** Save is disabled while saving and while conflicts are unresolved. */
@@ -280,6 +295,7 @@ export function mount(
     for (const name of PASSWORDS) {
       input(name).value = "";
     }
+    input(CURRENT_PASSWORD).value = "";
     banner.hidden = true;
     markChanged();
   };
@@ -313,7 +329,7 @@ export function mount(
       setStatus(NO_CHANGES);
       return null;
     }
-    const names = [...FIELDS, ...FIELDS.map((name) => `base_${name}`), ...PASSWORDS];
+    const names = [...FIELDS, ...FIELDS.map((name) => `base_${name}`), ...PASSWORDS, CURRENT_PASSWORD];
     const body = Object.fromEntries(names.map((name) => [name, input(name).value]));
     state.saving = true;
     setStatus("");

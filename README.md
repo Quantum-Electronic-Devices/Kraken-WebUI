@@ -180,8 +180,10 @@ until the second is over, and of several quick attempts only the latest is check
 
 Every user has a profile page at `/accounts/profile/` (the username in the site header links to it) to change their
 first and last name, their email address and their password. A new password needs the current one and must pass the
-password validators; changing it keeps the user signed in. Only an admin can change the username and the role. Admins
-also change the name and the email address of any user on the users page of the admin settings.
+password validators; changing it keeps the user signed in. A new email address needs the current password too, so that
+someone at an unattended session cannot set their own address and take the account over with "Forgot your password?";
+the password is checked at most five times per user in 15 minutes. Only an admin can change the username and the role.
+Admins also change the name and the email address of any user on the users page of the admin settings.
 
 Email addresses are optional, but no two users may have the same one, ignoring the case: the users page and the
 profile page refuse an address that belongs to another user. Addresses that several active users already share (e.g.
