@@ -523,7 +523,7 @@
   color: var(--text-soft);
 }
 .topo-panel__channel {
-  border: 1px solid #2a2a2a;
+  border: 1px solid var(--border);
   background: var(--surface-sunken);
   border-radius: 0;
   padding: 10px 12px;
@@ -626,7 +626,7 @@
   gap: 6px;
 }
 .topo-log {
-  border: 1px solid #2a2a2a;
+  border: 1px solid var(--border);
   border-left: 3px solid var(--secondary);
   background: var(--surface-sunken);
   padding: 8px 10px;

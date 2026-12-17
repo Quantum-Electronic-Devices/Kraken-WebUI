@@ -233,7 +233,7 @@
   gap: 12px;
 }
 .config-item {
-  border: 1px solid #2a2a2a;
+  border: 1px solid var(--border);
   border-radius: 0;
   padding: 14px;
   display: flex;
