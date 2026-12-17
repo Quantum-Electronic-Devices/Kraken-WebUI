@@ -58,7 +58,7 @@ class MailTests(TestCase):
     @override_settings(ALLOWED_HOSTS=["*"])
     def test_unsafe_links_turn_emails_off(self):
         """While the links could point to another server, no email is sent, not even the test email."""
-        self.assertTrue(mail.links_unsafe())
+        self.assertTrue(mail.is_mail_links_unsafe())
         self.assertFalse(mail.is_configured())
         with self.assertLogs("service.mail", "ERROR") as logs:
             self.assertFalse(mail.send("bob@example.com", "Subject", "Body"))
@@ -67,7 +67,7 @@ class MailTests(TestCase):
             mail.send_now("bob@example.com", "Subject", "Body")
         self.assertEqual(django_mail.outbox, [])
         with override_settings(KRAKEN_BASE_URL="https://kraken.example.com"):
-            self.assertFalse(mail.links_unsafe())
+            self.assertFalse(mail.is_mail_links_unsafe())
             self.assertTrue(mail.is_configured())
 
     def test_send_now(self):

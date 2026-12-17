@@ -29,7 +29,7 @@ from service import effective
 logger = logging.getLogger(__name__)
 
 
-# Why no email is sent while the links in them could point to another server, see links_unsafe()
+# Why no email is sent while the links in them could point to another server, see is_mail_links_unsafe()
 MAIL_LINKS_UNSAFE = (
     "Sending emails is turned off: the links in emails would use the host of the request, and DJANGO_ALLOWED_HOSTS "
     "accepts any host, so a forged host could make them point to another server. Set KRAKEN_BASE_URL to the address "
@@ -37,7 +37,7 @@ MAIL_LINKS_UNSAFE = (
 )
 
 
-def links_unsafe() -> bool:
+def is_mail_links_unsafe() -> bool:
     """
     Return whether the links in emails could point to another server: ``KRAKEN_BASE_URL`` is unset and
     ``ALLOWED_HOSTS`` accepts any host (``*``), so the links use the host a request claims, and somebody could ask for a
@@ -50,7 +50,7 @@ def links_unsafe() -> bool:
 def is_configured(config: dict[str, Any] | None = None) -> bool:
     """
     Return whether emails can be sent: an SMTP server and a sender are set, and the links in the emails cannot point to
-    another server (see :func:`links_unsafe`).
+    another server (see :func:`is_mail_links_unsafe`).
 
     Parameters
     ----------
@@ -58,7 +58,7 @@ def is_configured(config: dict[str, Any] | None = None) -> bool:
         The settings, see :func:`service.effective.email_settings`. The effective ones if None.
     """
     config = effective.email_settings() if config is None else config
-    return bool(config["host"] and config["sender"]) and not links_unsafe()
+    return bool(config["host"] and config["sender"]) and not is_mail_links_unsafe()
 
 
 def _message(config: dict[str, Any], to: str, subject: str, body: str) -> EmailMessage:
@@ -96,7 +96,7 @@ def send_now(to: str, subject: str, body: str, config: dict[str, Any] | None = N
         Whatever the SMTP backend raises, e.g. :class:`smtplib.SMTPException` or :class:`OSError`.
     """
     config = effective.email_settings() if config is None else config
-    if links_unsafe():
+    if is_mail_links_unsafe():
         raise ValueError(MAIL_LINKS_UNSAFE)
     if not is_configured(config):
         raise ValueError("Set the SMTP server and the sender first.")
@@ -176,7 +176,7 @@ def send(to: str, subject: str, body: str) -> bool:
         only logged.
     """
     config = effective.email_settings()
-    if links_unsafe():
+    if is_mail_links_unsafe():
         logger.error("Cannot send the email %r. %s", subject, MAIL_LINKS_UNSAFE)
         return False
     if not is_configured(config):
@@ -205,8 +205,8 @@ def send(to: str, subject: str, body: str) -> bool:
 def link_host_error() -> str | None:
     """
     Tell that sending emails is turned off because the links in them could point to another server (see
-    :func:`links_unsafe`), although an SMTP server and a sender are set. Logged as an error when the server starts, see
-    :mod:`core.lifespan`.
+    :func:`is_mail_links_unsafe`), although an SMTP server and a sender are set. Logged as an error when the server
+    starts, see :mod:`core.lifespan`.
 
     Returns
     -------
@@ -214,7 +214,7 @@ def link_host_error() -> str | None:
         The error message, None if emails are not set up or the links are safe.
     """
     config = effective.email_settings()
-    if not (config["host"] and config["sender"]) or not links_unsafe():
+    if not (config["host"] and config["sender"]) or not is_mail_links_unsafe():
         return None
     return MAIL_LINKS_UNSAFE
 
