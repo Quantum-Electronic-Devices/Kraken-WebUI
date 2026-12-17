@@ -49,7 +49,7 @@
         <h2 id="profile-account-title">Account<span class="admin-section__sub">read-only · changed by an admin</span></h2>
         <dl class="admin-startup__list">
             <div><dt>Username</dt><dd class="mono">{{ user.get_username }}</dd></div>
-            <div><dt>Role</dt><dd><span class="tag role-tag--{{ user_role }}">{{ user_role }}</span></dd></div>
+            <div><dt>Role</dt><dd><span id="profile-role" class="tag role-tag--{{ user_role }}">{{ user_role }}</span></dd></div>
             <div><dt>Last sign-in</dt><dd>{{ user.last_login|date:"Y-m-d H:i"|default:"Never" }}</dd></div>
             <div><dt>Member since</dt><dd>{{ user.date_joined|date:"Y-m-d" }}</dd></div>
         </dl>
