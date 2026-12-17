@@ -1,5 +1,6 @@
-{% extends "registration/layout.html" %}
+{% extends "registration/layout.html" %}{% load modules %}
 {% block title %}Sign in{% endblock %}
+{% block scripts %}{% module_script 'js/pages/login.js' %}{% endblock %}
 {% block card_title %}Sign in to configure sensors and watch live data.{% endblock %}
 {% block card_outer %}
     <form class="card card--accent login__card" method="post" action="{% url 'login' %}">
@@ -18,7 +19,7 @@
         </label>
         <label class="checkbox"><input type="checkbox" name="remember_me" value="1">Keep me signed in on this computer</label>
         <input type="hidden" name="next" value="{{ next }}">
-        <button class="button button--primary login__submit" type="submit">Sign in</button>
+        <button class="button button--primary login__submit" type="submit"><span class="spinner" aria-hidden="true"></span>Sign in</button>
         {% if password_reset %}<p class="login__note"><a href="{% url 'password-reset' %}">Forgot your password?</a> · No account? Ask a Kraken admin.</p>{% else %}<p class="login__note">No account or forgot your password? Ask a Kraken admin.</p>{% endif %}
     </form>
 {% endblock %}

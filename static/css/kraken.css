@@ -874,6 +874,31 @@ input[type="checkbox"] {
   min-height: 46px;
   font-size: 0.95rem;
 }
+/* The circle of a button while its form is sent, see static/js/pages/login.js */
+.spinner {
+  display: none;
+  width: 14px;
+  height: 14px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+}
+.button--busy .spinner {
+  display: inline-block;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .button--busy .spinner {
+    animation: none;
+    border-right-color: currentColor;
+    opacity: 0.6;
+  }
+}
 .login__text {
   margin: 0;
   font-size: 0.85rem;
