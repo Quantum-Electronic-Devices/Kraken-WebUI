@@ -27,11 +27,16 @@
   --panel: rgba(8, 8, 8, 0.95);
   --text: #ffffff;
   --text-soft: #e5e5e5;
+  --text-dim: #d4d4d4;
   --muted: #b8b8b8;
   --faint: #8a8a8a;
   --border: #262626;
   --border-strong: #3a3a3a;
   --border-grey: #5c5c5c;
+  /* The lines between the rows of a table */
+  --border-faint: #1c1c1c;
+  /* The hovered option of a menu */
+  --surface-raised: #1c1c1c;
   --accent: #ff2d21;
   --accent-soft: rgba(255, 45, 33, 0.42);
   --accent-tint: rgba(255, 45, 33, 0.1);
@@ -52,6 +57,13 @@
   --danger-tint: rgba(239, 68, 68, 0.12);
   --danger-text: #fca5a5;
   --disabled-bg: #1a1a1a;
+  /* Buttons, inputs and selects that cannot be used */
+  --control-disabled-bg: #141414;
+  /* Grey tags: disabled, set by the environment, the viewer role */
+  --neutral-tint: rgba(184, 184, 184, 0.12);
+  /* Channels are grey boxes: the topology and the channel list of the live data */
+  --channel-bg: #111111;
+  --channel-border: var(--text-dim);
   --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --shadow: 0 24px 70px rgba(0, 0, 0, 0.45);
   --accent-panel-bg: linear-gradient(
@@ -403,7 +415,7 @@ h2 {
 .button:focus-visible {
   background: rgba(255, 45, 33, 0.16);
   border-color: var(--accent);
-  color: #ffffff;
+  color: var(--text);
   outline: none;
 }
 .button--primary {
@@ -447,7 +459,7 @@ h2 {
 .button[aria-disabled="true"],
 .button[aria-disabled="true"]:hover,
 .button[aria-disabled="true"]:focus-visible {
-  background: #141414;
+  background: var(--control-disabled-bg);
   border-color: var(--border);
   color: var(--faint);
   cursor: default;
@@ -485,7 +497,7 @@ h2 {
 .button[aria-pressed="true"]:hover {
   background: rgba(255, 45, 33, 0.32);
   border-color: var(--accent);
-  color: #ffffff;
+  color: var(--text);
   font-weight: 700;
 }
 .button-group {
@@ -511,8 +523,8 @@ h2 {
   color: var(--accent-text);
 }
 .tag--disabled {
-  background: rgba(184, 184, 184, 0.12);
-  color: #d4d4d4;
+  background: var(--neutral-tint);
+  color: var(--text-dim);
 }
 .count {
   font-size: 0.75rem;
@@ -655,7 +667,7 @@ h2 {
 }
 .table td {
   padding: 12px;
-  border-top: 1px solid #1c1c1c;
+  border-top: 1px solid var(--border-faint);
   vertical-align: top;
 }
 .table th:first-child,

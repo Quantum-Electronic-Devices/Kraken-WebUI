@@ -77,7 +77,7 @@
   cursor: pointer;
 }
 .topo-filters__option:hover {
-  background: var(--surface-raised, #1c1c1c);
+  background: var(--surface-raised);
 }
 .topo-filters__option input[type="checkbox"] {
   flex: none;
@@ -191,7 +191,7 @@
 }
 .topo-node__sub {
   font-size: 0.6875rem;
-  color: #d4d4d4;
+  color: var(--text-dim);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -276,8 +276,8 @@
   justify-content: space-between;
   gap: 6px;
   padding: 0 12px;
-  background: #111111;
-  border-color: #d4d4d4;
+  background: var(--channel-bg);
+  border-color: var(--channel-border);
   border-radius: 0;
 }
 .topo-node__topic {
@@ -400,8 +400,8 @@
   border-color: var(--secondary);
 }
 .topo-legend__swatch--channel {
-  background: #111111;
-  border-color: #d4d4d4;
+  background: var(--channel-bg);
+  border-color: var(--channel-border);
   border-radius: 0;
 }
 .topo-legend__swatch--disabled {
