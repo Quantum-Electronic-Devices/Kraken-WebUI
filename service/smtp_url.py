@@ -30,7 +30,7 @@ USE_SCHEMES = f"Use smtp:// (no encryption), smtp+tls:// (STARTTLS) or smtp+ssl:
 
 SCHEME_REGEX = re.compile(r"^(?P<scheme>[A-Za-z][A-Za-z0-9+.-]*)://(?P<rest>.*)$", re.DOTALL)
 
-_URIS = UriCredentials(tuple(f"{scheme}://" for scheme in SCHEMES))
+_URIS = UriCredentials(tuple(f"{scheme}://" for scheme in SCHEMES), query=False)  # Like parse(): the last @
 encode_credentials = _URIS.encode_credentials
 mask = _URIS.mask
 is_masked = _URIS.is_masked

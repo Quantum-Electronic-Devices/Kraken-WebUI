@@ -64,6 +64,26 @@ class SmtpUrlCredentialsTests(TestCase):
                     ("mail.example.com", "mail@example.com", "pw"),
                 )
 
+    def test_question_mark_in_password(self):
+        """
+        The URL has no query string, so a ? in the password does not end the user information, even after a @ in the
+        user name: the credentials are encoded and the password is masked.
+        """
+        stored = "smtp+ssl://mail%40example.com:p%3Fw%40d@mail.example.com"
+        for url in ("smtp+ssl://mail@example.com:p?w@d@mail.example.com", stored):
+            self.assertEqual(clean_values({"email_host": url}), {"email_host": stored})
+            with mock.patch.dict(os.environ, {"SMTP_HOST": url}):
+                self.assertEqual(effective.value("email_host"), stored)
+                config = effective.email_settings()
+                self.assertEqual(
+                    (config["host"], config["username"], config["password"]),
+                    ("mail.example.com", "mail@example.com", "p?w@d"),
+                )
+                fields = {field["name"]: field for field in effective.describe()}
+                self.assertEqual(
+                    fields["email_host"]["value"], "smtp+ssl://mail%40example.com:********@mail.example.com"
+                )
+
     def test_describe_and_round_trip(self):
         """The password is masked; sent back unchanged it keeps the stored one, with other changes it is refused."""
         self.store(email_host=SMTP_HOST)
