@@ -2,15 +2,24 @@
 
 import { pad2 } from "../lib/format.js";
 
+/** The first characters that make a spreadsheet read a text cell as a formula. */
+const FORMULA_START = /^[=+\-@\t\r]/;
+
 /**
- * A CSV field (RFC 4180): a text is always quoted, with its quotes doubled, so that a spreadsheet takes it as text, e.g.
- * a topic starting with "=". Numbers stay unquoted, a missing value is empty.
+ * A CSV field (RFC 4180): a text is always quoted, with its quotes doubled. Spreadsheets drop the quotes when they open
+ * a CSV, so a text starting with = + - @, a tab or a carriage return also gets a leading ', e.g. a topic "=1+1" is
+ * written "'=1+1": the spreadsheet shows it as text instead of running it as a formula. Numbers stay unquoted (a
+ * negative number too), a missing value is empty.
  */
 export function csvField(value) {
   if (value === null || value === undefined) {
     return "";
   }
-  return typeof value === "string" ? `"${value.replaceAll('"', '""')}"` : String(value);
+  if (typeof value !== "string") {
+    return String(value);
+  }
+  const text = FORMULA_START.test(value) ? `'${value}` : value;
+  return `"${text.replaceAll('"', '""')}"`;
 }
 
 /**

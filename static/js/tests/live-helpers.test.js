@@ -157,7 +157,14 @@ describe("CSV export", () => {
     assert.equal(csvField(-0.25), "-0.25");
     assert.equal(csvField("V"), '"V"');
     assert.equal(csvField(""), '""');
-    assert.equal(csvField("=1+1"), '"=1+1"');
+    // A text that a spreadsheet would run as a formula gets a leading '
+    for (const text of ["=1+1", "+1", "-1", "@SUM(A1)", "\tx", "\rx", '=HYPERLINK("x")']) {
+      assert.equal(csvField(text), `"'${text.replaceAll('"', '""')}"`, text);
+    }
+    // Only at the start, and not for numbers
+    assert.equal(csvField("a=1"), '"a=1"');
+    assert.equal(csvField(" =1"), '" =1"');
+    assert.equal(csvField(-1), "-1");
     assert.equal(csvField('a,"b"'), '"a,""b"""');
     assert.equal(csvField("a\nb"), '"a\nb"');
   });
