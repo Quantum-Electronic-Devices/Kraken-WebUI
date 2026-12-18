@@ -196,9 +196,15 @@ class ValidationFailed(RepositoryError):
         self.errors = errors
 
 
+# Errors pydantic reports in addition to the real ones: a field filled in by a default factory that takes the other
+# fields (the dates of a document) is reported as soon as any other field is invalid. Nobody can correct it.
+FOLLOW_UP_ERRORS = frozenset({"default_factory_not_called"})
+
+
 def json_safe_errors(exc: ValidationError) -> list[dict[str, Any]]:
     """
-    Convert the errors of a pydantic validation error to JSON-safe dicts.
+    Convert the errors of a pydantic validation error to JSON-safe dicts. The errors that only follow from another
+    one (:data:`FOLLOW_UP_ERRORS`) are left out.
 
     Parameters
     ----------
@@ -210,7 +216,8 @@ def json_safe_errors(exc: ValidationError) -> list[dict[str, Any]]:
     list[dict]
         The errors with the keys ``type``, ``loc``, ``msg``, ``input`` and (optionally) ``ctx``.
     """
-    return to_jsonable_python(exc.errors(include_url=False), fallback=str, bytes_mode="base64")
+    errors = [error for error in exc.errors(include_url=False) if error["type"] not in FOLLOW_UP_ERRORS]
+    return to_jsonable_python(errors, fallback=str, bytes_mode="base64")
 
 
 def to_bson(value: Any) -> Any:
