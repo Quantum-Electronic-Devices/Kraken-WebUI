@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { LIVE_HINT, SOMEONE, autoMount, mergeableValues, mount } from "../pages/admin_settings.js";
+import { LIVE_HINT, SOMEONE, autoMount, isNewer, mergeableValues, mount } from "../pages/admin_settings.js";
 import { formatDateTime } from "../lib/format.js";
 import { LOST_REASON } from "../lib/live_line.js";
 import { PASSWORD_EMPTY, PASSWORD_TEXT, PASSWORD_TITLE, passwordDialog } from "../lib/password_dialog.js";
@@ -86,6 +86,14 @@ describe("admin settings page", () => {
     assert.equal(values.config_db_timeout, "2");
     assert.equal(values.mqtt_username, "");
     assert.equal("config_db_password" in values || "mqtt_password" in values || "mqtt_hosts" in values, false);
+  });
+
+  it("compares the times of changes", () => {
+    assert.equal(isNewer("2026-12-07T10:00:00+00:00", "2026-12-07T09:00:00Z"), true);
+    assert.equal(isNewer("2026-12-07T09:00:00Z", "2026-12-07T10:00:00+01:00"), false);
+    assert.equal(isNewer("2026-12-07T09:00:00Z", "2026-12-07T09:00:00+00:00"), false);
+    assert.equal(isNewer("2026-12-07T09:00:00Z", null), true);
+    assert.equal(isNewer(null, null), false);
   });
 
   it("renders the sections generically from the groups", async () => {
@@ -832,6 +840,153 @@ describe("admin settings page", () => {
       assert.equal(root.querySelector(".admin-theirs__value").textContent, "3");
       assert.equal(state.status.textContent, "Resolve 1 conflict to save");
       assert.equal(state.body.revision, BOB.updated_at);
+    });
+
+    /** A promise with its `resolve`, to answer a request when the test says so. */
+    const deferred = () => {
+      let resolve;
+      const promise = new Promise((done) => (resolve = done));
+      return { promise, resolve };
+    };
+    const OWN = { updated_at: "2026-12-07T12:00:00+00:00", updated_by: "pbaus" };
+
+    it("follows a change of another admin seen while a save failed (422)", async () => {
+      let body = data().settings;
+      const patch = deferred();
+      const fetchFn = fakeFetch({
+        [SETTINGS_URL]: (url, init) => (init?.method === "PATCH" ? patch.promise : jsonResponse(body)),
+      });
+      const root = page({ class: "live-line status-dot status-dot--ok" });
+      const socket = new FakeLiveSocket();
+      const state = await mount(root, deps(fetchFn, { socket }));
+      const gets = () => fetchFn.calls.filter((call) => !call.init?.method).length;
+      type(control(root, "config_db_timeout"), "5");
+      const saving = state.save();
+      // Bob saves while the PATCH is on its way, and the PATCH is refused by the validation
+      body = saved({ config_db_name: "other" });
+      await socket.update("settings", BOB);
+      assert.equal(gets(), 1);
+      patch.resolve(jsonResponse(data().settings_422.body, 422));
+      assert.equal(await saving, null);
+      await tick();
+      assert.equal(gets(), 2);
+      assert.equal(state.body.updated_by, "bob");
+      assert.equal(control(root, "config_db_name").value, "other");
+      assert.equal(control(root, "config_db_timeout").value, "5");
+      assert.match(document.getElementById("live-line").textContent, / by bob$/);
+      assert.equal(state.missed, null);
+    });
+
+    it("does not reload for the own save seen while saving, nor for a change older than the form", async () => {
+      const patch = deferred();
+      const fetchFn = fakeFetch({
+        [SETTINGS_URL]: (url, init) => (init?.method === "PATCH" ? patch.promise : jsonResponse(data().settings)),
+      });
+      const root = page();
+      const socket = new FakeLiveSocket();
+      const state = await mount(root, deps(fetchFn, { socket }));
+      type(control(root, "config_db_timeout"), "5");
+      const saving = state.save();
+      await socket.update("settings", OWN);
+      patch.resolve(jsonResponse(saved({ config_db_timeout: 5 }, OWN)));
+      await saving;
+      await socket.update("settings", BOB);
+      await tick();
+      assert.equal(fetchFn.calls.filter((call) => !call.init?.method).length, 1);
+      assert.equal(state.body.updated_at, OWN.updated_at);
+      assert.equal(state.status.textContent, "Saved");
+    });
+
+    it("follows a change seen while saving after merging a 412 with conflicts", async () => {
+      const carol = { updated_at: "2026-12-07T13:00:00+00:00", updated_by: "carol" };
+      let body = data().settings;
+      const patch = deferred();
+      const fetchFn = fakeFetch({
+        [SETTINGS_URL]: (url, init) => (init?.method === "PATCH" ? patch.promise : jsonResponse(body)),
+      });
+      const root = page();
+      const socket = new FakeLiveSocket();
+      const state = await mount(root, deps(fetchFn, { socket }));
+      type(control(root, "config_db_timeout"), "5");
+      const saving = state.save();
+      body = saved({ config_db_timeout: 3, mqtt_username: "carol" }, carol);
+      await socket.update("settings", carol);
+      const theirs = saved({ config_db_timeout: 3 });
+      patch.resolve(jsonResponse({ error: "The settings were changed by someone else.", details: theirs }, 412));
+      assert.equal(await saving, null);
+      await tick();
+      assert.equal(state.body.updated_by, "carol");
+      assert.equal(control(root, "mqtt_username").value, "carol");
+      assert.equal(control(root, "config_db_timeout").value, "5");
+      assert.equal(root.querySelector(".admin-theirs__value").textContent, "3");
+    });
+
+    it("ignores a reload that ends after a newer save", async () => {
+      const get = deferred();
+      let first = true;
+      const fetchFn = fakeFetch({
+        [SETTINGS_URL]: (url, init) => {
+          if (init?.method === "PATCH") {
+            return jsonResponse(saved({ config_db_timeout: 5 }, OWN));
+          }
+          if (first) {
+            first = false;
+            return jsonResponse(data().settings);
+          }
+          return get.promise;
+        },
+      });
+      const root = page();
+      const socket = new FakeLiveSocket();
+      const state = await mount(root, deps(fetchFn, { socket }));
+      const following = socket.update("settings", BOB);
+      type(control(root, "config_db_timeout"), "5");
+      await state.save();
+      assert.equal(state.body.updated_at, OWN.updated_at);
+      // The reload of bob's change answers with his (older) settings
+      get.resolve(jsonResponse(saved({ config_db_name: "other" })));
+      await following;
+      assert.equal(state.body.updated_at, OWN.updated_at);
+      assert.equal(control(root, "config_db_timeout").value, "5");
+      assert.notEqual(control(root, "config_db_name").value, "other");
+      assert.equal(state.status.textContent, "Saved");
+      assert.equal(root.querySelector(".admin-banner").hidden, true);
+    });
+
+    it("follows a reload that ends while saving once the save ended", async () => {
+      const get = deferred();
+      const patch = deferred();
+      let body = data().settings;
+      let gets = 0;
+      const fetchFn = fakeFetch({
+        [SETTINGS_URL]: (url, init) => {
+          if (init?.method === "PATCH") {
+            return patch.promise;
+          }
+          gets += 1;
+          return gets === 2 ? get.promise : jsonResponse(body);
+        },
+      });
+      const root = page();
+      const socket = new FakeLiveSocket();
+      const state = await mount(root, deps(fetchFn, { socket }));
+      const carol = { updated_at: "2026-12-07T13:00:00+00:00", updated_by: "carol" };
+      const following = socket.update("settings", carol);
+      type(control(root, "session_days"), "30");
+      const saving = state.save();
+      body = saved({ config_db_name: "other" }, carol);
+      get.resolve(jsonResponse(body));
+      await following;
+      // Not merged into the form while the PATCH is on its way
+      assert.equal(state.body.updated_at, data().settings.updated_at);
+      assert.deepEqual(state.missed, carol);
+      patch.resolve(jsonResponse(data().settings_422.body, 422));
+      await saving;
+      await tick();
+      assert.equal(gets, 3);
+      assert.equal(state.body.updated_by, "carol");
+      assert.equal(control(root, "config_db_name").value, "other");
+      assert.equal(control(root, "session_days").value, "30");
     });
 
     it("shows when the reload fails", async () => {

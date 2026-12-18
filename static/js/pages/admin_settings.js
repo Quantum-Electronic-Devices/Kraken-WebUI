@@ -17,6 +17,11 @@
  * the same moment, the server refuses it with 412 and the current settings: they are merged the same way, and the
  * changes are saved again unless there are conflicts to resolve first.
  *
+ * While a save is sent, the stream is not followed: the response replaces the form. A change seen in that time is
+ * followed once the save ended, whether it succeeded or failed (e.g. 422, checked before the revision), if it is newer
+ * than the settings in the form then. A loaded version older than the one in the form (e.g. a reload that ends after a
+ * newer save) is ignored.
+ *
  * A password is only sent to the server it was stored for. If a setting of that server changes (e.g. the host of a
  * database), "Save changes", "Test connection" and "Send test email" first ask for the password in a dialog
  * (lib/password_dialog.js, see admin/fields.js `passwordsToEnter`) and send it in `confirm_passwords` ({password
@@ -61,6 +66,11 @@ export function mergeableValues(fields) {
   return Object.fromEntries(
     fields.filter((field) => !field.is_secret && !field.locked).map((field) => [field.name, displayText(field.value)]),
   );
+}
+
+/** Whether the time `at` (ISO 8601) is later than `than`; a missing `than` is earlier than any time. */
+export function isNewer(at, than) {
+  return Boolean(at) && (!than || new Date(at) > new Date(than));
 }
 
 /** Load and render the page. Returns the page state (for tests) or null if loading failed. */
@@ -112,6 +122,7 @@ export async function mount(
   const startupSlot = h("div", {});
   // conflicts: field name -> {value: the text of theirs, name: who set it, box}
   // passwordErrors: {name, messages} of a password entered in the dialog that the server refused
+  // missed: the last change of the stream seen while saving, followed once the save ended
   const state = {
     body,
     sections: [],
@@ -122,6 +133,7 @@ export async function mount(
     saveButton,
     conflicts: new Map(),
     saving: false,
+    missed: null,
     passwordErrors: null,
   };
 
@@ -308,13 +320,54 @@ export async function mount(
       // Another admin saved first: merge their settings, then save again (with the same passwords, not asking again)
       // unless there are conflicts to resolve
       merge(stale, stale);
+      catchUp();
       return state.conflicts.size ? null : save(passwords ?? {});
     }
     if (saved) {
       render(saved);
       setStatus("Saved");
     }
+    catchUp();
     return saved;
+  }
+
+  /** Follow a change of the stream seen while saving, now that the save ended. */
+  function catchUp() {
+    const change = state.missed;
+    state.missed = null;
+    if (change) {
+      followChange(change);
+    }
+  }
+
+  /**
+   * Follow a change saved by another admin (`change`: {updated_at, updated_by} of the stream): reload the settings and
+   * merge them into the form. Nothing is done for a change not newer than the settings in the form, e.g. the one saved
+   * by this page.
+   */
+  async function followChange(change) {
+    if (state.saving) {
+      state.missed = change;
+      return;
+    }
+    if (!isNewer(change.updated_at, state.body.updated_at)) {
+      return;
+    }
+    live.last = newerChange(live.last, lastChange(change));
+    updateLive();
+    let theirs;
+    try {
+      theirs = await getJSON(settingsUrl, { fetchFn });
+    } catch (error) {
+      handleError(error);
+      return;
+    }
+    if (state.saving) {
+      // A save started meanwhile: its response replaces the form, the change is followed after it
+      state.missed = change;
+    } else if (isNewer(theirs.updated_at, state.body.updated_at)) {
+      merge(theirs, theirs);
+    }
   }
 
   /**
@@ -421,24 +474,7 @@ export async function mount(
       live.status = status;
       updateLive();
     });
-    liveSocket.subscribe("settings", async (change) => {
-      // This page saved it (the response replaces the form), or nothing changed
-      if (state.saving || !change.updated_at || change.updated_at === state.body.updated_at) {
-        return;
-      }
-      live.last = newerChange(live.last, lastChange(change));
-      updateLive();
-      let theirs;
-      try {
-        theirs = await getJSON(settingsUrl, { fetchFn });
-      } catch (error) {
-        handleError(error);
-        return;
-      }
-      if (theirs.updated_at !== state.body.updated_at) {
-        merge(theirs, theirs);
-      }
-    });
+    liveSocket.subscribe("settings", followChange);
   }
 }
 
