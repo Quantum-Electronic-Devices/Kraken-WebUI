@@ -21,6 +21,8 @@ env.read_env(BASE_DIR / ".env")
 DEBUG = env.bool("DJANGO_DEBUG", default=False)
 # Where DJANGO_DEBUG is set, see core.banner. Only used in debug mode, which needs the variable.
 DEBUG_SOURCE = variable_source("DJANGO_DEBUG", ENVIRONMENT_VARIABLES)
+# The error pages of debug mode also hide the passwords in connection strings, e.g. in CONFIG_DATABASE_HOST
+DEFAULT_EXCEPTION_REPORTER_FILTER = "core.reporting.UrlCredentialsFilter"
 
 # Sessions are signed with this key. Without a fixed key every restart logs out all users.
 SECRET_KEY = env("DJANGO_SECRET_KEY", cast=text, default=None) or get_random_secret_key()
