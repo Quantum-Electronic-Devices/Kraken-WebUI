@@ -198,15 +198,17 @@ def status_of(description: Any) -> tuple[str, str | None]:
     return DISCONNECTED, NO_PRIMARY_REASON
 
 
-class TopologyMonitor(monitoring.TopologyListener):
+class TopologyMonitor(monitoring.TopologyListener):  # pylint: disable=too-many-instance-attributes
     """Turns the topology reports of one client into the status, see the module docstring."""
 
     def __init__(self) -> None:
         self.check: Callable[[], str | None] | None = None
         self.checking: threading.Thread | None = None  # the last check, for the tests
         self._lock = threading.Lock()
-        self._report = 0  # counts the reports: the result of a check is dropped if a newer report came in meanwhile
+        # Counts the connections and their losses: the result of a check is dropped if its connection is gone
+        self._connection = 0
         self._connected = False
+        self._pending = False  # whether the check of the current connection is still running
         self._problem: str | None = None  # the result of the last check
         self._server: str | None = None  # the address of the server that accepts writes, for the log
 
@@ -222,8 +224,9 @@ class TopologyMonitor(monitoring.TopologyListener):
 
     def _start_check(self, check: Callable[[], str | None]) -> None:
         """Run `check` in a thread of its own; the status stays as it is until it is done. Call with the lock."""
+        self._pending = True
         self.checking = threading.Thread(
-            target=self._run_check, args=(check, self._report), name="configdb-write-check", daemon=True
+            target=self._run_check, args=(check, self._connection), name="configdb-write-check", daemon=True
         )
         self.checking.start()
 
@@ -237,20 +240,25 @@ class TopologyMonitor(monitoring.TopologyListener):
         writable = [server.address for server in servers if server.is_writable]
         with self._lock:
             self._server = address_of(writable[0]) if writable else None
-            self._report += 1
             reconnected = state == CONNECTED and not self._connected
+            if reconnected or (self._connected and state != CONNECTED):
+                self._connection += 1
+                self._pending = False
             self._connected = state == CONNECTED
             problem = self._problem
             if reconnected and self.check is not None:
                 self._start_check(self.check)
+            if self._pending:
+                # Also for further reports of the connected client, e.g. the next member of a replica set: the check
+                # sets the status
                 return
         if state == CONNECTED and problem:
             _set(self, READ_ONLY, problem)
         else:
             _set(self, state, reason, server=self._server)
 
-    def _run_check(self, check: Callable[[], str | None], report: int) -> None:
-        """Check whether the configuration can be saved and set the status, unless a newer report came in."""
+    def _run_check(self, check: Callable[[], str | None], connection: int) -> None:
+        """Check whether the configuration can be saved and set the status, unless the connection was lost since."""
         try:
             problem = check()
         except pymongo.errors.PyMongoError as exc:
@@ -258,8 +266,9 @@ class TopologyMonitor(monitoring.TopologyListener):
             logger.warning("Cannot check whether the configuration database can be changed: %s", exc)
             problem = None
         with self._lock:
-            if report != self._report:
+            if connection != self._connection:
                 return
+            self._pending = False
             self._problem = problem
             if problem:
                 _set(self, READ_ONLY, problem)

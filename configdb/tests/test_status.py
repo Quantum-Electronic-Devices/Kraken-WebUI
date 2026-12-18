@@ -245,3 +245,32 @@ class StatusTests(SimpleTestCase):
         assert monitor.checking is not None
         monitor.checking.join()
         self.assertEqual(status.get_status()["state"], status.CONNECTING)
+
+    def test_write_check_and_another_report(self):
+        """The result of a check counts if the connected client reports again meanwhile, e.g. the next member."""
+        status._loop = None  # pylint: disable=protected-access
+        monitor = status.new_monitor()
+        primary = server(writable=True)
+        started, release = threading.Event(), threading.Event()
+
+        def slow():
+            started.set()
+            release.wait(5)
+            return "The user may not change the database."
+
+        monitor.set_check(slow)
+        monitor.description_changed(changed(topology(writable=True, servers=[primary])))
+        started.wait(5)
+        # The secondary of the replica set answers while the privileges are checked: the status stays as it is
+        monitor.description_changed(changed(topology(writable=True, servers=[primary, server(known=True)])))
+        self.assertEqual(status.get_status()["state"], status.CONNECTING)
+        with self.assertLogs("configdb.status", "WARNING"):
+            release.set()
+            assert monitor.checking is not None
+            monitor.checking.join()
+        self.assertEqual(
+            status.get_status(), status.make_status(status.READ_ONLY, "The user may not change the database.")
+        )
+        # Later reports of the connected client keep the result
+        monitor.description_changed(changed(topology(writable=True, servers=[primary])))
+        self.assertEqual(status.get_status()["state"], status.READ_ONLY)
