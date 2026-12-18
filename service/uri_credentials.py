@@ -7,7 +7,8 @@ the PostgreSQL URL of the sensor data database (:mod:`service.postgres`) and the
 :class:`UriCredentials` for its schemes; the schemes are matched case-insensitively.
 
 The user information (``user[:password]@``) is found defensively: it ends at the last ``@`` before the query string
-(``?``), so a password with an unescaped ``/`` or ``@`` (which the URL parsers misread) is found as well.
+(``?``), so a password with an unescaped ``/`` or ``@`` (which the URL parsers misread) is found as well. URIs without
+a query string (the SMTP URL) end it at the last ``@``.
 :meth:`UriCredentials.encode_credentials` percent-encodes it, so that the clients read it as typed. A ``@`` in the
 rest of the URI (e.g. a database name) must therefore be percent-encoded as ``%40``. The masked password is always
 :data:`MASK`, whatever its length.
@@ -43,10 +44,14 @@ class UriCredentials:
     ----------
     schemes: tuple of str
         The schemes including ``://``, e.g. ``("mongodb://", "mongodb+srv://")``.
+    query: bool, default=True
+        Whether the URIs may have a query string. Without one (the SMTP URL), the user information ends at the last
+        ``@``, so that a ``?`` in the password never cuts it short.
     """
 
-    def __init__(self, schemes: tuple[str, ...]) -> None:
+    def __init__(self, schemes: tuple[str, ...], query: bool = True) -> None:
         self.schemes = tuple(scheme.lower() for scheme in schemes)
+        self.query = query
         # A connection string in free text, e.g. in an error message.
         self.uri_in_text = re.compile(
             "(?:" + "|".join(re.escape(scheme) for scheme in self.schemes) + r")[^\s'\"<>]+", re.IGNORECASE
@@ -68,7 +73,7 @@ class UriCredentials:
         start = self.scheme_length(uri)
         if start is None:
             return None
-        query = uri.find("?", start)
+        query = uri.find("?", start) if self.query else -1
         end = uri.rfind("@", start, len(uri) if query < 0 else query)
         if end < 0 <= query and "/" not in uri[start:query]:  # An unescaped "?" in the password
             end = uri.rfind("@", start)
