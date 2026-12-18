@@ -227,7 +227,8 @@ class NumberField(FieldSpec):
         return {"type": "number", "min": self.min_value, "max": self.max_value, "step": None, "choices": None}
 
     def clean(self, raw: Any) -> Any:
-        if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not math.isfinite(raw):
+        # An integer may be too large for a float: the bounds are checked before it is converted
+        if isinstance(raw, bool) or not isinstance(raw, (int, float)) or (isinstance(raw, float) and math.isnan(raw)):
             raise ValueError("Must be a number.")
         self._check_bounds(raw)
         return float(raw)
