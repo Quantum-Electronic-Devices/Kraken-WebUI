@@ -15,8 +15,8 @@
 
 import { getJSON, loginRedirect } from "../lib/api.js";
 import { connectionState, reportConnection } from "../lib/connection.js";
-import { clear, h, icon } from "../lib/dom.js";
-import { RETRY_INTERVAL, errorAlert, isRetryable, unavailableMessage } from "../lib/retry.js";
+import { clear, errorAlert, h, icon } from "../lib/dom.js";
+import { RETRY_INTERVAL, isRetryable, unavailableMessage } from "../lib/retry.js";
 import { formatDateTime } from "../lib/format.js";
 import { findLiveLine, readLast, readStatus, showLive } from "../lib/live_line.js";
 import { findInSearchField } from "../lib/page.js";

@@ -3,11 +3,6 @@
 import { ApiError, loginRedirect } from "../lib/api.js";
 import { h, icon } from "../lib/dom.js";
 
-/** An error alert box. */
-export function errorAlert(message) {
-  return h("div", { class: "alert alert--error", role: "alert" }, icon("warning"), h("span", {}, message));
-}
-
 /** Show `message` in an alert element (or hide it for null). */
 export function setAlert(el, message) {
   el.hidden = message === null;

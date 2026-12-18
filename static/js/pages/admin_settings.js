@@ -29,12 +29,12 @@
  */
 
 import { ApiError, getJSON, sendJSON } from "../lib/api.js";
-import { clear, h } from "../lib/dom.js";
+import { clear, errorAlert, h } from "../lib/dom.js";
 import { capitalize } from "../lib/format.js";
 import { findLiveLine, followConnection, lastChange, newerChange, readLast, showLive } from "../lib/live_line.js";
 import { passwordDialog } from "../lib/password_dialog.js";
 import { sharedSocket } from "../lib/socket.js";
-import { adminTabs, errorAlert, guardUnload, handleAuthError, setAlert } from "../admin/common.js";
+import { adminTabs, guardUnload, handleAuthError, setAlert } from "../admin/common.js";
 import { changedValues, displayText, passwordsToEnter, sectionsOf, sourceLegend } from "../admin/fields.js";
 import { NO_CHANGES, threeWay } from "../config/merge.js";
 import { conflictBox, mergeBanner, resolveText, statusSetter } from "../config/merge_ui.js";
