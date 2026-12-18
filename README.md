@@ -183,9 +183,9 @@ first and last name, their email address and their password. A new password need
 password validators; changing it keeps the user signed in. A new email address needs the current password too, so that
 someone at an unattended session cannot set their own address and take the account over with "Forgot your password?".
 The current password, of a new email address or a new password, is checked at most five times per user in 15
-minutes, also when it is correct, so that the profile cannot be used to guess it. Only an admin can change the
-username and the role. Admins also change the name and the email address of any user on the users page of the admin
-settings.
+minutes, also when it is correct, so that the profile cannot be used to guess it; for a new password only once the
+new password itself is valid, so that a typo in it costs no check. Only an admin can change the username and the
+role. Admins also change the name and the email address of any user on the users page of the admin settings.
 
 Email addresses are optional, but no two users may have the same one, ignoring the case: the users page and the
 profile page refuse an address that belongs to another user. Addresses that several active users already share (e.g.

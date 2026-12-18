@@ -133,10 +133,26 @@ class LimitedPasswordChangeForm(PasswordChangeForm):
     The password change of the profile: the old password is checked at most ``PASSWORD_CHECKS_PER_USER`` times per
     user and window, also when it is correct, so that the form cannot be used to guess the password. Above the limit,
     the old password is not checked and the field shows :data:`PASSWORD_TRIES_EXCEEDED`.
+
+    The new password is checked first (both fields the same, the password validators): the old password is only
+    checked, and counted, once the new one is valid, so that a typo in the new password costs no check.
     """
 
     def clean_old_password(self) -> str:
-        """Count the check of the old password, then check it, see the class docstring."""
+        """Take the old password as it is: it is checked in :meth:`clean`, after the new password."""
+        return str(self.cleaned_data["old_password"])
+
+    def clean(self) -> dict[str, Any]:
+        """Check the new password, then count and check the old one, see the class docstring."""
+        cleaned: dict[str, Any] = super().clean() or self.cleaned_data
+        if "old_password" not in cleaned or self.has_error("new_password1") or self.has_error("new_password2"):
+            return cleaned
         if not PASSWORD_CHECKS_PER_USER.hit(str(self.user.pk)):
-            raise forms.ValidationError(PASSWORD_TRIES_EXCEEDED, code="password_tries_exceeded")
-        return super().clean_old_password()
+            error = forms.ValidationError(PASSWORD_TRIES_EXCEEDED, code="password_tries_exceeded")
+            self.add_error("old_password", error)
+        else:
+            try:
+                super().clean_old_password()
+            except forms.ValidationError as error:
+                self.add_error("old_password", error)
+        return cleaned

@@ -197,8 +197,18 @@ class ProfileTests(ProfileTestCase):
     def test_old_password_limit(self):
         """
         The old password is checked at most 5 times per user in 15 minutes, also when it is correct, so that the form
-        cannot be used to guess the password.
+        cannot be used to guess the password. An invalid new password costs no check: the old one is only checked once
+        the new one is valid.
         """
+        weak = {"old_password": "wrong", "new_password1": "12345678", "new_password2": "12345678"}
+        for _ in range(6):
+            with mock.patch.object(User, "check_password") as check_password:
+                response = self.change_password(**weak)
+                self.assertContains(response, "This password is too common.")
+                response = self.change_password(old_password="wrong", new_password2="something-else-42")
+                self.assertContains(response, "The two password fields didn’t match.")
+            check_password.assert_not_called()
+            self.assertNotContains(response, "Your old password was entered incorrectly.")
         response = self.change_password()  # Correct: counts as well
         self.assertRedirects(response, self.url, fetch_redirect_response=False)
         for _ in range(4):
@@ -443,7 +453,13 @@ class ProfileApiTests(ProfileTestCase):
         """Nothing is saved; the errors per field, the values to show and the new base of the merge."""
         self.change_elsewhere(last_name="Liddell", first_name="Alicia")
         response = self.patch(
-            self.fields(first_name="Ally", email="bob@example.com", old_password="wrong", new_password1="x")
+            self.fields(
+                first_name="Ally",
+                email="bob@example.com",
+                old_password="wrong",
+                new_password1=NEW_PASSWORD,
+                new_password2=NEW_PASSWORD,
+            )
         )
         self.assertEqual(response.status_code, 422)
         body = response.json()
@@ -453,7 +469,6 @@ class ProfileApiTests(ProfileTestCase):
             {
                 "errors": {
                     "old_password": ["Your old password was entered incorrectly. Please enter it again."],
-                    "new_password2": ["This field is required."],
                     "first_name": ["Changed meanwhile to “Alicia”. Save again to replace it with your value."],
                     "email": ["The email address is already used by another user."],
                 },
