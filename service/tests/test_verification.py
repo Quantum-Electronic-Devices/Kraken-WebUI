@@ -43,6 +43,9 @@ class VerificationTests(TestCase):
         """A valid link confirms the address, also a second time."""
         verification.set_verified(self.user, False)
         token = verification.make_token(self.user)
+        # Only reading the link confirms nothing
+        self.assertEqual(verification.user_of(token), self.user)
+        self.assertFalse(verification.is_verified(get_user_model().objects.get(pk=self.user.pk)))
         self.assertEqual(verification.confirm(token), self.user)
         self.assertTrue(verification.is_verified(get_user_model().objects.get(pk=self.user.pk)))
         self.assertEqual(verification.confirm(token), self.user)
@@ -81,6 +84,7 @@ class VerificationTests(TestCase):
         self.assertEqual(
             signing.loads(link.group(1), salt=verification.SALT), {"user": self.user.pk, "email": "alice@example.com"}
         )
+        self.assertIn("Open this link within 24 hours and press Confirm:\n", sent.body)  # Opening it confirms nothing
         self.assertTrue(verification.send_confirmation(request, self.user))
         self.assertTrue(verification.send_confirmation(request, self.user))
         with self.assertLogs("service.verification", "WARNING") as logs:

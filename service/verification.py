@@ -3,11 +3,12 @@ Whether a user confirmed the email address, and the links that confirm it.
 
 The flag is kept in :class:`service.models.UserProfile`. Addresses set by an admin, and those stored before the flag
 existed, count as confirmed. An address a user enters on the profile page does not: the user gets a link to it, valid
-for :data:`CONFIRMATION_MAX_AGE` seconds. The link is signed with the secret key and names the user and the address,
-so it is void once the address changes again. At most :data:`core.ratelimit.MAILS_PER_ADDRESS` links per hour are
-sent to an address, and a user gets at most :data:`core.ratelimit.CONFIRMATIONS_PER_USER` links per hour, to whatever
-addresses: the user chooses where they go, so without it the web interface would mail as many strangers as the user
-enters addresses.
+for :data:`CONFIRMATION_MAX_AGE` seconds. The link is signed with the secret key and names the user and the address, so
+it is void once the address changes again. Opening the link only shows a button that confirms the address: mail scanners
+open the links in emails, which would confirm addresses their owners never saw. At most
+:data:`core.ratelimit.MAILS_PER_ADDRESS` links per hour are sent to an address, and a user gets at most
+:data:`core.ratelimit.CONFIRMATIONS_PER_USER` links per hour, to whatever addresses: the user chooses where they go, so
+without it the web interface would mail as many strangers as the user enters addresses.
 """
 
 import logging
@@ -31,7 +32,7 @@ SALT = "kraken.email-confirmation"
 CONFIRMATION_SUBJECT = "Confirm your email address for Kraken"
 CONFIRMATION_BODY = """Hello {name},
 
-please confirm that {email} is your email address for Kraken by opening this link within 24 hours:
+please confirm that {email} is your email address for Kraken. Open this link within 24 hours and press Confirm:
 
 {url}
 
@@ -60,6 +61,31 @@ def make_token(user: Any) -> str:
     return signing.dumps({"user": user.pk, "email": user.email.lower()}, salt=SALT, compress=True)
 
 
+def user_of(token: str) -> Any:
+    """
+    Return the user of a confirmation link without confirming anything, for the page that asks to confirm.
+
+    Parameters
+    ----------
+    token: str
+        The token of the link, see :func:`make_token`.
+
+    Returns
+    -------
+    User or None
+        The user of the link. None if the token is invalid or expired, the user is inactive, or the address of the user
+        changed since.
+    """
+    try:
+        data = signing.loads(token, salt=SALT, max_age=CONFIRMATION_MAX_AGE)
+    except signing.BadSignature:
+        return None
+    user = get_user_model().objects.filter(pk=data.get("user"), is_active=True).first()
+    if user is None or not user.email or user.email.lower() != data.get("email"):
+        return None
+    return user
+
+
 def confirm(token: str) -> Any:
     """
     Confirm the address of a link.
@@ -72,17 +98,11 @@ def confirm(token: str) -> Any:
     Returns
     -------
     User or None
-        The user whose address is confirmed now (or was already). None if the token is invalid or expired, or the
-        address of the user changed since.
+        The user whose address is confirmed now (or was already). None if the link is void, see :func:`user_of`.
     """
-    try:
-        data = signing.loads(token, salt=SALT, max_age=CONFIRMATION_MAX_AGE)
-    except signing.BadSignature:
-        return None
-    user = get_user_model().objects.filter(pk=data.get("user"), is_active=True).first()
-    if user is None or not user.email or user.email.lower() != data.get("email"):
-        return None
-    set_verified(user, True)
+    user = user_of(token)
+    if user is not None:
+        set_verified(user, True)
     return user
 
 

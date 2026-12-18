@@ -269,13 +269,25 @@ def profile_confirmation(request: HttpRequest) -> HttpResponse:
     return JsonResponse({"message": f"Sent the link to {user.email}"})
 
 
-@require_http_methods(["GET"])
+@require_http_methods(["GET", "POST"])
 def confirm_email(request: HttpRequest, token: str) -> HttpResponse:
-    """The link mailed to confirm an email address, see :mod:`service.verification`. No sign-in is needed."""
-    user = verification.confirm(token)
-    if user is not None:
-        logger.info("web: %s confirmed their email address", user.get_username())
-    return render(request, "registration/email_confirmed.html", {"confirmed_user": user, "version": app_version()})
+    """
+    The link mailed to confirm an email address, see :mod:`service.verification`. No sign-in is needed.
+
+    ``GET`` shows a button that confirms the address with a ``POST``; opening the link confirms nothing, as mail
+    scanners open the links in emails. A void link, and the link of an address that is confirmed already, show the
+    result at once.
+    """
+    context: dict[str, Any] = {"version": app_version()}
+    if request.method == "GET":
+        user = verification.user_of(token)
+        if user is not None and not verification.is_verified(user):
+            return render(request, "registration/email_confirm.html", context | {"pending_user": user})
+    else:
+        user = verification.confirm(token)
+        if user is not None:
+            logger.info("web: %s confirmed their email address", user.get_username())
+    return render(request, "registration/email_confirmed.html", context | {"confirmed_user": user})
 
 
 def _collections() -> list[dict[str, str]]:
