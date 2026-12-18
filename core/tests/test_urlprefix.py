@@ -1,6 +1,9 @@
 """Tests of serving the web interface from a sub-path (KRAKEN_URL_PREFIX, see core.urlprefix)."""
 
 import json
+import os
+import subprocess
+import sys
 from contextlib import contextmanager
 from typing import Any
 
@@ -50,6 +53,37 @@ class UrlPrefixCastTests(SimpleTestCase):
         ):
             with self.subTest(value=value):
                 self.assertEqual(url_prefix(value), expected)
+
+
+class StaticUrlTests(SimpleTestCase):
+    """The URL of the static files when the server starts Django like uvicorn does (config.asgi)."""
+
+    def static_url(self, prefix: str) -> str:
+        """STATIC_URL in a new process that only imports config.asgi, with KRAKEN_URL_PREFIX set to ``prefix``."""
+        environment = os.environ | {
+            "KRAKEN_URL_PREFIX": prefix,
+            "DJANGO_SECRET_KEY": "test-key",
+            "DJANGO_DEBUG": "false",
+        }
+        code = "import config.asgi; from django.conf import settings; print(settings.STATIC_URL)"
+        result = subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=settings.BASE_DIR,
+            env=environment,
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        return result.stdout.strip().splitlines()[-1]
+
+    def test_static_url(self):
+        """
+        The static files are linked below the sub-path. get_asgi_application() sets no script prefix, and Django keeps
+        the first value of a relative STATIC_URL, so the prefix must be part of the setting itself.
+        """
+        self.assertEqual(self.static_url("/kraken"), "/kraken/static/")
+        self.assertEqual(self.static_url(""), "/static/")
 
 
 class UrlPrefixMiddlewareTests(SimpleTestCase):
