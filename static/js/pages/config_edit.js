@@ -17,7 +17,7 @@
  * shows it repaired. A new document is created with all its fields (`POST`).
  */
 
-import { ApiError, getJSON, loginRedirect, sendJSON } from "../lib/api.js";
+import { ApiError, getJSON, handleAuthError, sendJSON } from "../lib/api.js";
 import { copyButton, copyText } from "../lib/clipboard.js";
 import { clear, h, icon } from "../lib/dom.js";
 import { capitalize, formatDateTime, plural } from "../lib/format.js";
@@ -238,13 +238,7 @@ export async function mount(
   const dataDbOf = (value) => value?._data_db ?? { ...DATA_DB_AVAILABLE, available: configured, configured };
   const settingsUrl = root.dataset.settingsUrl || null;
   const docUrl = docId ? `${root.dataset.collectionUrl}${docId}/` : null;
-  const failed = (error) => {
-    if (error instanceof ApiError && error.status === 401) {
-      loginRedirect(location);
-      return true;
-    }
-    return false;
-  };
+  const failed = (error) => handleAuthError(error, location);
 
   clear(root).append(h("p", { class: "muted config-loading" }, "Loading …"));
   let collection;

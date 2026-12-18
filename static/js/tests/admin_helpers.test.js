@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { ApiError } from "../lib/api.js";
-import { adminTabs, guardUnload, handleAuthError, setAlert } from "../admin/common.js";
+import { adminTabs, setAlert } from "../admin/common.js";
 import {
   GROUPS,
   MASK,
@@ -71,15 +71,6 @@ describe("admin common", () => {
     assert.equal(el.childNodes.length, 0);
   });
 
-  it("redirects to the login page on 401 only", () => {
-    const assigned = [];
-    const location = { pathname: "/admin/settings/", search: "", assign: (url) => assigned.push(url) };
-    assert.equal(handleAuthError(new ApiError("x", 401), location), true);
-    assert.equal(handleAuthError(new ApiError("x", 403), location), false);
-    assert.equal(handleAuthError(new Error("x"), location), false);
-    assert.deepEqual(assigned, ["/accounts/login/?next=%2Fadmin%2Fsettings%2F"]);
-  });
-
   it("renders the tab row with the user count", () => {
     const tabs = adminTabs({ active: "users", settingsUrl: "/s/", usersUrl: "/u/", userCount: 4 });
     const [settingsTab, usersTab] = tabs.el.querySelectorAll(".tabs__tab");
@@ -94,27 +85,6 @@ describe("admin common", () => {
     const other = adminTabs({ active: "settings", settingsUrl: "/s/", usersUrl: "/u/", userCount: "2" });
     assert.equal(other.el.querySelector(".tabs__tab").getAttribute("aria-current"), "page");
     assert.equal(other.el.querySelector(".count--current"), null);
-  });
-
-  it("asks before leaving with unsaved changes", () => {
-    let changes = false;
-    const handlers = [];
-    const handler = guardUnload({ addEventListener: (name, fn) => handlers.push([name, fn]) }, () => changes);
-    assert.equal(handlers[0][0], "beforeunload");
-    const event = {
-      prevented: false,
-      returnValue: undefined,
-      preventDefault() {
-        this.prevented = true;
-      },
-    };
-    handler(event);
-    assert.equal(event.prevented, false);
-    changes = true;
-    handler(event);
-    assert.equal(event.prevented, true);
-    assert.equal(event.returnValue, "");
-    assert.equal(typeof guardUnload(undefined, () => false), "function");
   });
 });
 
