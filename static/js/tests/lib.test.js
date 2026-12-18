@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 import { ApiError, csrfToken, getJSON, loginRedirect, loginUrl, sendJSON } from "../lib/api.js";
 import { CONNECTION_EVENT, connectionState, reportConnection } from "../lib/connection.js";
 import { COPY_FEEDBACK_MS, copyButton } from "../lib/clipboard.js";
-import { clear, errorAlert, h, icon, s, stateBadge, updateChildren, warningIcon } from "../lib/dom.js";
+import { alertBox, clear, errorAlert, h, icon, s, stateBadge, updateChildren, warningIcon } from "../lib/dom.js";
 import {
   base58,
   capitalize,
@@ -236,6 +236,18 @@ describe("dom", () => {
     assert.match(stateBadge(true).className, /state-icon--enabled/);
     assert.equal(stateBadge(false).textContent, "No");
     assert.equal(warningIcon("Unassigned").title, "Unassigned");
+  });
+
+  it("renders an alert box", () => {
+    const note = alertBox("warning", "warning", "Careful");
+    assert.equal(note.className, "alert alert--warning");
+    assert.equal(note.getAttribute("role"), "note");
+    assert.ok(note.querySelector("svg.icon--warning[aria-hidden='true']"));
+    assert.equal(note.querySelector("span").textContent, "Careful");
+    const status = alertBox("info", "runtime", ["1 ", h("b", {}, "new")], { role: "status", class: "config-x" });
+    assert.equal(status.className, "alert alert--info config-x");
+    assert.equal(status.getAttribute("role"), "status");
+    assert.equal(status.querySelector("span").innerHTML, "1 <b>new</b>");
   });
 
   it("renders the error alert", () => {

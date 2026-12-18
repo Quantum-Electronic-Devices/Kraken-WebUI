@@ -3,7 +3,7 @@
  * panel.
  */
 
-import { h, icon, stateBadge } from "../lib/dom.js";
+import { alertBox, h, stateBadge } from "../lib/dom.js";
 import { formatDateTime } from "../lib/format.js";
 
 export const ROLES = [
@@ -91,7 +91,7 @@ export function singleAdminNotice(users, currentUserId) {
     admin.id === currentUserId
       ? `${admin.username} is the only admin. Make another user admin before you can change your own role.`
       : `${admin.username} is the only admin. It cannot be demoted, deactivated or deleted.`;
-  return h("div", { class: "alert alert--warning admin-notice", role: "note" }, icon("warning"), h("span", {}, text));
+  return alertBox("warning", "warning", text, { class: "admin-notice" });
 }
 
 /** A labelled field of a form with an optional hint and the error messages of the field below the control. */

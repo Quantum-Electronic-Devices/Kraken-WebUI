@@ -8,7 +8,7 @@
  */
 
 import { ApiError, getJSON } from "../lib/api.js";
-import { h, icon, updateChildren, warningIcon } from "../lib/dom.js";
+import { alertBox, h, icon, updateChildren, warningIcon } from "../lib/dom.js";
 import { findInSearchField, onPageRestore } from "../lib/page.js";
 import { sharedSocket } from "../lib/socket.js";
 import { loadPage } from "../lib/retry.js";
@@ -31,21 +31,15 @@ export function firstProblem(doc) {
 function invalidBanner(invalid, collection) {
   const count = invalid.length;
   const noun = count === 1 ? "document" : "documents";
-  return h(
-    "div",
-    { class: "alert alert--warning config-invalid", role: "status" },
-    icon("warning"),
-    h(
-      "span",
-      {},
-      `${count} ${noun} of ${collection.label} in the database ${count === 1 ? "does" : "do"} not match the current schema (`,
-      invalid.map((doc, index) => [
-        index ? "; " : "",
-        h("span", { class: "mono" }, `${doc.label || doc.id}: ${firstProblem(doc)}`),
-      ]),
-      `). ${count === 1 ? "It is" : "They are"} listed, but the daemon skips ${count === 1 ? "it" : "them"} until fixed.`,
-    ),
-  );
+  const message = [
+    `${count} ${noun} of ${collection.label} in the database ${count === 1 ? "does" : "do"} not match the current schema (`,
+    invalid.map((doc, index) => [
+      index ? "; " : "",
+      h("span", { class: "mono" }, `${doc.label || doc.id}: ${firstProblem(doc)}`),
+    ]),
+    `). ${count === 1 ? "It is" : "They are"} listed, but the daemon skips ${count === 1 ? "it" : "them"} until fixed.`,
+  ];
+  return alertBox("warning", "warning", message, { role: "status", class: "config-invalid" });
 }
 
 /**

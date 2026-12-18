@@ -162,7 +162,15 @@ export function warningIcon(title) {
   return h("span", { class: "warning-icon", title }, icon("warning", { label: `Warning: ${title}` }));
 }
 
+/**
+ * An alert box (.alert of kraken.css): the icon `iconName` and `message`, a text or nodes. `kind` is "warning", "error",
+ * "info" or "note", `role` "note" (an explanation), "status" or "alert" (read out at once); `class` adds classes.
+ */
+export function alertBox(kind, iconName, message, { role = "note", class: extra = null } = {}) {
+  return h("div", { class: ["alert", `alert--${kind}`, extra], role }, icon(iconName), h("span", {}, message));
+}
+
 /** The red error alert of a failed load or action: a cross and `message`. */
 export function errorAlert(message) {
-  return h("div", { class: "alert alert--error", role: "alert" }, icon("cross"), h("span", {}, message));
+  return alertBox("error", "cross", message, { role: "alert" });
 }
