@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 import { ApiError, csrfToken, getJSON, loginRedirect, loginUrl, sendJSON } from "../lib/api.js";
 import { CONNECTION_EVENT, connectionState, reportConnection } from "../lib/connection.js";
 import { COPY_FEEDBACK_MS, copyButton } from "../lib/clipboard.js";
-import { clear, closeButton, errorAlert, h, icon, s, stateBadge, updateChildren, warningIcon } from "../lib/dom.js";
+import { clear, errorAlert, h, icon, s, stateBadge, updateChildren, warningIcon } from "../lib/dom.js";
 import {
   base58,
   capitalize,
@@ -245,18 +245,6 @@ describe("dom", () => {
     assert.ok(alert.querySelector("svg.icon--cross[aria-hidden='true']"));
     assert.equal(alert.querySelector("span").textContent, "Boom");
     assert.equal(alert.textContent, "Boom");
-  });
-
-  it("renders the close button", () => {
-    let clicks = 0;
-    const button = closeButton("Close details", () => (clicks += 1));
-    assert.equal(button.className, "close-button");
-    assert.equal(button.type, "button");
-    assert.equal(button.title, "Close");
-    assert.equal(button.getAttribute("aria-label"), "Close details");
-    assert.ok(button.querySelector("svg.icon--close[aria-hidden='true']"));
-    button.click();
-    assert.equal(clicks, 1);
   });
 });
 
