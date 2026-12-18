@@ -8,8 +8,8 @@
  * be reset to the default ("Reset to default"): the field then shows the default and sends null.
  * `value()` is the value sent with `PATCH settings/`: a string or number sets the field, null clears it (the default
  * is used again). `setOverride(text)` locks the field while another field replaces its value (the credentials in the
- * host URI replace the username and password, the parts of a PostgreSQL URL also the database name, a port given
- * with the SMTP server its port, see `linkHostCredentials`); null unlocks it again.
+ * host URI replace the username and password, the parts of a PostgreSQL URL also the database name, see
+ * `linkHostCredentials`); null unlocks it again.
  */
 
 import { h, icon } from "../lib/dom.js";
@@ -44,11 +44,6 @@ export const HOST_CREDENTIALS = {
       };
     },
   },
-  // SMTP: a port given with the server ("host:port", "[IPv6]:port") replaces the port field (service.fields).
-  email_host: {
-    fields: { port: "email_port" },
-    parse: (server) => ({ port: serverPort(server) }),
-  },
   // PostgreSQL: every part given in the URL replaces its field, the others are used (service.postgres).
   data_db_host: {
     fields: { username: "data_db_username", password: "data_db_password", database: "data_db_name" },
@@ -73,25 +68,9 @@ const OVERRIDE_PARTS = {
   data_db_name: "the database name",
 };
 
-// The fields that a server (not a database URL) overrides: their note names the server.
-const SERVER_OVERRIDES = new Set(["email_port"]);
-
 /** The note shown under a field, while the host overrides it. */
 export function overrideNoteText(name) {
-  if (SERVER_OVERRIDES.has(name)) {
-    return "Taken from the SMTP server. Remove the port from the SMTP server to set it here.";
-  }
   return `Taken from the host URL. Remove ${OVERRIDE_PARTS[name] ?? "it"} from the host URL to set it here.`;
-}
-
-/**
- * The port of a server "host:port" or "[IPv6 address]:port", like service.fields.ServerField, as text; null without a
- * port (also port 0, or an IPv6 address without brackets) or with an invalid one.
- */
-export function serverPort(server) {
-  const match = /^(?:\[[^\]]+\]|[^:[\]]+):(\d{1,5})$/.exec(String(server ?? "").trim());
-  const port = match ? Number(match[1]) : 0;
-  return port >= 1 && port <= 65535 ? String(port) : null;
 }
 
 const SOURCES = {
@@ -296,7 +275,15 @@ function errorsSlot() {
   return { el, show };
 }
 
-/** Whether a field holds hosts or a URL: the MongoDB and PostgreSQL hosts and the MQTT brokers. */
+/** The text of an empty input: the example of the field (e.g. the SMTP URL), else its default, else "Not set". */
+export function placeholderOf(field) {
+  if (field.placeholder) {
+    return field.placeholder;
+  }
+  return field.default === null || field.default === undefined ? "Not set" : String(field.default);
+}
+
+/** Whether a field holds hosts or a URL: the MongoDB and PostgreSQL hosts, the MQTT brokers and the SMTP server. */
 export function isHostField(name) {
   return name.endsWith("_host") || name.endsWith("_hosts");
 }
@@ -338,7 +325,7 @@ function plainControl(field, id) {
       min: isNumeric(field) ? field.min : null,
       max: isNumeric(field) ? field.max : null,
       value: initial,
-      placeholder: field.default === null || field.default === undefined ? "Not set" : String(field.default),
+      placeholder: placeholderOf(field),
       autocomplete: "off",
       spellcheck: "false",
     });

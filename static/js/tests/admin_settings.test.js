@@ -286,7 +286,7 @@ describe("admin settings page", () => {
     const root = page();
     const settings = data().settings;
     settings.fields.push(
-      emailField("email_host", "SMTP server", "smtp.example.com"),
+      emailField("email_host", "SMTP server", "smtp+tls://smtp.example.com"),
       emailField("email_from", "Sender"),
     );
     let release;

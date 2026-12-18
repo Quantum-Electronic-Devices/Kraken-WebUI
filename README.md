@@ -207,10 +207,24 @@ an address gets at most 3 emails per hour. Admins may reset their own password t
 ### Email
 
 The web interface sends emails, e.g. the links that confirm an email address, through an SMTP server (`SMTP_*`
-below, or the "Email" section of the admin settings). Without a server and a sender it sends none. The emails are
-sent in the background, so a page never waits for the server; failures are logged. "Test connection" signs in to the
-server, "Send test email" sends an email to the admin's own address, both with the values entered on the page before
-they are saved.
+below, or the "Email" section of the admin settings). Without a server and a sender it sends none.
+
+The server is a URL whose scheme selects the encryption, like the email URLs of django-environ:
+
+| Scheme        | Encryption                               | Default port |
+| ------------- | ---------------------------------------- | ------------ |
+| `smtp+ssl://` | SSL (TLS from the start)                 | 465          |
+| `smtp+tls://` | STARTTLS (upgrades the plain connection) | 587          |
+| `smtp://`     | none                                     | 25           |
+
+Add `:port` for another port, e.g. `smtp+tls://mail.example.com:2525`; an IPv6 address goes in brackets
+(`smtp+ssl://[2001:db8::25]`). The user name and the password are separate settings (`SMTP_HOST_USER`,
+`SMTP_HOST_PASSWORD`), so the URL contains no credentials, path or query. `smtps://` is refused, because it means
+STARTTLS to django-environ but SSL elsewhere.
+
+The emails are sent in the background, so a page never waits for the server; failures are logged. "Test connection"
+signs in to the server, "Send test email" sends an email to the admin's own address, both with the values entered on
+the page before they are saved.
 
 The links in the emails start with `KRAKEN_BASE_URL`, e.g. `https://kraken.example.com`. Without it, they use the host
 of the request, which must be one of `DJANGO_ALLOWED_HOSTS`. Set it behind a reverse proxy that changes the host or
@@ -235,43 +249,41 @@ Outside of Docker, e.g. for development, the variables can also be put in a `.en
 file, and settings from the file are locked on the admin settings page like any other environment variable. The file
 is ignored by git and not copied into the Docker image; with Docker Compose use `env_file: .env` instead.
 
-| Variable                      | Default                     | Description                                                                                                                                         |
-| ----------------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DJANGO_SECRET_KEY`\*         | random key at each start    | Signs the sessions. Without a fixed key every restart logs out all users. See [Generating `DJANGO_SECRET_KEY`](#generating-django_secret_key)       |
-| `DJANGO_ALLOWED_HOSTS`        | `localhost,127.0.0.1`       | Comma-separated host names the web interface is served under                                                                                        |
-| `DJANGO_CSRF_TRUSTED_ORIGINS` | (empty)                     | Comma-separated origins, e.g. `https://kraken.example.com`. Required behind a TLS-terminating reverse proxy                                         |
-| `DJANGO_DEBUG`                | `false`                     | Debug mode. Never enable it in production                                                                                                           |
-| `DJANGO_SECURE_COOKIES`       | `true` (unless debug)       | Send the session and CSRF cookies only via HTTPS. Set to `false` when testing the image without TLS on another host than localhost                  |
-| `DJANGO_DATABASE_PATH`\*      | `/data/webui.sqlite3`       | The SQLite database with the user accounts and sessions                                                                                             |
-| `CONFIG_DATABASE_HOST`\*      | `mongodb://localhost:27017` | MongoDB connection string of the daemon configuration database. May contain the credentials, see [below](#credentials-in-the-database-host)         |
-| `CONFIG_DATABASE_USER`\*      | (none)                      | MongoDB user name. Ignored if the host contains credentials                                                                                         |
-| `CONFIG_DATABASE_PASSWORD`\*  | (none)                      | MongoDB password. Ignored if the host contains credentials                                                                                          |
-| `CONFIG_DATABASE_NAME`\*      | `sensor_config`             | Name of the configuration database. The daemon uses `sensor_config`                                                                                 |
-| `CONFIG_DATABASE_TIMEOUT`\*   | `2.0`                       | Server selection timeout of the configuration database in seconds                                                                                   |
-| `DATABASE_HOST`\*             | (none)                      | PostgreSQL sensor data database: `hostname[:port]` or a URL, see [below](#the-sensor-data-database). Required to store the data of sensors          |
-| `DATABASE_USER`\*             | (none)                      | PostgreSQL user name. Ignored if the URL in `DATABASE_HOST` contains a user                                                                         |
-| `DATABASE_PASSWORD`\*         | (none)                      | PostgreSQL password. Ignored if the URL in `DATABASE_HOST` contains a password                                                                      |
-| `DATABASE_NAME`\*             | `sensors`                   | Name of the sensor data database. Ignored if the URL in `DATABASE_HOST` contains a database name                                                    |
-| `DATABASE_TIMEOUT`\*          | `5.0`                       | Timeout of the connection and of every statement on the sensor data database in seconds (0.1 to 60)                                                 |
-| `MQTT_HOST`\*                 | `localhost`                 | The MQTT broker(s) the daemon publishes to, `host[:port]`, comma-separated                                                                          |
-| `MQTT_CLIENT_USER`\*          | (none)                      | MQTT user name. It must be allowed to publish to `nodes/announce`, which asks the Kraken nodes to publish their status again                        |
-| `MQTT_CLIENT_PASSWORD`\*      | (none)                      | MQTT password                                                                                                                                       |
-| `MQTT_SUBSCRIBE_TOPICS`       | `#`                         | Comma-separated topics (wildcards allowed) the live data view subscribes to                                                                         |
-| `REALTIME_HISTORY_SIZE`\*     | `1000`                      | Number of data points kept in memory per channel                                                                                                    |
-| `LOG_LEVEL`\*                 | `INFO`                      | Log level (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`)                                                                                         |
-| `DJANGO_SESSION_DAYS`\*       | `14`                        | Lifetime in days (1 to 365) of a login with "keep me signed in". Without it, the session ends when the browser is closed                            |
-| `SMTP_HOST`\*                 | (none)                      | SMTP server that sends the emails, optionally with a port (`host:port`, wins over `SMTP_PORT`), see [Email](#email). Without it, no emails are sent |
-| `SMTP_PORT`\*                 | `587`                       | Port of the SMTP server, usually 587 with STARTTLS, 465 with SSL and 25 without encryption                                                          |
-| `SMTP_SECURITY`\*             | `STARTTLS`                  | Encryption of the connection to the SMTP server: `NONE`, `STARTTLS` or `SSL`                                                                        |
-| `SMTP_HOST_USER`\*            | (none)                      | User name on the SMTP server. Without it, Kraken does not sign in                                                                                   |
-| `SMTP_HOST_PASSWORD`\*        | (none)                      | Password on the SMTP server                                                                                                                         |
-| `SMTP_FROM`\*                 | (none)                      | Sender of the emails, e.g. `Kraken <kraken@example.com>`. Without it, no emails are sent                                                            |
-| `SMTP_TIMEOUT`\*              | `10.0`                      | Timeout of the connection to the SMTP server in seconds (0.1 to 60)                                                                                 |
-| `KRAKEN_BASE_URL`             | (none)                      | The address of the web interface for the links in emails, e.g. `https://kraken.example.com`. Default: the host of the request                       |
-| `TZ`\*                        | `UTC`                       | Time zone used to display dates                                                                                                                     |
-| `FORWARDED_ALLOW_IPS`         | `127.0.0.1`                 | Read by uvicorn: comma-separated addresses of reverse proxies whose `X-Forwarded-*` headers are trusted                                             |
-| `UVICORN_PORT`                | `8000`                      | Read by uvicorn: the port the web interface listens on inside the container. The health check follows it                                            |
-| `UVICORN_HOST`                | `0.0.0.0`                   | Read by uvicorn: the address the web interface listens on inside the container                                                                      |
+| Variable                      | Default                     | Description                                                                                                                                   |
+| ----------------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DJANGO_SECRET_KEY`\*         | random key at each start    | Signs the sessions. Without a fixed key every restart logs out all users. See [Generating `DJANGO_SECRET_KEY`](#generating-django_secret_key) |
+| `DJANGO_ALLOWED_HOSTS`        | `localhost,127.0.0.1`       | Comma-separated host names the web interface is served under                                                                                  |
+| `DJANGO_CSRF_TRUSTED_ORIGINS` | (empty)                     | Comma-separated origins, e.g. `https://kraken.example.com`. Required behind a TLS-terminating reverse proxy                                   |
+| `DJANGO_DEBUG`                | `false`                     | Debug mode. Never enable it in production                                                                                                     |
+| `DJANGO_SECURE_COOKIES`       | `true` (unless debug)       | Send the session and CSRF cookies only via HTTPS. Set to `false` when testing the image without TLS on another host than localhost            |
+| `DJANGO_DATABASE_PATH`\*      | `/data/webui.sqlite3`       | The SQLite database with the user accounts and sessions                                                                                       |
+| `CONFIG_DATABASE_HOST`\*      | `mongodb://localhost:27017` | MongoDB connection string of the daemon configuration database. May contain the credentials, see [below](#credentials-in-the-database-host)   |
+| `CONFIG_DATABASE_USER`\*      | (none)                      | MongoDB user name. Ignored if the host contains credentials                                                                                   |
+| `CONFIG_DATABASE_PASSWORD`\*  | (none)                      | MongoDB password. Ignored if the host contains credentials                                                                                    |
+| `CONFIG_DATABASE_NAME`\*      | `sensor_config`             | Name of the configuration database. The daemon uses `sensor_config`                                                                           |
+| `CONFIG_DATABASE_TIMEOUT`\*   | `2.0`                       | Server selection timeout of the configuration database in seconds                                                                             |
+| `DATABASE_HOST`\*             | (none)                      | PostgreSQL sensor data database: `hostname[:port]` or a URL, see [below](#the-sensor-data-database). Required to store the data of sensors    |
+| `DATABASE_USER`\*             | (none)                      | PostgreSQL user name. Ignored if the URL in `DATABASE_HOST` contains a user                                                                   |
+| `DATABASE_PASSWORD`\*         | (none)                      | PostgreSQL password. Ignored if the URL in `DATABASE_HOST` contains a password                                                                |
+| `DATABASE_NAME`\*             | `sensors`                   | Name of the sensor data database. Ignored if the URL in `DATABASE_HOST` contains a database name                                              |
+| `DATABASE_TIMEOUT`\*          | `5.0`                       | Timeout of the connection and of every statement on the sensor data database in seconds (0.1 to 60)                                           |
+| `MQTT_HOST`\*                 | `localhost`                 | The MQTT broker(s) the daemon publishes to, `host[:port]`, comma-separated                                                                    |
+| `MQTT_CLIENT_USER`\*          | (none)                      | MQTT user name. It must be allowed to publish to `nodes/announce`, which asks the Kraken nodes to publish their status again                  |
+| `MQTT_CLIENT_PASSWORD`\*      | (none)                      | MQTT password                                                                                                                                 |
+| `MQTT_SUBSCRIBE_TOPICS`       | `#`                         | Comma-separated topics (wildcards allowed) the live data view subscribes to                                                                   |
+| `REALTIME_HISTORY_SIZE`\*     | `1000`                      | Number of data points kept in memory per channel                                                                                              |
+| `LOG_LEVEL`\*                 | `INFO`                      | Log level (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`)                                                                                   |
+| `DJANGO_SESSION_DAYS`\*       | `14`                        | Lifetime in days (1 to 365) of a login with "keep me signed in". Without it, the session ends when the browser is closed                      |
+| `SMTP_HOST`\*                 | (none)                      | URL of the SMTP server that sends the emails, e.g. `smtp+ssl://example.com`, see [Email](#email). Without it, no emails are sent              |
+| `SMTP_HOST_USER`\*            | (none)                      | User name on the SMTP server. Without it, Kraken does not sign in                                                                             |
+| `SMTP_HOST_PASSWORD`\*        | (none)                      | Password on the SMTP server                                                                                                                   |
+| `SMTP_FROM`\*                 | (none)                      | Sender of the emails, e.g. `Kraken <kraken@example.com>`. Without it, no emails are sent                                                      |
+| `SMTP_TIMEOUT`\*              | `10.0`                      | Timeout of the connection to the SMTP server in seconds (0.1 to 60)                                                                           |
+| `KRAKEN_BASE_URL`             | (none)                      | The address of the web interface for the links in emails, e.g. `https://kraken.example.com`. Default: the host of the request                 |
+| `TZ`\*                        | `UTC`                       | Time zone used to display dates                                                                                                               |
+| `FORWARDED_ALLOW_IPS`         | `127.0.0.1`                 | Read by uvicorn: comma-separated addresses of reverse proxies whose `X-Forwarded-*` headers are trusted                                       |
+| `UVICORN_PORT`                | `8000`                      | Read by uvicorn: the port the web interface listens on inside the container. The health check follows it                                      |
+| `UVICORN_HOST`                | `0.0.0.0`                   | Read by uvicorn: the address the web interface listens on inside the container                                                                |
 
 #### Credentials in the database host
 

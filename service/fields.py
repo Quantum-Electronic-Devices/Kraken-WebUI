@@ -14,8 +14,9 @@ from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 
 from config.env import optional_text, text
-from realtime.hosts import format_server, parse_hosts, parse_server
+from realtime.hosts import parse_hosts
 from realtime.topics import validate_topic_filter
+from service import smtp_url
 
 GROUP_CONFIG_DB = "config_db"
 GROUP_DATA_DB = "data_db"
@@ -42,8 +43,6 @@ GROUP_SETTINGS = {
 }
 
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
-# How the connection to the SMTP server is encrypted: not at all, upgraded with STARTTLS, or TLS from the start
-EMAIL_SECURITY = ("NONE", "STARTTLS", "SSL")
 
 
 def _split_list(raw: str) -> list[str]:
@@ -88,6 +87,8 @@ class FieldSpec:  # pylint: disable=too-many-instance-attributes
         The built-in default, used if the key is missing in the settings dict.
     help_text: str or None
         An explanation shown on the settings page.
+    placeholder: str or None
+        An example shown in the empty input instead of the default, None to show the default (or "Not set").
     max_length: int
         The maximum length of a text, as in the model.
     """
@@ -101,6 +102,7 @@ class FieldSpec:  # pylint: disable=too-many-instance-attributes
     key: str
     default: Any = None
     help_text: str | None = None
+    placeholder: str | None = None
     max_length: int = 255
 
     @property
@@ -162,32 +164,19 @@ class OptionalTextField(FieldSpec):
 
 
 @dataclass(frozen=True, kw_only=True)
-class ServerField(OptionalTextField):
+class SmtpServerField(OptionalTextField):
     """
-    A single hostname or IP address with an optional port, e.g. the SMTP server.
-
-    Parameters
-    ----------
-    replaces: dict
-        The setting that a port in the server replaces, by the key ``port``, e.g. ``{"port": "email_port"}``.
+    The SMTP server as a URL whose scheme selects the encryption, e.g. ``smtp+ssl://example.com``, see
+    :mod:`service.smtp_url`.
     """
-
-    replaces: dict[str, str]
-
-    def replaced_parts(self, server: str | None) -> list[str]:
-        """Return ``["port"]`` if the server names a port, which replaces the port setting. Else (or invalid) none."""
-        try:
-            return ["port"] if server and parse_server(server)[1] is not None else []
-        except ValueError:
-            return []
 
     def check_env(self, current: Any) -> None:
         if current is not None:
-            parse_server(current)
+            smtp_url.parse(current)
 
     def clean(self, raw: Any) -> str | None:
         server = super().clean(raw)
-        return None if server is None else format_server(*parse_server(server))
+        return None if server is None else smtp_url.parse(server).url
 
 
 @dataclass(frozen=True, kw_only=True)

@@ -14,7 +14,9 @@ from service.models import ServiceSettings
 from service.tests.helpers import DEFAULT_EMAIL, isolate_settings
 from service.validation import InvalidValuesError, clean_values
 
-CONFIGURED = DEFAULT_EMAIL | {"host": "smtp.example.com", "sender": "Kraken <kraken@example.com>"}
+# The settings layer (KRAKEN_EMAIL) and the effective settings it gives (service.effective.email_settings)
+CONFIGURED = DEFAULT_EMAIL | {"host": "smtp+tls://smtp.example.com", "sender": "Kraken <kraken@example.com>"}
+EFFECTIVE = CONFIGURED | {"host": "smtp.example.com", "port": 587, "security": "STARTTLS"}
 
 
 def run_now(function):
@@ -33,11 +35,11 @@ class MailTests(TestCase):
     def test_is_configured(self):
         """A host and a sender are needed; the settings page overrides the default."""
         self.assertTrue(mail.is_configured())
-        self.assertFalse(mail.is_configured(CONFIGURED | {"sender": None}))
-        self.assertFalse(mail.is_configured(CONFIGURED | {"host": ""}))
+        self.assertFalse(mail.is_configured(EFFECTIVE | {"sender": None}))
+        self.assertFalse(mail.is_configured(EFFECTIVE | {"host": None}))
         with override_settings(KRAKEN_EMAIL=DEFAULT_EMAIL):
             self.assertFalse(mail.is_configured())
-            ServiceSettings.objects.create(email_host="smtp.ui", email_from="ui@example.com")
+            ServiceSettings.objects.create(email_host="smtp://ui.example.com", email_from="ui@example.com")
             self.assertTrue(mail.is_configured())
 
     def test_link_host_error(self):
@@ -79,11 +81,11 @@ class MailTests(TestCase):
             (["bob@example.com"], "Kraken <kraken@example.com>", "Subject", "Body"),
         )
         with self.assertRaisesMessage(ValueError, "Set the SMTP server and the sender first."):
-            mail.send_now("bob@example.com", "Subject", "Body", CONFIGURED | {"host": None})
+            mail.send_now("bob@example.com", "Subject", "Body", EFFECTIVE | {"host": None})
 
     def test_connection(self):
         """The connection gets the settings of the SMTP server."""
-        config = CONFIGURED | {"security": "SSL", "port": 465, "username": "u", "password": "p", "timeout": 3.0}
+        config = EFFECTIVE | {"security": "SSL", "port": 465, "username": "u", "password": "p", "timeout": 3.0}
         with mock.patch("service.mail.get_connection") as get_connection:
             mail.send_now("bob@example.com", "Subject", "Body", config)
         get_connection.assert_called_once_with(

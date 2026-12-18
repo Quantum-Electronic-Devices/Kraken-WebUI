@@ -18,8 +18,6 @@ DEFAULT_MQTT = {"hosts": "default-broker", "username": None, "password": None, "
 DEFAULT_WEB = {"session_days": 14, "log_level": "INFO"}
 DEFAULT_EMAIL = {
     "host": None,
-    "port": 587,
-    "security": "STARTTLS",
     "username": None,
     "password": None,
     "sender": None,
