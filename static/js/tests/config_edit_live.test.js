@@ -113,7 +113,7 @@ describe("config editor: live updates", () => {
     assert.equal(state.banner.hidden, true);
     // The tag is at the end of the label; the next edit of the field removes the mark
     const label = input(root, "port").closest(".field").querySelector(":scope > label");
-    assert.equal(label.lastElementChild.className, "config-updated-tag");
+    assert.equal(label.lastElementChild.className, "merge-updated-tag config-updated-tag");
     type(input(root, "port"), "5031");
     assert.deepEqual(tags(root), ["label"]);
     assert.equal(input(root, "port").closest(".field").classList.contains("config-updated"), false);

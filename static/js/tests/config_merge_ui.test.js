@@ -13,7 +13,7 @@ describe("conflictBox", () => {
       onUseTheirs: () => clicked.push("theirs"),
       onKeepMine: () => clicked.push("mine"),
     });
-    assert.equal(box.className, "config-theirs");
+    assert.equal(box.className, "merge-theirs config-theirs");
     assert.equal(box.querySelector(".config-theirs__who").textContent, "alice set");
     assert.equal(box.querySelector(".config-theirs__value").textContent, '{"port":1234}');
     const buttons = [...box.querySelectorAll(".config-theirs__actions button")];
@@ -56,16 +56,16 @@ describe("markUpdated", () => {
   it("tints the field and tags it after the anchor, with who changed it if known", () => {
     const { el, label } = field();
     markUpdated("admin", el, label, "bob");
-    assert.equal(el.className, "field admin-updated");
+    assert.equal(el.className, "field merge-updated admin-updated");
     assert.deepEqual(tags(el, "admin"), ["updated by bob"]);
-    assert.equal(label.nextElementSibling.className, "admin-updated-tag");
+    assert.equal(label.nextElementSibling.className, "merge-updated-tag admin-updated-tag");
     // Marked again: one tag, with the new name
     markUpdated("admin", el, label);
     assert.deepEqual(tags(el, "admin"), ["updated"]);
     // The anchor can be a text node, e.g. the text of a label
     const other = field();
     markUpdated("config", other.el, other.label.firstChild, "alice");
-    assert.equal(other.label.lastElementChild.className, "config-updated-tag");
+    assert.equal(other.label.lastElementChild.className, "merge-updated-tag config-updated-tag");
     assert.equal(other.label.textContent, "Nameupdated by alice");
     assert.ok(other.el.classList.contains("config-updated"));
   });
@@ -100,7 +100,7 @@ describe("mergeBanner", () => {
       onReview: () => clicked.push("review"),
       onDiscard: () => clicked.push("discard"),
     });
-    assert.equal(banner.el.className, "alert alert--warning admin-banner");
+    assert.equal(banner.el.className, "alert alert--warning merge-banner admin-banner");
     assert.equal(banner.el.getAttribute("role"), "alert");
     assert.equal(banner.el.hidden, true);
     assert.equal(banner.el.childElementCount, 0);
