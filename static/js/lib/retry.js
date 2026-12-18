@@ -5,7 +5,7 @@
 
 import { loginRedirect } from "./api.js";
 import { connectionState, reportConnection } from "./connection.js";
-import { clear, h, icon } from "./dom.js";
+import { clear, errorAlert } from "./dom.js";
 
 export const RETRY_INTERVAL = 5000;
 
@@ -27,11 +27,6 @@ export function unavailableMessage(error, subject) {
     return `${error.message} The ${subject} is shown again as soon as the database is reachable.`;
   }
   return null;
-}
-
-/** The error alert of a page that could not be loaded. */
-export function errorAlert(message) {
-  return h("div", { class: "alert alert--error", role: "alert" }, icon("cross"), h("span", {}, message));
 }
 
 /**

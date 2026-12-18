@@ -21,7 +21,7 @@
  */
 
 import { ApiError, getJSON, sendJSON } from "../lib/api.js";
-import { clear, h } from "../lib/dom.js";
+import { clear, errorAlert, h } from "../lib/dom.js";
 import { capitalize, plural } from "../lib/format.js";
 import { followConnection, lastChange, newerChange, readLast, showLive } from "../lib/live_line.js";
 import { passwordDialog } from "../lib/password_dialog.js";
@@ -29,7 +29,7 @@ import { sharedSocket } from "../lib/socket.js";
 import { sameValue, threeWay } from "../config/merge.js";
 import { conflictBox, mergeBanner } from "../config/merge_ui.js";
 import { clockTime } from "../config/stream.js";
-import { adminTabs, errorAlert, guardUnload, handleAuthError } from "../admin/common.js";
+import { adminTabs, guardUnload, handleAuthError } from "../admin/common.js";
 import {
   canChangeOwnRole,
   changedDetails,

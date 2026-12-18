@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 import { ApiError, csrfToken, getJSON, loginRedirect, loginUrl, sendJSON } from "../lib/api.js";
 import { CONNECTION_EVENT, connectionState, reportConnection } from "../lib/connection.js";
 import { COPY_FEEDBACK_MS, copyButton } from "../lib/clipboard.js";
-import { clear, h, icon, s, stateBadge, updateChildren, warningIcon } from "../lib/dom.js";
+import { clear, errorAlert, h, icon, s, stateBadge, updateChildren, warningIcon } from "../lib/dom.js";
 import {
   base58,
   capitalize,
@@ -236,6 +236,15 @@ describe("dom", () => {
     assert.match(stateBadge(true).className, /state-icon--enabled/);
     assert.equal(stateBadge(false).textContent, "No");
     assert.equal(warningIcon("Unassigned").title, "Unassigned");
+  });
+
+  it("renders the error alert", () => {
+    const alert = errorAlert("Boom");
+    assert.equal(alert.className, "alert alert--error");
+    assert.equal(alert.getAttribute("role"), "alert");
+    assert.ok(alert.querySelector("svg.icon--cross[aria-hidden='true']"));
+    assert.equal(alert.querySelector("span").textContent, "Boom");
+    assert.equal(alert.textContent, "Boom");
   });
 });
 

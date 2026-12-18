@@ -161,3 +161,8 @@ export function stateBadge(enabled) {
 export function warningIcon(title) {
   return h("span", { class: "warning-icon", title }, icon("warning", { label: `Warning: ${title}` }));
 }
+
+/** The red error alert of a failed load or action: a cross and `message`. */
+export function errorAlert(message) {
+  return h("div", { class: "alert alert--error", role: "alert" }, icon("cross"), h("span", {}, message));
+}
