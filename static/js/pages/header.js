@@ -12,7 +12,9 @@
  * The role of the user next to the name and the "Admin" item of the navigation (admins only) follow the "profile"
  * stream, so a new role shows at once. An admin page whose user is no longer an admin is reloaded: the server then
  * answers that the page may not be opened. A page that goes elsewhere by itself (`data-leaving` on the body, e.g. the
- * users page after the admin demoted their own account) is not reloaded.
+ * users page after the admin demoted their own account) is not reloaded. A page that offers to change the configuration
+ * (`data-can-edit`: the topology, the lists and the editor) is reloaded as well when the user becomes a viewer or is
+ * no longer one: it was built for the old role, with or without its buttons and editable fields.
  */
 
 import { loginUrl } from "../lib/api.js";
@@ -75,15 +77,22 @@ export function renderDataDb(el, state, reason = null) {
 /**
  * Show the role of the user (`profile.role`, "viewer", "editor" or "admin") next to the name (`roleEl`) and the "Admin"
  * item of the navigation `nav` (to admins only). Reloads an admin page (its "Admin" item is current) when the user is
- * no longer an admin, unless the page leaves by itself (`data-leaving` on the body). A profile without a role (the
- * user was deleted) changes nothing: the session ends.
+ * no longer an admin, unless the page leaves by itself (`data-leaving` on the body). Reloads a page that offers to
+ * change the configuration (`data-can-edit`) when the user becomes a viewer or is no longer one. A profile without a
+ * role (the user was deleted) changes nothing: the session ends.
  */
 export function renderRole(roleEl, nav, profile, loc = globalThis.location) {
   const role = profile?.role;
   if (!role) {
     return;
   }
+  const wasViewer = roleEl.textContent.trim() === "";
   roleEl.textContent = role === "viewer" ? "" : ` · ${role}`;
+  // A page built for a user who may (or may not) change the configuration no longer fits
+  if (wasViewer !== (role === "viewer") && roleEl.ownerDocument.querySelector("[data-can-edit]")) {
+    loc.reload();
+    return;
+  }
   if (!nav) {
     return;
   }

@@ -455,6 +455,33 @@ describe("header status", () => {
     assert.equal(role.textContent, " · admin");
   });
 
+  it("reloads a page that offers to change the configuration when the user may no longer, or may now", () => {
+    const body = document.body;
+    const role = h("span", {}, " · editor");
+    const page = h("div", { dataset: { canEdit: "true" } });
+    body.append(role, page);
+    let reloads = 0;
+    const location = { ...loc, reload: () => reloads++ };
+    // Still an editor, or an admin now: the page fits
+    renderRole(role, null, { role: "editor" }, location);
+    renderRole(role, null, { role: "admin" }, location);
+    assert.equal(reloads, 0);
+    // A viewer now: the page still shows "Save" and "Delete", which the server refuses
+    renderRole(role, null, { role: "viewer" }, location);
+    assert.equal(reloads, 1);
+    assert.equal(role.textContent, "");
+    renderRole(role, null, { role: "viewer" }, location);
+    assert.equal(reloads, 1);
+    // An editor again: the read-only page gets its buttons
+    renderRole(role, null, { role: "editor" }, location);
+    assert.equal(reloads, 2);
+    // Other pages show the same to every role
+    page.remove();
+    renderRole(role, null, { role: "viewer" }, location);
+    assert.equal(reloads, 2);
+    role.remove();
+  });
+
   it("renders the notice", () => {
     const notice = h("div", { hidden: true });
     renderNotice(notice, "lost", loc);
