@@ -11,6 +11,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from configdb.changes import lookup_writer, reset_change_hub
+from configdb.repository import reset_repository
 from configdb.schema import COLLECTIONS
 from service.tests.helpers import DEFAULT_CONFIG_DATABASE, isolate_settings
 
@@ -290,3 +291,33 @@ class DocumentViewTests(ApiTestCase):
         self.assertEqual(self.client.get(url).status_code, 404)
         self.assertEqual(self.send("patch", url, {}, If_Match=self.etag).status_code, 404)
         self.assertEqual(self.client.delete(url, headers={"If-Match": self.etag}).status_code, 404)
+
+
+class InvalidHostTests(TestCase):
+    """The API with a host of the configuration database that the driver refuses: no client can be created."""
+
+    def test_unavailable(self):
+        """The requests are answered with 503 and the reason, like those to a database that is down."""
+        isolate_settings(self)
+        self.addCleanup(reset_repository)
+        self.client.force_login(get_user_model().objects.create_user("admin", password="password", is_staff=True))
+        for host, reason in (
+            ("mongodb://db.example.com/?replicaSet", "MongoDB URI options are key=value pairs"),
+            ("mongodb://u:s%40cret@db.example.com:99999", "Port must be an integer between 0 and 65535"),
+        ):
+            reset_repository()
+            with (
+                self.subTest(host=host),
+                override_settings(KRAKEN_CONFIG_DATABASE=DEFAULT_CONFIG_DATABASE | {"host": host}),
+            ):
+                for method, url in (
+                    ("get", reverse("configdb:collection", args=["hosts"])),
+                    ("post", reverse("configdb:collection", args=["hosts"])),
+                    ("get", reverse("configdb:document", args=["hosts", uuid4()])),
+                ):
+                    with self.assertLogs("configdb", "WARNING"):
+                        response = getattr(self.client, method)(url, content_type="application/json")
+                    self.assertEqual(response.status_code, 503)
+                    self.assertEqual(
+                        response.json(), {"error": "The configuration database is unavailable.", "details": reason}
+                    )

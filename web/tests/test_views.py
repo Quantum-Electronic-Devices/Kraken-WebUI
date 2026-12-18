@@ -4,16 +4,16 @@ import asyncio
 from unittest import mock
 from uuid import uuid4
 
-import pymongo.errors
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import User  # pylint: disable=imported-auth-user  # For the type hints
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
+from configdb.repository import reset_repository
 from core import ratelimit
 from service import effective
 from service.models import ServiceSettings
-from service.tests.helpers import DEFAULT_WEB, isolate_settings
+from service.tests.helpers import DEFAULT_CONFIG_DATABASE, DEFAULT_WEB, isolate_settings
 
 
 class PageTests(TestCase):
@@ -128,10 +128,17 @@ class PageTests(TestCase):
                     f'<span class="{css}" data-status="configdb" title="{title}" aria-label="MongoDB {state}">'
                     "MongoDB</span>",
                 )
-        # A client that cannot be created is shown as its state
-        with mock.patch("realtime.context_processors.get_repository", side_effect=pymongo.errors.InvalidURI("Bad")):
-            response = self.client.get(reverse("web:topology"))
-        self.assertContains(response, 'data-status="configdb" title="MongoDB ')
+        # A client that cannot be created is shown as its state, also if the driver refuses the host with a ValueError
+        self.addCleanup(reset_repository)
+        for host in ("nope://db.example.com", "mongodb://db.example.com:99999"):
+            reset_repository()
+            with (
+                self.subTest(host=host),
+                override_settings(KRAKEN_CONFIG_DATABASE=DEFAULT_CONFIG_DATABASE | {"host": host}),
+            ):
+                with self.assertLogs("configdb.status", "WARNING"):
+                    response = self.client.get(reverse("web:topology"))
+            self.assertContains(response, 'data-status="configdb" title="MongoDB disconnected&#10;')
 
     def test_live(self):
         """The live page passes preselected topics as JSON."""

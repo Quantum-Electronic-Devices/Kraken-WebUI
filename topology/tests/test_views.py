@@ -6,7 +6,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
-from configdb.repository import DatabaseRefused, DatabaseUnavailable
+from configdb.repository import DatabaseRefused, DatabaseUnavailable, get_repository, reset_repository
 from service.tests.helpers import DEFAULT_CONFIG_DATABASE, isolate_settings
 
 HOST_ID = "aaaaaaaa-0000-0000-0000-000000000001"
@@ -116,3 +116,22 @@ class GraphViewTests(TestCase):
         self.client.force_login(self.user)
         for method in ("post", "put", "patch", "delete", "head", "options"):
             self.assertEqual(getattr(self.client, method)(self.url).status_code, 405)
+
+    @override_settings(KRAKEN_CONFIG_DATABASE=DEFAULT_CONFIG_DATABASE | {"host": "mongodb://db.example.com:99999"})
+    def test_invalid_host(self):
+        """A host that the driver refuses, so that no client can be created, is reported as 503 as well."""
+        isolate_settings(self)
+        reset_repository()
+        self.addCleanup(reset_repository)
+        self.enterContext(mock.patch("topology.views.get_repository", get_repository))
+        self.client.force_login(self.user)
+        with self.assertLogs("configdb", "WARNING"):
+            response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(
+            response.json(),
+            {
+                "error": "The configuration database is unavailable.",
+                "details": "Port must be an integer between 0 and 65535",
+            },
+        )
