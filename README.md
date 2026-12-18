@@ -219,8 +219,10 @@ The server is a URL whose scheme selects the encryption, like the email URLs of 
 
 Add `:port` for another port, e.g. `smtp+tls://mail.example.com:2525`; an IPv6 address goes in brackets
 (`smtp+ssl://[2001:db8::25]`). The URL may contain the credentials, `smtp+ssl://user:password@mail.example.com`,
-percent-encoded like the database hosts (a `@` in the password is `%40`). Each of them replaces its separate setting
-(`SMTP_HOST_USER`, `SMTP_HOST_PASSWORD`), and the password is masked on the settings page. A path or a query is
+percent-encoded like the database hosts: a user name with an `@`, like `mail@example.com`, is written
+`smtp+ssl://mail%40example.com:password@mail.example.com`. Written as is it works too, as the user information ends at
+the last `@` and is encoded automatically; a `:` in the user name must be `%3A`. Each of them replaces its separate
+setting (`SMTP_HOST_USER`, `SMTP_HOST_PASSWORD`), and the password is masked on the settings page. A path or a query is
 refused, and so is `smtps://`, because it means STARTTLS to django-environ but SSL elsewhere.
 
 The emails are sent in the background, so a page never waits for the server; failures are logged. "Test connection"

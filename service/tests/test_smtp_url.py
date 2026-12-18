@@ -51,6 +51,18 @@ class SmtpUrlCredentialsTests(TestCase):
             config = effective.email_settings()
             self.assertEqual((config["username"], config["password"]), ("env", "p@ss/w+rd"))
             self.assertEqual(effective.environment_errors(), {})
+        # A user name that is an email address: its @ written as %40, or as is (the user information ends at the last @)
+        for url in (
+            "smtp+ssl://mail%40example.com:pw@mail.example.com",
+            "smtp+ssl://mail@example.com:pw@mail.example.com",
+        ):
+            with mock.patch.dict(os.environ, {"SMTP_HOST": url}):
+                self.assertEqual(effective.value("email_host"), "smtp+ssl://mail%40example.com:pw@mail.example.com")
+                config = effective.email_settings()
+                self.assertEqual(
+                    (config["host"], config["username"], config["password"]),
+                    ("mail.example.com", "mail@example.com", "pw"),
+                )
 
     def test_describe_and_round_trip(self):
         """The password is masked; sent back unchanged it keeps the stored one, with other changes it is refused."""
