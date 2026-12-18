@@ -577,7 +577,7 @@ export async function mount(
       ),
     );
     if (deleteButton) {
-      deleteButton.hidden = true;
+      deleteButton.disabled = true; // Greyed out like "Save": there is nothing left to delete
     }
     refresh();
   };

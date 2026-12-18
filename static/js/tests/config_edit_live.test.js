@@ -319,7 +319,8 @@ describe("config editor: live updates", () => {
       new RegExp(`^Someone outside the web UI deleted this sensor host at ${AT}\\.`),
     );
     assert.equal(state.saveButton.disabled, true);
-    assert.equal(root.querySelector(".config-delete").hidden, true);
+    assert.equal(root.querySelector(".config-delete").disabled, true);
+    assert.equal(root.querySelector(".config-delete").hidden, false);
     source.emit("change", change(host({ _revision: "r2", label: "X" })));
     assert.equal(input(root, "label").value, "DMM lab 101");
     assert.equal(await state.save(), null);
