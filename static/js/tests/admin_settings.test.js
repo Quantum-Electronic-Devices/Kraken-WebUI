@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import { LIVE_HINT, SOMEONE, autoMount, mergeableValues, mount } from "../pages/admin_settings.js";
 import { formatDateTime } from "../lib/format.js";
 import { LOST_REASON } from "../lib/live_line.js";
+import { PASSWORD_EMPTY, PASSWORD_TEXT, PASSWORD_TITLE, passwordDialog } from "../lib/password_dialog.js";
 import { changedValues } from "../admin/fields.js";
 import { SETTINGS_URL, TEST_OK, TEST_URL, data } from "./admin_fixtures.js";
 
@@ -332,6 +333,251 @@ describe("admin settings page", () => {
     assert.equal(await state.test(state.sections[1]), null);
     assert.equal(errorOf(root, "mqtt_topics").textContent, "Bad filter.");
     assert.equal(section(root, "mqtt").querySelector(".admin-result"), null);
+  });
+
+  describe("password of another server", () => {
+    /**
+     * The settings with the servers of the passwords (`sent_to`): CONFIG_DATABASE_PASSWORD is set in the environment,
+     * the password of the SMTP server stored on the page.
+     */
+    function withPasswords(revision = data().settings.revision) {
+      const settings = { ...data().settings, revision };
+      settings.fields.find((field) => field.name === "config_db_password").sent_to = ["config_db_host"];
+      settings.fields.push(emailField("email_host", "SMTP server", "smtp.example.com"), {
+        ...emailField("email_password", "Password"),
+        is_secret: true,
+        is_set: true,
+        source: "ui",
+        sent_to: ["email_host"],
+      });
+      return settings;
+    }
+    const WRONG = {
+      error: "Some settings are invalid.",
+      details: { config_db_password: ["The password does not match the one set in CONFIG_DATABASE_PASSWORD."] },
+    };
+    const submit = (dialog, password) => {
+      dialog.input.value = password;
+      return dialog.confirm(new Event("submit"));
+    };
+    const isOpen = (dialog) => dialog.el.hasAttribute("open");
+    const label = (dialog) => dialog.el.querySelector("label").textContent;
+
+    /** The page with PATCH answered by `answers` in turn (a response or a function of the body). */
+    async function settingsPage(answers = []) {
+      const root = page();
+      const patches = [];
+      const fetchFn = fakeFetch({
+        [SETTINGS_URL]: (url, init) => {
+          if (init?.method !== "PATCH") {
+            return jsonResponse(withPasswords());
+          }
+          patches.push(JSON.parse(init.body));
+          const answer = answers.shift() ?? jsonResponse(withPasswords());
+          return typeof answer === "function" ? answer() : answer;
+        },
+        [TEST_URL]: TEST_OK,
+        [TEST_EMAIL_URL]: TEST_OK,
+      });
+      const state = await mount(root, deps(fetchFn));
+      return { root, state, patches, fetchFn, dialog: state.passwordDialog };
+    }
+
+    it("asks for a stored password before it is saved for another server", async () => {
+      const { root, state, patches, dialog } = await settingsPage();
+      // Without a change of its server, nothing is asked
+      type(control(root, "config_db_name"), "other");
+      assert.ok(await state.save());
+      assert.equal(isOpen(dialog), false);
+      assert.deepEqual(patches, [{ config_db_name: "other" }]);
+      type(control(root, "email_host"), "smtp.other.com");
+      assert.equal(await state.save(), null);
+      assert.equal(patches.length, 1);
+      assert.ok(isOpen(dialog));
+      assert.equal(dialog.el.querySelector("h2").textContent, PASSWORD_TITLE);
+      assert.equal(dialog.el.querySelector("p").textContent, PASSWORD_TEXT);
+      assert.equal(label(dialog), "SMTP server password");
+      assert.equal(await submit(dialog, ""), null);
+      assert.equal(dialog.error.textContent, PASSWORD_EMPTY);
+      assert.equal(patches.length, 1);
+      const saved = await submit(dialog, "smtp-pw");
+      // Sent to be compared, not as a new password
+      assert.deepEqual(patches.at(-1), {
+        email_host: "smtp.other.com",
+        confirm_passwords: { email_password: "smtp-pw" },
+      });
+      assert.equal(saved.revision, data().settings.revision);
+      assert.equal(isOpen(dialog), false);
+      assert.equal(dialog.input.value, "");
+      assert.equal(state.status.textContent, "Saved");
+      // A new password typed on the page is sent as it is, without the dialog
+      type(control(root, "email_host"), "smtp.third.com");
+      type(root.querySelector("[data-field=email_password] input"), "typed");
+      click(state.saveButton);
+      await tick();
+      assert.equal(isOpen(dialog), false);
+      assert.deepEqual(patches.at(-1), { email_host: "smtp.third.com", email_password: "typed" });
+    });
+
+    it("asks for several passwords in turn, and keeps the dialog open for a refused one", async () => {
+      const otherError = { error: "Some settings are invalid.", details: { config_db_host: ["Bad host."] } };
+      const { root, state, patches, dialog } = await settingsPage([
+        jsonResponse(WRONG, 422),
+        jsonResponse(otherError, 422),
+      ]);
+      type(control(root, "config_db_host"), "mongodb://other:27017");
+      type(control(root, "email_host"), "smtp.other.com");
+      click(state.saveButton);
+      assert.ok(isOpen(dialog));
+      // Each with the title of its section
+      assert.equal(label(dialog), "Kraken config DB password");
+      assert.equal(await submit(dialog, "wrong"), null);
+      assert.ok(isOpen(dialog));
+      assert.equal(label(dialog), "SMTP server password");
+      assert.equal(dialog.input.value, "");
+      assert.deepEqual(patches, []);
+      assert.equal(await submit(dialog, "smtp-pw"), null);
+      assert.deepEqual(patches, [
+        {
+          config_db_host: "mongodb://other:27017",
+          email_host: "smtp.other.com",
+          confirm_passwords: { config_db_password: "wrong", email_password: "smtp-pw" },
+        },
+      ]);
+      // The refused one is asked again, in the dialog; the page shows nothing
+      assert.ok(isOpen(dialog));
+      assert.equal(label(dialog), "Kraken config DB password");
+      assert.equal(dialog.error.textContent, WRONG.details.config_db_password[0]);
+      assert.equal(errorOf(root, "config_db_password").hidden, true);
+      assert.equal(state.alert.hidden, true);
+      // Another error closes the dialog and is shown on the page
+      assert.equal(await submit(dialog, "env-pw"), null);
+      assert.deepEqual(patches[1].confirm_passwords, { config_db_password: "env-pw", email_password: "smtp-pw" });
+      assert.equal(isOpen(dialog), false);
+      assert.equal(errorOf(root, "config_db_host").textContent, "Bad host.");
+      assert.equal(state.alert.hidden, false);
+      // The passwords are not kept: they are asked for again
+      click(state.saveButton);
+      assert.equal(label(dialog), "Kraken config DB password");
+      assert.equal(dialog.input.value, "");
+      click(dialog.cancelButton);
+      assert.equal(isOpen(dialog), false);
+      assert.equal(patches.length, 2);
+      assert.equal(control(root, "config_db_host").value, "mongodb://other:27017"); // The edits stay
+    });
+
+    it("closes in a browser with Esc or the cross, and is busy while it saves", async () => {
+      let finish;
+      const { root, state, patches, dialog } = await settingsPage([
+        () => new Promise((resolve) => (finish = () => resolve(jsonResponse(withPasswords())))),
+      ]);
+      // A browser's modal dialog: Esc closes it, which fires "close"
+      let modal = 0;
+      dialog.el.showModal = () => {
+        modal += 1;
+        dialog.el.setAttribute("open", "");
+      };
+      dialog.el.close = () => {
+        dialog.el.removeAttribute("open");
+        dialog.el.dispatchEvent(new Event("close"));
+      };
+      type(control(root, "email_host"), "smtp.other.com");
+      await state.save();
+      assert.equal(modal, 1);
+      dialog.el.close(); // Esc
+      await state.save();
+      dialog.el.querySelector(".password-dialog__close").click();
+      assert.equal(isOpen(dialog), false);
+      await state.save();
+      const sent = submit(dialog, "smtp-pw");
+      assert.ok(dialog.confirmButton.classList.contains("button--busy"));
+      assert.equal(await dialog.confirm(new Event("submit")), null);
+      await tick();
+      finish();
+      await sent;
+      assert.equal(patches.length, 1);
+      assert.equal(modal, 3);
+      assert.equal(isOpen(dialog), false);
+      assert.equal(state.status.textContent, "Saved");
+    });
+
+    it("saves again with the same passwords after another admin saved first (412)", async () => {
+      const theirs = { ...withPasswords("2026-12-07T09:30:00+00:00"), updated_by: "bob" };
+      theirs.fields.find((field) => field.name === "config_db_name").value = "other";
+      const stale = { error: "The settings were changed by someone else.", details: theirs };
+      const { root, state, patches, dialog } = await settingsPage([jsonResponse(stale, 412)]);
+      type(control(root, "config_db_host"), "mongodb://other:27017");
+      await state.save();
+      const saved = await submit(dialog, "env-pw");
+      // Not asked again for the second save
+      const body = { config_db_host: "mongodb://other:27017", confirm_passwords: { config_db_password: "env-pw" } };
+      assert.deepEqual(patches, [body, body]);
+      assert.ok(saved.fields);
+      assert.equal(isOpen(dialog), false);
+      assert.equal(state.status.textContent, "Saved");
+    });
+
+    it("asks for the password of a section before its test", async () => {
+      const { root, state, fetchFn, dialog } = await settingsPage();
+      const db = section(root, "config_db");
+      const email = section(root, "email");
+      // Only the passwords of the section count
+      type(control(root, "email_host"), "smtp.other.com");
+      db.querySelector(".admin-test").click();
+      assert.equal(isOpen(dialog), false);
+      await tick();
+      assert.deepEqual(JSON.parse(fetchFn.calls.at(-1).init.body), { target: "config_db", overrides: {} });
+      type(control(root, "config_db_host"), "mongodb://other:27017");
+      assert.equal(await state.test(state.sections[0]), null);
+      assert.equal(label(dialog), "Kraken config DB password");
+      assert.equal(db.querySelector(".admin-test").disabled, false);
+      assert.deepEqual(await submit(dialog, "env-pw"), TEST_OK);
+      assert.deepEqual(JSON.parse(fetchFn.calls.at(-1).init.body), {
+        target: "config_db",
+        overrides: { config_db_host: "mongodb://other:27017", confirm_passwords: { config_db_password: "env-pw" } },
+      });
+      assert.equal(isOpen(dialog), false);
+      assert.equal(db.querySelector(".admin-result").textContent, "Connected to MongoDB 7.0.14 · 12 ms");
+      // The test email, too
+      email.querySelector(".admin-test-email").click();
+      assert.ok(isOpen(dialog));
+      await submit(dialog, "smtp-pw");
+      assert.deepEqual(JSON.parse(fetchFn.calls.at(-1).init.body), {
+        overrides: { email_host: "smtp.other.com", confirm_passwords: { email_password: "smtp-pw" } },
+      });
+    });
+
+    it("keeps a refused password of a test in the dialog, and shows other errors on the page", async () => {
+      const root = page();
+      const answers = [
+        jsonResponse(WRONG, 422),
+        jsonResponse({ error: "Some settings are invalid.", details: { config_db_host: ["Bad host."] } }, 422),
+      ];
+      const fetchFn = fakeFetch({ [SETTINGS_URL]: withPasswords(), [TEST_URL]: () => answers.shift() });
+      const state = await mount(root, deps(fetchFn));
+      const dialog = state.passwordDialog;
+      type(control(root, "config_db_host"), "mongodb://other:27017");
+      await state.test(state.sections[0]);
+      assert.equal(await submit(dialog, "wrong"), null);
+      assert.ok(isOpen(dialog));
+      assert.equal(dialog.error.textContent, WRONG.details.config_db_password[0]);
+      assert.equal(section(root, "config_db").querySelector(".admin-test").textContent, "Test connection");
+      assert.equal(await submit(dialog, "env-pw"), null);
+      assert.equal(isOpen(dialog), false);
+      assert.equal(errorOf(root, "config_db_host").textContent, "Bad host.");
+    });
+
+    it("creates the dialog in the document by default", () => {
+      const dialog = passwordDialog({ onConfirm: () => null });
+      dialog.open();
+      assert.equal(dialog.el.parentNode, document.body);
+      // Enter in the field submits the form
+      dialog.el.querySelector("form").dispatchEvent(new Event("submit", { cancelable: true }));
+      assert.equal(dialog.error.textContent, PASSWORD_EMPTY);
+      dialog.close();
+      assert.equal(isOpen(dialog), false);
+      dialog.el.remove();
+    });
   });
 
   it("mounts automatically only when the element is present", async () => {

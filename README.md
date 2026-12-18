@@ -425,6 +425,13 @@ port, the database or an option is changed, the stars are rejected and the passw
 the stored password is never sent to another server. Any other password replaces the stored one. A password that really is `********` must be percent-encoded
 (`%2A%2A%2A%2A%2A%2A%2A%2A`).
 
+The same holds for the separate passwords: if the host of a database, the MQTT brokers, or the SMTP server or port
+change, "Save changes", "Test connection" and "Send test email" first ask for the password of that server in a dialog
+(one after another if several servers change). The password entered is compared with the stored one, or with the one
+set in the environment, and never stored: the current password is kept and used for the new server. A new password
+typed into the password field is stored instead and needs no dialog. After ten attempts per password within 15
+minutes, further ones are refused, so that the password cannot be guessed.
+
 Changes take effect without a restart: the MongoDB client is reconnected on the next request, the history size of the
 live data is changed in place, the MQTT listener is restarted with the new settings and a new log level is set on the
 loggers right away (a stored log level is also applied when the server starts). A new session length applies to

@@ -9,7 +9,12 @@
  * `value()` is the value sent with `PATCH settings/`: a string or number sets the field, null clears it (the default
  * is used again). `setOverride(text)` locks the field while another field replaces its value (the credentials in the
  * host URI replace the username and password, the parts of a PostgreSQL URL also the database name, the user and the
- * password of the SMTP URL their fields, see `linkHostCredentials`); null unlocks it again.
+ * password of the SMTP URL their fields, see `linkHostCredentials`); null unlocks it again. A password also has
+ * `overridden()`, whether the host URI replaces it.
+ *
+ * A password is only sent to the server it was stored for (`sent_to` of the password field, see
+ * service.effective.PASSWORD_DESTINATIONS). If a setting of that server changes, the page asks for the password in a
+ * dialog before saving or testing, see `passwordsToEnter`.
  */
 
 import { h, icon } from "../lib/dom.js";
@@ -589,6 +594,7 @@ function secretControl(field, id) {
     value: () => (input.value !== "" ? input.value : staged),
     showErrors: (messages) => errors.show(input, messages),
     setOverride,
+    overridden: () => overridden,
     snapshot: () => ({ typed: input.value, staged }),
     restore,
     reset: () => restore({ typed: "", staged: undefined }),
@@ -624,6 +630,27 @@ export function linkHostCredentials(controls) {
     host.control.addEventListener("input", update);
     update();
   }
+}
+
+/**
+ * The password controls that have to be entered again because a setting of their server (`sent_to`) is changed: the
+ * server refuses to send a stored password, or one set in the environment, to another server without it
+ * (service.validation). Not a password that is not set, is changed or cleared here, or is replaced by the host URI.
+ */
+export function passwordsToEnter(controls) {
+  const byName = (name) => controls.find((control) => control.name === name);
+  const needed = (control) => {
+    const { sent_to: destinations, is_set: isSet, source } = control.field;
+    return (
+      Boolean(destinations) &&
+      isSet &&
+      (source === "ui" || source === "environment") &&
+      !control.changed() &&
+      !control.overridden() &&
+      destinations.some((name) => byName(name)?.changed())
+    );
+  };
+  return controls.filter(needed);
 }
 
 /** The changed values of some controllers as {name: value}. */

@@ -151,6 +151,9 @@ LOGIN_ATTEMPTS = StallGate(1.0)
 # The checks of the current password per user in 15 minutes on the profile (web.forms): for a new email address and the
 # old password of a password change, so that they cannot be used to guess the password
 PASSWORD_CHECKS_PER_USER = RateLimit(5, 15 * 60)
+# The attempts to enter the password of a server (stored or set in the environment) on the settings page to use another
+# host, per password in 15 minutes (service.validation), so that it cannot be guessed
+SERVER_PASSWORD_ATTEMPTS = RateLimit(10, 15 * 60)
 
 LIMITS = (
     MAILS_PER_ADDRESS,
@@ -159,6 +162,7 @@ LIMITS = (
     PASSWORD_RESETS_PER_IP,
     LOGIN_ATTEMPTS,
     PASSWORD_CHECKS_PER_USER,
+    SERVER_PASSWORD_ATTEMPTS,
 )
 
 
