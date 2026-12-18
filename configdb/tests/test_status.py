@@ -38,13 +38,19 @@ class StatusTests(SimpleTestCase):
     """The status follows the reports of the client of the shared repository."""
 
     def setUp(self):
-        # The status is global: restore it after each test
+        # The status is global, and other tests change it with the client of the shared repository: start each test
+        # from the status of a new process, and restore it afterwards
         saved = (status._status, status._loop, status._current)  # pylint: disable=protected-access
 
         def restore():
             status._status, status._loop, status._current = saved  # pylint: disable=protected-access
 
         self.addCleanup(restore)
+        status._status, status._loop, status._current = (  # pylint: disable=protected-access
+            status.make_status(status.CONNECTING),
+            None,
+            None,
+        )
         self.notified: list[str] = []
         events.add_listener(self.notified.append)
         self.addCleanup(events.remove_listener, self.notified.append)

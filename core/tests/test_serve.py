@@ -128,7 +128,8 @@ class ServeCommandTests(SimpleTestCase):
         from uvicorn.supervisors.watchfilesreload import FileFilter  # pylint: disable=import-outside-toplevel
 
         base = settings.BASE_DIR
-        config = Config("config.asgi:application", reload=True, reload_excludes=reload_excludes(base))
+        # Without log_config: uvicorn would set up its loggers with its own handlers for the rest of the tests
+        config = Config("config.asgi:application", reload=True, reload_excludes=reload_excludes(base), log_config=None)
         file_filter = FileFilter(config)
         self.assertFalse(file_filter(base / "core" / "tests" / "test_serve.py"))
         self.assertFalse(file_filter(base / "core" / "testrunner.py"))

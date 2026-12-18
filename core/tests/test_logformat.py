@@ -13,6 +13,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
 from django.test import RequestFactory, SimpleTestCase, TestCase
 from django.utils.log import configure_logging
+from uvicorn.logging import TRACE_LOG_LEVEL
 
 from core.logformat import TIME_FORMAT, LevelPrefixFormatter, RejectedHostFilter, RequestClientFilter
 
@@ -34,6 +35,13 @@ def record(level: int, message: str = "The sensor data database is connected.", 
 class LevelPrefixFormatterTests(SimpleTestCase):
     """The messages look like those of uvicorn."""
 
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        # uvicorn names its level 5 TRACE when it starts (uvicorn.config.Config), before the application logs anything,
+        # and a level name cannot be removed again: the tests format a level without a colour as it is named then
+        logging.addLevelName(TRACE_LOG_LEVEL, "TRACE")
+
     def test_plain(self):
         """Without colours the level and a colon are padded to the width of uvicorn."""
         formatter = LevelPrefixFormatter(use_colours=False)
@@ -42,7 +50,7 @@ class LevelPrefixFormatterTests(SimpleTestCase):
         )
         self.assertEqual(formatter.format(record(logging.WARNING, "Offline")), TIME + "WARNING:  Offline")
         self.assertEqual(formatter.format(record(logging.CRITICAL, "Down")), TIME + "CRITICAL: Down")
-        self.assertEqual(formatter.format(record(5, "Custom")), TIME + "Level 5:  Custom")
+        self.assertEqual(formatter.format(record(TRACE_LOG_LEVEL, "Custom")), TIME + "TRACE:    Custom")
 
     def test_colours(self):
         """With colours only the level name is coloured, and the record is not changed."""
@@ -50,7 +58,7 @@ class LevelPrefixFormatterTests(SimpleTestCase):
         entry = record(logging.ERROR, "Failed")
         self.assertEqual(formatter.format(entry), TIME + "\033[31mERROR\033[0m:    Failed")
         self.assertFalse(hasattr(entry, "levelprefix"))
-        self.assertEqual(formatter.format(record(5, "Custom")), TIME + "Level 5:  Custom")
+        self.assertEqual(formatter.format(record(TRACE_LOG_LEVEL, "Custom")), TIME + "TRACE:    Custom")
 
     def test_colours_on_a_terminal(self):
         """By default the colours are used if stderr is a terminal."""
