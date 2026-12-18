@@ -499,7 +499,8 @@
 .config-status--muted {
   color: var(--muted);
 }
-.config-save:disabled {
+.config-save:disabled,
+.config-delete:disabled {
   opacity: 0.45;
   cursor: default;
 }
