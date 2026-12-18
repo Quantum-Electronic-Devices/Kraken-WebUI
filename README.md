@@ -250,7 +250,7 @@ An admin can demote their own account there while another active admin is left, 
 
 A password an admin sets for another user, when creating the user or with "Reset password", must be changed by the
 user after signing in, as the admin knows it. Until then the user only gets the profile page: the other pages lead
-there, the API answers `403` and the WebSocket only sends what the profile page shows. The new password must differ
+there, the API answers `403` and the WebSocket only sends the profile. The new password must differ
 from the old one. A new password set with "Forgot your password?" counts as well. The users page marks the users who
 must still change their password. An admin who changes their own password there need not change it again.
 

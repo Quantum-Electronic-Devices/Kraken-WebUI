@@ -437,23 +437,21 @@ class StreamTests(SocketTestCase):
 
     async def test_password_change_required(self):
         """
-        A user who must change the password an admin set gets only the streams of the profile page; a connection opened
-        once the password is changed gets all.
+        A user who must change the password an admin set gets only the profile stream, not even the states of the site
+        header; a connection opened once the password is changed gets all.
         """
         await sync_to_async(password_change.set_must_change_password)(self.user, True)
         communicator = await self.login_and_connect()
-        await self.subscribe(communicator, "devices", "config-changes", "users")
-        for stream in ("devices", "config-changes", "users"):
+        refused = ("devices", "config-changes", "users", "status", "configdb", "datadb")
+        await self.subscribe(communicator, *refused)
+        for stream in refused:
             self.assertEqual(
                 await self.receive(communicator),
                 {"type": "error", "message": "You must change your password first.", "stream": stream},
             )
-        await self.subscribe(communicator, "profile", "status", "configdb", "datadb")
-        received = [await self.receive(communicator) for _ in range(4)]
-        self.assertEqual(
-            {(message["type"], message["stream"]) for message in received},
-            {("update", "profile"), ("update", "status"), ("update", "configdb"), ("update", "datadb")},
-        )
+        await self.subscribe(communicator, "profile")
+        message = await self.receive(communicator)
+        self.assertEqual((message["type"], message["stream"]), ("update", "profile"))
         await communicator.disconnect()
         await sync_to_async(password_change.set_must_change_password)(self.user, False)
         communicator = await self.login_and_connect()

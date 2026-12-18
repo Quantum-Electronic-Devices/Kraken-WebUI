@@ -58,9 +58,9 @@ code. An open connection is closed the same way when its session ends: on logout
 the user is changed, e.g. deactivated, deleted or given a new password (see :func:`check_user_connections`).
 
 A user who must change the password an admin set (see :mod:`service.password_change`) can only subscribe to the
-streams of the profile page, ``PASSWORD_CHANGE_STREAMS``: the profile and the states the site header shows. The other
-streams are refused with an ``error``. Changing the password gives the session a new key, so the page opens a new
-connection, which may then subscribe to all streams.
+profile (``PASSWORD_CHANGE_STREAMS``). The other streams are refused with an ``error``, also the states the site
+header shows: its dots keep the state the page was rendered with. Changing the password gives the session a new key,
+so the page opens a new connection, which may then subscribe to all streams.
 
 The origin of the handshake must be one of the ``ALLOWED_HOSTS`` (see :mod:`config.asgi`), so other web sites cannot
 use the session cookie of a logged-in user to read the live data.
@@ -135,7 +135,7 @@ FIXED_STREAMS: dict[str, Callable[[], Any]] = {
 # The streams only admins may subscribe to.
 ADMIN_STREAMS = frozenset({events.SETTINGS, events.USERS})
 # The streams a user who must change the password may subscribe to: those of the profile page and its header.
-PASSWORD_CHANGE_STREAMS = frozenset({events.PROFILE, events.STATUS, events.CONFIG_DB, events.DATA_DB})
+PASSWORD_CHANGE_STREAMS = frozenset({events.PROFILE})
 # The streams read from the database, called with the user of the connection (see LiveConsumer.data).
 DATABASE_STREAMS: dict[str, Callable[[Any], Any]] = {events.PROFILE: snapshots.profile, events.USERS: snapshots.users}
 
