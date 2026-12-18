@@ -260,7 +260,7 @@ export class LivePage {
     );
     const main = h(
       "section",
-      { class: "live-main", aria: { label: "Plots" } },
+      { class: "split__main live-main", aria: { label: "Plots" } },
       head,
       this.overflowAlert.el,
       this.limitAlert.el,
@@ -278,7 +278,7 @@ export class LivePage {
       h("p", { class: "alert alert--error", role: "alert" }, icon("cross"), this.unavailableText),
     );
     this.content = [aside, main];
-    this.root.classList.add("live");
+    this.root.classList.add("live", "split");
     this.root.replaceChildren(this.unavailableEl, aside, main);
   }
 
