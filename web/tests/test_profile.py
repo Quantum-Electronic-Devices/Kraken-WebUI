@@ -164,6 +164,13 @@ class ProfileTests(ProfileTestCase):
         self.assertContains(response, "At most 150 characters are allowed.")
         self.assertContains(response, 'aria-invalid="true"', count=2)
 
+    def test_email_without_control_characters(self):
+        """An address with a control character, e.g. the start of a terminal sequence, is refused."""
+        response = self.save(email='"a\x1b[2J"@example.com')
+        self.assertContains(response, "Email addresses cannot contain control characters.")
+        self.alice.refresh_from_db()
+        self.assertEqual(self.alice.email, "alice@example.com")
+
     def test_names_without_control_characters(self):
         """A name with a line break or another control character is refused; surrounding whitespace is removed."""
         response = self.save(first_name="Alice\nDear customer", last_name="A\u202eZ")
