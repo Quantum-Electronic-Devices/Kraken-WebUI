@@ -30,6 +30,7 @@ from core.api import api_login_required, error_response, parse_json_body
 from core.ratelimit import LOGIN_ATTEMPTS
 from service import effective, mail, verification
 from service.backends import UsernameOrEmailBackend
+from service.password_change import must_change_password, set_must_change_password
 from service.users import record_change
 from web.forms import PROFILE_FIELDS, LimitedPasswordChangeForm, ProfileForm
 from web.live_line import config_live_line, profile_live_line
@@ -128,8 +129,9 @@ def save_profile(request: HttpRequest, data: Any) -> ProfileSave:
     :class:`web.forms.ProfileForm`). A new address is not
     confirmed until the user opens the link mailed to it (see :mod:`service.verification`). The password is only
     changed if one of its fields is filled in: the new password needs the current one and must pass the password
-    validators; changing it keeps the user signed in. Nothing is saved while a field is invalid, and only a save that
-    would otherwise succeed costs a check of the old or the current password.
+    validators; changing it keeps the user signed in, and the user need no longer change a password an admin set (see
+    :mod:`service.password_change`). Nothing is saved while a field is invalid, and only a save that would otherwise
+    succeed costs a check of the old or the current password.
 
     Parameters
     ----------
@@ -168,6 +170,7 @@ def save_profile(request: HttpRequest, data: Any) -> ProfileSave:
         if wants_password:
             password_form.save()
             update_session_auth_hash(request, password_form.user)  # Changing the password must not log out
+            set_must_change_password(user, False)  # The user chose this one
         if "email" in changed:
             # An address the user enters counts as confirmed only once the user opens the link mailed to it
             verification.set_verified(user, not user.email)
@@ -197,7 +200,8 @@ def save_profile(request: HttpRequest, data: Any) -> ProfileSave:
 @login_required
 def profile(request: HttpRequest) -> HttpResponse:
     """
-    The profile of the signed-in user, see :func:`save_profile`.
+    The profile of the signed-in user, see :func:`save_profile`. A user who must change the password an admin set (see
+    :mod:`service.password_change`) is led here and gets a notice above the form.
 
     The page is one form with one save button, like the admin page. Its script saves it with :func:`profile_api`
     without leaving the page, and merges the changes saved meanwhile into the form (static/js/pages/profile.js).
@@ -219,6 +223,7 @@ def profile(request: HttpRequest) -> HttpResponse:
         "password_form": password_form,
         "status": status,
         "email_verified": verification.is_verified(user),
+        "must_change_password": must_change_password(user),
         "live": profile_live_line(),
         "breadcrumbs": [{"label": "Profile"}],
         "nav": "profile",

@@ -86,10 +86,22 @@ export function loginRedirect(loc = globalThis.location) {
   loc.assign(loginUrl(loc));
 }
 
-/** Send the user to the login page if the session expired. Returns true if the error was handled. */
+/**
+ * Send the user to the login page if the session expired, and to the profile page if the user must change the
+ * password an admin set first (a 403 that names the page, see core.middleware.PasswordChangeMiddleware). Returns true
+ * if the error was handled.
+ */
 export function handleAuthError(error, loc) {
-  if (error instanceof ApiError && error.status === 401) {
+  if (!(error instanceof ApiError)) {
+    return false;
+  }
+  if (error.status === 401) {
     loginRedirect(loc);
+    return true;
+  }
+  const passwordChangeUrl = error.status === 403 ? error.details?.password_change_url : null;
+  if (passwordChangeUrl) {
+    loc.assign(passwordChangeUrl);
     return true;
   }
   return false;

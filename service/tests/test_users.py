@@ -51,6 +51,7 @@ class ListTests(UserApiTestCase):
                 "last_name",
                 "email",
                 "email_verified",
+                "must_change_password",
                 "role",
                 "is_active",
                 "last_login",
@@ -58,7 +59,7 @@ class ListTests(UserApiTestCase):
             },
         )
         self.assertNotContains(response, "pbkdf2")
-        self.assertNotContains(response, "password")
+        self.assertNotContains(response, '"password"')
         admin = next(user for user in users if user["username"] == "admin")
         self.assertIsNotNone(admin["last_login"])  # force_login sets it
         self.assertIsNone(next(user for user in users if user["username"] == "viewer")["last_login"])
@@ -207,6 +208,30 @@ class UpdateTests(UserApiTestCase):
         response = self.send("post", USERS_URL, {"username": "dora", "password": PASSWORD, "email": "dora@example.com"})
         self.assertTrue(response.json()["email_verified"])
         self.assertTrue(UserProfile.objects.get(user__username="dora").email_verified)
+
+    def test_password_set_by_admin_must_be_changed(self):
+        """
+        A user whose password an admin set, when creating the user or later, must change it; an admin who changes their
+        own password need not.
+        """
+        response = self.send("post", USERS_URL, {"username": "dora", "password": PASSWORD})
+        self.assertTrue(response.json()["must_change_password"])
+        self.assertTrue(UserProfile.objects.get(user__username="dora").must_change_password)
+        response = self.send("patch", user_url(self.viewer), {"first_name": "Vic"})
+        self.assertFalse(response.json()["must_change_password"])
+        self.assertFalse(UserProfile.objects.filter(user=self.viewer).exists())
+        response = self.send("patch", user_url(self.viewer), {"password": "123"})  # Invalid: nothing is saved
+        self.assertEqual(response.status_code, 422)
+        self.assertFalse(UserProfile.objects.filter(user=self.viewer).exists())
+        response = self.send("patch", user_url(self.viewer), {"password": "Another-Secret-77"})
+        self.assertTrue(response.json()["must_change_password"])
+        self.assertTrue(UserProfile.objects.get(user=self.viewer).must_change_password)
+        # Another admin set the password of an admin: admins are not exempt
+        response = self.send("patch", user_url(self.editor), {"role": "admin", "password": "Another-Secret-77"})
+        self.assertTrue(response.json()["must_change_password"])
+        response = self.send("patch", user_url(self.admin), {"password": "Another-Secret-77"})
+        self.assertFalse(response.json()["must_change_password"])
+        self.assertFalse(UserProfile.objects.filter(user=self.admin, must_change_password=True).exists())
 
     def test_update(self):
         """Role, names, email and the active flag can be changed; the change is logged."""

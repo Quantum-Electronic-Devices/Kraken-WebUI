@@ -248,6 +248,12 @@ and the role. Admins also change the name and the email address of any user on t
 An admin can demote their own account there while another active admin is left, after entering their password
 (counted against the same five checks), but never deactivate or delete it.
 
+A password an admin sets for another user, when creating the user or with "Reset password", must be changed by the
+user after signing in, as the admin knows it. Until then the user only gets the profile page: the other pages lead
+there, the API answers `403` and the WebSocket only sends what the profile page shows. The new password must differ
+from the old one. A new password set with "Forgot your password?" counts as well. The users page marks the users who
+must still change their password. An admin who changes their own password there need not change it again.
+
 Email addresses are optional, but no two users may have the same one, ignoring the case: the users page and the
 profile page refuse an address that belongs to another user. Addresses that several active users already share (e.g.
 created with `createsuperuser`) are reported by the system check `service.W001`, which runs with `manage.py migrate`

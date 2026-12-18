@@ -17,6 +17,9 @@ export const ROLES = [
 ];
 
 export const PASSWORD_HINT = "at least 8 characters, not a common password";
+/** The tag of a user who must still change the password an admin set, and its tooltip. */
+export const PASSWORD_PENDING = "must change password";
+export const PASSWORD_PENDING_HINT = "An admin set the password: the user must change it after signing in";
 
 /** "Viewer" for "viewer" */
 export function roleLabel(role) {
@@ -209,7 +212,15 @@ export function userRow(user, { staged, isSelf, roleLocked = false, onRole, onEd
         : null,
     ),
     h("td", {}, h("label", { class: "visually-hidden", for: select.id }, `Role of ${user.username}`), select),
-    h("td", {}, stateBadge(user.is_active)),
+    h(
+      "td",
+      {},
+      stateBadge(user.is_active),
+      // A password an admin set, see service/password_change.py
+      user.must_change_password
+        ? h("span", { class: "tag admin-password-pending", title: PASSWORD_PENDING_HINT }, PASSWORD_PENDING)
+        : null,
+    ),
     h("td", { class: "admin-date" }, user.last_login ? formatDateTime(user.last_login) : "Never"),
     h("td", { class: "table__actions" }, actions),
   );

@@ -38,12 +38,13 @@ def user_changed(sender: Any, instance: Any, **kwargs: Any) -> None:  # pylint: 
 def email_verification_changed(sender: Any, instance: Any, **kwargs: Any) -> None:  # pylint: disable=unused-argument
     """
     Send the profile of a user whose email address was confirmed (or not) to the connections of the user, and the
-    users to the admins.
+    users to the admins, also when the user must change the password or need no longer (see
+    :mod:`service.password_change`).
     """
     user_pk = instance.pk
 
     def changed() -> None:
         user_profile_changed(user_pk)
-        users_changed()  # The users page shows whether the address is confirmed
+        users_changed()  # The users page shows whether the address is confirmed and the password must change
 
     transaction.on_commit(changed)

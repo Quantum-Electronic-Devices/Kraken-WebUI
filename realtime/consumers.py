@@ -57,6 +57,11 @@ of the 401 of the JSON API: a browser cannot read the HTTP status of a refused h
 code. An open connection is closed the same way when its session ends: on logout, when the session expires, or when
 the user is changed, e.g. deactivated, deleted or given a new password (see :func:`check_user_connections`).
 
+A user who must change the password an admin set (see :mod:`service.password_change`) can only subscribe to the
+streams of the profile page, ``PASSWORD_CHANGE_STREAMS``: the profile and the states the site header shows. The other
+streams are refused with an ``error``. Changing the password gives the session a new key, so the page opens a new
+connection, which may then subscribe to all streams.
+
 The origin of the handshake must be one of the ``ALLOWED_HOSTS`` (see :mod:`config.asgi`), so other web sites cannot
 use the session cookie of a logged-in user to read the live data.
 """
@@ -92,6 +97,8 @@ from realtime.hub import get_hub
 from realtime.mqtt import ensure_listener_started
 from realtime.topics import parse_topic_filters
 from service.datapool import ensure_monitor_started
+from service.models import UserProfile
+from service.password_change import MUST_CHANGE_PASSWORD
 
 logger = logging.getLogger(__name__)
 
@@ -127,6 +134,8 @@ FIXED_STREAMS: dict[str, Callable[[], Any]] = {
 }
 # The streams only admins may subscribe to.
 ADMIN_STREAMS = frozenset({events.SETTINGS, events.USERS})
+# The streams a user who must change the password may subscribe to: those of the profile page and its header.
+PASSWORD_CHANGE_STREAMS = frozenset({events.PROFILE, events.STATUS, events.CONFIG_DB, events.DATA_DB})
 # The streams read from the database, called with the user of the connection (see LiveConsumer.data).
 DATABASE_STREAMS: dict[str, Callable[[Any], Any]] = {events.PROFILE: snapshots.profile, events.USERS: snapshots.users}
 
@@ -251,6 +260,19 @@ def is_admin(user_pk: Any) -> bool:
     return get_user_model().objects.filter(pk=user_pk, is_active=True, is_superuser=True).exists()
 
 
+@database_sync_to_async
+def password_change_required(user_pk: Any) -> bool:
+    """
+    Return whether a user must change the password an admin set. Reads the database, in a thread: await it.
+
+    Parameters
+    ----------
+    user_pk: Any
+        The primary key of the user.
+    """
+    return UserProfile.objects.filter(user=user_pk, must_change_password=True).exists()
+
+
 @dataclass(slots=True)
 class _Stream:
     """A stream a connection subscribed to."""
@@ -342,6 +364,8 @@ class LiveConsumer(AsyncWebsocketConsumer):  # pylint: disable=too-many-instance
         self._session_timer: asyncio.TimerHandle | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._closed = False
+        # The user must change the password: only PASSWORD_CHANGE_STREAMS, see the module docstring
+        self._password_change = False
 
     # ---- Connection ----
 
@@ -354,6 +378,9 @@ class LiveConsumer(AsyncWebsocketConsumer):  # pylint: disable=too-many-instance
             return
         self.user_pk = user.pk
         self.session_key = self.scope["session"].session_key
+        # Read once: the flag is only set with a new password, which ends the session, and cleared with a new password
+        # of the user, which gives the session a new key and the page a new connection
+        self._password_change = await password_change_required(user.pk)
         self._loop = asyncio.get_running_loop()
         # Registered before the hello: a change of the user right after it, e.g. a new password, must find the
         # connection, see check_user_connections
@@ -485,6 +512,9 @@ class LiveConsumer(AsyncWebsocketConsumer):  # pylint: disable=too-many-instance
         topic_filters: tuple of str, default=()
             The valid topic filters of the stream ``data``; all topics if empty.
         """
+        if self._password_change and stream not in PASSWORD_CHANGE_STREAMS:
+            await self.send_error(MUST_CHANGE_PASSWORD, stream=stream)
+            return
         subscribed = stream in self._streams or stream in self._event_streams
         if not subscribed and len(self._streams) + len(self._event_streams) >= MAX_STREAMS:
             await self.send_error(f"At most {MAX_STREAMS} streams per connection.", stream=stream)

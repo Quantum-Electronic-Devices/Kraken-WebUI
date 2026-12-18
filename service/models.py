@@ -102,17 +102,20 @@ class AccountsChange(models.Model):
 
 class UserProfile(models.Model):
     """
-    What Kraken stores about a user next to Django's user model: whether the user confirmed the email address.
+    What Kraken stores about a user next to Django's user model: whether the user confirmed the email address, and
+    whether the user must change the password an admin set.
 
     A user without a profile counts as confirmed: the addresses stored before the profiles existed and the addresses set
     by an admin are trusted. An address a user enters on the profile page is not, until the user opens the link mailed
-    to it (see :mod:`service.verification`).
+    to it (see :mod:`service.verification`). A user without a profile need not change the password (see
+    :mod:`service.password_change`).
     """
 
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL, primary_key=True, on_delete=models.CASCADE, related_name="kraken_profile"
     )
     email_verified = models.BooleanField(default=True)
+    must_change_password = models.BooleanField(default=False)
 
     def __str__(self) -> str:
         return f"Profile of {self.user}"

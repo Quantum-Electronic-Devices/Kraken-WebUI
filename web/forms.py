@@ -17,6 +17,8 @@ EMAIL_CHANGES_LIMIT = "Too many email changes. Try again later."
 # A new email address needs the current password: someone at an unattended session could otherwise set their own address
 # and take the account over with "Forgot your password?"
 PASSWORD_REQUIRED = "Enter your current password to change your email address."
+# The error of a new password that is the old one entered
+SAME_PASSWORD = "The new password must differ from the old one."
 
 
 class ProfileForm(forms.Form):
@@ -145,8 +147,9 @@ class LimitedPasswordChangeForm(PasswordChangeForm):
     user and window, also when it is correct, so that the form cannot be used to guess the password. Above the limit,
     the old password is not checked and the field shows :data:`service.users.PASSWORD_TRIES_EXCEEDED`.
 
-    The new password is checked first (both fields the same, the password validators): the old password is only
-    checked, and counted, once the new one is valid, so that a typo in the new password costs no check. With
+    The new password is checked first (both fields the same, the password validators, and another than the old one
+    entered): the old password is only checked, and counted, once the new one is valid, so that a typo in the new
+    password costs no check. With
     ``check_password=False`` the old password is not checked at all, see :func:`web.views.save_profile`.
     """
 
@@ -162,6 +165,10 @@ class LimitedPasswordChangeForm(PasswordChangeForm):
         """Check the new password, then count and check the old one, see the class docstring."""
         cleaned: dict[str, Any] = super().clean() or self.cleaned_data
         new_invalid = self.has_error("new_password1") or self.has_error("new_password2")
+        if not new_invalid and cleaned.get("old_password") == cleaned.get("new_password1"):
+            # A password an admin set must be replaced (service.password_change), and keeping it changes nothing
+            self.add_error("new_password1", forms.ValidationError(SAME_PASSWORD, code="password_unchanged"))
+            new_invalid = True
         if not self.check_password or "old_password" not in cleaned or new_invalid:
             return cleaned
         if not PASSWORD_CHECKS_PER_USER.hit(str(self.user.pk)):

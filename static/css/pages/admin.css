@@ -515,6 +515,14 @@ input[type="radio"] {
   border-color: var(--secondary);
 }
 
+/* A user who must still change the password an admin set (users page) */
+.admin-password-pending {
+  margin-left: 8px;
+  white-space: nowrap;
+  color: var(--secondary-text);
+  border-color: var(--secondary);
+}
+
 /* An email address the user has confirmed (users page) */
 .admin-confirmed {
   margin-left: 8px;

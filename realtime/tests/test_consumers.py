@@ -31,7 +31,7 @@ from realtime.tests.communicator import WebsocketCommunicator
 from realtime.tests.test_hub import make_point
 from realtime.tests.test_presence import NO_LOGS, NODE, info, log_entry, logs
 from realtime.topics import MAX_TOPIC_FILTERS
-from service import verification
+from service import password_change, verification
 from service.users import record_change
 
 ORIGIN = (b"origin", b"http://localhost:8000")
@@ -434,6 +434,32 @@ class StreamTests(SocketTestCase):
             change.update(updated_at="2026-12-07T09:30:00+00:00", updated_by="bob")
             events.notify(events.SETTINGS)
             self.assertEqual((await self.receive(admin))["data"], change)
+
+    async def test_password_change_required(self):
+        """
+        A user who must change the password an admin set gets only the streams of the profile page; a connection opened
+        once the password is changed gets all.
+        """
+        await sync_to_async(password_change.set_must_change_password)(self.user, True)
+        communicator = await self.login_and_connect()
+        await self.subscribe(communicator, "devices", "config-changes", "users")
+        for stream in ("devices", "config-changes", "users"):
+            self.assertEqual(
+                await self.receive(communicator),
+                {"type": "error", "message": "You must change your password first.", "stream": stream},
+            )
+        await self.subscribe(communicator, "profile", "status", "configdb", "datadb")
+        received = [await self.receive(communicator) for _ in range(4)]
+        self.assertEqual(
+            {(message["type"], message["stream"]) for message in received},
+            {("update", "profile"), ("update", "status"), ("update", "configdb"), ("update", "datadb")},
+        )
+        await communicator.disconnect()
+        await sync_to_async(password_change.set_must_change_password)(self.user, False)
+        communicator = await self.login_and_connect()
+        await self.subscribe(communicator, "devices")
+        message = await self.receive(communicator)
+        self.assertEqual((message["type"], message["stream"]), ("update", "devices"))
 
     async def test_profile(self):
         """The profile of the user of the connection, at once and whenever the user is saved, but not of other users."""

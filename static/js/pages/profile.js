@@ -13,6 +13,9 @@
  * "Use theirs" or "Keep mine" for each before saving. The base inputs then hold the new values, so that the server
  * keeps the values of the form (see web.forms.ProfileForm, which merges the same way if the page was not live).
  *
+ * A user who must change the password an admin set (service/password_change.py) sees a notice above the form; it is
+ * removed once the password is changed, and the other pages can be opened again.
+ *
  * A new email address needs the current password (web.forms.ProfileForm): its field is shown only while the address
  * differs from the saved one, ignoring the case, and is cleared when it is hidden or saved.
  *
@@ -45,6 +48,8 @@ export const LIVE_HINT =
   "Changes saved elsewhere, e.g. by an admin, are merged into the form as soon as they are saved.";
 /** Who changed the profile, for the banner and the conflicts: the stream does not tell. */
 export const SOMEONE = "someone else";
+/** The note of the password section once the user need no longer change a password an admin set. */
+export const PASSWORD_OPTIONAL = "leave empty to keep it";
 
 /** Follow the changes of the profile. Returns the page state (for tests) or null without the form. */
 export function mount(
@@ -297,6 +302,14 @@ export function mount(
     banner.hidden = true;
     markChanged();
   };
+  /** The user changed the password: a password an admin set need no longer be changed, the other pages open again. */
+  const passwordChosen = () => {
+    doc.getElementById("password-change-required")?.remove();
+    const note = doc.getElementById("profile-password-sub");
+    if (note) {
+      note.textContent = PASSWORD_OPTIONAL;
+    }
+  };
   /** Not saved: show the errors, and the values the server took from a change made meanwhile. */
   const notSaved = (error) => {
     if (handleAuthError(error, location)) {
@@ -369,6 +382,7 @@ export function mount(
       if (result.password_changed) {
         // The session has a new key: the server closes the connection of the old one
         socket?.renew();
+        passwordChosen();
       }
     }
     refresh();

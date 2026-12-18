@@ -12,7 +12,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from core import ratelimit
-from service import verification
+from service import password_change, verification
 from service.tests.helpers import DEFAULT_EMAIL, DEFAULT_WEB, isolate_settings
 from service.tests.test_mail import CONFIGURED, run_now
 from web import password_reset
@@ -169,6 +169,16 @@ class PasswordResetTests(TestCase):
         self.assertRedirects(response, reverse("password-reset-complete"), fetch_redirect_response=False)
         self.assertNotEqual(self.client.session.session_key, old_key)
         self.assertNotIn(SESSION_KEY, self.client.session)
+
+    def test_password_set_by_admin(self):
+        """The user chose the new password: a password an admin set need no longer be changed."""
+        password_change.set_must_change_password(self.alice, True)
+        self.client.force_login(self.alice)  # The pages of the link stay open to a user who must change the password
+        self.assertContains(self.client.get(self.url), "Send the link")
+        self.ask()
+        self.assertRedirects(self.set_password(), reverse("password-reset-complete"), fetch_redirect_response=False)
+        self.alice.refresh_from_db()
+        self.assertFalse(password_change.must_change_password(self.alice))
 
     def test_signed_in_as_another_user(self):
         """A browser signed in as another user stays signed in."""

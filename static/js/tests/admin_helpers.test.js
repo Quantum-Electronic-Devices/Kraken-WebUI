@@ -35,6 +35,8 @@ import {
   editForm,
   formField,
   fullName,
+  PASSWORD_PENDING,
+  PASSWORD_PENDING_HINT,
   passwordForm,
   roleCards,
   roleLabel,
@@ -986,6 +988,14 @@ describe("admin users helpers", () => {
     assert.equal(confirmed.querySelector(".admin-email").textContent, "lab@example.comconfirmed");
     assert.match(confirmed.querySelector(".admin-confirmed").title, /opened the link/);
     assert.equal(confirmed.querySelector(".admin-unconfirmed"), null);
+    // A user who must still change the password an admin set is marked next to the state
+    assert.equal(plain.querySelector(".admin-password-pending"), null);
+    const pending = userRow(
+      { ...userBy("mlab"), must_change_password: true },
+      { staged: undefined, isSelf: false, ...callbacks },
+    );
+    assert.equal(pending.querySelector(".admin-password-pending").textContent, PASSWORD_PENDING);
+    assert.equal(pending.querySelector(".admin-password-pending").title, PASSWORD_PENDING_HINT);
     const disabled = userRow(userBy("olduser"), { staged: undefined, isSelf: false, ...callbacks });
     assert.equal(disabled.className, "is-disabled");
     assert.equal(disabled.querySelector(".table__sub"), null);

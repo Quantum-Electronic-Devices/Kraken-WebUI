@@ -131,6 +131,17 @@ describe("api", () => {
     assert.deepEqual(assigned, ["/accounts/login/?next=%2Fadmin%2Fsettings%2F"]);
   });
 
+  it("sends a user who must change the password to the profile page", () => {
+    const assigned = [];
+    const location = { pathname: "/live/", search: "", assign: (url) => assigned.push(url) };
+    const details = { password_change_url: "/kraken/accounts/profile/" };
+    assert.equal(handleAuthError(new ApiError("You must change your password first.", 403, details), location), true);
+    // Another refusal, e.g. of the admin settings, is the page's to show
+    assert.equal(handleAuthError(new ApiError("x", 403, { other: 1 }), location), false);
+    assert.equal(handleAuthError(new ApiError("x", 409, details), location), false);
+    assert.deepEqual(assigned, ["/kraken/accounts/profile/"]);
+  });
+
   it("takes the login page from the page, below the sub-path of the web interface", () => {
     const doc = document.implementation.createHTMLDocument("");
     doc.body.dataset.loginUrl = "/kraken/accounts/login/";
