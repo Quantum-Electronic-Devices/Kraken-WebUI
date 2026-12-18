@@ -2,7 +2,7 @@
 
 import { copyButton } from "../lib/clipboard.js";
 import { h, icon, s, stateBadge, warningIcon } from "../lib/dom.js";
-import { formatDateTime, formatValue, hostAddress, plural } from "../lib/format.js";
+import { formatDateTime, formatValue, hostAddress } from "../lib/format.js";
 import { MAX_PLOTTED } from "../live/channels.js";
 import { newConfigUrl } from "../config/unconfigured.js";
 import { COLUMNS, edgePath, sparklinePoints } from "./layout.js";
@@ -77,8 +77,9 @@ export function nodeSubtitle(node) {
       if (node.id === ANY_NODE_ID) {
         return "unassigned hosts";
       }
-      const count = plural(node.hostCount, "host");
-      return node.mqttOnly ? `${count} · MQTT only` : count;
+      const count = `${node.hostCount} host${node.hostCount === 1 ? "" : "s"}`;
+      const hosts = node.mqttOnly ? `${count} · MQTT only` : count;
+      return hosts;
     }
     case "host": {
       const address =
