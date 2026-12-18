@@ -369,8 +369,13 @@ def config_list(request: HttpRequest, slug: str) -> HttpResponse:
 
 @login_required
 def config_edit(request: HttpRequest, slug: str, doc_id: UUID | None = None) -> HttpResponse:
-    """The editor of one configuration document. Without ``doc_id`` a new document is created."""
+    """
+    The editor of one configuration document. Without ``doc_id`` a new document is created; only editors and admins
+    may, so viewers are sent to the list instead of a form they cannot save.
+    """
     spec = _spec_or_404(slug)
+    if doc_id is None and not request.user.is_staff:
+        return redirect("web:config-list", slug)
     context = {
         "nav": "config",
         "spec": spec,
