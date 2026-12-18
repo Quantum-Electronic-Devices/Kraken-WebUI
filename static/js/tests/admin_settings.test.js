@@ -33,7 +33,7 @@ function emailField(name, label, value = null) {
     env_var: name.toUpperCase(),
   };
 }
-import { FakeLiveSocket, fakeFetch, jsonResponse, tick } from "./helpers.js";
+import { FakeLiveSocket, click, fakeFetch, fakeLocation, fakeWindow, jsonResponse, tick, type } from "./helpers.js";
 
 /** The server-rendered page: the title, with the "Live" line if `line` has its attributes, and the mount element. */
 function page(line = null) {
@@ -67,33 +67,13 @@ function page(line = null) {
   return root;
 }
 
-function fakeLocation() {
-  const location = { pathname: "/admin/settings/", search: "", assigned: [] };
-  location.assign = (url) => location.assigned.push(url);
-  return location;
-}
-
-function fakeWindow() {
-  return {
-    handlers: [],
-    addEventListener(name, fn) {
-      this.handlers.push([name, fn]);
-    },
-  };
-}
-
 const deps = (fetchFn, extra = {}) => ({
   fetchFn,
-  location: fakeLocation(),
+  location: fakeLocation("/admin/settings/"),
   document: { cookie: "kraken_csrftoken=t" },
   window: fakeWindow(),
   ...extra,
 });
-const type = (input, value) => {
-  input.value = value;
-  input.dispatchEvent(new Event("input", { bubbles: true }));
-};
-const click = (el) => el.dispatchEvent(new Event("click", { bubbles: true }));
 const control = (root, name) => root.querySelector(`[data-field="${name}"] .input`);
 const errorOf = (root, name) => root.querySelector(`[data-field="${name}"] .field__error`);
 const section = (root, group) => root.querySelector(`[data-group="${group}"]`);
@@ -230,7 +210,7 @@ describe("admin settings page", () => {
 
   it("redirects to the login page when the session expired", async () => {
     const root = page();
-    const location = fakeLocation();
+    const location = fakeLocation("/admin/settings/");
     const fetchFn = fakeFetch({
       [SETTINGS_URL]: (url, init) =>
         init.method === "PATCH"

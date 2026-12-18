@@ -1,4 +1,4 @@
-/** Test helpers: fake fetch responses. */
+/** Test helpers: fake fetch responses, sockets, windows and locations, and the events of a user. */
 
 export function jsonResponse(data, status = 200) {
   return {
@@ -25,6 +25,39 @@ export function fakeFetch(routes) {
 }
 
 export const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+/** Click an element. */
+export const click = (el) => el.dispatchEvent(new Event("click", { bubbles: true }));
+
+/** Type `value` into an input: set it and send the input event. */
+export function type(input, value) {
+  input.value = value;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+/** A stand-in for window.location at `pathname`: `assigned` lists the URLs the page navigated to. */
+export function fakeLocation(pathname = "/") {
+  const location = { pathname, search: "", assigned: [] };
+  location.assign = (url) => location.assigned.push(url);
+  return location;
+}
+
+/** A stand-in for window: `handlers` lists the [name, listener] added, `fire(name)` calls the listeners of an event. */
+export function fakeWindow() {
+  return {
+    handlers: [],
+    addEventListener(name, fn) {
+      this.handlers.push([name, fn]);
+    },
+    fire(name) {
+      for (const [type, fn] of this.handlers) {
+        if (type === name) {
+          fn();
+        }
+      }
+    },
+  };
+}
 
 /** A WebSocket stub: tests open, close and push messages with `open()`, `serverClose(code)` and `push(message)`. */
 export class FakeWebSocket {

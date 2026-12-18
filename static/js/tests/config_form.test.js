@@ -15,6 +15,7 @@ import {
 } from "../config/form.js";
 import { FIELD_TOOLTIPS, FUNCTION_CALL_TOOLTIPS, fieldTitle, fieldTooltip } from "../config/present.js";
 import { NODE_ID, collectionOf, data, documentsOf, fakeCollection, field, schema } from "./config_fixtures.js";
+import { click, type } from "./helpers.js";
 
 const SERVER_FIELDS = ["id", "date_created", "date_modified"];
 const strip = (doc) =>
@@ -77,17 +78,11 @@ const UNCONFIGURED = {
 const UNREACHABLE = { available: false, configured: true, reason: "OperationalError: connection refused" };
 
 /** Set the value of an input and fire the input event (like typing). */
-function type(input, value) {
-  input.value = value;
-  input.dispatchEvent(new Event("input", { bubbles: true }));
-}
-
 function select(el, value) {
   el.value = value;
   el.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
-const click = (el) => el.dispatchEvent(new Event("click", { bubbles: true }));
 const labels = (el) => [...el.querySelectorAll(".config-field__title, .checkbox")].map((node) => node.textContent);
 
 /** Build a single control and read its value: [value, errors]. */

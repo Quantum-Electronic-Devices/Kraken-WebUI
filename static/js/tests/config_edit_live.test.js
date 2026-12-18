@@ -5,7 +5,7 @@ import { OUTSIDE, bannerSummary, displayValue, mount } from "../pages/config_edi
 import { clockTime } from "../config/stream.js";
 import { NO_CHANGES } from "../config/merge.js";
 import { HOST_ID, data, schema } from "./config_fixtures.js";
-import { FakeLiveSocket, changeStream, fakeFetch, jsonResponse, tick } from "./helpers.js";
+import { FakeLiveSocket, changeStream, click, fakeFetch, fakeLocation, jsonResponse, tick, type } from "./helpers.js";
 
 const URL = `/api/config/hosts/${HOST_ID}/`;
 const TIME = "2026-12-04T14:32:07Z";
@@ -53,7 +53,7 @@ async function editor({
     [URL]: (url, init) => (init.method ? put(url, init) : doc(url, init)),
     "/api/config/hosts/": fixture.documents.hosts,
   });
-  const location = { pathname: "/", search: "", assigned: [], assign: (url) => location.assigned.push(url) };
+  const location = fakeLocation();
   const socket = new FakeLiveSocket();
   const state = await mount(root, {
     fetchFn,
@@ -68,11 +68,6 @@ async function editor({
 }
 
 const input = (root, name) => root.querySelector(`[name=${name}]`);
-function type(el, value) {
-  el.value = value;
-  el.dispatchEvent(new Event("input", { bubbles: true }));
-}
-const click = (el) => el.dispatchEvent(new Event("click", { bubbles: true }));
 const change = (document, extra = {}) => ({
   op: "update",
   slug: "hosts",
