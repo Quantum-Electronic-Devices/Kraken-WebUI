@@ -267,7 +267,7 @@ class SmtpAtTests(AtInCredentialsMixin, TestCase):
 class AtInCredentialsApiTests(ApiTestCase):
     """The PATCH API of the settings page with a user name and a password with @, written as is."""
 
-    HOSTS = {
+    TEMPLATES = {
         "config_db_host": "mongodb://{}@db.example.com/sensors?authSource=admin",
         "data_db_host": "postgres://{}@db.example.com:5433/data",
         "email_host": "smtp+ssl://{}@mail.example.com",
@@ -283,7 +283,7 @@ class AtInCredentialsApiTests(ApiTestCase):
     def test_patch(self):
         """Stored encoded, returned masked; the masked host sent back keeps the password."""
         url = reverse("service:settings")
-        for name, template in self.HOSTS.items():
+        for name, template in self.TEMPLATES.items():
             stored = template.format("mail%40example.com:s%40cr%2Fet")
             masked = template.format(f"mail%40example.com:{MASK}")
             for host in (template.format("mail@example.com:s@cr/et"), stored, masked):
