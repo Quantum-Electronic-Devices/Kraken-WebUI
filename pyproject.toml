@@ -18,7 +18,7 @@ dependencies = [
     # The models of the configuration database (configdb.schema), published by the sensor daemon. Pinned to a release
     # (git tag) of the daemon, scripts/update-config-models.sh moves it to a new release. A tarball instead of a
     # git+https URL: requirements.txt pins it by hash (pip cannot hash a git checkout) and the Docker build has no git.
-    "kraken-config-models @ https://github.com/PatrickBaus/sensorDaemon/archive/refs/tags/5.4.2.tar.gz#subdirectory=models",
+    "kraken-config-models @ https://github.com/PatrickBaus/sensorDaemon/archive/refs/tags/5.4.3.tar.gz#subdirectory=models",
     # The channel names of Tinkerforge devices and LabNodes, shown with the sids (configdb/device_types.py)
     "labnode-async~=1.3.0",
     "pydantic~=2.14.4",
