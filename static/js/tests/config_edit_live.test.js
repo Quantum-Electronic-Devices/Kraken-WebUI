@@ -448,7 +448,7 @@ describe("config editor: conditional writes", () => {
     status = 204;
     assert.equal(await state.remove(), true);
     assert.equal(fetchFn.calls.filter((call) => call.init.method === "DELETE").at(-1).init.headers["If-Match"], '"r2"');
-    assert.deepEqual(location.assigned, ["/config/hosts/"]);
+    assert.deepEqual(location.replaced, ["/config/hosts/"]);
   });
 
   it("holds back events while saving", async () => {
@@ -487,7 +487,7 @@ describe("config editor: conditional writes", () => {
     assert.equal(await removing, true);
     source.emit("change", { op: "delete", slug: "hosts", id: HOST_ID, user: "me", time: TIME }); // Before the page has left
     assert.equal(state.deletedAlert.hidden, true);
-    assert.deepEqual(location.assigned, ["/config/hosts/"]);
+    assert.deepEqual(location.replaced, ["/config/hosts/"]);
   });
 
   it("replays the events held back while deleting, if deleting failed", async () => {

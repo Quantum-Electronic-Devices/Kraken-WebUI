@@ -35,10 +35,14 @@ export function type(input, value) {
   input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-/** A stand-in for window.location at `pathname`: `assigned` lists the URLs the page navigated to. */
+/**
+ * A stand-in for window.location at `pathname`: `assigned` lists the URLs the page navigated to, `replaced` those that
+ * took the place of the page in the history.
+ */
 export function fakeLocation(pathname = "/") {
-  const location = { pathname, search: "", assigned: [] };
+  const location = { pathname, search: "", assigned: [], replaced: [] };
   location.assign = (url) => location.assigned.push(url);
+  location.replace = (url) => location.replaced.push(url);
   return location;
 }
 
