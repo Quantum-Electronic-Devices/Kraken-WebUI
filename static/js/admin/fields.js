@@ -18,7 +18,6 @@
  */
 
 import { h, icon } from "../lib/dom.js";
-import { lockIcon } from "./common.js";
 
 /** Titles of the known groups. Unknown groups are shown with their `group_label` (or name), so nothing is lost. */
 export const GROUPS = {
@@ -101,7 +100,7 @@ export function sourceTag(source) {
   return h(
     "span",
     { class: ["source-tag", `source-tag--${SOURCES[source] ? source : "default"}`], title: info.title },
-    source === "environment" || source === "host" ? lockIcon() : null,
+    source === "environment" || source === "host" ? icon("lock") : null,
     info.label,
   );
 }

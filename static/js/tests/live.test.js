@@ -331,6 +331,7 @@ describe("live page sidebar", () => {
   it("filters the channels and hides empty groups", async () => {
     const { root } = await setup();
     const input = root.querySelector("input[type=search]");
+    assert.equal(root.querySelector(".live-filter .icon--search").getAttribute("aria-hidden"), "true");
     input.value = "pid";
     input.dispatchEvent(new Event("input"));
     const visible = [...root.querySelectorAll(".live-channel")]

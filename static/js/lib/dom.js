@@ -97,12 +97,21 @@ const ICON_PATHS = {
   ],
   "chevron-up": [{ d: "M6 15l6-6 6 6", "stroke-width": "2.6" }],
   "chevron-down": [{ d: "M6 9l6 6 6-6", "stroke-width": "2.6" }],
+  search: [
+    { tag: "circle", cx: "11", cy: "11", r: "7", "stroke-width": "2" },
+    { d: "M21 21l-4.3-4.3", "stroke-width": "2", "stroke-linecap": "butt" },
+  ],
+  lock: [
+    { tag: "rect", x: "5", y: "11", width: "14", height: "10", rx: "2", "stroke-width": "2.4" },
+    { d: "M8 11V7a4 4 0 0 1 8 0v4", "stroke-width": "2.4" },
+  ],
 };
 
 /**
- * Inline stroke icons shared by all pages: check (enabled), cross (disabled), close (the cross of a close button), warning (unassigned / schema warning),
- * runtime (split arrow: matched by UID at runtime), copy (copy to the clipboard), chevron-up and chevron-down (the
- * order of a sorted column).
+ * Inline stroke icons shared by all pages: check (enabled), cross (disabled), close (the cross of a close button),
+ * warning (unassigned / schema warning), runtime (split arrow: matched by UID at runtime), copy (copy to the
+ * clipboard), chevron-up and chevron-down (the order of a sorted column), search (the magnifier of a search field) and
+ * lock (a setting locked by an environment variable). Decorative (aria-hidden) unless a `label` is given.
  */
 export function icon(name, { label = null } = {}) {
   const attrs = label ? { role: "img", aria: { label } } : { aria: { hidden: "true" } };
@@ -124,14 +133,14 @@ export function icon(name, { label = null } = {}) {
   if (!paths) {
     throw new Error(`Unknown icon ${name}`);
   }
-  for (const path of paths) {
+  for (const { tag = "path", ...attrs } of paths) {
     root.append(
-      s("path", {
+      s(tag, {
         fill: "none",
         stroke: "currentColor",
         "stroke-linecap": "round",
         "stroke-linejoin": "round",
-        ...path,
+        ...attrs,
       }),
     );
   }

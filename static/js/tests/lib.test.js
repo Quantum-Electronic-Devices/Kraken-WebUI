@@ -218,6 +218,17 @@ describe("dom", () => {
     assert.equal(icon("warning").querySelectorAll("path").length, 2);
     assert.equal(icon("runtime").querySelectorAll("path").length, 2);
     assert.equal(icon("copy").querySelectorAll("path").length, 2);
+    // Shapes other than paths: the search magnifier keeps the butt line cap of its handle
+    const search = icon("search");
+    assert.equal(search.getAttribute("class"), "icon icon--search");
+    assert.equal(search.getAttribute("aria-hidden"), "true");
+    assert.equal(search.querySelector("circle").getAttribute("r"), "7");
+    assert.equal(search.querySelector("circle").hasAttribute("tag"), false);
+    assert.equal(search.querySelector("path").getAttribute("stroke-linecap"), "butt");
+    const lock = icon("lock");
+    assert.equal(lock.getAttribute("class"), "icon icon--lock");
+    assert.equal(lock.querySelector("rect").getAttribute("stroke-width"), "2.4");
+    assert.equal(lock.querySelectorAll("rect, path").length, 2);
     assert.throws(() => icon("nope"), /Unknown icon/);
   });
 

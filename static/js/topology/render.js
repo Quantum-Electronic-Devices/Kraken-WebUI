@@ -252,28 +252,6 @@ export function renderColumnLabels(columns) {
   );
 }
 
-/** The magnifier of the search field. */
-export function searchIcon() {
-  return s(
-    "svg",
-    {
-      class: "icon icon--search",
-      viewBox: "0 0 24 24",
-      fill: "none",
-      stroke: "currentColor",
-      "stroke-width": "2",
-      aria: { hidden: "true" },
-    },
-    s("circle", { cx: "11", cy: "11", r: "7" }),
-    s("path", { d: "M21 21l-4.3-4.3" }),
-  );
-}
-
-/** The cross of the close button of the detail panel. */
-export function closeIcon() {
-  return icon("close");
-}
-
 /** The legend below the graph. */
 export function renderLegend() {
   const swatch = (kind, text) =>

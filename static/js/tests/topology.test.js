@@ -40,7 +40,6 @@ import {
   renderNode,
   renderPanel,
   renderSparkline,
-  searchIcon,
   statTile,
   onlineState,
 } from "../topology/render.js";
@@ -915,7 +914,6 @@ describe("topology rendering", () => {
     assert.ok(legend.querySelector(".topo-legend__swatch--disabled"));
     assert.equal(statTile("Hosts", "3").className, "stat");
     assert.equal(statTile("Receiving data", "1 / 2", true).className, "stat stat--accent");
-    assert.equal(searchIcon().querySelectorAll("circle").length, 1);
   });
 
   it("renders sparklines", () => {
@@ -1363,6 +1361,7 @@ describe("topology page", () => {
   it("shows only the branches with a hit of the search, and dims the nodes around the hits", async () => {
     const { root } = await setup();
     const search = root.querySelector(".search-box__input");
+    assert.equal(root.querySelector(".search-box .icon--search").getAttribute("aria-hidden"), "true");
     const noMatch = root.querySelector(".topo-no-match");
     const drawn = () => [...root.querySelectorAll(".topo-node")].length;
     const all = drawn();
