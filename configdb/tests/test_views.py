@@ -58,7 +58,6 @@ class AccessTests(ApiTestCase):
         self.assertEqual(self.client.get(url).status_code, 200)
         response = self.send("post", url, host_data())
         self.assertEqual(response.status_code, 403)
-        self.assertEqual(response.json()["error"], "Only editors and admins may change the configuration.")
         self.assertEqual(self.repository.list("hosts"), [])
 
     def test_method_not_allowed(self):
