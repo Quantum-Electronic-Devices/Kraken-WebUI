@@ -19,13 +19,13 @@
  * The "Live" line under the title shows whether the page follows the changes.
  */
 
-import { ApiError, sendJSON } from "../lib/api.js";
+import { ApiError, handleAuthError, sendJSON } from "../lib/api.js";
 import { h } from "../lib/dom.js";
 import { capitalize } from "../lib/format.js";
 import { followConnection, showLive } from "../lib/live_line.js";
+import { guardUnload } from "../lib/page.js";
 import { passwordDialog as makePasswordDialog } from "../lib/password_dialog.js";
 import { sharedSocket } from "../lib/socket.js";
-import { guardUnload, handleAuthError } from "../admin/common.js";
 import { sameValue, threeWay } from "../config/merge.js";
 import { clearUpdated, conflictBox, markUpdated, mergeBanner, resolveText, statusSetter } from "../config/merge_ui.js";
 import { clockTime } from "../config/stream.js";

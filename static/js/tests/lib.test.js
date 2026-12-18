@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { ApiError, csrfToken, getJSON, loginRedirect, loginUrl, sendJSON } from "../lib/api.js";
+import { ApiError, csrfToken, getJSON, handleAuthError, loginRedirect, loginUrl, sendJSON } from "../lib/api.js";
 import { CONNECTION_EVENT, connectionState, reportConnection } from "../lib/connection.js";
 import { COPY_FEEDBACK_MS, copyButton } from "../lib/clipboard.js";
 import { clear, errorAlert, h, icon, s, stateBadge, updateChildren, warningIcon } from "../lib/dom.js";
@@ -16,7 +16,7 @@ import {
   pad2,
   plural,
 } from "../lib/format.js";
-import { findInSearchField, onPageRestore } from "../lib/page.js";
+import { findInSearchField, guardUnload, onPageRestore } from "../lib/page.js";
 import { RETRY_INTERVAL, loadPage } from "../lib/retry.js";
 import { resetSharedSocket } from "../lib/socket.js";
 import {
@@ -120,6 +120,15 @@ describe("api", () => {
     loginRedirect({ pathname: "/live/", search: "?topic=a", assign: (url) => (target = url) });
     assert.equal(target, "/accounts/login/?next=%2Flive%2F%3Ftopic%3Da");
     assert.equal(loginUrl({ pathname: "/", search: "" }), "/accounts/login/?next=%2F");
+  });
+
+  it("redirects to the login page on 401 only", () => {
+    const assigned = [];
+    const location = { pathname: "/admin/settings/", search: "", assign: (url) => assigned.push(url) };
+    assert.equal(handleAuthError(new ApiError("x", 401), location), true);
+    assert.equal(handleAuthError(new ApiError("x", 403), location), false);
+    assert.equal(handleAuthError(new Error("x"), location), false);
+    assert.deepEqual(assigned, ["/accounts/login/?next=%2Fadmin%2Fsettings%2F"]);
   });
 });
 
@@ -716,6 +725,27 @@ describe("page", () => {
     remove();
     assert.equal(press({ ctrlKey: true }), false);
     document.body.replaceChildren();
+  });
+
+  it("asks before leaving with unsaved changes", () => {
+    let changes = false;
+    const handlers = [];
+    const handler = guardUnload({ addEventListener: (name, fn) => handlers.push([name, fn]) }, () => changes);
+    assert.equal(handlers[0][0], "beforeunload");
+    const event = {
+      prevented: false,
+      returnValue: undefined,
+      preventDefault() {
+        this.prevented = true;
+      },
+    };
+    handler(event);
+    assert.equal(event.prevented, false);
+    changes = true;
+    handler(event);
+    assert.equal(event.prevented, true);
+    assert.equal(event.returnValue, "");
+    assert.equal(typeof guardUnload(undefined, () => false), "function");
   });
 });
 

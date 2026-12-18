@@ -34,3 +34,15 @@ export function findInSearchField(input, doc = input.ownerDocument) {
   doc.addEventListener("keydown", onKeydown);
   return () => doc.removeEventListener("keydown", onKeydown);
 }
+
+/** Ask before leaving the page while `hasChanges()` is true. Returns the handler (for tests). */
+export function guardUnload(win, hasChanges) {
+  const handler = (event) => {
+    if (hasChanges()) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
+  };
+  win?.addEventListener("beforeunload", handler);
+  return handler;
+}

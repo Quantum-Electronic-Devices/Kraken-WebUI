@@ -2,7 +2,7 @@
  * Small wrapper around fetch() for the Kraken JSON API.
  *
  * Errors of the API are returned as {"error": message, "details": ...}; they are raised as ApiError. A 401 means
- * the session expired: callers may use `loginRedirect()` to send the user back to the login page.
+ * the session expired: callers may use `handleAuthError()` or `loginRedirect()` to send the user back to the login page.
  */
 
 export class ApiError extends Error {
@@ -80,4 +80,13 @@ export function loginUrl(loc) {
 /** Navigate to the login page and return here afterwards. */
 export function loginRedirect(loc = globalThis.location) {
   loc.assign(loginUrl(loc));
+}
+
+/** Send the user to the login page if the session expired. Returns true if the error was handled. */
+export function handleAuthError(error, loc) {
+  if (error instanceof ApiError && error.status === 401) {
+    loginRedirect(loc);
+    return true;
+  }
+  return false;
 }

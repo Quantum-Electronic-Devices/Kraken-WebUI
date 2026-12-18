@@ -1,21 +1,11 @@
 /** Building blocks shared by the admin pages (pages/admin_settings.js and pages/admin_users.js). */
 
-import { ApiError, loginRedirect } from "../lib/api.js";
 import { h, icon } from "../lib/dom.js";
 
 /** Show `message` in an alert element (or hide it for null). */
 export function setAlert(el, message) {
   el.hidden = message === null;
   el.replaceChildren(...(message === null ? [] : [icon("warning"), h("span", {}, message)]));
-}
-
-/** Send the user to the login page if the session expired. Returns true if the error was handled. */
-export function handleAuthError(error, location) {
-  if (error instanceof ApiError && error.status === 401) {
-    loginRedirect(location);
-    return true;
-  }
-  return false;
 }
 
 /**
@@ -47,16 +37,4 @@ export function adminTabs({ active, settingsUrl, usersUrl, userCount }) {
       count.textContent = String(value);
     },
   };
-}
-
-/** Ask before leaving the page while `hasChanges()` is true. Returns the handler (for tests). */
-export function guardUnload(win, hasChanges) {
-  const handler = (event) => {
-    if (hasChanges()) {
-      event.preventDefault();
-      event.returnValue = "";
-    }
-  };
-  win?.addEventListener("beforeunload", handler);
-  return handler;
 }
