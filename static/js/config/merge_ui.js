@@ -94,14 +94,43 @@ export function mergeBanner(prefix, { onReview, onDiscard }) {
   };
 }
 
+/** How long a confirmation like "Saved" stays before it fades away, in ms. */
+export const STATUS_FADE_AFTER = 5000;
+/** How long the fading takes, in ms: the duration of the transition of `.status-fading` (kraken.css). */
+export const STATUS_FADE_DURATION = 600;
+
 /**
  * Return the function that sets the text next to the save button: `setStatus(text, kind)` with `kind` e.g. "warning"
- * adds the class `<base>--<kind>`.
+ * adds the class `<base>--<kind>`. A confirmation (no `kind`, e.g. "Saved") or a note (`kind` "muted") fades away after
+ * `STATUS_FADE_AFTER`; a warning stays until the status is set again. Setting the status cancels a pending fade.
  */
-export function statusSetter(status, base) {
+export function statusSetter(
+  status,
+  base,
+  { setTimeoutFn = globalThis.setTimeout, clearTimeoutFn = globalThis.clearTimeout } = {},
+) {
+  let timers = [];
+  const later = (ms, run) => {
+    const timer = setTimeoutFn(run, ms);
+    timer?.unref?.(); // Node (tests): a pending fade does not keep the process alive
+    timers.push(timer);
+  };
   return (text, kind = null) => {
+    for (const timer of timers) {
+      clearTimeoutFn(timer);
+    }
+    timers = [];
     status.textContent = text;
     status.className = kind ? `${base} ${base}--${kind}` : base;
+    if (text && (kind === null || kind === "muted")) {
+      later(STATUS_FADE_AFTER, () => {
+        status.classList.add("status-fading");
+        later(STATUS_FADE_DURATION, () => {
+          status.textContent = "";
+          status.className = base;
+        });
+      });
+    }
   };
 }
 

@@ -330,7 +330,7 @@ export async function mount(
     alert.hidden = false;
     alert.replaceChildren(icon("warning"), h("span", {}, message));
   };
-  const setStatus = statusSetter(status, "config-status");
+  const setStatus = statusSetter(status, "config-status", { setTimeoutFn, clearTimeoutFn });
   const resetMessages = () => {
     alert.hidden = true;
     summary.hidden = true;
@@ -567,6 +567,7 @@ export async function mount(
   const markDeleted = (name, time) => {
     live.deleted = true;
     banner.hidden = true;
+    setStatus(""); // e.g. an earlier "Saved": the document is gone
     deletedAlert.hidden = false;
     deletedAlert.replaceChildren(
       icon("warning"),

@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { clearUpdated, conflictBox, markUpdated, mergeBanner, resolveText, statusSetter } from "../config/merge_ui.js";
+import {
+  STATUS_FADE_AFTER,
+  STATUS_FADE_DURATION,
+  clearUpdated,
+  conflictBox,
+  markUpdated,
+  mergeBanner,
+  resolveText,
+  statusSetter,
+} from "../config/merge_ui.js";
 import { h } from "../lib/dom.js";
 
 describe("conflictBox", () => {
@@ -152,5 +161,52 @@ describe("status", () => {
     setStatus("Saved");
     assert.deepEqual([status.textContent, status.className], ["Saved", "admin-status"]);
     assert.equal(resolveText(1), "Resolve 1 conflict to save");
+  });
+
+  it("fades a confirmation away, but keeps a warning", () => {
+    const timers = new Map();
+    let next = 0;
+    const timerDeps = {
+      setTimeoutFn: (run, ms) => {
+        next += 1;
+        timers.set(next, { run, ms });
+        return next;
+      },
+      clearTimeoutFn: (id) => timers.delete(id),
+    };
+    /** Run the pending timer, which must wait `ms`. */
+    const fire = (ms) => {
+      const [[id, timer]] = [...timers];
+      assert.equal(timer.ms, ms);
+      timers.delete(id);
+      timer.run();
+    };
+    const status = document.createElement("span");
+    const setStatus = statusSetter(status, "config-status", timerDeps);
+    setStatus("Saved");
+    fire(STATUS_FADE_AFTER);
+    assert.equal(status.className, "config-status status-fading");
+    assert.equal(status.textContent, "Saved");
+    fire(STATUS_FADE_DURATION);
+    assert.deepEqual([status.textContent, status.className], ["", "config-status"]);
+    // A note fades, too; setting the status again cancels the fade
+    setStatus("Updated by bob at 15:00:01", "muted");
+    assert.equal(timers.size, 1);
+    setStatus(resolveText(1), "warning");
+    assert.equal(timers.size, 0);
+    assert.equal(status.textContent, "Resolve 1 conflict to save");
+    // Clearing the status starts no fade
+    setStatus("");
+    assert.equal(timers.size, 0);
+  });
+
+  it("does without timers that can be unreferenced", () => {
+    const status = document.createElement("span");
+    const setStatus = statusSetter(status, "admin-status", {
+      setTimeoutFn: () => 1,
+      clearTimeoutFn: () => {},
+    });
+    setStatus("Saved");
+    assert.equal(status.textContent, "Saved");
   });
 });

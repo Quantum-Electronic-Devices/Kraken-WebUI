@@ -28,7 +28,7 @@ import { guardUnload } from "../lib/page.js";
 import { passwordDialog } from "../lib/password_dialog.js";
 import { sharedSocket } from "../lib/socket.js";
 import { sameValue, threeWay } from "../config/merge.js";
-import { conflictBox, markUpdated, mergeBanner } from "../config/merge_ui.js";
+import { conflictBox, markUpdated, mergeBanner, statusSetter } from "../config/merge_ui.js";
 import { clockTime } from "../config/stream.js";
 import { adminTabs } from "../admin/common.js";
 import {
@@ -110,6 +110,8 @@ export async function mount(
   });
   const unsaved = h("span", { class: "admin-unsaved", role: "status" });
   const status = h("span", { class: "admin-status", role: "status" });
+  // A confirmation such as "alice saved" fades away, see statusSetter
+  const setStatus = statusSetter(status, "admin-status");
   const saveButton = h("button", { type: "button", class: "button button--primary admin-save" }, "Save changes");
   tabs.actions.append(status, unsaved, saveButton);
   const tbody = h("tbody", {});
@@ -234,7 +236,7 @@ export async function mount(
     }
   };
   const startAction = (user) => {
-    status.textContent = "";
+    setStatus("");
     state.errors.delete(user.id);
   };
 
@@ -282,7 +284,7 @@ export async function mount(
     }
     state.editFor = null;
     render();
-    status.textContent = `${user.username} saved`;
+    setStatus(`${user.username} saved`);
     flush();
     return null;
   }
@@ -302,7 +304,7 @@ export async function mount(
     }
     state.passwordFor = null;
     render();
-    status.textContent = `Password of ${user.username} changed`;
+    setStatus(`Password of ${user.username} changed`);
     flush();
     return [];
   }
@@ -311,7 +313,7 @@ export async function mount(
     startAction(user);
     try {
       replaceUser(await send(userUrl(user.id), "PATCH", { is_active: active }));
-      status.textContent = `${user.username} ${active ? "reactivated" : "deactivated"}`;
+      setStatus(`${user.username} ${active ? "reactivated" : "deactivated"}`);
     } catch (error) {
       const message = failed(error);
       if (message !== null) {
@@ -332,7 +334,7 @@ export async function mount(
       await send(userUrl(user.id), "DELETE");
       state.users = state.users.filter((item) => item.id !== user.id);
       state.staged.delete(user.id);
-      status.textContent = `${user.username} deleted`;
+      setStatus(`${user.username} deleted`);
       removed = true;
     } catch (error) {
       const message = failed(error);
@@ -364,7 +366,7 @@ export async function mount(
       ownDialog.open();
       return 0;
     }
-    status.textContent = "";
+    setStatus("");
     saveButton.disabled = true;
     state.passwordErrors = null;
     let saved = 0;
@@ -399,7 +401,7 @@ export async function mount(
     }
     render();
     if (saved) {
-      status.textContent = `${plural(saved, "role")} saved`;
+      setStatus(`${plural(saved, "role")} saved`);
     }
     flush();
     return saved;
@@ -419,7 +421,7 @@ export async function mount(
   });
 
   async function create(data) {
-    status.textContent = "";
+    setStatus("");
     let user;
     try {
       user = await send(usersUrl, "POST", data);
@@ -521,7 +523,7 @@ export async function mount(
       state.staged.delete(user.id);
       state.errors.delete(user.id);
       if (state.editFor === user.id || state.passwordFor === user.id) {
-        status.textContent = `${user.username} was deleted meanwhile`;
+        setStatus(`${user.username} was deleted meanwhile`);
         state.editFor = state.editFor === user.id ? null : state.editFor;
         state.passwordFor = state.passwordFor === user.id ? null : state.passwordFor;
       }
