@@ -1215,6 +1215,11 @@ describe("topology rendering", () => {
     );
     assert.match(errors[0].querySelector(".topo-log__time").textContent, /^2023-11-1\d \d\d:\d4:20$/);
     assert.equal(errors[0].querySelector("time").getAttribute("datetime"), "2023-11-14T22:14:20.000Z");
+    // A timestamp beyond the dates of JavaScript is shown without a time
+    const timeless = { ...logs, warning: [entry("WARNING", "Timeless", { timestamp: 1e300 })] };
+    const time = h("div", {}, renderLogs(timeless, true).filter(Boolean)).querySelector(".topo-log--warning time");
+    assert.equal(time.textContent, "–");
+    assert.equal(time.hasAttribute("datetime"), false);
     assert.equal(errors[0].querySelector("details"), null);
     const trace = errors[1].querySelector("details.topo-log__trace");
     assert.equal(trace.open, false);

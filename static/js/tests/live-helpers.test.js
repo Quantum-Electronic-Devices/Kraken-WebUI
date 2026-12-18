@@ -182,6 +182,11 @@ describe("CSV export", () => {
         '"1970-01-01T00:00:03.000Z","a",,"V"\r\n',
     );
     assert.equal(toCSV([]), "timestamp,topic,value,unit\r\n");
+    // A finite timestamp beyond the dates of JavaScript has no ISO 8601 form: the row is kept without it
+    assert.equal(
+      toCSV([{ topic: "a", unit: "V", timestamps: [1, 1e300], values: [1.5, 2] }]),
+      'timestamp,topic,value,unit\r\n"1970-01-01T00:00:01.000Z","a",1.5,"V"\r\n,"a",2,"V"\r\n',
+    );
   });
 
   it("names the file after the local time", () => {

@@ -68,6 +68,15 @@ export function formatDateTime(value, { seconds = false } = {}) {
   return `${day} ${formatClock(date, { seconds })}`;
 }
 
+/**
+ * A unix timestamp (seconds) in ISO 8601 (UTC), "2023-11-14T22:13:27.900Z". null if it is beyond the dates of
+ * JavaScript (±8.64e15 ms around 1970), for which `toISOString()` throws: the server accepts every finite timestamp.
+ */
+export function isoTime(timestamp) {
+  const date = new Date(Math.round(timestamp * 1000));
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+}
+
 /** A message rate in Hz as "12 msg/s" or "0.2 msg/s". */
 export function formatRate(rate) {
   if (rate === null || rate === undefined || !Number.isFinite(rate)) {

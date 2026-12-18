@@ -1,6 +1,6 @@
 /** CSV export of the visible window. */
 
-import { pad2 } from "../lib/format.js";
+import { isoTime, pad2 } from "../lib/format.js";
 
 /** The first characters that make a spreadsheet read a text cell as a formula. */
 const FORMULA_START = /^[=+\-@\t\r]/;
@@ -24,7 +24,7 @@ export function csvField(value) {
 
 /**
  * Build a CSV document from a list of series {topic, unit, timestamps, values}. The rows are sorted by timestamp
- * (stable, so series order breaks ties). Columns: timestamp (ISO 8601, UTC), topic, value (empty for NaN), unit. The texts
+ * (stable, so series order breaks ties). Columns: timestamp (ISO 8601, UTC; empty if it is beyond the dates of JavaScript), topic, value (empty for NaN), unit. The texts
  * are quoted, see csvField().
  */
 export function toCSV(series) {
@@ -35,8 +35,7 @@ export function toCSV(series) {
   rows.sort((a, b) => a.timestamp - b.timestamp);
   const lines = ["timestamp,topic,value,unit"];
   for (const row of rows) {
-    const iso = new Date(Math.round(row.timestamp * 1000)).toISOString();
-    lines.push([iso, row.topic, row.value, row.unit].map(csvField).join(","));
+    lines.push([isoTime(row.timestamp), row.topic, row.value, row.unit].map(csvField).join(","));
   }
   return `${lines.join("\r\n")}\r\n`;
 }
