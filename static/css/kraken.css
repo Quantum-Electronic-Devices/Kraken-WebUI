@@ -414,6 +414,10 @@ h2 {
     color 0.18s ease,
     border-color 0.18s ease;
 }
+/* The display above would show a hidden button, e.g. "Delete" of a document deleted by someone else */
+.button[hidden] {
+  display: none;
+}
 /* Like .product-detail__link.page-action of the QED webpage */
 .button:hover,
 .button:focus-visible {
