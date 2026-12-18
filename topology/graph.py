@@ -514,7 +514,9 @@ def _add_discovery_group(
     dict or None
         The group node or None if the driver is not used at all.
     """
-    hosts = [host for host in host_nodes.values() if host["data"]["driver"] in DISCOVERY_HOST_DRIVERS[driver]]
+    # The driver of an invalid document may be anything, e.g. a list, which cannot even be looked up
+    drivers = DISCOVERY_HOST_DRIVERS[driver]
+    hosts = [host for host in host_nodes.values() if _text(host["data"]["driver"]) in drivers]
     if not hosts and not has_sensors:
         return None
     group = graph.add_node(
