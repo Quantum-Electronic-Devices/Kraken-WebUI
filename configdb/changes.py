@@ -376,6 +376,26 @@ class WriterRegistry:
         with self._lock:
             return self._entries.get((slug, str(doc_id), revision))
 
+    def forget(self, slug: str, doc_id: str, revision: str | None, user: str) -> None:
+        """
+        Forget the user of a write that failed, unless another user wrote the revision meanwhile.
+
+        Parameters
+        ----------
+        slug: str
+            The slug of the collection.
+        doc_id: str
+            The id of the document.
+        revision: str or None
+            The revision, None for a deletion.
+        user: str
+            The username that was remembered for the write.
+        """
+        key = (slug, str(doc_id), revision)
+        with self._lock:
+            if self._entries.get(key) == user:
+                del self._entries[key]
+
     def clear(self) -> None:
         """Forget all entries."""
         with self._lock:
@@ -431,6 +451,28 @@ def remember_writer(slug: str, doc_id: str, revision: str | None, user: str | No
     """
     if user is not None:
         writers.remember(slug, doc_id, revision, user)
+
+
+def forget_writer(slug: str, doc_id: str, revision: str | None, user: str | None) -> None:
+    """
+    Forget the user of a write that failed, see :meth:`WriterRegistry.forget`.
+
+    A deletion is remembered without a revision, so its entry would otherwise name the user as the one who deleted the
+    document, even if it is deleted later by someone else, e.g. outside the web interface.
+
+    Parameters
+    ----------
+    slug: str
+        The slug of the collection.
+    doc_id: str
+        The id of the document.
+    revision: str or None
+        The revision, None for a deletion.
+    user: str or None
+        The username passed to :func:`remember_writer`. Nothing is done if None.
+    """
+    if user is not None:
+        writers.forget(slug, doc_id, revision, user)
 
 
 def lookup_writer(slug: str, doc_id: str, revision: str | None) -> str | None:

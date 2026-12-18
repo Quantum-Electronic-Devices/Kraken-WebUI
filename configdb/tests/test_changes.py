@@ -13,6 +13,7 @@ from configdb.changes import (
     StreamEvent,
     WriterRegistry,
     change_event,
+    forget_writer,
     format_time,
     get_change_hub,
     lookup_writer,
@@ -164,6 +165,10 @@ class WriterTests(SimpleTestCase):
         self.assertIsNone(registry.lookup("hosts", "a", "r2"))
         self.assertEqual(registry.lookup("hosts", "a", None), "carol")
         self.assertIsNone(registry.lookup("generic-sensors", "a", "r1"))
+        registry.forget("hosts", "a", None, "alice")  # Written by another user meanwhile: kept
+        self.assertEqual(registry.lookup("hosts", "a", None), "carol")
+        registry.forget("hosts", "a", None, "carol")
+        self.assertIsNone(registry.lookup("hosts", "a", None))
         registry.clear()
         self.assertIsNone(registry.lookup("hosts", "a", "r1"))
 
@@ -173,6 +178,10 @@ class WriterTests(SimpleTestCase):
         remember_writer("hosts", "a", "r2", None)
         self.assertEqual(lookup_writer("hosts", "a", "r1"), "alice")
         self.assertIsNone(lookup_writer("hosts", "a", "r2"))
+        forget_writer("hosts", "a", "r1", None)
+        self.assertEqual(lookup_writer("hosts", "a", "r1"), "alice")
+        forget_writer("hosts", "a", "r1", "alice")
+        self.assertIsNone(lookup_writer("hosts", "a", "r1"))
 
 
 class PublishLocalChangeTests(SimpleTestCase):

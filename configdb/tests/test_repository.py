@@ -566,6 +566,25 @@ class ConditionalWriteTests(SimpleTestCase):
         with self.assertRaises(DocumentNotFound):
             self.repository.delete("hosts", self.host["id"])
 
+    def test_failed_delete_forgets_writer(self):
+        """
+        A failed deletion leaves no writer behind, so that a later deletion by someone else is not attributed to the
+        user; a successful one is attributed.
+        """
+        doc_id = self.host["id"]
+        with self.change_before("delete_one"), self.assertRaises(RevisionMismatch):
+            self.repository.delete("hosts", doc_id, revision=self.host["_revision"], user="bob")
+        self.assertIsNone(changes.lookup_writer("hosts", doc_id, None))
+        with mock.patch.object(type(self.collection), "delete_one", side_effect=pymongo.errors.PyMongoError("down")):
+            with self.assertRaises(DatabaseUnavailable):
+                self.repository.delete("hosts", doc_id, user="bob")
+        self.assertIsNone(changes.lookup_writer("hosts", doc_id, None))
+        self.collection.delete_many({})  # Deleted outside the web interface
+        self.assertIsNone(changes.lookup_writer("hosts", doc_id, None))
+        other = self.repository.create("hosts", host_data(port=2))
+        self.repository.delete("hosts", other["id"], revision=other["_revision"], user="carol")
+        self.assertEqual(changes.lookup_writer("hosts", other["id"], None), "carol")
+
     def test_writes_are_published_locally(self):
         """Every write is handed to the change hub, which publishes it only without change streams."""
         with mock.patch.object(repository_module, "publish_local_change") as publish:
