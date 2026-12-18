@@ -17,7 +17,7 @@ import { getJSON, loginRedirect } from "../lib/api.js";
 import { connectionState, reportConnection } from "../lib/connection.js";
 import { clear, closeButton, errorAlert, h, icon } from "../lib/dom.js";
 import { RETRY_INTERVAL, isRetryable, unavailableMessage } from "../lib/retry.js";
-import { formatDateTime } from "../lib/format.js";
+import { formatDateTime, plural } from "../lib/format.js";
 import { findLiveLine, readLast, readStatus, showLive } from "../lib/live_line.js";
 import { findInSearchField } from "../lib/page.js";
 import { sharedSocket } from "../lib/socket.js";
@@ -188,7 +188,7 @@ export async function mount(
     const changed = Object.keys(DEFAULT_FILTERS).filter((name) => state[name] !== DEFAULT_FILTERS[name]).length;
     filterCount.textContent = String(changed);
     filterCount.hidden = changed === 0;
-    filtersButton.title = changed ? `${changed} filter${changed === 1 ? "" : "s"} changed` : "";
+    filtersButton.title = changed ? `${plural(changed, "filter")} changed` : "";
   };
   const closeFilters = (event) => {
     if (filters.open && !filters.contains(event.target)) {

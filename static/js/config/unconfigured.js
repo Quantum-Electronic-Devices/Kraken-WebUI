@@ -4,6 +4,7 @@
  */
 
 import { h, icon } from "../lib/dom.js";
+import { plural } from "../lib/format.js";
 import { formatUid } from "../topology/model.js";
 
 /** The sensor kinds whose devices are found by the hosts, by the slug of their collection. */
@@ -54,7 +55,6 @@ export function unconfiguredNote(found, subkind, { configUrl, canEdit, open = fa
     return null;
   }
   const count = found.length;
-  const noun = `${KIND_NAMES[subkind]}${count === 1 ? "" : "s"}`;
   const details = h(
     "details",
     { class: "config-unconfigured__body", open },
@@ -64,7 +64,7 @@ export function unconfiguredNote(found, subkind, { configUrl, canEdit, open = fa
       h(
         "span",
         {},
-        `${count} ${noun} ${count === 1 ? "was" : "were"} found without a config. ${count === 1 ? "It sends" : "They send"} no data until a config is created.`,
+        `${plural(count, KIND_NAMES[subkind])} ${count === 1 ? "was" : "were"} found without a config. ${count === 1 ? "It sends" : "They send"} no data until a config is created.`,
       ),
       icon("chevron-down"), // on the right, turned up while the list is open
     ),
