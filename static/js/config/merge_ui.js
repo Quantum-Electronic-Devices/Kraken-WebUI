@@ -95,7 +95,7 @@ export function mergeBanner(prefix, { onReview, onDiscard }) {
 }
 
 /** How long a confirmation like "Saved" stays before it fades away, in ms. */
-export const STATUS_FADE_AFTER = 5000;
+export const STATUS_FADE_AFTER = 3000;
 /** How long the fading takes, in ms: the duration of the transition of `.status-fading` (kraken.css). */
 export const STATUS_FADE_DURATION = 600;
 
