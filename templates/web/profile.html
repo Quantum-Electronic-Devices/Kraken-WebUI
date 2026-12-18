@@ -42,8 +42,8 @@
             {% for error in password_form.non_field_errors %}<div class="alert alert--error profile-errors" role="alert"><span>{{ error }}</span></div>{% endfor %}
             <div class="admin-fields">
                 {% include "components/form_field.html" with field=password_form.old_password type="password" autocomplete="current-password" wide=True %}
-                {% include "components/form_field.html" with field=password_form.new_password1 type="password" autocomplete="new-password" hint="At least 8 characters, not a common password." %}
-                {% include "components/form_field.html" with field=password_form.new_password2 type="password" autocomplete="new-password" %}
+                {% include "components/form_field.html" with field=password_form.new_password type="password" autocomplete="new-password" hint="At least 8 characters, not a common password." %}
+                {% include "components/form_field.html" with field=password_form.new_password_repeated type="password" autocomplete="new-password" %}
             </div>
         </section>
     </div>

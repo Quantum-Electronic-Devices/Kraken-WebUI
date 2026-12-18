@@ -34,7 +34,7 @@ export const FIELDS = ["first_name", "last_name", "email"];
 /** The text next to the save button once the address that a link was sent to is confirmed, e.g. in another tab. */
 export const CONFIRMED_STATUS = "Your email address is confirmed";
 /** The fields of the password change, changed if filled in. */
-export const PASSWORDS = ["old_password", "new_password1", "new_password2"];
+export const PASSWORDS = ["old_password", "new_password", "new_password_repeated"];
 /** The input of the current password, needed for a new email address; the script asks for it in a dialog. */
 export const CURRENT_PASSWORD = "current_password";
 /** The title of the dialog that asks for the password. */

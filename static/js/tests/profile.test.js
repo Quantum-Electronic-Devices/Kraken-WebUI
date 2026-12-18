@@ -53,7 +53,7 @@ function page({
           ? ""
           : `<p id="email-verification" data-url="${CONFIRMATION_URL}" data-verified="${verified}"></p>`
       }${field("current_password", "", errors.current_password)}</div></section>
-      <section><div class="admin-fields">${["old_password", "new_password1", "new_password2"]
+      <section><div class="admin-fields">${["old_password", "new_password", "new_password_repeated"]
         .map((name) => field(name, "", errors[name]))
         .join("")}</div></section>
     </form>${role === null ? "" : `<dl><div><dt>Role</dt><dd><span id="profile-role" class="tag role-tag--${role}">${role}</span></dd></div></dl>`}`;
@@ -284,9 +284,9 @@ describe("profile page", () => {
     assert.equal(event.returnValue, "");
     type(form, "first_name", "Alice");
     assert.equal(changed(form, "first_name"), false);
-    type(form, "new_password1", "x");
-    assert.equal(changed(form, "new_password1"), true);
-    assert.equal(changed(form, "new_password2"), false);
+    type(form, "new_password", "x");
+    assert.equal(changed(form, "new_password"), true);
+    assert.equal(changed(form, "new_password_repeated"), false);
   });
 
   it("saves nothing without changes", async () => {
@@ -322,8 +322,8 @@ describe("profile page", () => {
       base_last_name: "Smith",
       base_email: "alice@example.com",
       old_password: "secret",
-      new_password1: "",
-      new_password2: "",
+      new_password: "",
+      new_password_repeated: "",
       current_password: "",
     });
     // The own change arrives while saving, and a later one of someone else
@@ -502,7 +502,7 @@ describe("profile page", () => {
 
   it("shows the errors of the fields and the values taken from a change made meanwhile", async () => {
     const details = {
-      errors: { email: ["Already used."], new_password2: ["The passwords differ."], __all__: ["Try again."] },
+      errors: { email: ["Already used."], new_password_repeated: ["The passwords differ."], __all__: ["Try again."] },
       values: { ...BASE, last_name: "Jones" },
       merged: ["last_name"],
       base: { ...BASE, last_name: "Jones" },
@@ -510,13 +510,16 @@ describe("profile page", () => {
     const api = () => jsonResponse({ error: "Not saved: correct the marked fields.", details }, 422);
     const { form, state } = live({ api });
     type(form, "email", "bob@example.com");
-    type(form, "new_password1", "secret");
+    type(form, "new_password", "secret");
     assert.equal(await confirmed(state), null);
     assert.equal(state.status.textContent, "Not saved: correct the marked fields.");
     assert.ok(state.status.classList.contains("admin-status--warning"));
     assert.equal(fieldOf(form, "email").querySelector(".field__error").textContent, "Already used.");
     assert.equal(form.elements.namedItem("email").getAttribute("aria-invalid"), "true");
-    assert.equal(fieldOf(form, "new_password2").querySelector(".field__error").textContent, "The passwords differ.");
+    assert.equal(
+      fieldOf(form, "new_password_repeated").querySelector(".field__error").textContent,
+      "The passwords differ.",
+    );
     assert.equal(form.querySelector(".profile-errors").textContent, "Try again.");
     assert.equal(value(form, "last_name"), "Jones");
     assert.equal(value(form, "base_last_name"), "Jones");
