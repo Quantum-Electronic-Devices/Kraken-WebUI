@@ -312,12 +312,7 @@ FIELDS: tuple[FieldSpec, ...] = (
         env_var="SMTP_HOST",
         key="host",
         placeholder=smtp_url.EXAMPLE,
-        help_text=(
-            "URL of the SMTP server. The scheme selects the encryption: smtp+ssl:// SSL (port 465), smtp+tls://"
-            " STARTTLS (port 587) or smtp:// none (port 25). Add :port for another port, e.g."
-            " smtp+tls://mail.example.com:2525, and user:password@ before the host to sign in; special characters"
-            " in them are percent-encoded. Without it and a sender, Kraken sends no emails."
-        ),
+        help_text="URL smtp+ssl://user:password@host:port, smtp+tls://… (STARTTLS) or smtp://… (unencrypted).",
         replaces={"username": "email_username", "password": "email_password"},
     ),
     UsernameField(name="email_username", group=GROUP_EMAIL, env_var="SMTP_HOST_USER", key="username"),

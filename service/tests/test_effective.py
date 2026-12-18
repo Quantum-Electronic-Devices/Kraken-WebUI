@@ -336,7 +336,7 @@ class PrecedenceTests(TestCase):
         )
         self.assertIn("existing sessions keep their expiry", fields["session_days"]["help"])
         self.assertEqual(fields["email_host"]["placeholder"], "smtp+ssl://example.com")
-        self.assertIn("smtp+ssl:// SSL (port 465)", fields["email_host"]["help"])
+        self.assertIn("smtp+ssl://user:password@host:port", fields["email_host"]["help"])
         self.assertEqual(
             {key: fields["log_level"][key] for key in ("type", "min", "max", "step", "choices", "value", "default")},
             {
