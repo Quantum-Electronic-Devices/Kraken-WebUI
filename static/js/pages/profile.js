@@ -41,6 +41,8 @@ export const CURRENT_PASSWORD = "current_password";
 export const PASSWORD_TITLE = "Password required";
 /** The text of the dialog, kept generic: it may ask for the password before other sensitive changes too. */
 export const PASSWORD_TEXT = "Password required to change sensitive data.";
+/** The error of the dialog if Confirm is pressed without a password, shown like a wrong one. */
+export const PASSWORD_EMPTY = "Enter your password.";
 /** The text next to the save button if nothing changed. */
 export const NO_CHANGES = "No changes to save";
 /** The tooltip of the "Live" line while it is green. */
@@ -411,7 +413,6 @@ export function mount(
       id: "password-dialog-input",
       type: "password",
       autocomplete: "current-password",
-      required: true,
     });
     const error = h("span", { class: "field__error", role: "alert" });
     error.hidden = true;
@@ -496,6 +497,12 @@ export function mount(
     async function confirm(event) {
       event.preventDefault(); // Not the browser's own closing of a method="dialog" form
       if (dialog.confirming) {
+        return null;
+      }
+      if (!passwordInput.value) {
+        // Not the browser's balloon of a required field: the same error line as a wrong password
+        showError([PASSWORD_EMPTY]);
+        passwordInput.focus();
         return null;
       }
       dialog.confirming = true;

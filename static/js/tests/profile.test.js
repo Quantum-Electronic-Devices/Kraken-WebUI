@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { CONFIRMED_STATUS, LIVE_HINT, NO_CHANGES, PASSWORD_TEXT, autoMount, mount } from "../pages/profile.js";
+import {
+  CONFIRMED_STATUS,
+  LIVE_HINT,
+  NO_CHANGES,
+  PASSWORD_EMPTY,
+  PASSWORD_TEXT,
+  autoMount,
+  mount,
+} from "../pages/profile.js";
 import { LOST_REASON } from "../lib/live_line.js";
 import { FakeLiveSocket, fakeFetch, jsonResponse } from "./helpers.js";
 
@@ -353,6 +361,14 @@ describe("profile page", () => {
     assert.equal(dialog.el.querySelector("p").textContent, PASSWORD_TEXT);
     assert.equal(dialog.el.querySelector("label").textContent, "Password");
     assert.equal(document.activeElement, dialog.input);
+    // Without a password: the error line of a wrong one, not the browser's balloon, and nothing is sent
+    assert.equal(dialog.input.required, false);
+    assert.equal(await dialog.confirm(new Event("submit")), null);
+    assert.equal(fetchFn.calls.length, 0);
+    assert.equal(dialog.error.textContent, PASSWORD_EMPTY);
+    assert.equal(dialog.error.hidden, false);
+    assert.equal(dialog.input.getAttribute("aria-invalid"), "true");
+    assert.ok(dialog.el.hasAttribute("open"));
     dialog.input.value = "secret";
     const result = await dialog.confirm(new Event("submit"));
     assert.deepEqual(result, { message: "Saved", values, password_changed: false });
