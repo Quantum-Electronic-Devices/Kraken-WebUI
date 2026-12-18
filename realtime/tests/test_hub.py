@@ -11,6 +11,7 @@ from realtime.hub import (
     DataPoint,
     LiveDataHub,
     get_hub,
+    is_finite_number,
     json_safe,
     reset_hub,
     topic_matches,
@@ -33,6 +34,13 @@ def make_point(topic="sensors/lab1/temperature", timestamp=1.0, value=21.5, **kw
 
 class TopicTests(SimpleTestCase):
     """Validating and matching MQTT topic filters."""
+
+    def test_is_finite_number(self):
+        """Only the numbers a float can hold are finite numbers; an integer that is too large raises no error."""
+        for number in (0, -1, 1700000000.5, 10**300):
+            self.assertTrue(is_finite_number(number), number)
+        for other in (None, True, "1", [1], float("nan"), float("inf"), float("-inf"), 10**400, -(10**400)):
+            self.assertFalse(is_finite_number(other), other)
 
     def test_json_safe(self):
         """Non-finite floats become None, everything else is passed through."""

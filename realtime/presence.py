@@ -57,13 +57,13 @@ its online state, its info, its hosts, its devices and its logs again.
 from __future__ import annotations
 
 import json
-import math
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any
 from uuid import UUID
 
 from realtime import events
+from realtime.hub import is_finite_number
 
 # All presence topics start with this prefix. The listener always subscribes to PRESENCE_TOPIC_FILTER.
 PRESENCE_TOPIC_PREFIX = "nodes/"
@@ -204,7 +204,7 @@ def _timestamp(payload: dict[str, Any], key: str, *, required: bool = False) -> 
     value = payload.get(key)
     if value is None and not required:
         return None
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    if not is_finite_number(value):
         raise InvalidPresenceError(f"'{key}' must be a Unix timestamp.")
     return float(value)
 
@@ -267,7 +267,7 @@ def _decode(payload: Any) -> Any:
         return None
     try:
         return json.loads(payload)
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, RecursionError) as exc:  # RecursionError: lists nested too deeply
         raise InvalidPresenceError(f"The payload is not valid JSON: {exc}") from None
 
 

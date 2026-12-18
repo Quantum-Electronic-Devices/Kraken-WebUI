@@ -253,6 +253,10 @@ class PayloadTests(SimpleTestCase):
             payload(unit=1),
             payload(value=[1]),
             payload(value={"a": 1}),
+            # Numbers and nesting that Python refuses to read: none of them is a JSONDecodeError
+            payload(timestamp=10**400),  # Too large for a float
+            b'{"timestamp": ' + b"1" * 5000 + b"}",  # More digits than int() converts
+            b"[" * 200_000,  # Nested deeper than the JSON decoder goes
         ]
         for data in invalid:
             with self.assertRaises(InvalidPayloadError, msg=data):
@@ -411,6 +415,29 @@ class ListenerTests(SimpleTestCase):
         self.assertFalse(listener.running)
         await listener.stop()
         self.assertEqual(listener.state, ListenerState.STOPPED)
+
+    def test_hostile_message_is_dropped(self):
+        """A message the parsers cannot handle is dropped like an invalid one: it must not end the connection."""
+        listener = self.make_listener(FakeClientFactory())
+        hostile = [
+            ("sensors/a", payload(timestamp=10**400)),
+            ("sensors/a", b"[" * 200_000),
+            (f"nodes/{UUID}/info", json.dumps({"label": "Lab 1", "started": 10**400}).encode()),
+            (f"nodes/{UUID}/logs/error", b"[" * 200_000),
+        ]
+        with self.assertLogs("realtime.mqtt", level="WARNING"):
+            for topic, data in hostile:
+                listener.handle_message(topic, data)
+        self.assertEqual(listener.messages_invalid, len(hostile))
+        # Also an error nobody thought of, here of the presence registry
+        with (
+            mock.patch.object(listener.presence, "handle", side_effect=RuntimeError("boom")),
+            self.assertLogs("realtime.mqtt", level="DEBUG") as logs,
+        ):
+            listener.handle_message(f"nodes/{UUID}/online", b"true")
+        self.assertIn("RuntimeError: boom", logs.output[0])
+        self.assertEqual(listener.messages_invalid, len(hostile) + 1)
+        self.assertEqual(listener.hub.channel_count, 0)
 
     def test_invalid_payload_rate_limit(self):
         """Invalid payloads are logged as a warning at most once per interval."""
