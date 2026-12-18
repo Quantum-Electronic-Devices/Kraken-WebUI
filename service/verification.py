@@ -115,5 +115,7 @@ def send_confirmation(request: HttpRequest, user: Any) -> bool:
     if not allow_mail(user.email):
         return False
     url = mail.absolute_url(request, reverse("confirm-email", args=[make_token(user)]))
-    body = CONFIRMATION_BODY.format(name=user.get_full_name() or user.get_username(), email=user.email, url=url)
+    # The username, not the name: the user chooses the name and the address, so the name would be text of their
+    # choice in an email to a stranger
+    body = CONFIRMATION_BODY.format(name=user.get_username(), email=user.email, url=url)
     return mail.send(user.email, CONFIRMATION_SUBJECT, body)
