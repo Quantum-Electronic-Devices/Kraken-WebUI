@@ -470,12 +470,13 @@
 }
 
 /* ---- Live updates (config/stream.js) ---- */
-/* List: rows changed by someone else flash blue */
+/* List: rows changed by someone else flash blue. The tint is an inset shadow over the cells, not their background:
+   fading a cell background let Chromium drop the grey background of a disabled row (.is-disabled) until the end. */
 .config-row td {
-  transition: background-color 1.2s ease;
+  transition: box-shadow 1.2s ease;
 }
 .config-row--flash td {
-  background: var(--info-tint);
+  box-shadow: inset 0 0 0 100vmax var(--info-tint);
   transition: none;
 }
 /* Editor */
