@@ -333,7 +333,7 @@ class WriterRegistry:
         self._entries: OrderedDict[tuple[str, str, str | None], str] = OrderedDict()
         self._lock = threading.Lock()
 
-    def remember(self, slug: str, doc_id: str, revision: str | None, user: str) -> None:
+    def remember(self, slug: str, doc_id: str, revision: str | None, user: str) -> str | None:
         """
         Remember the user who wrote a revision.
 
@@ -347,13 +347,20 @@ class WriterRegistry:
             The revision written, None for a deletion.
         user: str
             The username.
+
+        Returns
+        -------
+        str or None
+            The user remembered before for this revision, or None. Pass it to :meth:`restore` if the write fails.
         """
         key = (slug, str(doc_id), revision)
         with self._lock:
+            previous = self._entries.get(key)
             self._entries[key] = user
             self._entries.move_to_end(key)
             while len(self._entries) > self.size:
                 self._entries.popitem(last=False)
+        return previous
 
     def lookup(self, slug: str, doc_id: str, revision: str | None) -> str | None:
         """
@@ -375,6 +382,33 @@ class WriterRegistry:
         """
         with self._lock:
             return self._entries.get((slug, str(doc_id), revision))
+
+    def restore(self, slug: str, doc_id: str, revision: str | None, user: str, previous: str | None) -> None:
+        """
+        Undo :meth:`remember` for a write that failed: the entry is set back to the user remembered before, or removed
+        if there was none. Nothing is changed if another user wrote the revision meanwhile.
+
+        Parameters
+        ----------
+        slug: str
+            The slug of the collection.
+        doc_id: str
+            The id of the document.
+        revision: str or None
+            The revision, None for a deletion.
+        user: str
+            The username that was remembered for the write.
+        previous: str or None
+            The value returned by :meth:`remember`.
+        """
+        key = (slug, str(doc_id), revision)
+        with self._lock:
+            if self._entries.get(key) != user:
+                return
+            if previous is None:
+                del self._entries[key]
+            else:
+                self._entries[key] = previous
 
     def clear(self) -> None:
         """Forget all entries."""
@@ -414,7 +448,7 @@ def reset_change_hub() -> None:
     writers.clear()
 
 
-def remember_writer(slug: str, doc_id: str, revision: str | None, user: str | None) -> None:
+def remember_writer(slug: str, doc_id: str, revision: str | None, user: str | None) -> str | None:
     """
     Remember the user who writes a revision of a document, see :meth:`WriterRegistry.remember`.
 
@@ -428,9 +462,40 @@ def remember_writer(slug: str, doc_id: str, revision: str | None, user: str | No
         The revision written, None for a deletion.
     user: str or None
         The username. Nothing is remembered if None.
+
+    Returns
+    -------
+    str or None
+        The user remembered before for this revision, or None. Pass it to :func:`restore_writer` if the write fails.
+    """
+    if user is None:
+        return None
+    return writers.remember(slug, doc_id, revision, user)
+
+
+def restore_writer(slug: str, doc_id: str, revision: str | None, user: str | None, previous: str | None) -> None:
+    """
+    Undo :func:`remember_writer` for a write that failed, see :meth:`WriterRegistry.restore`.
+
+    A deletion is remembered without a revision, so its entry would otherwise name the user as the one who deleted the
+    document, even if it is deleted later by someone else, e.g. outside the web interface. The entry is set back
+    instead of removed, so that the user of an earlier deletion of the same document is kept.
+
+    Parameters
+    ----------
+    slug: str
+        The slug of the collection.
+    doc_id: str
+        The id of the document.
+    revision: str or None
+        The revision, None for a deletion.
+    user: str or None
+        The username passed to :func:`remember_writer`. Nothing is done if None.
+    previous: str or None
+        The value returned by :func:`remember_writer`.
     """
     if user is not None:
-        writers.remember(slug, doc_id, revision, user)
+        writers.restore(slug, doc_id, revision, user, previous)
 
 
 def lookup_writer(slug: str, doc_id: str, revision: str | None) -> str | None:
