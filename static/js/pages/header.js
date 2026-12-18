@@ -8,7 +8,10 @@
  * the socket reconnects. If the server closes it as unauthorized (4401, the 401 of the JSON API), the session is gone
  * (e.g. a new secret key or a logout in another tab): the notice then asks the user to log in again. Pages report the
  * failures of their own requests with lib/connection.js. The socket reconnects at once when the browser goes online and
- * when the tab is shown or focused again.
+ * when the tab is shown or focused again. *
+ * The role of the user next to the name and the "Admin" item of the navigation (admins only) follow the "profile"
+ * stream, so a new role shows at once. An admin page whose user is no longer an admin is reloaded: the server then
+ * answers that the page may not be opened.
  */
 
 import { loginUrl } from "../lib/api.js";
@@ -68,6 +71,37 @@ export function renderDataDb(el, state, reason = null) {
   });
 }
 
+/**
+ * Show the role of the user (`profile.role`, "viewer", "editor" or "admin") next to the name (`roleEl`) and the "Admin"
+ * item of the navigation `nav` (to admins only). Reloads an admin page (its "Admin" item is current) when the user is
+ * no longer an admin. A profile without a role (the user was deleted) changes nothing: the session ends.
+ */
+export function renderRole(roleEl, nav, profile, loc = globalThis.location) {
+  const role = profile?.role;
+  if (!role) {
+    return;
+  }
+  roleEl.textContent = role === "viewer" ? "" : ` · ${role}`;
+  if (!nav) {
+    return;
+  }
+  let item = nav.querySelector("[data-nav='admin']");
+  if (role === "admin" && !item) {
+    item = h(
+      "a",
+      { class: "site-nav__link", href: nav.dataset.adminUrl, dataset: { nav: "admin", label: "Admin" } },
+      "Admin",
+    );
+    nav.append(item);
+  } else if (role !== "admin" && item) {
+    if (item.getAttribute("aria-current") === "page") {
+      loc.reload();
+      return;
+    }
+    item.remove();
+  }
+}
+
 /** Show the notice for a connection state ("ok" hides it). */
 export function renderNotice(notice, connection, loc) {
   if (notice.dataset.connection === connection) {
@@ -91,7 +125,8 @@ export function renderNotice(notice, connection, loc) {
 
 /**
  * Show the status and watch the connection of `socket` (a LiveSocket). `configDb` and `dataDb` are the elements of the
- * state of the configuration database and of the sensor data database, if any. Returns the watcher {notice, connection}.
+ * state of the configuration database and of the sensor data database, if any; `role` the element of the role of the
+ * user and `nav` the navigation, see renderRole(). Returns the watcher {notice, connection}.
  */
 export function mount(
   el,
@@ -99,6 +134,8 @@ export function mount(
     socket,
     configDb = null,
     dataDb = null,
+    role = null,
+    nav = null,
     doc = globalThis.document,
     win = globalThis.window,
     loc = globalThis.location,
@@ -142,6 +179,9 @@ export function mount(
   if (dataDb) {
     socket.subscribe("datadb", (status) => renderDataDb(dataDb, status.state, status.reason));
   }
+  if (role) {
+    socket.subscribe("profile", (profile) => renderRole(role, nav, profile, loc));
+  }
 
   doc.addEventListener(CONNECTION_EVENT, (event) => {
     const { state } = event.detail;
@@ -173,6 +213,8 @@ export function autoMount(doc = globalThis.document) {
         socket,
         configDb: doc.querySelector("[data-status='configdb']"),
         dataDb: doc.querySelector("[data-status='datadb']"),
+        role: doc.querySelector("[data-header-role]"),
+        nav: doc.querySelector(".site-nav"),
       })
     : null;
 }

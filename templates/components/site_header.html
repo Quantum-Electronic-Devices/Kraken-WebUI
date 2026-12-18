@@ -4,18 +4,18 @@
         <img class="site-header__logo" src="{% static 'logo_small_dark.svg' %}" alt="QED" width="77" height="32">
         <span class="site-header__product">Kraken</span>
     </a>
-    <nav class="site-nav" aria-label="Main">
+    <nav class="site-nav" aria-label="Main" data-admin-url="{% url 'web:admin' %}">
         <a class="site-nav__link" href="{% url 'web:topology' %}"{% if nav == "topology" %} aria-current="page"{% endif %} data-label="Topology">Topology</a>
         <a class="site-nav__link" href="{% url 'web:live' %}"{% if nav == "live" %} aria-current="page"{% endif %} data-label="Live data">Live data</a>
         <a class="site-nav__link" href="{% url 'web:config' %}"{% if nav == "config" %} aria-current="page"{% endif %} data-label="Configuration">Configuration</a>
-        {% if user_role == "admin" %}<a class="site-nav__link" href="{% url 'web:admin' %}"{% if nav == "admin" %} aria-current="page"{% endif %} data-label="Admin">Admin</a>{% endif %}
+        {% if user_role == "admin" %}<a class="site-nav__link" data-nav="admin" href="{% url 'web:admin' %}"{% if nav == "admin" %} aria-current="page"{% endif %} data-label="Admin">Admin</a>{% endif %}
     </nav>
     <div class="site-header__status">
-        {# Rendered with the current state (realtime/context_processors.py), then updated by the WebSocket of the page (realtime/consumers.py, static/js/pages/header.js) #}
+        {# Rendered with the current state (realtime/context_processors.py), then updated by the WebSocket of the page (realtime/consumers.py, static/js/pages/header.js), like the role and the "Admin" item #}
         <span class="status-dot {% if mqtt_state == "connected" %}status-dot--ok{% else %}status-dot--error{% endif %}" data-status="mqtt" data-socket-url="/ws/live/" data-user="{{ user.pk }}" title="MQTT {{ mqtt_state }}" aria-label="MQTT {{ mqtt_state }}">MQTT</span>
         <span class="status-dot {% if config_db_state == "connected" %}status-dot--ok{% elif config_db_state == "read-only" %}status-dot--warning{% else %}status-dot--error{% endif %}" data-status="configdb" title="MongoDB {{ config_db_state }}{% if config_db_reason %}&#10;{{ config_db_reason }}{% endif %}" aria-label="MongoDB {{ config_db_state }}">MongoDB</span>
         <span class="status-dot {% if data_db_state == "connected" %}status-dot--ok{% elif data_db_state == "read-only" %}status-dot--warning{% elif data_db_state != "unconfigured" %}status-dot--error{% endif %}" data-status="datadb" title="PostgreSQL {% if data_db_state == "unconfigured" %}not configured{% else %}{{ data_db_state }}{% endif %}{% if data_db_reason %}&#10;{{ data_db_reason }}{% endif %}" aria-label="PostgreSQL {% if data_db_state == "unconfigured" %}not configured{% else %}{{ data_db_state }}{% endif %}">PostgreSQL</span>
-        <span><a class="site-header__user" href="{% url 'profile' %}" title="Your profile"{% if nav == "profile" %} aria-current="page"{% endif %}>{{ user.get_username }}</a>{% if user_role == "admin" or user_role == "editor" %} · {{ user_role }}{% endif %}</span>
+        <span><a class="site-header__user" href="{% url 'profile' %}" title="Your profile"{% if nav == "profile" %} aria-current="page"{% endif %}>{{ user.get_username }}</a><span data-header-role>{% if user_role == "admin" or user_role == "editor" %} · {{ user_role }}{% endif %}</span></span>
         <form class="site-header__logout" method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="link-button" type="submit">Sign out</button></form>
     </div>
 </header>
