@@ -114,6 +114,8 @@ Notes:
 - The user database is stored on the volume at `/data` (`DJANGO_DATABASE_PATH`). The container runs as the
   unprivileged user `appuser` with the fixed UID/GID `5556`; a bind-mounted directory or a secret file must be
   readable (and `/data` writable) by this user.
+- Request bodies larger than 2.5 MiB (Django's `DATA_UPLOAD_MAX_MEMORY_SIZE`) are refused with 413. Set a body
+  limit at the reverse proxy as well, e.g. the `buffering` middleware of Traefik with `maxRequestBodyBytes=3000000`.
 - TLS is expected to be handled by a reverse proxy in front of the container (e.g. Traefik). Set
   `DJANGO_CSRF_TRUSTED_ORIGINS` to the public URL, and `FORWARDED_ALLOW_IPS` to the address of the proxy, so uvicorn
   trusts its `X-Forwarded-*` headers. The proxy must pass WebSocket connections to `/ws/` (Traefik does by default,
