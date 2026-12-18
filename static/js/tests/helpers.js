@@ -46,6 +46,21 @@ export function fakeLocation(pathname = "/") {
   return location;
 }
 
+/**
+ * A stand-in for window.history that changes `location` (e.g. of fakeLocation) like the browser: `urls` lists the URLs
+ * that replaced the current one.
+ */
+export function fakeHistory(location) {
+  return {
+    urls: [],
+    replaceState(state, title, url) {
+      this.urls.push(url);
+      const { pathname, search } = new URL(url, "http://localhost");
+      Object.assign(location, { pathname, search });
+    },
+  };
+}
+
 /** A stand-in for window: `handlers` lists the [name, listener] added, `fire(name)` calls the listeners of an event. */
 export function fakeWindow() {
   return {

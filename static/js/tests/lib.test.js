@@ -18,7 +18,7 @@ import {
   plural,
   sentenceSubject,
 } from "../lib/format.js";
-import { findInSearchField, guardUnload, onPageRestore } from "../lib/page.js";
+import { findInSearchField, guardUnload, onPageRestore, replaceQuery } from "../lib/page.js";
 import { RETRY_INTERVAL, loadPage } from "../lib/retry.js";
 import { resetSharedSocket } from "../lib/socket.js";
 import {
@@ -32,7 +32,7 @@ import {
   renderRole,
   renderStatus,
 } from "../pages/header.js";
-import { FakeLiveSocket, FakeWebSocket, fakeFetch, jsonResponse, tick } from "./helpers.js";
+import { FakeLiveSocket, FakeWebSocket, fakeFetch, fakeHistory, fakeLocation, jsonResponse, tick } from "./helpers.js";
 
 describe("api", () => {
   it("reads the CSRF token from the cookie", () => {
@@ -864,6 +864,26 @@ describe("page", () => {
     assert.equal(event.prevented, true);
     assert.equal(event.returnValue, "");
     assert.equal(typeof guardUnload(undefined, () => false), "function");
+  });
+
+  it("replaces parameters of the query string without a new history entry", () => {
+    const location = fakeLocation("/live/");
+    const history = fakeHistory(location);
+    replaceQuery({ topic: ["a/b", "c"], window: "60" }, { location, history });
+    assert.equal(location.search, "?topic=a%2Fb&topic=c&window=60");
+    // Other parameters are kept, a changed one moves to the end
+    replaceQuery({ topic: "d" }, { location, history });
+    assert.equal(location.search, "?window=60&topic=d");
+    replaceQuery({ window: null, missing: null }, { location, history });
+    assert.deepEqual(history.urls, [
+      "/live/?topic=a%2Fb&topic=c&window=60",
+      "/live/?window=60&topic=d",
+      "/live/?topic=d",
+    ]);
+    // Without parameters: the plain path
+    replaceQuery({ topic: [] }, { location, history });
+    assert.equal(history.urls.at(-1), "/live/");
+    assert.equal(location.search, "");
   });
 });
 

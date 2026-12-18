@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
 
 import { CONNECTION_EVENT } from "../lib/connection.js";
-import { FakeLiveSocket, fakeFetch, jsonResponse, tick } from "./helpers.js";
+import { FakeLiveSocket, fakeFetch, fakeHistory, fakeLocation, jsonResponse, tick } from "./helpers.js";
 import {
   CHART_HEIGHT,
   DEFAULT_WINDOW,
@@ -14,6 +14,7 @@ import {
   loadUPlot,
   mount,
   readSelectedTopics,
+  readWindow,
   topicQuery,
 } from "../pages/live.js";
 
@@ -135,7 +136,7 @@ function setupDom(preset) {
   return root;
 }
 
-async function setup({ preset = [], routes = {}, nowMs = NOW * 1000, status, withSocket = true } = {}) {
+async function setup({ preset = [], routes = {}, nowMs = NOW * 1000, status, withSocket = true, search = "" } = {}) {
   const root = setupDom(preset);
   if (status !== undefined) {
     root.dataset.statusUrl = "/api/live/status/";
@@ -144,7 +145,6 @@ async function setup({ preset = [], routes = {}, nowMs = NOW * 1000, status, wit
   const frames = [];
   const intervals = [];
   const timeouts = [];
-  const urls = [];
   const listeners = {};
   const clock = { ms: nowMs };
   const unauthorized = [];
@@ -157,9 +157,12 @@ async function setup({ preset = [], routes = {}, nowMs = NOW * 1000, status, wit
     "/api/live/history/": historyRoute(),
     ...routes,
   });
+  const location = Object.assign(fakeLocation("/live/"), { search });
+  const history = fakeHistory(location);
+  const urls = history.urls;
   const win = {
-    location: { pathname: "/live/" },
-    history: { replaceState: (state, title, url) => urls.push(url) },
+    location,
+    history,
     addEventListener: (type, fn) => (listeners[type] = fn),
     removeEventListener: (type, fn) => listeners[type] === fn && delete listeners[type],
   };
@@ -728,6 +731,43 @@ describe("live page plots", () => {
     );
     assert.equal(root.querySelector(".live-stats caption").textContent, "Statistics over the 1 h window");
     assert.deepEqual(FakeUPlot.instances[0].opts.scales.x.range(), [NOW - 3600, NOW]);
+  });
+
+  it("keeps the time window in the URL, without the default", async () => {
+    const { root, urls, win, flush } = await setup({ preset: ["lab1/dmm/voltage"] });
+    assert.deepEqual(urls, ["/live/?topic=lab1%2Fdmm%2Fvoltage"]);
+    const buttons = [...root.querySelectorAll(".button-group button")];
+    buttons[0].click();
+    flush();
+    assert.equal(urls.at(-1), "/live/?topic=lab1%2Fdmm%2Fvoltage&window=60");
+    // A change of the selection keeps the window
+    const pressure = rowOf(root, "lab2/pressure").querySelector("input");
+    pressure.checked = true;
+    pressure.dispatchEvent(new Event("change"));
+    assert.equal(urls.at(-1), "/live/?window=60&topic=lab1%2Fdmm%2Fvoltage&topic=lab2%2Fpressure");
+    buttons[1].click();
+    assert.doesNotMatch(win.location.search, /window/);
+    assert.equal(urls.length, 4, "no new history entries: the URL is replaced");
+  });
+
+  it("restores the time window of the URL after a reload", async () => {
+    const { root, page } = await setup({
+      preset: ["lab1/dmm/voltage"],
+      search: "?topic=lab1%2Fdmm%2Fvoltage&window=900",
+    });
+    assert.equal(page.windowSeconds, 900);
+    const pressed = [...root.querySelectorAll(".button-group button")].map((b) => b.getAttribute("aria-pressed"));
+    assert.deepEqual(pressed, ["false", "false", "true", "false"]);
+    assert.equal(root.querySelector(".live-stats caption").textContent, "Statistics over the 15 min window");
+    assert.deepEqual(FakeUPlot.instances[0].opts.scales.x.range(), [NOW - 900, NOW]);
+  });
+
+  it("reads only the offered time windows from the URL", () => {
+    assert.equal(readWindow("?window=3600"), 3600);
+    assert.equal(readWindow("window=60"), 60);
+    for (const search of ["", "?window=", "?window=120", "?window=60.0", "?window=abc", "?window=-60"]) {
+      assert.equal(readWindow(search), DEFAULT_WINDOW, search);
+    }
   });
 
   it("freezes the plots while paused but keeps buffering", async () => {

@@ -44,13 +44,23 @@ import {
   statTile,
   onlineState,
 } from "../topology/render.js";
-import { RELOAD_DELAY, RETRY_INTERVAL, autoMount, graphErrorMessage, isRetryable, mount } from "../pages/topology.js";
+import {
+  DEFAULT_FILTERS,
+  RELOAD_DELAY,
+  RETRY_INTERVAL,
+  autoMount,
+  graphErrorMessage,
+  isRetryable,
+  mount,
+  readView,
+  viewParams,
+} from "../pages/topology.js";
 import { ApiError } from "../lib/api.js";
 import { LIVE_HINT } from "../config/stream.js";
 import { formatDateTime } from "../lib/format.js";
 import { h } from "../lib/dom.js";
 import { ZERO_UUID, setKnownNodes } from "../config/nodes.js";
-import { FakeLiveSocket, changeStream, fakeFetch, jsonResponse, tick } from "./helpers.js";
+import { FakeLiveSocket, changeStream, fakeFetch, fakeHistory, fakeLocation, jsonResponse, tick } from "./helpers.js";
 
 // Generated with topology.graph.build_graph from sample documents: two Kraken nodes, four hosts (one disabled, one
 // without hostname), generic, Tinkerforge and LabNode sensors, an orphan, an invalid document and a topic conflict.
@@ -1356,13 +1366,16 @@ describe("topology page", () => {
         }
       }
     };
+    const location = Object.assign(fakeLocation("/topology/"), { search: query });
+    const history = fakeHistory(location);
     const mounted = mount(root, {
       fetchFn,
       socket,
       setTimeoutFn: (fn, ms) => retries.push({ fn, ms }),
       redirect: () => redirects.push(true),
       report: (state) => reports.push(state),
-      query,
+      location,
+      history,
       ...extra,
     });
     return {
@@ -1374,6 +1387,8 @@ describe("topology page", () => {
       retries,
       redirects,
       reports,
+      location,
+      history,
       setLive: (value) => (live = value),
       setDevices: (value) => (devices = value),
     };
@@ -1668,6 +1683,87 @@ describe("topology page", () => {
     root.querySelector(".topo-stage").dispatchEvent(new Event("click", { bubbles: true }));
     assert.equal(filters.open, true);
     document.body.replaceChildren();
+  });
+
+  it("keeps the search and the filters in the URL, without the defaults", async () => {
+    const { root, location, history } = await setup({}, "?collection=hosts&id=does-not-exist");
+    const search = root.querySelector(".search-box__input");
+    const input = (name) => root.querySelector(`.topo-filters__option input[data-filter=${name}]`);
+    const change = (name, checked) => {
+      input(name).checked = checked;
+      input(name).dispatchEvent(new Event("change"));
+    };
+    search.value = "dm";
+    search.dispatchEvent(new Event("input"));
+    search.value = "dm6";
+    search.dispatchEvent(new Event("input"));
+    change("channels", false);
+    change("unconfiguredOnly", true);
+    // The link parameters stay, no new history entries
+    assert.equal(
+      location.search,
+      "?collection=hosts&id=does-not-exist&search=dm6&channels=0&hideUnconfigured=0&unconfiguredOnly=1",
+    );
+    assert.equal(history.urls.length, 4);
+    search.value = "";
+    search.dispatchEvent(new Event("input"));
+    change("channels", true);
+    change("hideUnconfigured", true);
+    assert.equal(location.search, "?collection=hosts&id=does-not-exist");
+    assert.equal(history.urls.at(-1), "/topology/?collection=hosts&id=does-not-exist");
+  });
+
+  it("restores the search and the filters of the URL after a reload", async () => {
+    const { root, controller } = await setup({}, "?search=dm6&channels=0&disabled=1&unconfiguredOnly=1");
+    assert.equal(root.querySelector(".search-box__input").value, "dm6");
+    const checked = [...root.querySelectorAll(".topo-filters__option input")].map((el) => [
+      el.dataset.filter,
+      el.checked,
+    ]);
+    assert.deepEqual(Object.fromEntries(checked), {
+      channels: false,
+      disabled: true,
+      hideInactive: true,
+      hideUnconfigured: false,
+      unconfiguredOnly: true,
+    });
+    assert.equal(root.querySelector(".topo-filters__count").textContent, "4");
+    assert.equal(controller.state.query, "dm6");
+    assert.equal(root.querySelector(".topo-no-match").hidden, false, "no unconfigured device matches dm6");
+    // A linked node hidden by the search of the URL is selected, but not focused
+    const linked = await setup({}, "?collection=tinkerforge-sensors&id=s-tf&search=no%20such%20node");
+    assert.equal(linked.controller.state.selected, TF);
+    assert.equal(nodeEl(linked.root, TF), null);
+  });
+
+  it("reads the search and valid filters from the URL, else the defaults", () => {
+    assert.deepEqual(readView(""), { query: "", ...DEFAULT_FILTERS });
+    assert.deepEqual(readView("?search=a+b&channels=true&disabled=1&hideInactive=0&hideUnconfigured=x"), {
+      ...DEFAULT_FILTERS,
+      query: "a b",
+      disabled: true,
+      hideInactive: false,
+    });
+    // Of the filters that exclude each other, the changed one wins
+    assert.equal(readView("?unconfiguredOnly=1").hideUnconfigured, false);
+    assert.equal(readView("?unconfiguredOnly=1&hideUnconfigured=1").hideUnconfigured, false);
+    assert.equal(readView("?unconfiguredOnly=0&hideUnconfigured=1").hideUnconfigured, true);
+    assert.deepEqual(viewParams({ query: "", ...DEFAULT_FILTERS }), {
+      search: null,
+      channels: null,
+      disabled: null,
+      hideInactive: null,
+      hideUnconfigured: null,
+      unconfiguredOnly: null,
+    });
+    assert.deepEqual(viewParams({ ...DEFAULT_FILTERS, query: "x", channels: false, disabled: true }), {
+      search: "x",
+      channels: "0",
+      disabled: "1",
+      hideInactive: null,
+      hideUnconfigured: null,
+      unconfiguredOnly: null,
+    });
   });
 
   it("shows only the devices without a config, if asked to", async () => {
@@ -2309,11 +2405,14 @@ describe("topology page", () => {
     const root = h("div", { id: "topology", dataset: URLS });
     const fetchFn = fakeFetch({ "/g": () => jsonResponse(next), "/c": LIVE });
     const socket = new FakeLiveSocket();
+    const location = fakeLocation("/topology/");
     const controller = await mount(root, {
       fetchFn,
       socket,
       setTimeoutFn: (fn) => delays.push(fn),
       clearTimeoutFn: () => {},
+      location,
+      history: fakeHistory(location),
     });
     const search = root.querySelector(".search-box__input");
     search.value = "bricklet";

@@ -19,7 +19,7 @@ import { clear, closeButton, errorAlert, h, icon } from "../lib/dom.js";
 import { RETRY_INTERVAL, isRetryable, unavailableMessage } from "../lib/retry.js";
 import { formatDateTime, plural } from "../lib/format.js";
 import { findLiveLine, readLast, readStatus, showLive } from "../lib/live_line.js";
-import { findInSearchField } from "../lib/page.js";
+import { findInSearchField, replaceQuery } from "../lib/page.js";
 import { sharedSocket } from "../lib/socket.js";
 import { ZERO_UUID, knownNodeIds, setKnownNodes } from "../config/nodes.js";
 import { LIVE_HINT, debounce, openConfigStream } from "../config/stream.js";
@@ -68,6 +68,34 @@ export const EXCLUSIVE_FILTERS = Object.freeze({
   unconfiguredOnly: "hideUnconfigured",
   hideUnconfigured: "unconfiguredOnly",
 });
+/**
+ * The search text (?search=) and the filters (?<filter>=1 or 0) of the query string `search`. Missing and invalid values
+ * give the defaults; of two filters that exclude each other, the one changed from its default wins.
+ */
+export function readView(search) {
+  const params = new URLSearchParams(search);
+  const view = { query: params.get("search") ?? "" };
+  for (const [name, fallback] of Object.entries(DEFAULT_FILTERS)) {
+    const value = params.get(name);
+    view[name] = value === "1" ? true : value === "0" ? false : fallback;
+  }
+  for (const [name, other] of Object.entries(EXCLUSIVE_FILTERS)) {
+    if (view[name] && !DEFAULT_FILTERS[name]) {
+      view[other] = false;
+    }
+  }
+  return view;
+}
+
+/** The query parameters of the search text and the filters for replaceQuery(); those with the default are removed. */
+export function viewParams(state) {
+  const params = { search: state.query || null };
+  for (const [name, fallback] of Object.entries(DEFAULT_FILTERS)) {
+    params[name] = state[name] === fallback ? null : state[name] ? "1" : "0";
+  }
+  return params;
+}
+
 /** The delay before the graph is reloaded after changes of the configuration database (ms). */
 export const RELOAD_DELAY = 500;
 
@@ -94,7 +122,9 @@ function emptyState(urls) {
  * Render the page into `root`, load the graph and the live values, then follow the updates of the live values, the
  * devices and the node logs pushed over `socket` (a LiveSocket, default: the socket of the page; null: no updates).
  *
- * `query` (default: location.search) may preselect a node with ?collection=<slug>&id=<document id>.
+ * `query` (default: location.search) may preselect a node with ?collection=<slug>&id=<document id>, and gives the search
+ * text and the filters. Their changes replace the query string with `history` (see replaceQuery), so they survive a
+ * reload.
  * `now` (ms) is the clock of the value tooltips ("Last value 3 h ago").
  * If the config database or the server is unavailable, the error is shown and the graph is loaded again every
  * RETRY_INTERVAL ms, as long as `root` is in the document.
@@ -111,7 +141,9 @@ export async function mount(
     clearTimeoutFn = globalThis.clearTimeout,
     redirect = loginRedirect,
     report = reportConnection,
-    query = globalThis.location.search,
+    location = globalThis.location,
+    history = globalThis.history,
+    query = location.search,
     now = () => Date.now(),
   } = {},
 ) {
@@ -128,17 +160,17 @@ export async function mount(
     deviceTypes: {},
     krakens: [],
     hosts: [],
-    query: "",
-    ...DEFAULT_FILTERS,
+    ...readView(query), // the search text (query) and the filters
     nodes: new Map(),
     edges: [],
     unwatchLogs: null,
   };
 
   const search = h("input", { class: "search-box__input", type: "search", placeholder: "Search label, topic, UID…" });
+  search.value = state.query;
   // The filters are options of the "Filters" dropdown, the number of those that differ from the default on its button
   const filterOption = (name, label, description) => {
-    const input = h("input", { type: "checkbox", checked: DEFAULT_FILTERS[name], dataset: { filter: name } });
+    const input = h("input", { type: "checkbox", checked: state[name], dataset: { filter: name } });
     return h(
       "label",
       { class: "topo-filters__option" },
@@ -187,10 +219,11 @@ export async function mount(
   );
   const showFilterCount = () => {
     const changed = Object.keys(DEFAULT_FILTERS).filter((name) => state[name] !== DEFAULT_FILTERS[name]).length;
-    filterCount.textContent = String(changed);
+    filterCount.textContent = changed ? String(changed) : "";
     filterCount.hidden = changed === 0;
     filtersButton.title = changed ? `${plural(changed, "filter")} changed` : "";
   };
+  showFilterCount();
   const closeFilters = (event) => {
     if (filters.open && !filters.contains(event.target)) {
       filters.open = false;
@@ -627,8 +660,10 @@ export async function mount(
 
   // Ctrl+F goes to the search field first, pressed again to the browser's search
   subscriptions.push(findInSearchField(search, root.ownerDocument));
+  const keepView = () => replaceQuery(viewParams(state), { location, history });
   search.addEventListener("input", () => {
     state.query = search.value;
+    keepView();
     renderStage();
   });
   for (const input of toolbar.querySelectorAll("input[type='checkbox']")) {
@@ -641,6 +676,7 @@ export async function mount(
         toolbar.querySelector(`input[data-filter='${other}']`).checked = false;
       }
       showFilterCount();
+      keepView();
       renderStage();
     });
   }
@@ -653,7 +689,7 @@ export async function mount(
   );
   if (linked) {
     select(linked.id);
-    state.nodes.get(linked.id).focus(); // only Kraken nodes, which have no ref, are filtered yet, so the node is rendered
+    state.nodes.get(linked.id)?.focus(); // not rendered if the search or the filters of the URL hide it
   }
   await refresh();
   // From now on the server pushes the changes; the first updates repeat what was just loaded.

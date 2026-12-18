@@ -15,6 +15,7 @@ import { getJSON } from "../lib/api.js";
 import { reportConnection } from "../lib/connection.js";
 import { h, icon, s } from "../lib/dom.js";
 import { formatDateTime, formatRate, formatValue } from "../lib/format.js";
+import { replaceQuery } from "../lib/page.js";
 import { sharedSocket } from "../lib/socket.js";
 import { DEFAULT_CAPACITY, RingBuffer } from "../live/buffer.js";
 import { MAX_PLOTTED, defaultSelection, groupTopics, indexGraph, matchesFilter } from "../live/channels.js";
@@ -63,6 +64,12 @@ export async function loadUPlot() {
 export function readSelectedTopics(doc) {
   const el = doc.getElementById("live-selected-topics");
   return el ? JSON.parse(el.textContent) : [];
+}
+
+/** The time window (seconds) of the ?window= parameter of the page, if it is one of WINDOWS, else DEFAULT_WINDOW. */
+export function readWindow(search) {
+  const value = new URLSearchParams(search).get("window");
+  return WINDOWS.find((option) => String(option.seconds) === value)?.seconds ?? DEFAULT_WINDOW;
 }
 
 /** The query string ?topic=a&topic=b[&since=t] (without "?"). */
@@ -117,7 +124,7 @@ export class LivePage {
     this.rows = new Map();
     this.groupEls = [];
     this.charts = new Map();
-    this.windowSeconds = DEFAULT_WINDOW;
+    this.windowSeconds = readWindow(deps.win.location.search); // kept in the URL, so it survives a reload
     this.paused = false;
     this.frozenEnd = null;
     this.offset = 0; // server clock minus browser clock in seconds, from the newest streamed point
@@ -697,8 +704,7 @@ export class LivePage {
     if (next.some((topic) => !this.rows.has(topic))) {
       this.rebuildSidebar();
     }
-    const query = topicQuery(next);
-    this.deps.win.history.replaceState(null, "", `${this.deps.win.location.pathname}${query ? `?${query}` : ""}`);
+    replaceQuery({ topic: next }, this.deps.win);
     this.dropped = 0;
     this.showAlert(this.overflowAlert, "");
     this.exportButton.disabled = !next.length;
@@ -713,6 +719,7 @@ export class LivePage {
 
   setWindow(seconds) {
     this.windowSeconds = seconds;
+    replaceQuery({ window: seconds === DEFAULT_WINDOW ? null : String(seconds) }, this.deps.win);
     WINDOWS.forEach((option, i) =>
       this.windowButtons[i].setAttribute("aria-pressed", String(option.seconds === seconds)),
     );
