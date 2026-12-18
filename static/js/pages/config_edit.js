@@ -37,7 +37,7 @@ import {
   withoutDataDb,
 } from "../config/form.js";
 import { NO_CHANGES, bannerSummary, changedFields, displayValue, sameValue, threeWay } from "../config/merge.js";
-import { conflictBox, mergeBanner, resolveText, statusSetter } from "../config/merge_ui.js";
+import { conflictBox, markUpdated, mergeBanner, resolveText, statusSetter } from "../config/merge_ui.js";
 import { knownNodeIds, krakenNodeIds, loadKnownNodes, setKnownNodes } from "../config/nodes.js";
 import { fieldTitle } from "../config/present.js";
 import { DISCOVERED_KINDS, unconfiguredDevices } from "../config/unconfigured.js";
@@ -515,12 +515,6 @@ export async function mount(
     live.conflicts.set(key, { value, name, box: null });
     attachConflict(key);
   };
-  const markUpdated = (control, user) => {
-    control.el.classList.add("config-updated");
-    control.el
-      .querySelector(":scope > label, :scope > legend")
-      .append(h("span", { class: "config-updated-tag" }, user ? `updated by ${user}` : "updated"));
-  };
 
   const showBanner = (name, at, counts) =>
     mergeNote.show(`${capitalize(name)} changed this ${thing} at ${at} while you were editing.`, name, counts);
@@ -546,7 +540,8 @@ export async function mount(
       detachConflict(key);
       const control = state.form.replace(key, theirsDoc[key]);
       if (control) {
-        markUpdated(control, user);
+        // The tag goes at the end of the label (or legend)
+        markUpdated("config", control.el, control.el.querySelector(":scope > label, :scope > legend").lastChild, user);
       }
     }
     // Both changed it alike, or the user typed in the other version of a conflict

@@ -27,7 +27,7 @@ import { passwordDialog as makePasswordDialog } from "../lib/password_dialog.js"
 import { sharedSocket } from "../lib/socket.js";
 import { guardUnload, handleAuthError } from "../admin/common.js";
 import { sameValue, threeWay } from "../config/merge.js";
-import { conflictBox, mergeBanner, resolveText, statusSetter } from "../config/merge_ui.js";
+import { clearUpdated, conflictBox, markUpdated, mergeBanner, resolveText, statusSetter } from "../config/merge_ui.js";
 import { clockTime } from "../config/stream.js";
 
 /** The fields that are merged, the inputs of the same names. */
@@ -130,8 +130,8 @@ export function mount(
   /** Remove the marks of an earlier merge or save from a field: the tag, the conflict and the errors. */
   const unmark = (name) => {
     const field = fieldOf(name);
-    field.classList.remove("admin-updated", "admin-conflict");
-    field.querySelector(".admin-updated-tag")?.remove();
+    clearUpdated("admin", field);
+    field.classList.remove("admin-conflict");
     field.querySelectorAll(".field__error").forEach((error) => error.remove());
     input(name).removeAttribute("aria-invalid");
   };
@@ -143,13 +143,9 @@ export function mount(
     banner.hidden ||= state.conflicts.size === 0;
     refresh();
   };
-  /** Tag the label of a field that took the new value. */
-  const markUpdated = (name) => {
-    const field = fieldOf(name);
-    field.classList.add("admin-updated");
-    field.querySelector(".admin-updated-tag") ??
-      field.querySelector(".admin-field__label label").after(h("span", { class: "admin-updated-tag" }, "updated"));
-  };
+  /** Mark a field that took the new value; who changed it is not known. */
+  const markTaken = (name) =>
+    markUpdated("admin", fieldOf(name), fieldOf(name).querySelector(".admin-field__label label"));
   /** Show the new value below the input of a field both changed. */
   const showConflict = (name, value) => {
     state.conflicts.get(name)?.box.remove();
@@ -182,7 +178,7 @@ export function mount(
     }
     for (const name of result.take) {
       input(name).value = theirs[name];
-      markUpdated(name);
+      markTaken(name);
     }
     for (const name of result.same) {
       resolve(name);
@@ -316,7 +312,7 @@ export function mount(
     }
     for (const name of merged) {
       input(name).value = values[name];
-      markUpdated(name);
+      markTaken(name);
     }
     showErrors(errors);
     markChanged();

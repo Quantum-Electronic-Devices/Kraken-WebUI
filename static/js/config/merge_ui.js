@@ -1,6 +1,7 @@
 /**
  * The elements the pages show after a three-way merge (config/merge.js) of a version saved elsewhere: the banner
- * "… changed … while you were editing" with its buttons, and the box of the other value below a field both changed.
+ * "… changed … while you were editing" with its buttons, the box of the other value below a field both changed, and
+ * the mark of a field that took the new value.
  * Used by the configuration editor (pages/config_edit.js), the service settings (pages/admin_settings.js), the users
  * (pages/admin_users.js) and the profile (pages/profile.js).
  *
@@ -36,6 +37,30 @@ export function conflictBox(prefix, { title, value, empty = null, onUseTheirs, o
       button(prefix, "keep-mine", "Keep mine", onKeepMine),
     ),
   );
+}
+
+/**
+ * Mark a field that took the value of the version saved elsewhere: `field` gets the class `<prefix>-updated` (its input
+ * is tinted) and the tag "updated by <user>" ("updated" if the user is not known) goes right after `anchor`, the label
+ * of the field or the last node in it. A field marked again keeps one tag. The mark goes with the next edit of the
+ * field (an input event in it) or with clearUpdated().
+ */
+export function markUpdated(prefix, field, anchor, user = null) {
+  const text = user ? `updated by ${user}` : "updated";
+  const tag = field.querySelector(`.${prefix}-updated-tag`);
+  if (tag) {
+    tag.textContent = text;
+  } else {
+    anchor.after(h("span", { class: `${prefix}-updated-tag` }, text));
+  }
+  field.classList.add(`${prefix}-updated`);
+  field.addEventListener("input", () => clearUpdated(prefix, field), { once: true });
+}
+
+/** Remove the mark of markUpdated() from a field. */
+export function clearUpdated(prefix, field) {
+  field.classList.remove(`${prefix}-updated`);
+  field.querySelector(`.${prefix}-updated-tag`)?.remove();
 }
 
 /**

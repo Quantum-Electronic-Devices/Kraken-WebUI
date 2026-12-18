@@ -564,6 +564,8 @@ describe("admin users page", () => {
       // Again, and a change of the role only
       await socket.update("users", stream(changed(STUDENT_ID, { last_name: "Three", email: "s1@example.com" })));
       assert.equal(name.closest(".field").querySelectorAll(".admin-updated-tag").length, 1);
+      // The tag follows the text of the label
+      assert.equal(name.closest(".field").firstChild.nextSibling.textContent, "updated");
       email.focus();
       await socket.update(
         "users",

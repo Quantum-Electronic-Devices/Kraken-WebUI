@@ -206,6 +206,10 @@ describe("admin settings fields", () => {
     assert.equal(stored.control.placeholder, "Not set");
     password.markUpdated("bob");
     assert.equal(password.el.querySelector(".admin-updated-tag").textContent, "updated by bob");
+    // Typing a password is an edit: the mark goes
+    type(password.control, "mine");
+    assert.equal(password.el.querySelector(".admin-updated-tag"), null);
+    assert.equal(password.el.classList.contains("admin-updated"), false);
   });
 
   it("renders a field set on the page and tracks changes", () => {
