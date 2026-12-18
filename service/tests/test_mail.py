@@ -57,6 +57,19 @@ class MailTests(TestCase):
         with override_settings(KRAKEN_BASE_URL=None, ALLOWED_HOSTS=["kraken.example.com"]):
             self.assertIsNone(mail.link_host_error())
 
+    def test_missing_sender_warning(self):
+        """An SMTP server without a sender is warned about; without a server, or with a sender, it is not."""
+        with override_settings(KRAKEN_EMAIL=DEFAULT_EMAIL | {"host": "smtp://smtp.example.com"}):
+            warning = mail.missing_sender_warning()
+            assert warning is not None
+            self.assertTrue(warning.startswith("Sending emails is turned off: an SMTP server is set"))
+            self.assertIn("Set SMTP_FROM or the sender on the settings page", warning)
+            # The sender may come from the settings page as well
+            ServiceSettings.objects.create(email_from="ui@example.com")
+            self.assertIsNone(mail.missing_sender_warning())
+        with override_settings(KRAKEN_EMAIL=DEFAULT_EMAIL):
+            self.assertIsNone(mail.missing_sender_warning())
+
     @override_settings(ALLOWED_HOSTS=["*"])
     def test_unsafe_links_turn_emails_off(self):
         """While the links could point to another server, no email is sent, not even the test email."""

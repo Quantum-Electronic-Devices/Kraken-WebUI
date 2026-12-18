@@ -36,6 +36,7 @@ class LifespanTests(IsolatedAsyncioTestCase):
             mock.patch.object(lifespan_module, "log_banner") as banner,
             mock.patch.object(lifespan_module, "environment_errors", return_value={}),
             mock.patch.object(lifespan_module, "link_host_error", return_value=None),
+            mock.patch.object(lifespan_module, "missing_sender_warning", return_value=None),
         ):
             sent = await self.run_lifespan("lifespan.startup", "lifespan.shutdown")
         banner.assert_called_once_with()
@@ -49,11 +50,26 @@ class LifespanTests(IsolatedAsyncioTestCase):
             mock.patch.object(lifespan_module, "log_banner"),
             mock.patch.object(lifespan_module, "environment_errors", return_value={}),
             mock.patch.object(lifespan_module, "link_host_error", return_value="Set KRAKEN_BASE_URL."),
+            mock.patch.object(lifespan_module, "missing_sender_warning", return_value=None),
             self.assertLogs("core.lifespan", "ERROR") as logs,
         ):
             sent = await self.run_lifespan("lifespan.startup", "lifespan.shutdown")
         self.assertEqual(sent, ["lifespan.startup.complete", "lifespan.shutdown.complete"])
         self.assertEqual(logs.output, ["ERROR:core.lifespan:Set KRAKEN_BASE_URL."])
+
+    async def test_missing_sender_warning(self):
+        """An SMTP server without a sender is logged as a warning, and the server starts anyway."""
+        with (
+            mock.patch.object(lifespan_module, "stop_services"),
+            mock.patch.object(lifespan_module, "log_banner"),
+            mock.patch.object(lifespan_module, "environment_errors", return_value={}),
+            mock.patch.object(lifespan_module, "link_host_error", return_value=None),
+            mock.patch.object(lifespan_module, "missing_sender_warning", return_value="Set SMTP_FROM."),
+            self.assertLogs("core.lifespan", "WARNING") as logs,
+        ):
+            sent = await self.run_lifespan("lifespan.startup", "lifespan.shutdown")
+        self.assertEqual(sent, ["lifespan.startup.complete", "lifespan.shutdown.complete"])
+        self.assertEqual(logs.output, ["WARNING:core.lifespan:Set SMTP_FROM."])
 
     async def test_invalid_environment(self):
         """With an invalid host in the environment, the startup fails and names the variable."""

@@ -348,7 +348,7 @@ is ignored by git and not copied into the Docker image; with Docker Compose use 
 | `SMTP_HOST`\*                 | (none)                      | URL of the SMTP server that sends the emails, e.g. `smtp+ssl://example.com`, see [Email](#email). Without it, no emails are sent              |
 | `SMTP_HOST_USER`\*            | (none)                      | User name on the SMTP server. Ignored if the URL in `SMTP_HOST` contains a user. Without it, Kraken does not sign in                          |
 | `SMTP_HOST_PASSWORD`\*        | (none)                      | Password on the SMTP server. Ignored if the URL in `SMTP_HOST` contains a password                                                            |
-| `SMTP_FROM`\*                 | (none)                      | Sender of the emails, e.g. `Kraken <kraken@example.com>`. Without it, no emails are sent                                                      |
+| `SMTP_FROM`\*                 | (none)                      | Sender of the emails, e.g. `Kraken <kraken@example.com>`. Without it, no emails are sent (warned at startup)                                  |
 | `SMTP_TIMEOUT`\*              | `10.0`                      | Timeout of the connection to the SMTP server in seconds (0.1 to 60)                                                                           |
 | `KRAKEN_BASE_URL`             | (none)                      | The address of the web interface for the links in emails, e.g. `https://kraken.example.com`. Default: the host of the request                 |
 | `KRAKEN_URL_PREFIX`           | (none)                      | The path the web interface is served below, e.g. `/kraken`, see [Serving from a sub-path](#serving-from-a-sub-path)                           |
