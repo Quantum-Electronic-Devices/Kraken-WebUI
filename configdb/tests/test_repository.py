@@ -324,6 +324,29 @@ class RepositoryTests(SimpleTestCase):
         )
 
 
+class StorableTests(SimpleTestCase):
+    """Documents that are valid, but that the database cannot store."""
+
+    def setUp(self):
+        self.repository = make_repository()
+
+    def test_values_the_database_cannot_store(self):
+        """A value that BSON cannot hold, e.g. an integer of more than 8 bytes, is a validation error."""
+        created = self.repository.create("tinkerforge-sensors", tinkerforge_data())
+        huge = [{"function": "set_period", "args": [2**70], "timeout": 1}]
+        null_key = [{"function": "set_period", "kwargs": {"a\x00b": 1}, "timeout": 1}]
+        for data in ({"uid": 2**70}, {"on_connect": huge}, {"on_connect": null_key}):
+            with self.subTest(data=data):
+                with self.assertRaises(ValidationFailed) as context:
+                    self.repository.create("tinkerforge-sensors", tinkerforge_data(uid=7) | data)
+                self.assertEqual(context.exception.errors[0]["loc"], [])
+                self.assertIn("The database cannot store the document: ", context.exception.errors[0]["msg"])
+                with self.assertRaises(ValidationFailed):
+                    self.repository.update("tinkerforge-sensors", created["id"], data, partial=True)
+        (stored,) = self.repository.list("tinkerforge-sensors")
+        self.assertEqual((stored["uid"], stored["_revision"]), (created["uid"], created["_revision"]))
+
+
 class DatabaseErrorTests(SimpleTestCase):
     """The classification of the errors of pymongo."""
 

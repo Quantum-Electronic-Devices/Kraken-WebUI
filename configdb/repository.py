@@ -32,6 +32,8 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
+import bson
+import bson.errors
 import pymongo
 import pymongo.errors
 from bson import Binary
@@ -503,6 +505,13 @@ class ConfigRepository:
         document = model.model_dump(mode="python")
         document["_id"] = document.pop("id")
         document = to_bson(document)
+        try:
+            bson.encode(document)
+        except (bson.errors.BSONError, OverflowError) as exc:
+            # A value that BSON cannot hold, e.g. an integer of more than 8 bytes: the driver would refuse it with
+            # an error that is none of the database
+            message = f"The database cannot store the document: {exc}."
+            raise ValidationFailed([{"type": "value_error", "loc": [], "msg": message, "input": None}]) from None
         result = self._read(spec, document)
         # Remember the writer before writing: the change stream event can arrive before this method returns.
         remember_writer(spec.slug, result["id"], result["_revision"], user)
