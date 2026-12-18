@@ -132,7 +132,7 @@ class BodyLimitTests(SimpleTestCase):
         """WebSocket connections are not affected: messages larger than the limit still arrive."""
         received = []
 
-        async def socket(scope, receive, send):
+        async def socket(scope, receive, send):  # pylint: disable=unused-argument
             await receive()
             await send({"type": "websocket.accept"})
             received.append(await receive())
