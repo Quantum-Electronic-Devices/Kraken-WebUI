@@ -21,7 +21,7 @@ import { ApiError, getJSON, handleAuthError, sendJSON } from "../lib/api.js";
 import { copyButton, copyText } from "../lib/clipboard.js";
 import { clear, h, icon } from "../lib/dom.js";
 import { capitalize, formatDateTime, plural } from "../lib/format.js";
-import { onPageRestore } from "../lib/page.js";
+import { guardUnload, onPageRestore } from "../lib/page.js";
 import { sharedSocket } from "../lib/socket.js";
 import { loadPage } from "../lib/retry.js";
 import { findCollection, hasHint, readOnlyFields, referencedSlugs } from "../config/descriptors.js";
@@ -285,9 +285,11 @@ export async function mount(
     dataDbLive: null,
   };
   // base: the form value of state.doc (the version the edits started from); conflicts: field name -> {value, name, box};
-  // pending: a change that arrived while the raw JSON could not be parsed; queue: events received while saving.
+  // pending: a change that arrived while the raw JSON could not be parsed; queue: events received while saving;
+  // leaving: the own save or deletion leaves the page, nothing is lost.
   const live = {
     base: null,
+    leaving: false,
     conflicts: new Map(),
     pending: null,
     deleted: false,
@@ -795,6 +797,7 @@ export async function mount(
     }
     if (!state.doc) {
       // Replaces the form in the history: "back" leads to the list, not to the form that would create it again
+      live.leaving = true;
       location.replace(`${listUrl}${saved.id}/`);
       return saved;
     }
@@ -838,8 +841,24 @@ export async function mount(
       return false;
     }
     // Replaces the page of the deleted document in the history: "back" must not lead to a document that is gone
+    live.leaving = true;
     location.replace(listUrl);
     return true;
+  };
+
+  /**
+   * Whether leaving the page would lose edits: the form differs from the version the edits started from, or the raw
+   * JSON was edited. Not after the own save or deletion, which leave the page.
+   */
+  const hasChanges = () => {
+    if (!canEdit || live.leaving) {
+      return false;
+    }
+    const { changes, removed } = changedFields(live.base, state.form.read().value);
+    if (removed.length || Object.keys(changes).length) {
+      return true;
+    }
+    return Boolean(state.raw) && rawInput.value !== JSON.stringify(withoutDataDb(live.base), null, 2);
   };
 
   const saveButton = h(
@@ -954,6 +973,8 @@ export async function mount(
     discard,
     reload,
     onChange,
+    hasChanges,
+    unloadHandler: guardUnload(win, hasChanges),
   });
   return state;
 }
