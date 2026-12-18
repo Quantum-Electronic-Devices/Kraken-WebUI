@@ -1,6 +1,7 @@
 """Tests of the password an admin set, which the user must change after signing in (service.password_change)."""
 
 import json
+from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.test import Client
@@ -103,6 +104,14 @@ class PasswordChangeRequiredTests(ProfileTestCase):
         )
         self.assertContains(response, '<span class="admin-section__sub" id="profile-password-sub">required</span>')
         self.assertContains(response, 'name="old_password" autocomplete="current-password" autofocus>')
+        # The header shows no states of the services, and they are not even read; the page still gets its socket
+        self.assertNotContains(response, "data-status=")
+        self.assertContains(
+            response, f'<div class="site-header__status" data-socket-url="/ws/live/" data-user="{self.alice.pk}">'
+        )
+        with mock.patch("realtime.context_processors.get_listener_status") as listener:
+            self.client.get(self.url)
+        listener.assert_not_called()
         # Saving the name only keeps the notice
         self.save(first_name="Alicia")
         self.assertContains(self.client.get(self.url), NOTICE)
@@ -117,6 +126,7 @@ class PasswordChangeRequiredTests(ProfileTestCase):
         self.assertNotIn(SESSION_FLAG, self.client.session)
         response = self.client.get(self.url)
         self.assertNotContains(response, NOTICE)
+        self.assertContains(response, 'data-status="mqtt"')
         self.assertContains(response, '<span class="admin-section__sub" id="profile-password-sub">leave empty')
         self.assertEqual(self.client.get(reverse("web:topology")).status_code, 200)
         self.assertEqual(self.client.get(reverse("service:users")).status_code, 200)

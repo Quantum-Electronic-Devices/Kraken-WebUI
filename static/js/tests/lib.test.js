@@ -624,6 +624,18 @@ describe("header status", () => {
     assert.equal(parent.lastChild.firstChild, watcher.notice);
   });
 
+  it("watches the connection without the states of the services", () => {
+    // A user who must change the password gets the status part of the header without its dots
+    const status = h("div", { class: "site-header__status", dataset: { socketUrl: "/ws/live/" } });
+    h("header", { class: "site-header" }, status);
+    const socket = new FakeLiveSocket();
+    const watcher = mount(status, { socket, mqtt: null, doc: h("div"), win: h("div"), loc });
+    socket.setState("lost");
+    assert.equal(watcher.notice.hidden, false);
+    assert.equal(status.childElementCount, 0, "no dot is added");
+    assert.deepEqual([...socket.handlers.keys()], []);
+  });
+
   it("mounts automatically only when the header is present, with the shared socket", () => {
     assert.equal(autoMount({ querySelector: () => null }), null);
     assert.equal(autoMount(undefined), null);

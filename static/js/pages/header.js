@@ -137,14 +137,17 @@ export function renderNotice(notice, connection, loc) {
 }
 
 /**
- * Show the status and watch the connection of `socket` (a LiveSocket). `configDb` and `dataDb` are the elements of the
- * state of the configuration database and of the sensor data database, if any; `role` the element of the role of the
- * user and `nav` the navigation, see renderRole(). Returns the watcher {notice, connection}.
+ * Show the status and watch the connection of `socket` (a LiveSocket). `el` is the status part of the header, after
+ * which the connection notice is placed. `mqtt`, `configDb` and `dataDb` are the elements of the state of the MQTT
+ * broker (default: `el`), of the configuration database and of the sensor data database, if any: a user who must
+ * change the password gets none of them. `role` is the element of the role of the user and `nav` the navigation, see
+ * renderRole(). Returns the watcher {notice, connection}.
  */
 export function mount(
   el,
   {
     socket,
+    mqtt = el,
     configDb = null,
     dataDb = null,
     role = null,
@@ -175,7 +178,9 @@ export function mount(
     if (state === "open") {
       show("ok");
     } else {
-      renderStatus(el, state === "expired" ? "unknown" : "unreachable");
+      if (mqtt) {
+        renderStatus(mqtt, state === "expired" ? "unknown" : "unreachable");
+      }
       if (configDb) {
         renderConfigDb(configDb, state === "expired" ? "unknown" : "unreachable");
       }
@@ -185,7 +190,9 @@ export function mount(
       show(state);
     }
   });
-  socket.subscribe("status", (status) => renderStatus(el, status.connected ? "connected" : status.state));
+  if (mqtt) {
+    socket.subscribe("status", (status) => renderStatus(mqtt, status.connected ? "connected" : status.state));
+  }
   if (configDb) {
     socket.subscribe("configdb", (status) => renderConfigDb(configDb, status.state, status.reason));
   }
@@ -219,11 +226,13 @@ export function mount(
 }
 
 export function autoMount(doc = globalThis.document) {
-  const el = doc?.querySelector("[data-status='mqtt']");
+  // The status part of the header; its dots are left out for a user who must change the password
+  const el = doc?.querySelector("[data-socket-url]");
   const socket = el ? sharedSocket(doc) : null;
   return socket
     ? mount(el, {
         socket,
+        mqtt: doc.querySelector("[data-status='mqtt']"),
         configDb: doc.querySelector("[data-status='configdb']"),
         dataDb: doc.querySelector("[data-status='datadb']"),
         role: doc.querySelector("[data-header-role]"),
