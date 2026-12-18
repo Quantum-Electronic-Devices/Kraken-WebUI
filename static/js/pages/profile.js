@@ -38,7 +38,7 @@ export const PASSWORDS = ["old_password", "new_password1", "new_password2"];
 /** The input of the current password, needed for a new email address; the script asks for it in a dialog. */
 export const CURRENT_PASSWORD = "current_password";
 /** The title of the dialog that asks for the password. */
-export const PASSWORD_TITLE = "Confirm your password";
+export const PASSWORD_TITLE = "Password required";
 /** The text of the dialog, kept generic: it may ask for the password before other sensitive changes too. */
 export const PASSWORD_TEXT = "Password required to change sensitive data.";
 /** The text next to the save button if nothing changed. */
