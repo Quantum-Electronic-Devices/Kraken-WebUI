@@ -19,6 +19,7 @@ from django.test import AsyncClient, SimpleTestCase, TestCase
 from django.utils import timezone
 
 from config.asgi import application
+from configdb import repository
 from configdb.changes import change_event, get_change_hub, reset_change_hub, reset_event, status_event
 from configdb.repository import DatabaseUnavailable
 from realtime import consumers, events
@@ -56,7 +57,7 @@ class SocketTestCase(TestCase):
         patcher = mock.patch.object(consumers, "ensure_monitor_started")
         self.ensure_monitor_started = patcher.start()
         self.addCleanup(patcher.stop)
-        patcher = mock.patch.object(consumers, "get_repository")
+        patcher = mock.patch.object(repository, "get_repository")
         self.get_repository = patcher.start()
         self.addCleanup(patcher.stop)
         patcher = mock.patch.object(snapshots, "get_presence", return_value=self.registry)

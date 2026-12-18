@@ -831,14 +831,21 @@ def reset_repository() -> None:
         _repository = None
 
 
-def reconnect_repository() -> None:
+def ensure_repository() -> None:
     """
-    Close the client of the shared repository and connect with the current settings. A client that cannot be created
-    (e.g. an invalid host) is reported as the status of the database (see :mod:`configdb.status`), and the next call of
-    :func:`get_repository` tries again.
+    Create the client of the shared repository, which reports the status of the configuration database (see
+    :mod:`configdb.status`), if it does not exist yet. A client that cannot be created (e.g. an invalid host) is
+    reported as the status as well, not raised, and the next call of :func:`get_repository` tries again.
     """
-    reset_repository()
     try:
         get_repository()
     except DatabaseUnavailable:
-        pass
+        pass  # Reported as the status
+
+
+def reconnect_repository() -> None:
+    """
+    Close the client of the shared repository and connect with the current settings, see :func:`ensure_repository`.
+    """
+    reset_repository()
+    ensure_repository()

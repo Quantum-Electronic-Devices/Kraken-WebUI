@@ -85,7 +85,7 @@ from django.utils import timezone
 
 from configdb import status as config_status
 from configdb.changes import STATUS, get_change_hub, status_event
-from configdb.repository import DatabaseUnavailable, get_repository
+from configdb.repository import ensure_repository
 from configdb.watcher import ensure_watcher_started
 from realtime import events, snapshots
 from realtime.hub import get_hub
@@ -142,10 +142,7 @@ async def watch_config_database(loop: asyncio.AbstractEventLoop) -> None:
         The event loop of the ASGI server.
     """
     config_status.bind_loop(loop)
-    try:
-        await database_sync_to_async(get_repository)()
-    except DatabaseUnavailable:
-        pass  # reported as the status
+    await database_sync_to_async(ensure_repository)()
 
 
 def parse_stream(name: Any) -> str:
