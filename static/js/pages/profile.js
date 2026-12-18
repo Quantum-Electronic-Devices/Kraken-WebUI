@@ -115,10 +115,13 @@ export function mount(
       input(name).classList.toggle("input--changed", isChanged(name));
     }
   };
-  /** A new email address needs the current password: another address than the saved one, ignoring the case. */
+  /**
+   * A new email address needs the current password: another address than the saved one, also in another case only (the
+   * part before the @ is case-sensitive, see ProfileForm.email_changes).
+   */
   const needsPassword = () => {
     const email = input("email").value.trim();
-    return email !== "" && email.toLowerCase() !== input("base_email").value.trim().toLowerCase();
+    return email !== "" && email !== input("base_email").value.trim();
   };
   /** Save is disabled while saving and while conflicts are unresolved. */
   const refresh = () => {
