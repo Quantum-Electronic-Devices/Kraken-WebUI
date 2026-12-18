@@ -120,6 +120,22 @@ Notes:
   nginx needs the `Upgrade` and `Connection` headers), and the public host name must be in `DJANGO_ALLOWED_HOSTS`:
   WebSocket connections from other origins are refused. Without the WebSocket, the pages show "Connection to the
   server lost".
+- Let the proxy redirect HTTP to HTTPS and send the `Strict-Transport-Security` header (HSTS); the application sets
+  neither, so `manage.py check --deploy` warns about both (`security.W004`, `security.W008`). With Traefik labels:
+
+  ```yaml
+  labels:
+    - traefik.http.routers.kraken-webui.rule=Host(`kraken.example.com`)
+    - traefik.http.routers.kraken-webui.entrypoints=websecure
+    - traefik.http.routers.kraken-webui.tls=true
+    - traefik.http.routers.kraken-webui.middlewares=kraken-webui-hsts
+    - traefik.http.middlewares.kraken-webui-hsts.headers.stsSeconds=31536000
+  ```
+
+  and redirect the `web` entry point to `websecure` in the static configuration of Traefik
+  (`--entrypoints.web.http.redirections.entrypoint.to=websecure`). Start with a short `stsSeconds` if other services
+  on the same domain may still need plain HTTP.
+
 - The Docker health check requests `/health/` with the first host name of `DJANGO_ALLOWED_HOSTS`.
 
 ### Permissions of secret files
