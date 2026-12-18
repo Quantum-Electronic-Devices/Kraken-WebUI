@@ -27,6 +27,7 @@ from django.db import IntegrityError, transaction
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.http.response import HttpResponseBase
 from django.utils import timezone
+from django.views.decorators.debug import sensitive_variables
 from django.views.decorators.http import require_http_methods, require_POST
 
 from config.env import is_set
@@ -50,6 +51,7 @@ from service.users import (
     CREATE_FIELDS,
     UPDATE_FIELDS,
     admin_change,
+    check_current_password,
     clean_user_data,
     email_in_use,
     guard_admin_change,
@@ -322,6 +324,8 @@ async def test_email(request: HttpRequest) -> HttpResponseBase:
 
 def _log_user_change(request: HttpRequest, user: Any, changes: list[str]) -> None:
     logger.info("service: %s changed user %r: %s", request.user.get_username(), user.get_username(), ", ".join(changes))
+    if user.pk == request.user.pk and "role" in changes:
+        logger.info("service: %s demoted their own account to %s", user.get_username(), role_of(user))
 
 
 def _password_errors(password: str, user: Any) -> JsonResponse | None:
@@ -383,19 +387,41 @@ def users(request: HttpRequest) -> HttpResponse:
     )
 
 
+# The error of a demotion of the own account without the current password
+OWN_ROLE_PASSWORD_REQUIRED = "Enter your current password to change your own role."
+
+
+@sensitive_variables("current_password")
+def _refusal(request: HttpRequest, user: Any, cleaned: dict[str, Any], current_password: Any) -> JsonResponse | None:
+    """
+    Check the guard rails of a change of `user` (409, see :func:`service.users.guard_admin_change`) and the current
+    password of an admin demoting their own account (422). Returns the error response, or None if the change may be
+    made.
+    """
+    reason = guard_admin_change(request.user, user, role=cleaned.get("role"), is_active=cleaned.get("is_active"))
+    if reason is not None:
+        return error_response(reason, status=409)
+    if user.pk == request.user.pk and cleaned.get("role", "admin") != "admin":
+        message = check_current_password(user, current_password, OWN_ROLE_PASSWORD_REQUIRED)
+        if message is not None:
+            return error_response(message, status=422, details={"current_password": [message]})
+    return None
+
+
+@sensitive_variables("data", "cleaned", "password")
 def _update_user(request: HttpRequest, user: Any) -> HttpResponse:
     try:
         data = parse_json_body(request)
     except ValueError as exc:
         return error_response(str(exc), status=400)
-    cleaned, errors = clean_user_data(data, UPDATE_FIELDS)
+    # The current password is only needed to demote the own account, see user_detail(); ignored otherwise
+    cleaned, errors = clean_user_data({k: v for k, v in data.items() if k != "current_password"}, UPDATE_FIELDS)
     if "email" in cleaned and (message := email_in_use(cleaned["email"], exclude=user)) is not None:
         errors["email"] = [message]
     if errors:
         return error_response("The user is invalid.", status=422, details=errors)
-    reason = guard_admin_change(request.user, user, role=cleaned.get("role"), is_active=cleaned.get("is_active"))
-    if reason is not None:
-        return error_response(reason, status=409)
+    if (response := _refusal(request, user, cleaned, data.get("current_password"))) is not None:
+        return response
     password = cleaned.pop("password", None)
     # The form of the users page sends all fields: only those with another value (and a password) are changes
     current = {"role": role_of(user)} | {name: getattr(user, name) for name in cleaned if name != "role"}
@@ -433,8 +459,10 @@ def user_detail(request: HttpRequest, user_id: int) -> HttpResponse:
 
     ``PATCH`` with any of ``role``, ``is_active``, ``first_name``, ``last_name``, ``email`` and ``password`` returns
     the changed user; an email address of another user (ignoring the case) is rejected with 422. ``DELETE`` returns
-    204. An admin cannot demote, deactivate or delete their own account, and the
-    last active admin can never be demoted, deactivated or deleted (409). The changes are made one at a time, see
+    204. An admin cannot deactivate or delete their own account, and the last active admin can never be demoted,
+    deactivated or deleted (409). An admin may demote their own account while another active admin is left, with the
+    current password in ``current_password`` (422 if it is missing or wrong, see
+    :func:`service.users.check_current_password`). The changes are made one at a time, see
     :func:`service.users.admin_change`; an admin who was demoted meanwhile gets 403.
     """
     # One change at a time, each reading the users anew: two admins demoting each other at the same time must not

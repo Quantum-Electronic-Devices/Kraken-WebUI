@@ -25,8 +25,10 @@ import {
 } from "../admin/fields.js";
 import { buildSection, startupEntries, startupLabel, startupPanel, testResult } from "../admin/sections.js";
 import {
+  OWN_ROLE_LOCKED,
   PASSWORD_HINT,
   activeAdmins,
+  canChangeOwnRole,
   changedDetails,
   createPanel,
   detailRow,
@@ -941,6 +943,11 @@ describe("admin users helpers", () => {
     assert.match(singleAdminNotice(users(), 99).textContent, /cannot be demoted, deactivated or deleted/);
     const twoAdmins = users().map((user) => (user.username === "mlab" ? { ...user, role: "admin" } : user));
     assert.equal(singleAdminNotice(twoAdmins, ADMIN_ID), null);
+    // The own role can be changed while another active admin is left
+    assert.equal(canChangeOwnRole(users(), ADMIN_ID), false);
+    assert.equal(canChangeOwnRole(twoAdmins, ADMIN_ID), true);
+    const inactive = twoAdmins.map((user) => (user.username === "mlab" ? { ...user, is_active: false } : user));
+    assert.equal(canChangeOwnRole(inactive, ADMIN_ID), false);
   });
 
   it("renders the row of the current user", () => {
@@ -948,6 +955,7 @@ describe("admin users helpers", () => {
     const row = userRow(userBy("pbaus"), {
       staged: undefined,
       isSelf: true,
+      roleLocked: true,
       onRole: () => {},
       onEdit: () => calls.push("edit"),
       onPassword: () => calls.push("password"),
@@ -956,7 +964,7 @@ describe("admin users helpers", () => {
     });
     assert.equal(row.querySelector(".admin-you").textContent, "you");
     assert.equal(row.querySelector("select").disabled, true);
-    assert.equal(row.querySelector("select").title, "You cannot change your own role");
+    assert.equal(row.querySelector("select").title, OWN_ROLE_LOCKED);
     assert.equal(row.querySelector("label").textContent, "Role of pbaus");
     assert.equal(row.querySelector(".table__sub").textContent, "Patrick Baus");
     assert.equal(row.querySelector(".admin-email").textContent, "p.baus@example.com");

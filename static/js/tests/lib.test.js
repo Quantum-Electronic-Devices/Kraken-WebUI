@@ -416,6 +416,11 @@ describe("header status", () => {
     socket.update("profile", { role: "editor" });
     assert.equal(reloads, 1);
     assert.equal(role.textContent, " · editor");
+    // Not a page that goes elsewhere by itself, e.g. the users page after the admin demoted their own account
+    nav.ownerDocument.body.dataset.leaving = "true";
+    socket.update("profile", { role: "viewer" });
+    assert.equal(reloads, 1);
+    delete nav.ownerDocument.body.dataset.leaving;
     // Without a navigation only the role is shown
     renderRole(role, null, { role: "admin" });
     assert.equal(role.textContent, " · admin");

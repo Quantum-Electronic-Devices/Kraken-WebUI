@@ -11,7 +11,8 @@
  * when the tab is shown or focused again. *
  * The role of the user next to the name and the "Admin" item of the navigation (admins only) follow the "profile"
  * stream, so a new role shows at once. An admin page whose user is no longer an admin is reloaded: the server then
- * answers that the page may not be opened.
+ * answers that the page may not be opened. A page that goes elsewhere by itself (`data-leaving` on the body, e.g. the
+ * users page after the admin demoted their own account) is not reloaded.
  */
 
 import { loginUrl } from "../lib/api.js";
@@ -74,7 +75,8 @@ export function renderDataDb(el, state, reason = null) {
 /**
  * Show the role of the user (`profile.role`, "viewer", "editor" or "admin") next to the name (`roleEl`) and the "Admin"
  * item of the navigation `nav` (to admins only). Reloads an admin page (its "Admin" item is current) when the user is
- * no longer an admin. A profile without a role (the user was deleted) changes nothing: the session ends.
+ * no longer an admin, unless the page leaves by itself (`data-leaving` on the body). A profile without a role (the
+ * user was deleted) changes nothing: the session ends.
  */
 export function renderRole(roleEl, nav, profile, loc = globalThis.location) {
   const role = profile?.role;
@@ -95,7 +97,9 @@ export function renderRole(roleEl, nav, profile, loc = globalThis.location) {
     nav.append(item);
   } else if (role !== "admin" && item) {
     if (item.getAttribute("aria-current") === "page") {
-      loc.reload();
+      if (nav.ownerDocument.body.dataset.leaving === undefined) {
+        loc.reload();
+      }
       return;
     }
     item.remove();

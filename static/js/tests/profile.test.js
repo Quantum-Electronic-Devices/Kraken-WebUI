@@ -1,15 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import {
-  CONFIRMED_STATUS,
-  LIVE_HINT,
-  NO_CHANGES,
-  PASSWORD_EMPTY,
-  PASSWORD_TEXT,
-  autoMount,
-  mount,
-} from "../pages/profile.js";
+import { CONFIRMED_STATUS, LIVE_HINT, NO_CHANGES, autoMount, mount } from "../pages/profile.js";
+import { PASSWORD_EMPTY, PASSWORD_TEXT } from "../lib/password_dialog.js";
 import { LOST_REASON } from "../lib/live_line.js";
 import { FakeLiveSocket, fakeFetch, jsonResponse } from "./helpers.js";
 

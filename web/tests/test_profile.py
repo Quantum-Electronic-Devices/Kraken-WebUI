@@ -13,7 +13,7 @@ from core import ratelimit
 from service import verification
 from service.tests.helpers import DEFAULT_WEB, isolate_settings
 from service.tests.test_mail import CONFIGURED, run_now
-from service.users import last_change
+from service.users import PASSWORD_INCORRECT, PASSWORD_TRIES_EXCEEDED, last_change
 from web import forms
 
 PASSWORD = "Correct-Horse-42!"
@@ -290,7 +290,7 @@ class EmailPasswordTests(ProfileTestCase):
         """Without the password or with a wrong one, a new address is not saved, nor the other values."""
         self.assert_not_saved(self.save(email="mallory@example.com", current_password=""), forms.PASSWORD_REQUIRED)
         response = self.save(email="mallory@example.com", last_name="Liddell", current_password="wrong")
-        self.assert_not_saved(response, forms.PASSWORD_INCORRECT)
+        self.assert_not_saved(response, PASSWORD_INCORRECT)
         self.assertEqual(self.alice.last_name, "")
         # The password is never sent back
         self.assertNotContains(response, "wrong")
@@ -319,17 +319,15 @@ class EmailPasswordTests(ProfileTestCase):
         """Without the right password the new address is neither checked nor counted as an email change."""
         for _ in range(4):
             response = self.save(email=self.bob.email, current_password="wrong")
-            self.assert_not_saved(response, forms.PASSWORD_INCORRECT)
+            self.assert_not_saved(response, PASSWORD_INCORRECT)
             self.assertNotContains(response, forms.EMAIL_IN_USE)
             self.assertNotContains(response, forms.EMAIL_CHANGES_LIMIT)
 
     def test_password_checks_are_limited(self):
         """The password is checked at most five times per user and window, also a correct one."""
         for _ in range(5):
-            self.assert_not_saved(
-                self.save(email="mallory@example.com", current_password="wrong"), forms.PASSWORD_INCORRECT
-            )
-        self.assert_not_saved(self.save(email="mallory@example.com"), forms.PASSWORD_TRIES_EXCEEDED)
+            self.assert_not_saved(self.save(email="mallory@example.com", current_password="wrong"), PASSWORD_INCORRECT)
+        self.assert_not_saved(self.save(email="mallory@example.com"), PASSWORD_TRIES_EXCEEDED)
         # Another user has tries of their own
         self.client.force_login(self.bob)
         base = {"first_name": "", "last_name": "", "email": self.bob.email}
@@ -347,7 +345,7 @@ class EmailPasswordTests(ProfileTestCase):
             for values in attempts:
                 response = self.save(**values)
                 self.assertEqual(response.status_code, 200)
-                self.assertNotContains(response, forms.PASSWORD_INCORRECT)
+                self.assertNotContains(response, PASSWORD_INCORRECT)
                 self.assertNotContains(response, forms.EMAIL_IN_USE)  # The address of Bob is not checked
             self.assertContains(response, "At most 150 characters are allowed.")
             self.assertContains(self.save(email="not an address"), "Enter a valid email address.")
@@ -369,7 +367,7 @@ class EmailPasswordTests(ProfileTestCase):
         }
         response = self.client.patch(reverse("profile-api"), json.dumps(body), content_type="application/json")
         self.assertEqual(response.status_code, 422)
-        self.assertEqual(response.json()["details"]["errors"], {"current_password": [forms.PASSWORD_INCORRECT]})
+        self.assertEqual(response.json()["details"]["errors"], {"current_password": [PASSWORD_INCORRECT]})
 
     def test_page(self):
         """The page has the field, which the script shows only while the address is changed."""

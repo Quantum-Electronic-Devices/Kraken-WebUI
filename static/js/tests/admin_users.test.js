@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import { LIVE_HINT, autoMount, mount } from "../pages/admin_users.js";
 import { formatDateTime } from "../lib/format.js";
 import { LOST_REASON } from "../lib/live_line.js";
+import { PASSWORD_EMPTY } from "../lib/password_dialog.js";
 import { ADMIN_ID, EDITOR_ID, USERS_URL, data } from "./admin_fixtures.js";
 import { FakeLiveSocket, jsonResponse, tick } from "./helpers.js";
 
@@ -30,6 +31,7 @@ function page(line = false) {
     usersUrl: USERS_URL,
     settingsPageUrl: "/admin/settings/",
     usersPageUrl: "/admin/users/",
+    homeUrl: "/",
     userCount: "4",
     currentUserId: String(ADMIN_ID),
   });
@@ -336,6 +338,76 @@ describe("admin users page", () => {
     assert.ok(state.panel.el.isConnected);
   });
 
+  it("asks for the password before saving the own demotion, and leaves the page once saved", async () => {
+    const root = page();
+    const location = fakeLocation();
+    // mlab is an admin too: the own role can be changed
+    const users = data().users.map((user) => (user.id === EDITOR_ID ? { ...user, role: "admin" } : user));
+    const wrong = {
+      error: "The password is not correct.",
+      details: { current_password: ["The password is not correct."] },
+    };
+    let own = () => jsonResponse(wrong, 422);
+    const fetchFn = api({
+      [`GET ${USERS_URL}`]: jsonResponse(users),
+      [`PATCH ${USERS_URL}${ADMIN_ID}/`]: (body) => own(body),
+    });
+    const state = await mount(root, deps(fetchFn, { location }));
+    const dialog = state.ownDialog;
+    const patches = () => fetchFn.calls.filter((call) => call.method === "PATCH");
+    assert.equal(select(root, ADMIN_ID).disabled, false);
+    assert.equal(select(root, ADMIN_ID).title, "");
+    assert.equal(root.querySelector(".admin-notice"), null);
+    choose(root, ADMIN_ID, "editor");
+    choose(root, STUDENT_ID, "editor");
+    click(state.saveButton);
+    // Nothing is sent before the password is given
+    assert.equal(patches().length, 0);
+    assert.ok(dialog.el.hasAttribute("open"));
+    assert.equal(await dialog.confirm(new Event("submit")), null);
+    assert.equal(dialog.error.textContent, PASSWORD_EMPTY);
+    assert.equal(patches().length, 0);
+    // A wrong password: the other roles are saved, the own one last; the dialog stays open with the error
+    dialog.input.value = "wrong";
+    assert.equal(await dialog.confirm(new Event("submit")), null);
+    assert.deepEqual(
+      patches().map((call) => [call.url, call.body]),
+      [
+        [`${USERS_URL}${STUDENT_ID}/`, { role: "editor" }],
+        [`${USERS_URL}${ADMIN_ID}/`, { role: "editor", current_password: "wrong" }],
+      ],
+    );
+    assert.ok(dialog.el.hasAttribute("open"));
+    assert.equal(dialog.error.textContent, "The password is not correct.");
+    assert.equal(detail(root, ADMIN_ID), null);
+    assert.equal(state.status.textContent, "1 role saved");
+    assert.equal(state.unsaved.textContent, "1 unsaved change");
+    assert.equal(document.body.dataset.leaving, undefined);
+    // Another refusal closes the dialog and is shown on the row; the role stays staged
+    own = () => conflict("Cannot demote 'pbaus': it is the last active administrator.");
+    dialog.input.value = "secret";
+    assert.equal(await dialog.confirm(new Event("submit")), 0);
+    assert.equal(dialog.el.hasAttribute("open"), false);
+    assert.match(detail(root, ADMIN_ID).textContent, /last active administrator/);
+    assert.equal(state.unsaved.textContent, "1 unsaved change");
+    // Cancel keeps the staged role, too
+    click(state.saveButton);
+    click(dialog.cancelButton);
+    assert.equal(dialog.el.hasAttribute("open"), false);
+    assert.equal(state.unsaved.textContent, "1 unsaved change");
+    // Saved: no admin anymore, the page goes to the start page without asking to keep changes
+    own = (body) => jsonResponse({ ...users.find((user) => user.id === ADMIN_ID), role: body.role });
+    click(state.saveButton);
+    dialog.input.value = "secret";
+    assert.equal(await dialog.confirm(new Event("submit")), 1);
+    assert.deepEqual(patches().at(-1).body, { role: "editor", current_password: "secret" });
+    assert.deepEqual(location.assigned, ["/"]);
+    assert.equal(document.body.dataset.leaving, "true");
+    assert.equal(state.hasChanges(), false);
+    assert.equal(dialog.el.hasAttribute("open"), false);
+    delete document.body.dataset.leaving;
+  });
+
   it("handles loading errors", async () => {
     const root = page();
     assert.equal(
@@ -394,6 +466,18 @@ describe("admin users page", () => {
       input.value = value;
       input.dispatchEvent(new Event("input", { bubbles: true }));
     };
+
+    it("drops the staged own role once no other active admin is left", async () => {
+      const twoAdmins = changed(EDITOR_ID, { role: "admin" });
+      const { root, state, socket } = await live({ fetchFn: api({ [`GET ${USERS_URL}`]: jsonResponse(twoAdmins) }) });
+      choose(root, ADMIN_ID, "viewer");
+      assert.equal(state.unsaved.textContent, "1 unsaved change");
+      socket.update("users", stream(data().users));
+      assert.equal(state.unsaved.textContent, "");
+      assert.equal(select(root, ADMIN_ID).disabled, true);
+      assert.equal(select(root, ADMIN_ID).value, "admin");
+      assert.match(root.querySelector(".admin-notice").textContent, /pbaus is the only admin/);
+    });
 
     it("follows the stream and shows the connection on the live line", async () => {
       const { socket, leave } = await live({ line: true });

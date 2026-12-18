@@ -8,11 +8,12 @@ from django.db import IntegrityError, connection
 from django.test import Client, TransactionTestCase
 from django.urls import reverse
 
+from core import ratelimit
 from service import verification, views
 from service.models import AccountsChange, UserProfile
 from service.tests.base import PASSWORD, ApiTestCase
 from service.tests.helpers import isolate_settings
-from service.users import guard_admin_change, last_change
+from service.users import PASSWORD_INCORRECT, PASSWORD_TRIES_EXCEEDED, guard_admin_change, last_change
 
 User = get_user_model()
 USERS_URL = reverse("service:users")
@@ -270,11 +271,17 @@ class UpdateTests(UserApiTestCase):
         self.assertEqual(response.json()["email"], "Editor@Example.com")
 
     def test_guard_self(self):
-        """An admin cannot demote or deactivate themselves."""
+        """An admin cannot deactivate themselves, nor demote themselves as the last active admin."""
         for body, message in (
-            ({"role": "editor"}, "You cannot demote your own account."),
+            (
+                {"role": "editor", "current_password": PASSWORD},
+                "Cannot demote 'admin': it is the last active administrator.",
+            ),
             ({"is_active": False}, "You cannot deactivate your own account."),
-            ({"role": "viewer", "is_active": False}, "You cannot demote your own account."),
+            (
+                {"role": "viewer", "is_active": False, "current_password": PASSWORD},
+                "You cannot deactivate your own account.",
+            ),
         ):
             response = self.send("patch", user_url(self.admin), body)
             self.assertEqual(response.status_code, 409, body)
@@ -290,6 +297,64 @@ class UpdateTests(UserApiTestCase):
         """Another admin can be demoted while an active admin remains."""
         other = User.objects.create_user("other", password=PASSWORD, is_staff=True, is_superuser=True)
         self.assertEqual(self.send("patch", user_url(other), {"role": "editor"}).status_code, 200)
+
+
+class OwnDemotionTests(UserApiTestCase):
+    """An admin may demote their own account while another active admin is left, with their current password."""
+
+    def setUp(self):
+        super().setUp()
+        ratelimit.reset_all()
+        self.addCleanup(ratelimit.reset_all)
+        self.other = User.objects.create_user("other", password=PASSWORD, is_staff=True, is_superuser=True)
+
+    def demote(self, **extra):
+        """Demote the own account to editor."""
+        return self.send("patch", user_url(self.admin), {"role": "editor", **extra})
+
+    def assert_refused(self, response, message):
+        """Refused with the error of the password; the admin stays admin."""
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json()["error"], message)
+        self.assertEqual(response.json()["details"], {"current_password": [message]})
+        self.admin.refresh_from_db()
+        self.assertTrue(self.admin.is_superuser)
+
+    def test_demote_with_password(self):
+        """Without the password or with a wrong one the change is refused; with it the admin is an editor."""
+        for password in (None, "", 42):
+            extra = {} if password is None else {"current_password": password}
+            self.assert_refused(self.demote(**extra), views.OWN_ROLE_PASSWORD_REQUIRED)
+        self.assert_refused(self.demote(current_password="wrong"), PASSWORD_INCORRECT)
+        with self.assertLogs("service", level="INFO") as logs:
+            response = self.demote(current_password=PASSWORD)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["role"], "editor")
+        self.assertEqual(
+            logs.output,
+            [
+                "INFO:service.views:service: admin changed user 'admin': role",
+                "INFO:service.views:service: admin demoted their own account to editor",
+            ],
+        )
+        self.assertNotIn(PASSWORD, "".join(logs.output))
+        # No admin anymore: the next request of the admin pages is refused
+        self.assertEqual(self.client.get(USERS_URL).status_code, 403)
+        # The other admin needs no password to demote someone else, and one sent along is ignored
+        self.client.force_login(self.other)
+        self.assertEqual(self.send("patch", user_url(self.editor), {"role": "viewer"}).status_code, 200)
+        response = self.send("patch", user_url(self.other), {"first_name": "O", "current_password": "wrong"})
+        self.assertEqual(response.status_code, 200)
+
+    def test_password_checks_limited(self):
+        """The checks count against the limit of the profile, per user, the correct ones too."""
+        self.assertEqual(self.demote(current_password=PASSWORD, is_active=False).status_code, 409)  # Not counted
+        for _ in range(ratelimit.PASSWORD_CHECKS_PER_USER.limit - 1):
+            self.assert_refused(self.demote(current_password="wrong"), PASSWORD_INCORRECT)
+        self.assertTrue(ratelimit.PASSWORD_CHECKS_PER_USER.hit(str(self.admin.pk)))  # e.g. on the profile
+        self.assert_refused(self.demote(current_password=PASSWORD), PASSWORD_TRIES_EXCEEDED)
+        # Another user has their own count
+        self.assertTrue(ratelimit.PASSWORD_CHECKS_PER_USER.hit(str(self.other.pk)))
 
 
 class AdminQueueTests(TransactionTestCase):
@@ -346,6 +411,17 @@ class AdminQueueTests(TransactionTestCase):
         self.assertEqual(sorted(response.status_code for response in responses.values()), [200, 403])
         refused = next(response for response in responses.values() if response.status_code == 403)
         self.assertEqual(refused.json()["error"], "Only administrators may use the admin settings.")
+        self.assertEqual(User.objects.filter(is_superuser=True, is_active=True).count(), 1)
+
+    def test_admins_demoting_themselves(self):
+        """Two admins demoting their own accounts at the same time: the second is refused, one admin is left."""
+        ratelimit.reset_all()
+        self.addCleanup(ratelimit.reset_all)
+        body = f'{{"role": "editor", "current_password": "{PASSWORD}"}}'
+        responses = self.change_at_once((self.alice, "patch", self.alice, body), (self.bob, "patch", self.bob, body))
+        self.assertEqual(sorted(response.status_code for response in responses.values()), [200, 409])
+        refused = next(response for response in responses.values() if response.status_code == 409)
+        self.assertRegex(refused.json()["error"], "it is the last active administrator")
         self.assertEqual(User.objects.filter(is_superuser=True, is_active=True).count(), 1)
 
     def test_admins_deleting_each_other(self):

@@ -72,6 +72,14 @@ export function activeAdmins(users) {
   return users.filter((user) => user.role === "admin" && user.is_active);
 }
 
+/** The tooltip of the own role select while no other active admin is left. */
+export const OWN_ROLE_LOCKED = "Make another user admin before you can change your own role";
+
+/** Whether the admin `currentUserId` may change their own role: another active admin is left. */
+export function canChangeOwnRole(users, currentUserId) {
+  return activeAdmins(users).some((user) => user.id !== currentUserId);
+}
+
 /** The amber notice shown when only one active admin is left. */
 export function singleAdminNotice(users, currentUserId) {
   const admins = activeAdmins(users);
@@ -134,19 +142,20 @@ function actionButton(label, onClick, extra = null) {
 /**
  * The table row of a user.
  *
- * `staged` is the staged role or undefined, `isSelf` marks the logged-in admin. The callbacks: `onRole(role)`,
- * `onEdit()` (name and email), `onPassword()`, `onActive(active)` and `onDelete()`.
+ * `staged` is the staged role or undefined, `isSelf` marks the logged-in admin, `roleLocked` disables the role select
+ * (the own role while no other active admin is left). The callbacks: `onRole(role)`, `onEdit()` (name and email),
+ * `onPassword()`, `onActive(active)` and `onDelete()`.
  */
-export function userRow(user, { staged, isSelf, onRole, onEdit, onPassword, onActive, onDelete }) {
+export function userRow(user, { staged, isSelf, roleLocked = false, onRole, onEdit, onPassword, onActive, onDelete }) {
   const role = staged ?? user.role;
   const select = h(
     "select",
     {
       id: `role-${user.id}`,
       class: ["admin-select", staged !== undefined ? "admin-select--changed" : null],
-      disabled: isSelf,
-      title: isSelf
-        ? "You cannot change your own role"
+      disabled: roleLocked,
+      title: roleLocked
+        ? OWN_ROLE_LOCKED
         : staged !== undefined
           ? `Changed from ${roleLabel(user.role)}, not saved yet`
           : null,
