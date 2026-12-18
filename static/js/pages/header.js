@@ -6,7 +6,7 @@
  * state of the configuration database ("configdb" stream) and of the sensor data database ("datadb" stream) whenever
  * they change. While the socket is closed (e.g. the server restarts) a "connection lost" notice is shown and
  * the socket reconnects. If the server closes it as unauthorized (4401, the 401 of the JSON API), the session is gone
- * (e.g. a new secret key or a logout in another tab): the notice then asks the user to log in again. Pages report the
+ * (e.g. a new secret key or a logout in another tab): the notice then asks the user to sign in again. Pages report the
  * failures of their own requests with lib/connection.js. The socket reconnects at once when the browser goes online and
  * when the tab is shown or focused again. *
  * The role of the user next to the name and the "Admin" item of the navigation (admins only) follow the "profile"
@@ -23,7 +23,7 @@ import { h, icon } from "../lib/dom.js";
 import { sharedSocket } from "../lib/socket.js";
 
 export const LOST_TEXT = "Connection to the server lost. Reconnecting…";
-export const EXPIRED_TEXT = "Your session has expired. Please log in again to continue.";
+export const EXPIRED_TEXT = "Your session has expired. Please sign in again to continue.";
 
 /**
  * Show a status of the header: the name next to a dot coloured by the state (`ok` green, `warning` yellow, `error`
@@ -129,7 +129,7 @@ export function renderNotice(notice, connection, loc) {
   } else if (connection === "expired") {
     notice.replaceChildren(
       icon("cross"),
-      h("span", {}, `${EXPIRED_TEXT} `, h("a", { class: "connection-notice__login", href: loginUrl(loc) }, "Log in")),
+      h("span", {}, `${EXPIRED_TEXT} `, h("a", { class: "connection-notice__login", href: loginUrl(loc) }, "Sign in")),
     );
   } else {
     notice.replaceChildren();
