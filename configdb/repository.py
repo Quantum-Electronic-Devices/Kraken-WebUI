@@ -45,7 +45,7 @@ from service import effective, mongo_uri
 from service.connection import missing_actions
 
 from . import status
-from .changes import forget_writer, lookup_writer, publish_local_change, remember_writer
+from .changes import lookup_writer, publish_local_change, remember_writer, restore_writer
 from .datadb import (
     ChannelState,
     DataDatabase,
@@ -733,9 +733,9 @@ class ConfigRepository:
             self._check_revision(spec, raw, revision)
             query = version_filter(raw)
         # Remember the writer before deleting: the change stream event can arrive before this method returns. A failed
-        # deletion forgets it again, else a later deletion of the document, e.g. outside the web interface, would be
-        # attributed to this user.
-        remember_writer(slug, str(uuid), None, user)
+        # deletion sets the entry back to what it was, else a later deletion of the document, e.g. outside the web
+        # interface, would be attributed to this user, and the user of an earlier deletion would be lost.
+        previous = remember_writer(slug, str(uuid), None, user)
         try:
             try:
                 result = self._collection(spec).delete_one(query)
@@ -744,7 +744,7 @@ class ConfigRepository:
             if result.deleted_count == 0:
                 raise self._conflict(spec, uuid)
         except Exception:
-            forget_writer(slug, str(uuid), None, user)
+            restore_writer(slug, str(uuid), None, user, previous)
             raise
         publish_local_change("delete", slug, str(uuid), None)
         if has_channels(spec.model):

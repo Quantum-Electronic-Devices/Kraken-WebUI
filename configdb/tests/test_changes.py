@@ -13,7 +13,6 @@ from configdb.changes import (
     StreamEvent,
     WriterRegistry,
     change_event,
-    forget_writer,
     format_time,
     get_change_hub,
     lookup_writer,
@@ -21,6 +20,7 @@ from configdb.changes import (
     remember_writer,
     reset_change_hub,
     reset_event,
+    restore_writer,
     status_event,
     stream_state,
 )
@@ -165,10 +165,19 @@ class WriterTests(SimpleTestCase):
         self.assertIsNone(registry.lookup("hosts", "a", "r2"))
         self.assertEqual(registry.lookup("hosts", "a", None), "carol")
         self.assertIsNone(registry.lookup("generic-sensors", "a", "r1"))
-        registry.forget("hosts", "a", None, "alice")  # Written by another user meanwhile: kept
+        registry.restore("hosts", "a", None, "alice", None)  # Written by another user meanwhile: kept
         self.assertEqual(registry.lookup("hosts", "a", None), "carol")
-        registry.forget("hosts", "a", None, "carol")
+        registry.restore("hosts", "a", None, "carol", None)  # Nothing before: removed
         self.assertIsNone(registry.lookup("hosts", "a", None))
+
+    def test_restore_keeps_earlier_writer(self):
+        """A failed write sets the entry back to the earlier user instead of removing it."""
+        registry = WriterRegistry()
+        self.assertIsNone(registry.remember("hosts", "a", None, "alice"))
+        previous = registry.remember("hosts", "a", None, "bob")
+        self.assertEqual(previous, "alice")
+        registry.restore("hosts", "a", None, "bob", previous)
+        self.assertEqual(registry.lookup("hosts", "a", None), "alice")
         registry.clear()
         self.assertIsNone(registry.lookup("hosts", "a", "r1"))
 
@@ -178,10 +187,13 @@ class WriterTests(SimpleTestCase):
         remember_writer("hosts", "a", "r2", None)
         self.assertEqual(lookup_writer("hosts", "a", "r1"), "alice")
         self.assertIsNone(lookup_writer("hosts", "a", "r2"))
-        forget_writer("hosts", "a", "r1", None)
+        self.assertIsNone(remember_writer("hosts", "a", "r2", None))
+        restore_writer("hosts", "a", "r1", None, None)
         self.assertEqual(lookup_writer("hosts", "a", "r1"), "alice")
-        forget_writer("hosts", "a", "r1", "alice")
-        self.assertIsNone(lookup_writer("hosts", "a", "r1"))
+        previous = remember_writer("hosts", "a", "r1", "bob")
+        self.assertEqual(previous, "alice")
+        restore_writer("hosts", "a", "r1", "bob", previous)
+        self.assertEqual(lookup_writer("hosts", "a", "r1"), "alice")
 
 
 class PublishLocalChangeTests(SimpleTestCase):

@@ -566,6 +566,14 @@ class ConditionalWriteTests(SimpleTestCase):
         with self.assertRaises(DocumentNotFound):
             self.repository.delete("hosts", self.host["id"])
 
+    def test_failed_delete_keeps_earlier_writer(self):
+        """A failed deletion sets the writer back to the user of an earlier deletion instead of removing it."""
+        doc_id = self.host["id"]
+        changes.remember_writer("hosts", doc_id, None, "carol")  # An earlier deletion of a document with this id
+        with self.change_before("delete_one"), self.assertRaises(RevisionMismatch):
+            self.repository.delete("hosts", doc_id, revision=self.host["_revision"], user="bob")
+        self.assertEqual(changes.lookup_writer("hosts", doc_id, None), "carol")
+
     def test_failed_delete_forgets_writer(self):
         """
         A failed deletion leaves no writer behind, so that a later deletion by someone else is not attributed to the
