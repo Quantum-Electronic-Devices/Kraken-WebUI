@@ -37,7 +37,12 @@ class ProfileForm(forms.Form):
     keeps the user's value, because the page then sends the current value as its base.
 
     A new email address (not only in another case, and not an empty one) needs the current password
-    (``current_password``), checked at most ``PASSWORD_CHECKS_PER_USER`` times per user and window.
+    (``current_password``), checked at most ``PASSWORD_CHECKS_PER_USER`` times per user and window. Only a save that
+    would otherwise succeed costs a check: the format of the address (pure syntax, it tells nothing about other users)
+    and the other fields are validated first, and while one of them is invalid the password is not checked. The
+    password comes before everything else about the new address: without the right one, the address is neither
+    checked against those of the other users nor counted as an email change (``EMAIL_CHANGES_PER_USER``), so a guess
+    tells nothing about it.
     """
 
     first_name = forms.CharField(label="First name", required=False, strip=False)
@@ -81,10 +86,11 @@ class ProfileForm(forms.Form):
         self._merge(cleaned, errors)
         email = cleaned.get("email")
         if email and "email" not in errors and self.email_changes(email):
-            # The password first: without it, nothing about the new address is checked or counted
+            # The format of the address and the other fields are valid (see above). The password next: without it,
+            # nothing else about the new address is checked or counted
             self._check_password(errors)
-            if "current_password" in errors:
-                pass
+            if errors:
+                pass  # Incorrect password, or another field is invalid: the password was not checked then
             elif not EMAIL_CHANGES_PER_USER.hit(str(self.user.pk)):
                 errors["email"] = [EMAIL_CHANGES_LIMIT]
             elif email_in_use(email, exclude=self.user) is not None:
@@ -102,10 +108,16 @@ class ProfileForm(forms.Form):
         return email is not None and email != "" and email.casefold() != self.user.email.casefold()
 
     def _check_password(self, errors: dict[str, list[str]]) -> None:
-        """Check the current password of a change of the email address, see the class docstring."""
+        """
+        Check the current password of a change of the email address, see the class docstring. A missing password is
+        an error in any case, but while another field is invalid (`errors`), the password is not checked: the save
+        would fail anyway, so it must not cost one of the checks.
+        """
         password = self.cleaned_data.get("current_password", "")
         if not password:
             errors["current_password"] = [PASSWORD_REQUIRED]
+        elif errors:
+            pass
         elif not PASSWORD_CHECKS_PER_USER.hit(str(self.user.pk)):
             errors["current_password"] = [PASSWORD_TRIES_EXCEEDED]
         elif not self.user.check_password(password):

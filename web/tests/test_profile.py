@@ -335,6 +335,29 @@ class EmailPasswordTests(ProfileTestCase):
         base = {"first_name": "", "last_name": "", "email": self.bob.email}
         self.assertEqual(self.save(base=base, email="robert@example.com").status_code, 302)
 
+    def test_invalid_saves_cost_no_check(self):
+        """
+        A malformed address or another invalid field is shown without checking the password, so that neither counts
+        against the password checks nor as an email change; only a missing password is shown with them.
+        """
+        attempts = [{"email": "not an address", "current_password": "wrong"}] * 5
+        attempts += [{"email": "mallory@example.com", "first_name": "x" * 151}] * 5
+        attempts += [{"email": self.bob.email, "first_name": "x" * 151}]
+        with mock.patch.object(get_user_model(), "check_password", autospec=True) as check_password:
+            for values in attempts:
+                response = self.save(**values)
+                self.assertEqual(response.status_code, 200)
+                self.assertNotContains(response, forms.PASSWORD_INCORRECT)
+                self.assertNotContains(response, forms.EMAIL_IN_USE)  # The address of Bob is not checked
+            self.assertContains(response, "At most 150 characters are allowed.")
+            self.assertContains(self.save(email="not an address"), "Enter a valid email address.")
+            response = self.save(email="mallory@example.com", first_name="x" * 151, current_password="")
+            self.assertContains(response, forms.PASSWORD_REQUIRED)
+        check_password.assert_not_called()
+        self.assertEqual(self.save(email="mallory@example.com").status_code, 302)
+        self.alice.refresh_from_db()
+        self.assertEqual((self.alice.first_name, self.alice.email), ("Alice", "mallory@example.com"))
+
     def test_api(self):
         """The page gets the error of the password below its field."""
         body = {
@@ -486,7 +509,7 @@ class ProfileApiTests(ProfileTestCase):
                 "errors": {
                     "old_password": ["Your old password was entered incorrectly. Please enter it again."],
                     "first_name": ["Changed meanwhile to “Alicia”. Save again to replace it with your value."],
-                    "email": ["The email address is already used by another user."],
+                    # Not checked while another field is invalid, see test_email_changes_are_limited
                 },
                 "values": {"first_name": "Ally", "last_name": "Liddell", "email": "bob@example.com"},
                 "merged": ["last_name"],
@@ -498,24 +521,28 @@ class ProfileApiTests(ProfileTestCase):
 
     def test_email_changes_are_limited(self):
         """
-        A user may try 3 new addresses per hour, also with a request that is not saved because of another error: the
-        answer tells whether an address is used by another user. The own address, in any case, is not counted.
+        A user may try 3 new addresses per hour: the answer tells whether an address is used by another user. A request
+        with another invalid field does not check or count the address. The own address, in any case, is not counted.
         """
 
-        def email_error(email):
-            response = self.patch(self.fields(first_name="x" * 151, email=email))  # Never saved
-            self.assertEqual(response.status_code, 422)
-            return response.json()["details"]["errors"].get("email")
+        def email_error(email, **values):
+            self.alice.refresh_from_db()
+            base = {name: getattr(self.alice, name) for name in ("first_name", "last_name", "email")}
+            fields = self.fields(**(base | {"email": email} | values)) | {f"base_{name}": base[name] for name in base}
+            return self.patch(fields).json().get("details", {}).get("errors", {}).get("email")
 
+        for _ in range(3):
+            self.assertIsNone(email_error("bob@example.com", first_name="x" * 151))  # Never saved, nor counted
         self.assertEqual(email_error("bob@example.com"), ["The email address is already used by another user."])
-        for number in range(2):
-            self.assertIsNone(email_error(f"free{number}@example.com"))
-        for own in ("alice@example.com", "ALICE@example.com"):
+        self.assertIsNone(email_error("free0@example.com"))
+        for own in ("free0@example.com", "FREE0@example.com"):
             self.assertIsNone(email_error(own))
+        self.assertIsNone(email_error("free1@example.com"))
         self.assertEqual(email_error("bob@example.com"), ["Too many email changes. Try again later."])
         self.assertEqual(email_error("free9@example.com"), ["Too many email changes. Try again later."])
-        response = self.patch(self.fields(first_name="Ally"))  # Other changes are not limited
-        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(email_error("free1@example.com", first_name="Ally"))  # Other changes are not limited
+        self.alice.refresh_from_db()
+        self.assertEqual((self.alice.first_name, self.alice.email), ("Ally", "free1@example.com"))
 
     def test_invalid_requests(self):
         """Anonymous requests get 401, other methods 405, a body that is no JSON object 400."""
