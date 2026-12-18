@@ -265,7 +265,7 @@ FIELDS: tuple[FieldSpec, ...] = (
         group=GROUP_DATA_DB,
         env_var="DATABASE_HOST",
         key="host",
-        help_text="Hostname[:port] or URL postgres://user:password@host:port/dbname.",
+        help_text="URL postgres://user:password@host:port/dbname or a hostname[:port].",
         replaces={"username": "data_db_username", "password": "data_db_password", "database": "data_db_name"},
     ),
     UsernameField(name="data_db_username", group=GROUP_DATA_DB, env_var="DATABASE_USER", key="username"),
