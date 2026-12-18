@@ -20,7 +20,7 @@
  */
 
 import { ApiError, sendJSON } from "../lib/api.js";
-import { h } from "../lib/dom.js";
+import { h, icon } from "../lib/dom.js";
 import { capitalize } from "../lib/format.js";
 import { followConnection, showLive } from "../lib/live_line.js";
 import { sharedSocket } from "../lib/socket.js";
@@ -37,10 +37,10 @@ export const CONFIRMED_STATUS = "Your email address is confirmed";
 export const PASSWORDS = ["old_password", "new_password1", "new_password2"];
 /** The input of the current password, needed for a new email address; the script asks for it in a dialog. */
 export const CURRENT_PASSWORD = "current_password";
-/** The title of the dialog that asks for the current password. */
+/** The title of the dialog that asks for the password. */
 export const PASSWORD_TITLE = "Confirm your password";
-/** The text of the dialog, before the new address. */
-export const PASSWORD_TEXT = "Enter your current password to change your email address to";
+/** The text of the dialog, kept generic: it may ask for the password before other sensitive changes too. */
+export const PASSWORD_TEXT = "Password required to change sensitive data.";
 /** The text next to the save button if nothing changed. */
 export const NO_CHANGES = "No changes to save";
 /** The tooltip of the "Live" line while it is green. */
@@ -337,7 +337,7 @@ export function mount(
       return null;
     }
     if (needsPassword() && !passwordDialog.confirming) {
-      passwordDialog.open(input("email").value.trim());
+      passwordDialog.open();
       return null;
     }
     state.passwordErrors = null;
@@ -415,7 +415,6 @@ export function mount(
     });
     const error = h("span", { class: "field__error", role: "alert" });
     error.hidden = true;
-    const text = h("p", { class: "password-dialog__text" });
     const confirmButton = h(
       "button",
       { type: "submit", class: "button button--primary" },
@@ -423,18 +422,31 @@ export function mount(
       "Confirm",
     );
     const cancelButton = h("button", { type: "button", class: "button", on: { click: () => close() } }, "Cancel");
+    /** The cross in the upper right corner, like the one of the topology's detail panel: closes like Cancel. */
+    const closeButton = h(
+      "button",
+      {
+        type: "button",
+        class: "password-dialog__close",
+        title: "Close",
+        aria: { label: "Close" },
+        on: { click: () => close() },
+      },
+      icon("close"),
+    );
     const el = h(
       "dialog",
       { class: "card card--accent password-dialog", aria: { labelledby: "password-dialog-title" } },
       h(
         "form",
         { class: "password-dialog__form", method: "dialog", on: { submit: (event) => confirm(event) } },
+        closeButton,
         h("h2", { id: "password-dialog-title" }, PASSWORD_TITLE),
-        text,
+        h("p", { class: "password-dialog__text" }, PASSWORD_TEXT),
         h(
           "div",
           { class: "field" },
-          h("label", { class: "admin-field__label", for: "password-dialog-input" }, "Current password"),
+          h("label", { class: "admin-field__label", for: "password-dialog-input" }, "Password"),
           passwordInput,
           error,
         ),
@@ -463,8 +475,7 @@ export function mount(
         passwordInput.removeAttribute("aria-invalid");
       }
     };
-    function open(email) {
-      text.textContent = `${PASSWORD_TEXT} ${email}.`;
+    function open() {
       passwordInput.value = "";
       showError(null);
       if (typeof el.showModal === "function") {

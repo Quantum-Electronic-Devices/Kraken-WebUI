@@ -350,7 +350,8 @@ describe("profile page", () => {
     assert.equal(await state.save(), null);
     assert.equal(fetchFn.calls.length, 0);
     assert.ok(dialog.el.hasAttribute("open"));
-    assert.equal(dialog.el.querySelector("p").textContent, `${PASSWORD_TEXT} ally@example.com.`);
+    assert.equal(dialog.el.querySelector("p").textContent, PASSWORD_TEXT);
+    assert.equal(dialog.el.querySelector("label").textContent, "Password");
     assert.equal(document.activeElement, dialog.input);
     dialog.input.value = "secret";
     const result = await dialog.confirm(new Event("submit"));
@@ -462,6 +463,13 @@ describe("profile page", () => {
     await state.save();
     dialog.input.value = "secret";
     dialog.el.close(); // Esc
+    assert.equal(dialog.el.hasAttribute("open"), false);
+    await state.save();
+    // The cross in the upper right corner
+    const cross = dialog.el.querySelector(".password-dialog__close");
+    assert.ok(cross.querySelector("svg.icon.icon--close"));
+    cross.click();
+    assert.equal(dialog.el.hasAttribute("open"), false);
     assert.equal(fetchFn.calls.length, 0);
     assert.equal(value(form, "email"), "ally@example.com"); // The edit stays
     assert.equal(value(form, "current_password"), "");

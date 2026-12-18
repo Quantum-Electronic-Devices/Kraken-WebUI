@@ -86,6 +86,7 @@ export function clear(el) {
 const ICON_PATHS = {
   check: [{ d: "M5 12.5l4.5 4.5L19 7", "stroke-width": "3" }],
   cross: [{ d: "M7 7L17 17M17 7L7 17", "stroke-width": "2.8" }],
+  close: [{ d: "M6 6l12 12M18 6L6 18", "stroke-width": "2" }],
   warning: [
     { d: "M12 3l10 18H2z", "stroke-width": "2.2" },
     { d: "M12 10v4M12 17.5v.5", "stroke-width": "2.2" },
@@ -99,7 +100,7 @@ const ICON_PATHS = {
 };
 
 /**
- * Inline stroke icons shared by all pages: check (enabled), cross (disabled), warning (unassigned / schema warning),
+ * Inline stroke icons shared by all pages: check (enabled), cross (disabled), close (the cross of a close button), warning (unassigned / schema warning),
  * runtime (split arrow: matched by UID at runtime), copy (copy to the clipboard), chevron-up and chevron-down (the
  * order of a sorted column).
  */
