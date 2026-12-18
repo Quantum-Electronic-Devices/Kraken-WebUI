@@ -3,10 +3,16 @@
 import json
 
 from django.contrib.auth import get_user_model
+from django.test import Client
 from django.urls import reverse
 
 from service.models import UserProfile
-from service.password_change import MUST_CHANGE_PASSWORD, must_change_password, set_must_change_password
+from service.password_change import (
+    MUST_CHANGE_PASSWORD,
+    SESSION_FLAG,
+    must_change_password,
+    set_must_change_password,
+)
 from web import forms
 from web.tests.test_profile import NEW_PASSWORD, PASSWORD, ProfileTestCase
 
@@ -19,6 +25,25 @@ class PasswordChangeRequiredTests(ProfileTestCase):
     def setUp(self):
         super().setUp()
         set_must_change_password(self.alice, True)
+        # The flag is copied into the session when the user signs in
+        self.client.force_login(self.alice)
+
+    def test_session(self):
+        """
+        The checks read the flag from the session, not from the database: it is copied there on signing in and removed
+        when the user changes the password.
+        """
+        self.assertIs(self.client.session[SESSION_FLAG], True)
+        bob = Client()
+        bob.force_login(self.bob)
+        self.assertNotIn(SESSION_FLAG, bob.session)
+        self.assertEqual(bob.get(reverse("web:topology")).status_code, 200)
+        # Without the flag in the session the request goes through, see AdminPasswordEndsSessionsTests for why no
+        # session can be in that state
+        session = self.client.session
+        del session[SESSION_FLAG]
+        session.save()
+        self.assertEqual(self.client.get(reverse("web:topology")).status_code, 200)
 
     def test_flag(self):
         """Users without a profile need not change the password; clearing the flag of such a user writes nothing."""
@@ -89,6 +114,7 @@ class PasswordChangeRequiredTests(ProfileTestCase):
         response = self.change_password()
         self.assertRedirects(response, self.url, fetch_redirect_response=False)
         self.assertFalse(UserProfile.objects.get(user=self.alice).must_change_password)
+        self.assertNotIn(SESSION_FLAG, self.client.session)
         response = self.client.get(self.url)
         self.assertNotContains(response, NOTICE)
         self.assertContains(response, '<span class="admin-section__sub" id="profile-password-sub">leave empty')
@@ -111,3 +137,37 @@ class PasswordChangeRequiredTests(ProfileTestCase):
         set_must_change_password(self.alice, False)
         response = self.change_password(new_password1=PASSWORD, new_password2=PASSWORD)
         self.assertContains(response, forms.SAME_PASSWORD)
+
+
+class AdminPasswordEndsSessionsTests(ProfileTestCase):
+    """
+    A new password an admin hands out ends ALL sessions of the user. KEEP THIS TEST.
+
+    This is required for security alone: an admin sets a new password when an account may be compromised, and whoever
+    took it over must lose access at once, not when the session expires. The password flag also relies on it: the checks
+    read it from the session (service.password_change.SESSION_FLAG), so a session from before the new password must not
+    go on without it.
+    """
+
+    def test_sessions_end(self):
+        """Alice's session ends when an admin sets her password; signed in again, she must change it."""
+        admin = Client()
+        admin.force_login(get_user_model().objects.create_superuser("root", password=PASSWORD))
+        self.assertEqual(self.client.get(reverse("web:topology")).status_code, 200)
+        other_browser = Client()
+        other_browser.force_login(self.alice)
+        response = admin.patch(
+            reverse("service:user", args=[self.alice.pk]),
+            json.dumps({"password": NEW_PASSWORD}),
+            content_type="application/json",
+        )
+        self.assertEqual(response.status_code, 200)
+        # Every session of Alice is signed out: the pages ask to sign in, the API answers 401
+        for client in (self.client, other_browser):
+            response = client.get(reverse("web:topology"))
+            self.assertRedirects(response, f"{reverse('login')}?next=/", fetch_redirect_response=False)
+            self.assertEqual(client.get(reverse("service:users")).status_code, 401)
+        # Signed in with the new password, she must change it
+        self.assertTrue(self.client.login(username="alice", password=NEW_PASSWORD))
+        self.assertIs(self.client.session[SESSION_FLAG], True)
+        self.assertRedirects(self.client.get(reverse("web:topology")), self.url, fetch_redirect_response=False)

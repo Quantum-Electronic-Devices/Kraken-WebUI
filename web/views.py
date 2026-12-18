@@ -30,7 +30,7 @@ from core.api import api_login_required, error_response, parse_json_body
 from core.ratelimit import LOGIN_ATTEMPTS
 from service import effective, mail, verification
 from service.backends import UsernameOrEmailBackend
-from service.password_change import must_change_password, set_must_change_password
+from service.password_change import SESSION_FLAG, session_requires_change, set_must_change_password
 from service.users import record_change
 from web.forms import PROFILE_FIELDS, LimitedPasswordChangeForm, ProfileForm
 from web.live_line import config_live_line, profile_live_line
@@ -171,6 +171,7 @@ def save_profile(request: HttpRequest, data: Any) -> ProfileSave:
             password_form.save()
             update_session_auth_hash(request, password_form.user)  # Changing the password must not log out
             set_must_change_password(user, False)  # The user chose this one
+            request.session.pop(SESSION_FLAG, None)
         if "email" in changed:
             # An address the user enters counts as confirmed only once the user opens the link mailed to it
             verification.set_verified(user, not user.email)
@@ -223,7 +224,7 @@ def profile(request: HttpRequest) -> HttpResponse:
         "password_form": password_form,
         "status": status,
         "email_verified": verification.is_verified(user),
-        "must_change_password": must_change_password(user),
+        "must_change_password": session_requires_change(request.session),
         "live": profile_live_line(),
         "breadcrumbs": [{"label": "Profile"}],
         "nav": "profile",

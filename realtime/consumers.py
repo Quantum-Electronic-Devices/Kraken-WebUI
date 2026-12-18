@@ -97,8 +97,7 @@ from realtime.hub import get_hub
 from realtime.mqtt import ensure_listener_started
 from realtime.topics import parse_topic_filters
 from service.datapool import ensure_monitor_started
-from service.models import UserProfile
-from service.password_change import MUST_CHANGE_PASSWORD
+from service.password_change import MUST_CHANGE_PASSWORD, session_requires_change
 
 logger = logging.getLogger(__name__)
 
@@ -260,19 +259,6 @@ def is_admin(user_pk: Any) -> bool:
     return get_user_model().objects.filter(pk=user_pk, is_active=True, is_superuser=True).exists()
 
 
-@database_sync_to_async
-def password_change_required(user_pk: Any) -> bool:
-    """
-    Return whether a user must change the password an admin set. Reads the database, in a thread: await it.
-
-    Parameters
-    ----------
-    user_pk: Any
-        The primary key of the user.
-    """
-    return UserProfile.objects.filter(user=user_pk, must_change_password=True).exists()
-
-
 @dataclass(slots=True)
 class _Stream:
     """A stream a connection subscribed to."""
@@ -378,9 +364,10 @@ class LiveConsumer(AsyncWebsocketConsumer):  # pylint: disable=too-many-instance
             return
         self.user_pk = user.pk
         self.session_key = self.scope["session"].session_key
-        # Read once: the flag is only set with a new password, which ends the session, and cleared with a new password
-        # of the user, which gives the session a new key and the page a new connection
-        self._password_change = await password_change_required(user.pk)
+        # From the session, once: the flag is only set with a new password, which ends the session (see
+        # service.password_change), and cleared with a new password of the user, which gives the session a new key and
+        # the page a new connection
+        self._password_change = await database_sync_to_async(session_requires_change)(self.scope["session"])
         self._loop = asyncio.get_running_loop()
         # Registered before the hello: a change of the user right after it, e.g. a new password, must find the
         # connection, see check_user_connections

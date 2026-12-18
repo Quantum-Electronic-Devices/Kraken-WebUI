@@ -10,7 +10,7 @@ from django.utils.cache import add_never_cache_headers
 from django.utils.deprecation import MiddlewareMixin
 
 from core.api import error_response, is_api_request
-from service.password_change import ALLOWED_VIEWS, MUST_CHANGE_PASSWORD, must_change_password
+from service.password_change import ALLOWED_VIEWS, MUST_CHANGE_PASSWORD, session_requires_change
 
 
 class NeverCacheMiddleware(MiddlewareMixin):
@@ -47,8 +47,8 @@ class PasswordChangeMiddleware(MiddlewareMixin):
         """Refuse the views other than :data:`service.password_change.ALLOWED_VIEWS` while the password must change."""
         if getattr(request.resolver_match, "view_name", None) in ALLOWED_VIEWS:
             return None
-        user: Any = request.user
-        if not user.is_authenticated or not must_change_password(user):
+        # From the session, not the database: see service.password_change for why that is safe
+        if not session_requires_change(request.session) or not request.user.is_authenticated:
             return None
         if is_api_request(request):
             return error_response(MUST_CHANGE_PASSWORD, status=403, details={"password_change_url": reverse("profile")})
