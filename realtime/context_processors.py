@@ -5,7 +5,7 @@ from typing import Any
 from django.http import HttpRequest
 
 from configdb import status as config_status
-from configdb.repository import DatabaseUnavailable, get_repository
+from configdb.repository import ensure_repository
 from realtime.mqtt import get_listener_status
 from service import datapool
 
@@ -68,9 +68,6 @@ def config_db_status(request: HttpRequest) -> dict[str, Any]:  # pylint: disable
         ``{"config_db_state": "connected" | "connecting" | "read-only" | "disconnected", "config_db_reason": str or
         None}``, see :mod:`configdb.status`.
     """
-    try:
-        get_repository()
-    except DatabaseUnavailable:
-        pass  # reported as the state
+    ensure_repository()
     status = config_status.get_status()
     return {"config_db_state": status["state"], "config_db_reason": status["reason"]}
