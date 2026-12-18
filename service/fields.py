@@ -52,11 +52,15 @@ def _join_list(items: Any) -> Any:
     return ",".join(items) if isinstance(items, list) else items
 
 
-def _string(raw: Any, max_length: int) -> str | None:
-    """Return the stripped string, None if it is empty."""
+def _string(raw: Any, max_length: int, *, strip: bool = True) -> str | None:
+    """
+    Return the string, None if it is empty. Raise ValueError if `raw` is no string or longer than `max_length`.
+    Surrounding whitespace is removed first, unless `strip` is False.
+    """
     if not isinstance(raw, str):
         raise ValueError("Must be a string or null.")
-    raw = raw.strip()
+    if strip:
+        raw = raw.strip()
     if len(raw) > max_length:
         raise ValueError(f"At most {max_length} characters are allowed.")
     return raw or None
@@ -199,11 +203,7 @@ class PasswordField(FieldSpec):
         return optional_text(raw)
 
     def clean(self, raw: Any) -> str | None:
-        if not isinstance(raw, str):
-            raise ValueError("Must be a string or null.")
-        if len(raw) > self.max_length:
-            raise ValueError(f"At most {self.max_length} characters are allowed.")
-        return raw or None
+        return _string(raw, self.max_length, strip=False)
 
 
 @dataclass(frozen=True, kw_only=True)
