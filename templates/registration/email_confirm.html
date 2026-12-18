@@ -1,0 +1,10 @@
+{% extends "registration/layout.html" %}
+{% block title %}Confirm your email address{% endblock %}
+{% block card_title %}Confirm your email address.{% endblock %}
+{% block card_outer %}
+    <form class="card card--accent login__card" method="post">
+        {% csrf_token %}
+        <p class="login__text">Confirm that <span class="mono">{{ pending_user.email }}</span> is your email address for Kraken.</p>
+        <button class="button button--primary login__submit" type="submit">Confirm</button>
+    </form>
+{% endblock %}

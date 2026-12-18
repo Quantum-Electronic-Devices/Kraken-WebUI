@@ -6,7 +6,7 @@ from unittest import mock
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import User  # pylint: disable=imported-auth-user  # For the type hints
 from django.core import mail
-from django.test import TestCase, override_settings
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
 from core import ratelimit
@@ -633,11 +633,21 @@ class EmailConfirmationTests(ProfileTestCase):
         page = self.client.get(self.url)
         self.assertContains(page, 'data-verified="false"')
         self.assertContains(page, "Not confirmed yet: open the link sent to new@example.com.")
-        # The link works without signing in
+        # The link works without signing in. Opening it only shows the button, as mail scanners open links, too
         self.client.logout()
-        response = self.client.get(reverse("confirm-email", args=[verification.make_token(self.alice)]))
+        link = reverse("confirm-email", args=[verification.make_token(self.alice)])
+        response = self.client.get(link)
+        self.assertContains(response, '<span class="mono">new@example.com</span> is your email address for Kraken.')
+        self.assertContains(response, 'type="submit">Confirm</button>')
+        self.assertNotContains(response, "is confirmed")
+        self.assertFalse(verification.is_verified(get_user_model().objects.get(pk=self.alice.pk)))
+        with self.assertLogs("web.views", "INFO") as logs:
+            response = self.client.post(link)
+        self.assertEqual(logs.output, ["INFO:web.views:web: alice confirmed their email address"])
         self.assertContains(response, "new@example.com is confirmed. Thank you.")
         self.assertContains(response, f'href="{reverse("login")}"')
+        # Opened again, the link tells that the address is confirmed
+        self.assertContains(self.client.get(link), "new@example.com is confirmed. Thank you.")
         self.client.force_login(self.alice)
         page = self.client.get(self.url)
         self.assertContains(page, 'data-verified="true"')
@@ -652,11 +662,28 @@ class EmailConfirmationTests(ProfileTestCase):
         self.assertContains(self.client.get(self.url), 'id="email-verification" data-url')
 
     def test_invalid_link(self):
-        """A void link confirms nothing; a signed-in user is sent to the profile page."""
-        response = self.client.get(reverse("confirm-email", args=["void"]))
-        self.assertContains(response, "This link is invalid, has expired or the email address was changed since.")
-        self.assertContains(response, f'href="{self.url}"')
-        self.assertEqual(self.client.post(reverse("confirm-email", args=["void"])).status_code, 405)
+        """A void link confirms nothing, opened or with the button; a signed-in user is sent to the profile page."""
+        link = reverse("confirm-email", args=["void"])
+        for response in (self.client.get(link), self.client.post(link)):
+            self.assertContains(response, "This link is invalid, has expired or the email address was changed since.")
+            self.assertContains(response, f'href="{self.url}"')
+            self.assertNotContains(response, "<form")
+        self.assertEqual(self.client.put(link).status_code, 405)
+        # The link of an address that changed since confirms nothing either
+        verification.set_verified(self.alice, False)
+        link = reverse("confirm-email", args=[verification.make_token(self.alice)])
+        self.change_elsewhere(email="other@example.com")
+        self.assertContains(self.client.post(link), "This link is invalid, has expired or the email address was")
+        self.assertFalse(verification.is_verified(get_user_model().objects.get(pk=self.alice.pk)))
+
+    def test_button_needs_csrf_token(self):
+        """The button is protected against cross-site requests."""
+        verification.set_verified(self.alice, False)
+        link = reverse("confirm-email", args=[verification.make_token(self.alice)])
+        client = Client(enforce_csrf_checks=True)
+        self.assertContains(client.get(link), 'name="csrfmiddlewaretoken"')
+        self.assertEqual(client.post(link).status_code, 403)
+        self.assertFalse(verification.is_verified(get_user_model().objects.get(pk=self.alice.pk)))
 
     def test_send_again(self):
         """The link can be mailed again while the address is not confirmed, up to the limit of the address."""
