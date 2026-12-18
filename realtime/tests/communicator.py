@@ -22,10 +22,18 @@ class WebsocketCommunicator(ApplicationCommunicator):
         The path of the connection.
     headers: list of tuple of bytes, default=()
         The headers of the handshake, e.g. ``(b"origin", b"http://localhost")``.
+    root_path: str, default=""
+        The root path the server sets, e.g. ``/kraken`` for ``uvicorn --root-path /kraken``.
     """
 
-    def __init__(self, application, path, headers=()):
-        self.scope = {"type": "websocket", "path": path, "query_string": b"", "headers": list(headers)}
+    def __init__(self, application, path, headers=(), root_path=""):
+        self.scope = {
+            "type": "websocket",
+            "path": path,
+            "root_path": root_path,
+            "query_string": b"",
+            "headers": list(headers),
+        }
         super().__init__(application, self.scope)
 
     async def connect(self, timeout=1):

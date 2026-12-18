@@ -19,6 +19,7 @@ import ssl
 import threading
 from collections.abc import Callable
 from typing import Any
+from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.core.mail import EmailMessage, get_connection
@@ -229,7 +230,8 @@ def absolute_url(request: HttpRequest, path: str) -> str:
         The request. Its host is used if ``settings.KRAKEN_BASE_URL`` is not set; Django checks it against
         ``ALLOWED_HOSTS``.
     path: str
-        An absolute path, e.g. from :func:`django.urls.reverse`.
+        An absolute path, e.g. from :func:`django.urls.reverse`. It starts with the sub-path the web interface is served
+        from (``KRAKEN_URL_PREFIX``), if any.
 
     Returns
     -------
@@ -237,6 +239,12 @@ def absolute_url(request: HttpRequest, path: str) -> str:
         The URL.
     """
     base: str | None = settings.KRAKEN_BASE_URL
-    if base:
-        return base.rstrip("/") + path
-    return request.build_absolute_uri(path)
+    if not base:
+        return request.build_absolute_uri(path)
+    base = base.rstrip("/")
+    # The base URL may name the sub-path (https://example.com/kraken) or not (https://example.com): the path starts
+    # with it already, so it is not repeated
+    prefix: str | None = settings.FORCE_SCRIPT_NAME
+    if prefix and urlsplit(base).path == prefix:
+        base = base.removesuffix(prefix)
+    return base + path

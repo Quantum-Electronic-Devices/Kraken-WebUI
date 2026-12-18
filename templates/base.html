@@ -13,7 +13,7 @@
     <link rel="preload" href="{% static 'fonts/Rubik/Rubik-VariableFont_wght.woff2' %}" as="font" type="font/woff2" crossorigin>
     {% block head %}{% endblock %}
 </head>
-<body>
+<body data-login-url="{% url 'login' %}">
 {% block header %}{% include "components/site_header.html" %}{% endblock %}
 {% block body %}
 <main class="page{% block page_class %}{% endblock %}">

@@ -187,6 +187,14 @@ class MailTests(TestCase):
         with override_settings(KRAKEN_BASE_URL="https://kraken.example.com/"):
             self.assertEqual(mail.absolute_url(request, "/accounts/x/"), "https://kraken.example.com/accounts/x/")
 
+    @override_settings(FORCE_SCRIPT_NAME="/kraken")
+    def test_absolute_url_below_sub_path(self):
+        """Served from a sub-path, the base URL may name it or not: the path starts with it already."""
+        request = RequestFactory().get("/")
+        for base in ("https://example.com", "https://example.com/kraken", "https://example.com/kraken/"):
+            with self.subTest(base=base), override_settings(KRAKEN_BASE_URL=base):
+                self.assertEqual(mail.absolute_url(request, "/kraken/x/"), "https://example.com/kraken/x/")
+
 
 class SenderTests(TestCase):
     """The sender is an address, optionally with a name."""

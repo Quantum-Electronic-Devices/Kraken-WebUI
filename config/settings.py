@@ -8,6 +8,7 @@ from django.core.management.utils import get_random_secret_key
 from django.utils.csp import CSP
 
 from config.env import env, optional_text, text, variable_source
+from core.urlprefix import url_prefix
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -29,6 +30,10 @@ SECRET_KEY = env("DJANGO_SECRET_KEY", cast=text, default=None) or get_random_sec
 
 ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS", cast=str.strip, default=["localhost", "127.0.0.1"])
 CSRF_TRUSTED_ORIGINS = env.list("DJANGO_CSRF_TRUSTED_ORIGINS", cast=str.strip, default=[])
+# The sub-path the web interface is served from behind a reverse proxy, e.g. /kraken for https://example.com/kraken/.
+# The links, redirects and static files start with it, and the proxy may forward the full path or strip the sub-path,
+# see core.urlprefix.
+FORCE_SCRIPT_NAME = env("KRAKEN_URL_PREFIX", cast=url_prefix, default="") or None
 
 INSTALLED_APPS = [
     "django.contrib.auth",
@@ -112,7 +117,7 @@ AUTH_PASSWORD_VALIDATORS = [
 # Users sign in with their username or their email address, see service.backends.
 AUTHENTICATION_BACKENDS = ["service.backends.UsernameOrEmailBackend"]
 LOGIN_URL = "login"
-LOGIN_REDIRECT_URL = "/"
+LOGIN_REDIRECT_URL = "web:topology"
 LOGOUT_REDIRECT_URL = "login"
 # The links that set a new password are valid for 30 minutes, see web.password_reset
 PASSWORD_RESET_TIMEOUT = 30 * 60
@@ -173,7 +178,8 @@ KRAKEN_EMAIL = {
     "sender": env("SMTP_FROM", cast=optional_text, default=None),
     "timeout": env.float("SMTP_TIMEOUT", default=10.0),
 }
-# The address of the web interface as the users open it, e.g. https://kraken.example.com, for the links in emails.
+# The address of the web interface as the users open it, e.g. https://kraken.example.com or, with KRAKEN_URL_PREFIX,
+# https://example.com/kraken, for the links in emails.
 # Without it, the links use the host of the request, which is checked against ALLOWED_HOSTS. Set it behind a reverse
 # proxy that changes the host or the scheme.
 KRAKEN_BASE_URL = env("KRAKEN_BASE_URL", cast=optional_text, default=None)
