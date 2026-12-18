@@ -20,7 +20,7 @@
 import { ApiError, getJSON, handleAuthError, sendJSON } from "../lib/api.js";
 import { copyButton, copyText } from "../lib/clipboard.js";
 import { clear, h, icon } from "../lib/dom.js";
-import { capitalize, formatDateTime, plural } from "../lib/format.js";
+import { formatDateTime, plural, sentenceSubject } from "../lib/format.js";
 import { guardUnload, onPageRestore } from "../lib/page.js";
 import { sharedSocket } from "../lib/socket.js";
 import { loadPage } from "../lib/retry.js";
@@ -513,7 +513,11 @@ export async function mount(
   };
 
   const showBanner = (name, at, counts) =>
-    mergeNote.show(`${capitalize(name)} changed this ${thing} at ${at} while you were editing.`, name, counts);
+    mergeNote.show(
+      `${sentenceSubject(name, [OUTSIDE, SOMEONE])} changed this ${thing} at ${at} while you were editing.`,
+      name,
+      counts,
+    );
 
   /**
    * Merge a newer version of the document (from the stream, a 412 or a reload) into the editor. `name` is who changed
@@ -569,7 +573,7 @@ export async function mount(
       h(
         "span",
         {},
-        `${capitalize(name)} deleted this ${thing} at ${clockTime(time, new Date(now()))}. It can no longer be saved; copy your changes from the JSON panel if you need them.`,
+        `${sentenceSubject(name, [OUTSIDE, SOMEONE])} deleted this ${thing} at ${clockTime(time, new Date(now()))}. It can no longer be saved; copy your changes from the JSON panel if you need them.`,
       ),
     );
     if (deleteButton) {

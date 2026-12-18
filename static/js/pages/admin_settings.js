@@ -35,7 +35,7 @@
 
 import { ApiError, getJSON, handleAuthError, sendJSON } from "../lib/api.js";
 import { clear, errorAlert, h } from "../lib/dom.js";
-import { capitalize } from "../lib/format.js";
+import { sentenceSubject } from "../lib/format.js";
 import { findLiveLine, followConnection, lastChange, newerChange, readLast, showLive } from "../lib/live_line.js";
 import { guardUnload } from "../lib/page.js";
 import { passwordDialog } from "../lib/password_dialog.js";
@@ -230,7 +230,7 @@ export async function mount(
       setStatus("");
     } else {
       const at = clockTime(change.updated_at);
-      mergeNote.show(`${capitalize(who)} changed the settings at ${at} while you were editing.`, who, {
+      mergeNote.show(`${sentenceSubject(who, [SOMEONE])} changed the settings at ${at} while you were editing.`, who, {
         conflicts: state.conflicts.size,
         taken: result.take.length,
       });
