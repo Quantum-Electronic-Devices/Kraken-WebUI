@@ -254,10 +254,12 @@ there, the API answers `403` and the WebSocket only sends the profile. The new p
 from the old one. A new password set with "Forgot your password?" counts as well. The users page marks the users who
 must still change their password. An admin who changes their own password there need not change it again.
 
-Email addresses are optional, but no two users may have the same one, ignoring the case: the users page and the
-profile page refuse an address that belongs to another user. Addresses that several active users already share (e.g.
-created with `createsuperuser`) are reported by the system check `service.W001`, which runs with `manage.py migrate`
-(at every start of the Docker image) and `manage.py check --database default`.
+Email addresses are optional, but no two users may have the same one, ignoring the case: the users page and the profile
+page refuse an address that belongs to another user. On the profile page, this is only checked after the current
+password, so a user may enter their password and only then learn that the address is taken. This is deliberate: someone
+at an unattended session must not find out which addresses have an account. Addresses that several active users already
+share (e.g. created with `createsuperuser`) are reported by the system check `service.W001`, which runs with
+`manage.py migrate` (at every start of the Docker image) and `manage.py check --database default`.
 
 An address a user enters on the profile page is not confirmed until the user opens the link mailed to it and presses
 "Confirm" (only opening the link confirms nothing, as mail scanners open links, too). The link is valid for one day; the
