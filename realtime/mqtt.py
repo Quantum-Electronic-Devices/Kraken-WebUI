@@ -320,11 +320,11 @@ class MqttListener:  # pylint: disable=too-many-instance-attributes
         """
         self.messages_invalid += 1
         self._invalid_since_warning += 1
-        logger.debug("Dropping invalid MQTT message on topic '%s': %s", topic, exc)
+        logger.debug("Dropping invalid MQTT message on topic %r: %s", topic, exc)
         now = time.monotonic()
         if self._last_invalid_warning is None or now - self._last_invalid_warning >= INVALID_PAYLOAD_LOG_INTERVAL:
             logger.warning(
-                "Dropped %i invalid MQTT message(s). Last one on topic '%s': %s",
+                "Dropped %i invalid MQTT message(s). Last one on topic %r: %s",
                 self._invalid_since_warning,
                 topic,
                 exc,

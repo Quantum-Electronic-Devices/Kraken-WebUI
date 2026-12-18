@@ -426,6 +426,16 @@ class ListenerTests(SimpleTestCase):
         self.assertIn("Dropped 3 invalid", logs.output[1])
         self.assertEqual(listener.messages_invalid, 4)
 
+    def test_invalid_payload_topic_is_escaped(self):
+        """The topic is chosen by whoever publishes: a line break in it must not start a line of its own in the log."""
+        listener = self.make_listener(FakeClientFactory())
+        with self.assertLogs("realtime.mqtt", level="DEBUG") as logs:
+            listener.handle_message("a\n2026-12-18 10:00:00.000 INFO:     service: admin changed log_level", b"x")
+        self.assertEqual(len(logs.output), 2)
+        for line in logs.output:
+            self.assertNotIn("\n", line)
+            self.assertIn("on topic 'a\\n2026-12-18 10:00:00.000 INFO:     service: admin changed log_level'", line)
+
 
 class EnsureListenerTests(SimpleTestCase):
     """Starting the process-wide listener lazily."""
