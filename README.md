@@ -7,9 +7,6 @@
 
 A web interface for the [LabKraken sensor daemon](https://github.com/PatrickBaus/sensorDaemon).
 
-> **Status:** the backend (JSON API for the config database, topology graph and live data stream) is complete. The
-> browser frontend is being designed and has not been implemented yet.
-
 <!-- START doctoc generated TOC please keep comment here to allow auto update -->
 <!-- DON'T EDIT THIS SECTION, INSTEAD RE-RUN doctoc TO UPDATE -->
 
