@@ -261,10 +261,11 @@ created with `createsuperuser`) are reported by the system check `service.W001`,
 
 An address a user enters on the profile page is not confirmed until the user opens the link mailed to it and presses
 "Confirm" (only opening the link confirms nothing, as mail scanners open links, too). The link is valid for one day; the
-profile page can send it again, at most three emails per hour and address and five per hour
-and user. A user may try at most 3 new addresses per hour, so that the profile cannot be used to test which addresses
-have an account. Addresses set by an admin, and those stored before the web interface could send emails, count as
-confirmed. The users page marks the addresses that are not confirmed yet.
+profile page can send it again, at most three emails per hour and address and five per hour and user. A user may try at
+most 3 new addresses per hour, so that the profile cannot be used to test which addresses have an account. Changing only
+the case of the own address needs no password but must be confirmed again, as the part before the `@` is case-sensitive
+(RFC 5321) and may reach another mailbox. Addresses set by an admin, and those stored before the web interface could
+send emails, count as confirmed. The users page marks the addresses that are not confirmed yet.
 
 While the web interface can send emails (see [Email](#email)), the login page offers "Forgot your password?": a link
 mailed to the address sets a new password and signs out the other sessions. It is valid for 30 minutes and only once.

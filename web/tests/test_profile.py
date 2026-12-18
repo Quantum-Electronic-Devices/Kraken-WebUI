@@ -653,6 +653,19 @@ class EmailConfirmationTests(ProfileTestCase):
         self.assertContains(page, 'data-verified="true"')
         self.assertContains(page, '<span class="profile-verification__state">Confirmed</span>')
 
+    def test_address_in_another_case(self):
+        """
+        The own address in another case needs no password, but is not confirmed until the link is opened: the part
+        before the @ is case-sensitive (RFC 5321).
+        """
+        response = self.api_save(email="Alice@example.com", current_password="")
+        self.assertEqual(response.json()["message"], "Saved · open the link sent to Alice@example.com to confirm it")
+        self.assertFalse(response.json()["email_verified"])
+        (sent,) = mail.outbox
+        self.assertEqual(sent.to, ["Alice@example.com"])
+        self.alice.refresh_from_db()
+        self.assertFalse(verification.is_verified(self.alice))
+
     def test_removed_address(self):
         """Without an address, there is nothing to confirm."""
         verification.set_verified(self.alice, False)

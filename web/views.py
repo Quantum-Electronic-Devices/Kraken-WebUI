@@ -173,7 +173,9 @@ def save_profile(request: HttpRequest, data: Any) -> ProfileSave:
             set_must_change_password(user, False)  # The user chose this one
             request.session.pop(SESSION_FLAG, None)
         if "email" in changed:
-            # An address the user enters counts as confirmed only once the user opens the link mailed to it
+            # An address the user enters counts as confirmed only once the user opens the link mailed to it. That
+            # includes the own address in another case: it needs no password (see ProfileForm.email_changes), but
+            # the local part of an address is case-sensitive (RFC 5321), so it may reach another mailbox
             verification.set_verified(user, not user.email)
         if changed or wants_password:
             record_change(user)
