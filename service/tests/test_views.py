@@ -641,21 +641,26 @@ class ConnectionTestTests(ApiTestCase):
             "service.views.check_email", return_value={"ok": True, "message": "Connected.", "latency_ms": 1.0}
         ) as check:
             response = self.send(
-                "post", TEST_URL, {"target": "email", "overrides": {"email_host": "smtp.new", "email_port": 2525}}
+                "post",
+                TEST_URL,
+                {"target": "email", "overrides": {"email_host": "smtp+ssl://mailer:p%40w@smtp.new.example:2525"}},
             )
         self.assertEqual(response.json(), {"ok": True, "message": "Connected.", "latency_ms": 1.0})
         config = check.call_args.args[0]
-        self.assertEqual((config["host"], config["port"], config["security"]), ("smtp.new", 2525, "STARTTLS"))
+        self.assertEqual((config["host"], config["port"], config["security"]), ("smtp.new.example", 2525, "SSL"))
+        self.assertEqual((config["username"], config["password"]), ("mailer", "p@w"))
 
     def test_email_failure(self):
         """A failed test of the SMTP server is logged as an error."""
-        message = "Cannot connect to the SMTP server smtp.new:587: the hostname smtp.new is unknown."
+        message = "Cannot connect to the SMTP server smtp.new.example:587: the hostname smtp.new.example is unknown."
         failure = {"ok": False, "message": message, "latency_ms": None}
         with (
             mock.patch("service.views.check_email", return_value=failure),
             self.assertLogs("service.views", "ERROR") as logs,
         ):
-            response = self.send("post", TEST_URL, {"target": "email", "overrides": {"email_host": "smtp.new"}})
+            response = self.send(
+                "post", TEST_URL, {"target": "email", "overrides": {"email_host": "smtp+tls://smtp.new.example"}}
+            )
         self.assertEqual(response.json(), failure)
         self.assertEqual(logs.output, ["ERROR:service.views:service: SMTP connection test failed: " + message])
 
@@ -689,7 +694,7 @@ class TestEmailTests(ApiTestCase):
 
     def test_send(self):
         """The unsaved overrides are used; nothing is stored."""
-        overrides = {"email_host": "smtp.example.com", "email_from": "Kraken <kraken@example.com>"}
+        overrides = {"email_host": "smtp+tls://smtp.example.com", "email_from": "Kraken <kraken@example.com>"}
         with self.assertLogs("service.views", "INFO") as logs:
             response = self.send("post", TEST_EMAIL_URL, {"overrides": overrides})
         body = response.json()
@@ -707,7 +712,7 @@ class TestEmailTests(ApiTestCase):
 
     def test_not_configured(self):
         """Without a host or a sender, nothing can be sent."""
-        response = self.send("post", TEST_EMAIL_URL, {"overrides": {"email_host": "smtp.example.com"}})
+        response = self.send("post", TEST_EMAIL_URL, {"overrides": {"email_host": "smtp+tls://smtp.example.com"}})
         self.assertEqual(
             response.json(), {"ok": False, "message": "Set the SMTP server and the sender first.", "latency_ms": None}
         )
@@ -715,7 +720,7 @@ class TestEmailTests(ApiTestCase):
 
     def test_failure(self):
         """A failure of the SMTP server is reported."""
-        overrides = {"email_host": "smtp.example.com", "email_from": "kraken@example.com"}
+        overrides = {"email_host": "smtp+tls://smtp.example.com", "email_from": "kraken@example.com"}
         error = ConnectionRefusedError(111, "Connection refused")
         with (
             mock.patch("django.core.mail.backends.locmem.EmailBackend.send_messages", side_effect=error),

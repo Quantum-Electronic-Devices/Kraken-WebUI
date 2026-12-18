@@ -163,10 +163,8 @@ SESSION_COOKIE_AGE = SESSION_DAYS * 24 * 60 * 60
 # can be overridden on the admin settings page, unless given in the environment. Without a host and a sender, Kraken
 # sends no emails.
 KRAKEN_EMAIL = {
+    # A URL whose scheme selects the encryption: smtp://, smtp+tls:// or smtp+ssl://, see service.smtp_url
     "host": env("SMTP_HOST", cast=optional_text, default=None),
-    "port": env.int("SMTP_PORT", default=587),
-    # NONE, STARTTLS or SSL
-    "security": env.str("SMTP_SECURITY", default="STARTTLS").strip().upper(),
     "username": env("SMTP_HOST_USER", cast=optional_text, default=None),
     "password": env("SMTP_HOST_PASSWORD", cast=optional_text, default=None),
     # e.g. "Kraken <kraken@example.com>"

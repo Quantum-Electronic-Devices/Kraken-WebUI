@@ -23,6 +23,7 @@ The settings are grouped: ``config_db`` (the sensor configuration database), ``d
         "group_label": "MQTT broker",
         "label": "History size",
         "help": "...",                     # an explanation shown below the input, or None
+        "placeholder": None,               # an example shown in the empty input instead of the default, or None
         "type": "integer",                 # "string", "integer", "number" or "choice"
         "min": 1,                          # numeric types: inclusive bounds, else None
         "max": 100000,
@@ -52,6 +53,10 @@ The host of the sensor data database may be a URL (``postgres://user:password@ho
 described with ``"overridden_by": "data_db_host"``; the parts it leaves out are taken from the separate settings. Its
 password is masked like that of the configuration database.
 
+The SMTP server is a URL, too (``smtp+ssl://user:password@host:port``, see :mod:`service.smtp_url`). Its user and its
+password replace the username and the password settings each, like the parts of the URL of the sensor data database
+(``"overridden_by": "email_host"``), and its password is masked the same way.
+
 The values of the settings page are cached in the process. The cache is replaced when the row is saved (see
 :mod:`service.signals`), so reading the settings is cheap. If the table does not exist yet (before ``migrate``) or
 the database cannot be read, the environment and the defaults are used.
@@ -70,11 +75,9 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal
 from django.db import DatabaseError, connections
 
 from config.env import env, is_set, optional_text
-from realtime.hosts import parse_server
-from service import mongo_uri, postgres
+from service import mongo_uri, postgres, smtp_url
 from service.fields import (  # pylint: disable=unused-import  # GROUPS and CONNECTION_GROUPS: effective.<name>
     CONNECTION_GROUPS,
-    EMAIL_SECURITY,
     GROUP_CONFIG_DB,
     GROUP_DATA_DB,
     GROUP_EMAIL,
@@ -91,7 +94,6 @@ from service.fields import (  # pylint: disable=unused-import  # GROUPS and CONN
     MqttHostsField,
     PasswordField,
     SenderField,
-    ServerField,
     TimeoutField,
     TopicsField,
     UsernameField,
@@ -159,6 +161,10 @@ class HostField(FieldSpec):
         """Name the part of the host that replaces the setting of the key, e.g. ``"user name"``."""
         return PART_LABELS[key]
 
+    def subject(self) -> str:
+        """Name the host in a message, e.g. ``"host of the configuration database"``."""
+        return f"host of the {GROUP_LABELS[self.group].lower()}"
+
 
 @dataclass(frozen=True, kw_only=True)
 class MongoHostField(HostField):
@@ -189,6 +195,33 @@ class PostgresHostField(HostField):
     def replaced_parts(self, host: str | None) -> list[str]:
         parts = postgres.url_parts(host)
         return [key for key in self.replaces if key in parts]
+
+
+@dataclass(frozen=True, kw_only=True)
+class SmtpServerField(HostField):
+    """
+    The SMTP server: a URL whose scheme selects the encryption, e.g. ``smtp+ssl://example.com``, see
+    :mod:`service.smtp_url`. Its user name and password replace their own settings.
+    """
+
+    uris: ClassVar[Any] = smtp_url
+
+    max_length: int = 255
+
+    def clean(self, raw: Any) -> str | None:
+        server = super().clean(raw)
+        return None if server is None else smtp_url.parse(server).url
+
+    def check(self, host: str) -> None:
+        smtp_url.parse(host)
+
+    def replaced_parts(self, host: str | None) -> list[str]:
+        server = _smtp_server(host)
+        parts = {"username": server.username, "password": server.password} if server else {}
+        return [key for key in self.replaces if parts.get(key) is not None]
+
+    def subject(self) -> str:
+        return "URL of the SMTP server"
 
 
 PART_LABELS = {"username": "user name", "password": "password", "database": "database name"}
@@ -272,38 +305,15 @@ FIELDS: tuple[FieldSpec, ...] = (
         max_value=100_000,
         help_text="Number of data points kept in memory per channel.",
     ),
-    ServerField(
+    SmtpServerField(
         name="email_host",
-        replaces={"port": "email_port"},
         group=GROUP_EMAIL,
         label="SMTP server",
         env_var="SMTP_HOST",
         key="host",
-        help_text=(
-            "Hostname or IP address of the SMTP server, optionally with a port (host:port), which wins over the port"
-            " below. Without it and a sender, Kraken sends no emails."
-        ),
-    ),
-    IntegerField(
-        name="email_port",
-        group=GROUP_EMAIL,
-        label="Port",
-        env_var="SMTP_PORT",
-        key="port",
-        default=587,
-        min_value=1,
-        max_value=65535,
-        help_text="Usually 587 with STARTTLS, 465 with SSL and 25 without encryption.",
-    ),
-    ChoiceField(
-        name="email_security",
-        group=GROUP_EMAIL,
-        label="Encryption",
-        env_var="SMTP_SECURITY",
-        key="security",
-        default="STARTTLS",
-        choices=EMAIL_SECURITY,
-        help_text="STARTTLS upgrades a plain connection, SSL encrypts it from the start.",
+        placeholder=smtp_url.EXAMPLE,
+        help_text="URL smtp+ssl://user:password@host:port, smtp+tls://… (STARTTLS) or smtp://… (unencrypted).",
+        replaces={"username": "email_username", "password": "email_password"},
     ),
     UsernameField(name="email_username", group=GROUP_EMAIL, env_var="SMTP_HOST_USER", key="username"),
     PasswordField(name="email_password", group=GROUP_EMAIL, env_var="SMTP_HOST_PASSWORD", key="password"),
@@ -351,7 +361,6 @@ FIELDS: tuple[FieldSpec, ...] = (
 FIELDS_BY_NAME: dict[str, FieldSpec] = {spec.name: spec for spec in FIELDS}
 # The hosts that replace other settings of their group.
 HOST_FIELDS: tuple[HostField, ...] = tuple(spec for spec in FIELDS if isinstance(spec, HostField))
-SERVER_FIELDS: tuple[ServerField, ...] = tuple(spec for spec in FIELDS if isinstance(spec, ServerField))
 
 # The stored values and the last change, see :func:`ui_values` and :func:`last_change`
 _cache: tuple[dict[str, Any], dict[str, Any]] | None = None  # pylint: disable=invalid-name
@@ -638,11 +647,10 @@ def overridden_fields() -> dict[str, str]:
     dict
         The names of the replaced settings and of the host field replacing them: the username and password of the
         configuration database if its host contains credentials, the username, password and database name of the
-        sensor data database that its URL gives, and the port of the SMTP server if the server names one.
+        sensor data database that its URL gives, and the username and password of the SMTP server that its URL gives.
     """
     result: dict[str, str] = {}
-    replacing: tuple[HostField | ServerField, ...] = (*HOST_FIELDS, *SERVER_FIELDS)
-    for host in replacing:
+    for host in HOST_FIELDS:
         for key in host.replaced_parts(value(host.name)):
             result[host.replaces[key]] = host.name
     return result
@@ -651,7 +659,8 @@ def overridden_fields() -> dict[str, str]:
 def warn_ignored_credentials() -> None:
     """
     Warn if a host replaces settings that are set, too: the username or password of the configuration database by
-    credentials in its host, or the username, password or database name of the sensor data database by its URL.
+    credentials in its host, the username, password or database name of the sensor data database by its URL, or the
+    username or password of the SMTP server by its URL.
     """
     for spec in HOST_FIELDS:
         host = value(spec.name)
@@ -659,8 +668,8 @@ def warn_ignored_credentials() -> None:
         ignored = _ignored([spec.replaces[key] for key in parts])
         if ignored:
             logger.warning(
-                "The host of the %s (%s) contains the %s. They are used, %s ignored.",
-                GROUP_LABELS[spec.group].lower(),
+                "The %s (%s) contains the %s. They are used, %s ignored.",
+                spec.subject(),
                 spec.display(host),
                 _join(list(dict.fromkeys(spec.part_label(key) for key in parts))),
                 ignored,
@@ -715,19 +724,29 @@ def email_settings(overrides: dict[str, Any] | None = None) -> dict[str, Any]:
     Returns
     -------
     dict
-        The keys ``host`` (None if not configured), ``port``, ``security`` (see :data:`EMAIL_SECURITY`),
-        ``username``, ``password``, ``sender`` (None if not configured) and ``timeout``, like ``settings.KRAKEN_EMAIL``.
-        A port in the host (``host:port``) wins over ``port``; ``host`` is then without it.
+        The keys ``host``, ``port``, ``security`` (``"NONE"``, ``"STARTTLS"`` or ``"SSL"``), ``username``,
+        ``password``, ``sender`` (None if not configured) and ``timeout``. ``host``, ``port`` and ``security`` are
+        taken from the URL of the SMTP server (see :mod:`service.smtp_url`), the port is the default of the encryption
+        if the URL names none. All three are None if no server is set (or the URL is invalid, only possible in
+        ``SMTP_HOST``, which stops the server at startup, see :func:`environment_errors`). A user name or a password
+        in the URL wins over ``username`` and ``password``.
     """
     config = _group_settings(GROUP_EMAIL, overrides)
-    if config["host"]:
-        try:
-            host, port = parse_server(config["host"])
-        except ValueError:  # An invalid SMTP_HOST stops the server at startup, see environment_errors()
-            return config
-        config["host"] = host
-        config["port"] = port or config["port"]
-    return config
+    server = _smtp_server(config["host"])
+    from_url = {"username": server.username, "password": server.password} if server else {}
+    return {
+        "host": server.host if server else None,
+        "port": server.effective_port if server else None,
+        "security": server.security if server else None,
+    } | {key: item if from_url.get(key) is None else from_url[key] for key, item in config.items() if key != "host"}
+
+
+def _smtp_server(url: str | None) -> smtp_url.SmtpServer | None:
+    """Parse the URL of the SMTP server. None if it is not set or invalid (stops the server, see environment_errors)."""
+    try:
+        return smtp_url.parse(url) if url else None
+    except ValueError:
+        return None
 
 
 def describe() -> list[dict[str, Any]]:
@@ -737,9 +756,9 @@ def describe() -> list[dict[str, Any]]:
     Returns
     -------
     list of dict
-        One dict per setting with the keys ``name``, ``group``, ``group_label``, ``label``, ``help``, ``type``,
-        ``min``, ``max``, ``step``, ``choices``, ``value`` (None for secrets), ``default`` (None for secrets),
-        ``is_secret``, ``is_set`` (whether the effective value is not empty), ``source`` (``"environment"``,
+        One dict per setting with the keys ``name``, ``group``, ``group_label``, ``label``, ``help``, ``placeholder``,
+        ``type``, ``min``, ``max``, ``step``, ``choices``, ``value`` (None for secrets), ``default`` (None for
+        secrets), ``is_secret``, ``is_set`` (whether the effective value is not empty), ``source`` (``"environment"``,
         ``"ui"`` or ``"default"``), ``locked``, ``overridden_by`` (the host field that replaces the setting, see
         :func:`overridden_fields`, else None) and ``env_var``. See the module docstring for an example.
     """
@@ -755,6 +774,7 @@ def describe() -> list[dict[str, Any]]:
                 "group_label": GROUP_LABELS[spec.group],
                 "label": spec.label,
                 "help": spec.help_text,
+                "placeholder": spec.placeholder,
                 **spec.input_options(),
                 "value": None if spec.is_secret else spec.display(current),
                 "default": None if spec.is_secret else spec.display(default),

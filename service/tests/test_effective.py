@@ -42,9 +42,13 @@ MATRIX = {
     "mqtt_password": ("env-pw", "env-pw", "ui-pw", "ui-pw", None),
     "mqtt_topics": ("a/#, b", ["a/#", "b"], "c/+,d", ["c/+", "d"], None),
     "realtime_history_size": ("50", 50, 60, 60, None),
-    "email_host": ("smtp.env", "smtp.env", "smtp.ui", "smtp.ui", None),
-    "email_port": ("2525", 2525, 465, 465, None),
-    "email_security": (" ssl ", "SSL", "NONE", "NONE", None),
+    "email_host": (
+        "smtp+ssl://env.example.com",
+        "smtp+ssl://env.example.com",
+        "smtp://ui.example.com",
+        "smtp://ui.example.com",
+        None,
+    ),
     "email_username": ("env-mailer", "env-mailer", "ui-mailer", "ui-mailer", None),
     "email_password": ("env-mail-pw", "env-mail-pw", "ui-mail-pw", "ui-mail-pw", None),
     "email_from": ("Kraken <env@example.com>", "Kraken <env@example.com>", "ui@example.com", "ui@example.com", None),
@@ -70,8 +74,6 @@ DEFAULTS = {
     "mqtt_topics": ["#"],
     "realtime_history_size": 1000,
     "email_host": None,
-    "email_port": 587,
-    "email_security": "STARTTLS",
     "email_username": None,
     "email_password": None,
     "email_from": None,
@@ -174,31 +176,36 @@ class PrecedenceTests(TestCase):
             )
         self.assertEqual(effective.value("realtime_history_size"), 5)
 
-    def test_smtp_port_in_the_host(self):
-        """A port in the SMTP server wins over the port field; the host is returned without it."""
-        self.store(email_host="smtp.ui:465", email_port=25)
-        self.assertEqual((effective.email_settings()["host"], effective.email_settings()["port"]), ("smtp.ui", 465))
-        config = effective.email_settings({"email_host": "[2001:db8::25]:2525"})
-        self.assertEqual((config["host"], config["port"]), ("2001:db8::25", 2525))
-        config = effective.email_settings({"email_host": "smtp.ui"})
-        self.assertEqual((config["host"], config["port"]), ("smtp.ui", 25))
-        with mock.patch.dict(os.environ, {"SMTP_HOST": "bad host"}):  # Stops the server at startup
-            self.assertEqual(effective.email_settings()["host"], "bad host")
-            self.assertNotIn("email_port", effective.overridden_fields())
-
-    def test_smtp_port_is_overridden(self):
-        """A port in the SMTP server greys out the port field; without a port it can be set."""
-        self.store(email_host="smtp.ui:465")
-        self.assertEqual(effective.overridden_fields(), {"email_port": "email_host"})
-        self.store(email_host="smtp.ui")
+    def test_smtp_url(self):
+        """The URL of the SMTP server gives the host, the encryption and the port, by default that of the encryption."""
+        self.assertEqual(effective.email_settings(), {"host": None, "port": None, "security": None} | DEFAULT_EMAIL)
+        cases = {
+            "smtp://mail.example.com": ("mail.example.com", 25, "NONE"),
+            "smtp+tls://mail.example.com": ("mail.example.com", 587, "STARTTLS"),
+            "smtp+ssl://mail.example.com": ("mail.example.com", 465, "SSL"),
+            "smtp+tls://mail.example.com:2525": ("mail.example.com", 2525, "STARTTLS"),
+            "smtp+ssl://[2001:db8::25]": ("2001:db8::25", 465, "SSL"),
+            "smtp://192.0.2.25:2525": ("192.0.2.25", 2525, "NONE"),
+        }
+        for url, expected in cases.items():
+            config = effective.email_settings({"email_host": url})
+            self.assertEqual((config["host"], config["port"], config["security"]), expected, url)
+        self.store(email_host="smtp+ssl://mail.example.com", email_username="mailer")
+        self.assertEqual(
+            effective.email_settings(),
+            DEFAULT_EMAIL | {"host": "mail.example.com", "port": 465, "security": "SSL", "username": "mailer"},
+        )
+        self.assertEqual(
+            list(effective.email_settings()), ["host", "port", "security", "username", "password", "sender", "timeout"]
+        )
         self.assertEqual(effective.overridden_fields(), {})
-        self.store(email_host=None)
-        self.assertEqual(effective.overridden_fields(), {})
+        with mock.patch.dict(os.environ, {"SMTP_HOST": "mail.example.com"}):  # Stops the server at startup
+            self.assertEqual(effective.email_settings()["host"], None)
 
     def test_environment_errors(self):
         """The hosts in the environment are checked; the messages contain no password."""
         valid = {
-            "SMTP_HOST": "smtp.example.com:465",
+            "SMTP_HOST": "smtp+ssl://smtp.example.com:465",
             "MQTT_HOST": "broker1, [::1]:1884",
             "DATABASE_HOST": "postgres://kraken:s3cret@pg:5432/sensors",
             "CONFIG_DATABASE_HOST": "mongodb://kraken:s3cret@db1,db2/?replicaSet=rs0",
@@ -215,7 +222,7 @@ class PrecedenceTests(TestCase):
         with mock.patch.dict(os.environ, invalid):
             errors = effective.environment_errors()
         self.assertEqual(list(errors), ["CONFIG_DATABASE_HOST", "DATABASE_HOST", "MQTT_HOST", "SMTP_HOST"])
-        self.assertIn("not a valid hostname or IP address", errors["SMTP_HOST"])
+        self.assertIn("Use smtp:// (no encryption), smtp+tls:// (STARTTLS) or smtp+ssl:// (SSL)", errors["SMTP_HOST"])
         self.assertIn("not a valid hostname", errors["MQTT_HOST"])
         self.assertIn("port between 1 and 65535", errors["DATABASE_HOST"])
         self.assertIn("mongodb://", errors["CONFIG_DATABASE_HOST"])
@@ -279,6 +286,7 @@ class PrecedenceTests(TestCase):
                 "group_label": "MQTT broker",
                 "label": "Password",
                 "help": None,
+                "placeholder": None,
                 "type": "string",
                 "min": None,
                 "max": None,
@@ -327,6 +335,8 @@ class PrecedenceTests(TestCase):
             },
         )
         self.assertIn("existing sessions keep their expiry", fields["session_days"]["help"])
+        self.assertEqual(fields["email_host"]["placeholder"], "smtp+ssl://example.com")
+        self.assertIn("smtp+ssl://user:password@host:port", fields["email_host"]["help"])
         self.assertEqual(
             {key: fields["log_level"][key] for key in ("type", "min", "max", "step", "choices", "value", "default")},
             {
@@ -472,7 +482,7 @@ class ValidationTests(TestCase):
                     "config_db_name": "sensors",
                     "config_db_timeout": 3,
                     "mqtt_hosts": "a:1883, [::1]:1884",
-                    "email_host": " [2001:DB8::25] ",
+                    "email_host": " SMTP+SSL://[2001:DB8::25]/ ",
                     "mqtt_username": "user",
                     "mqtt_password": "",
                     "mqtt_topics": " a/# ,, b/+ ",
@@ -488,7 +498,7 @@ class ValidationTests(TestCase):
                 "config_db_name": "sensors",
                 "config_db_timeout": 3.0,
                 "mqtt_hosts": "a:1883,[::1]:1884",
-                "email_host": "2001:db8::25",
+                "email_host": "smtp+ssl://[2001:db8::25]",
                 "mqtt_username": "user",
                 "mqtt_password": None,
                 "mqtt_topics": "a/#,b/+",
@@ -544,12 +554,37 @@ class ValidationTests(TestCase):
         self.assert_invalid("data_db_host", "postgres://" + "x" * 2048, "At most 2048")
         self.assert_invalid("data_db_name", "x" * 64, "At most 63")
         self.assert_invalid("mqtt_hosts", "bad host", "not a valid hostname")
-        self.assert_invalid("email_host", "smtp.example.com:65536", "invalid port number")
-        for value in ("bad host", "smtp://example.com", "bad_domain", "[smtp]:25"):
-            self.assert_invalid("email_host", value, "not a valid")
-        self.assertEqual(clean_values({"email_host": "smtp.example.com:465"}), {"email_host": "smtp.example.com:465"})
-        self.assertEqual(clean_values({"email_host": "[2001:DB8::25]:587"}), {"email_host": "[2001:db8::25]:587"})
-        self.assertEqual(clean_values({"email_host": "smtp.example.com:0"}), {"email_host": "smtp.example.com"})
+        invalid_urls = {
+            "smtp://smtp.example.com:65536": "invalid port number",
+            "smtp+tls://bad host": "not a valid",
+            "smtp://bad_domain": "not a valid",
+            "smtp://[smtp]:25": "not a valid",
+            "smtp+ssl://example.com:x": "not a valid",
+            "smtp.example.com": "Must be a URL with the encryption as scheme. Use smtp://",
+            "smtp.example.com:465": "Must be a URL with the encryption as scheme. Use smtp://",
+            "//smtp.example.com": "Must be a URL with the encryption as scheme. Use smtp://",
+            "2001:db8::25": "Must be a URL with the encryption as scheme. Use smtp://",
+            "smtp+starttls://smtp.example.com": "Unknown scheme smtp+starttls://. Use",
+            "smtps://smtp.example.com": "smtps:// is ambiguous",
+            "smtp+ssl://smtp.example.com/x": "path, a query or a fragment",
+            "smtp://smtp.example.com?a=1": "path, a query or a fragment",
+            "smtp://smtp.example.com#x": "path, a query or a fragment",
+            "smtp+ssl://": "Must name the server after smtp+ssl://",
+            "smtp+ssl:///": "Must name the server after smtp+ssl://",
+            "smtp+ssl://2001:db8::25": "enclosed in brackets",
+            "smtp://" + "x" * 250: "At most 255",
+        }
+        for value, message in invalid_urls.items():
+            self.assert_invalid("email_host", value, message)
+        cleaned = {
+            "smtp+tls://mail.example.com:2525": "smtp+tls://mail.example.com:2525",
+            "smtp+ssl://mail.example.com:465": "smtp+ssl://mail.example.com:465",
+            "Smtp://192.0.2.25": "smtp://192.0.2.25",
+            "smtp+ssl://[2001:DB8::25]:587": "smtp+ssl://[2001:db8::25]:587",
+            "smtp+ssl://mail.example.com:0": "smtp+ssl://mail.example.com",
+        }
+        for url, expected in cleaned.items():
+            self.assertEqual(clean_values({"email_host": url}), {"email_host": expected}, url)
         self.assert_invalid("mqtt_topics", "a/#/b", "not a valid topic filter")
         self.assert_invalid("mqtt_topics", " , ", "At least one topic")
         self.assert_invalid("mqtt_topics", ["a", 1], "list of strings")

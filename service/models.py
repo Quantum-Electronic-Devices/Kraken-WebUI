@@ -38,9 +38,8 @@ class ServiceSettings(models.Model):
     session_days = models.PositiveSmallIntegerField(null=True, blank=True)
     log_level = models.CharField(max_length=8, null=True, blank=True)
 
+    # A URL whose scheme selects the encryption, e.g. smtp+ssl://example.com, see service.smtp_url
     email_host = models.CharField(max_length=255, null=True, blank=True)
-    email_port = models.PositiveIntegerField(null=True, blank=True)
-    email_security = models.CharField(max_length=8, null=True, blank=True)
     email_username = models.CharField(max_length=255, null=True, blank=True)
     email_password = models.CharField(max_length=255, null=True, blank=True)
     email_from = models.CharField(max_length=255, null=True, blank=True)
