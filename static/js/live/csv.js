@@ -24,8 +24,11 @@ export function csvField(value) {
 
 /**
  * Build a CSV document from a list of series {topic, unit, timestamps, values}. The rows are sorted by timestamp
- * (stable, so series order breaks ties). Columns: timestamp (ISO 8601, UTC; empty if it is beyond the dates of JavaScript), topic, value (empty for NaN), unit. The texts
- * are quoted, see csvField().
+ * (stable, so series order breaks ties). Columns: timestamp (ISO 8601, UTC), topic, value (empty for NaN), unit. The
+ * texts are quoted, see csvField().
+ *
+ * A row whose timestamp is beyond the dates of JavaScript is left out: the timestamp is obviously wrong, so its value
+ * may be as well. The live page only exports the visible window, so such a row should never get here.
  */
 export function toCSV(series) {
   const rows = [];
@@ -35,7 +38,10 @@ export function toCSV(series) {
   rows.sort((a, b) => a.timestamp - b.timestamp);
   const lines = ["timestamp,topic,value,unit"];
   for (const row of rows) {
-    lines.push([isoTime(row.timestamp), row.topic, row.value, row.unit].map(csvField).join(","));
+    const time = isoTime(row.timestamp);
+    if (time !== null) {
+      lines.push([time, row.topic, row.value, row.unit].map(csvField).join(","));
+    }
   }
   return `${lines.join("\r\n")}\r\n`;
 }
