@@ -235,7 +235,7 @@ def missing_sender_warning() -> str | None:
         return None
     return (
         "Sending emails is turned off: an SMTP server is set (SMTP_HOST or the settings page), but no sender. "
-        "Set SMTP_FROM or the sender on the settings page, e.g. Kraken <kraken@example.com>."
+        "Set SMTP_FROM or the sender on the settings page."
     )
 
 
