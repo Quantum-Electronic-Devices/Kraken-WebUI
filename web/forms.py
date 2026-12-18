@@ -90,7 +90,7 @@ class ProfileForm(forms.Form):
             # nothing else about the new address is checked or counted
             self._check_password(errors)
             if errors:
-                pass  # No right password, or another field is invalid: the password was not checked then
+                pass  # Incorrect password, or another field is invalid: the password was not checked then
             elif not EMAIL_CHANGES_PER_USER.hit(str(self.user.pk)):
                 errors["email"] = [EMAIL_CHANGES_LIMIT]
             elif email_in_use(email, exclude=self.user) is not None:
