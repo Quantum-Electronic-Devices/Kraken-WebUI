@@ -1,0 +1,7 @@
+{% extends "registration/layout.html" %}
+{% block title %}Not found{% endblock %}
+{% block card_title %}Page not found.{% endblock %}
+{% block card %}
+    <div class="alert alert--error" role="alert"><span>The link may be outdated, or the address was mistyped.</span></div>
+    <a class="button button--primary login__submit" href="{% url 'login' %}">Sign in</a>
+{% endblock %}

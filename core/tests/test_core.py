@@ -285,6 +285,17 @@ class PageNotFoundTests(TestCase):
         self.assertNotContains(response, "URLconf", status_code=404)  # Not the patterns tried
         self.assertEqual(logs.records[0].getMessage(), "Not Found: /no/such/page/ (user viewer, 127.0.0.1)")
 
+    def test_unknown_page_when_not_signed_in(self):
+        """A visitor gets a page like the login page: no navigation, no "Sign out", and it leads to the login page."""
+        with self.assertLogs("django.request", "WARNING"):
+            response = self.client.get("/no/such/page/")
+        self.assertContains(response, "<title>Not found | Kraken</title>", status_code=404)
+        self.assertContains(response, "Page not found", status_code=404)
+        self.assertContains(response, f'href="{reverse("login")}">Sign in', status_code=404)
+        self.assertNotContains(response, "site-header", status_code=404)
+        self.assertNotContains(response, "Sign out", status_code=404)
+        self.assertNotContains(response, "URLconf", status_code=404)
+
     def test_message_of_the_view(self):
         """The message of an ``Http404`` raised by a view is not shown."""
         self.client.force_login(self.user)
