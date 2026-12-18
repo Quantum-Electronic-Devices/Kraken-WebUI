@@ -85,7 +85,7 @@ async def login(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse
 
 
 # The fields of the password change, see LimitedPasswordChangeForm
-PASSWORD_FIELDS = ("old_password", "new_password", "new_password_repeated")
+PASSWORD_FIELDS = ("old_password", "new_password1", "new_password2")
 # The fields with a password, kept out of the error reports
 SECRET_FIELDS = (*PASSWORD_FIELDS, "current_password")
 # The names of the profile fields in the messages of the page

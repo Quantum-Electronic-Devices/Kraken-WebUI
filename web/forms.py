@@ -3,7 +3,7 @@
 from typing import Any
 
 from django import forms
-from django.contrib.auth.forms import PasswordChangeForm, SetPasswordMixin
+from django.contrib.auth.forms import PasswordChangeForm
 from django.contrib.auth.models import AbstractUser
 
 from core.ratelimit import EMAIL_CHANGES_PER_USER, PASSWORD_CHECKS_PER_USER
@@ -136,17 +136,7 @@ class LimitedPasswordChangeForm(PasswordChangeForm):
 
     The new password is checked first (both fields the same, the password validators): the old password is only
     checked, and counted, once the new one is valid, so that a typo in the new password costs no check.
-
-    The fields of the new password are ``new_password`` and ``new_password_repeated``, instead of Django's
-    ``new_password1`` and ``new_password2``.
     """
-
-    new_password, new_password_repeated = SetPasswordMixin.create_password_fields(
-        label1="New password", label2="New password confirmation"
-    )
-    new_password1 = None  # type: ignore[assignment]  # Replaced by new_password
-    new_password2 = None  # type: ignore[assignment]  # Replaced by new_password_repeated
-    field_order = ["old_password", "new_password", "new_password_repeated"]
 
     def clean_old_password(self) -> str:
         """Take the old password as it is: it is checked in :meth:`clean`, after the new password."""
@@ -154,10 +144,8 @@ class LimitedPasswordChangeForm(PasswordChangeForm):
 
     def clean(self) -> dict[str, Any]:
         """Check the new password, then count and check the old one, see the class docstring."""
-        self.validate_passwords("new_password", "new_password_repeated")
-        self.validate_password_for_user(self.user, "new_password_repeated")
-        cleaned = self.cleaned_data
-        if "old_password" not in cleaned or self.has_error("new_password") or self.has_error("new_password_repeated"):
+        cleaned: dict[str, Any] = super().clean() or self.cleaned_data
+        if "old_password" not in cleaned or self.has_error("new_password1") or self.has_error("new_password2"):
             return cleaned
         if not PASSWORD_CHECKS_PER_USER.hit(str(self.user.pk)):
             error = forms.ValidationError(PASSWORD_TRIES_EXCEEDED, code="password_tries_exceeded")
@@ -168,7 +156,3 @@ class LimitedPasswordChangeForm(PasswordChangeForm):
             except forms.ValidationError as error:
                 self.add_error("old_password", error)
         return cleaned
-
-    def save(self, commit: bool = True) -> Any:
-        """Set the new password, see :meth:`django.contrib.auth.forms.SetPasswordForm.save`."""
-        return self.set_password_and_save(self.user, "new_password", commit=commit)

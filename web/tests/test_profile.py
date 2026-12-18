@@ -57,7 +57,7 @@ class ProfileTestCase(TestCase):
 
     def change_password(self, **values):
         """Send the form with a new password and return the response."""
-        passwords = {"old_password": PASSWORD, "new_password": NEW_PASSWORD, "new_password_repeated": NEW_PASSWORD}
+        passwords = {"old_password": PASSWORD, "new_password1": NEW_PASSWORD, "new_password2": NEW_PASSWORD}
         return self.save(**{**passwords, **values})
 
     def change_elsewhere(self, **values):
@@ -205,7 +205,7 @@ class ProfileTests(ProfileTestCase):
             response = self.change_password(old_password="wrong")
             self.assertContains(response, "Your old password was entered incorrectly.")
         # The sixth check is refused, even with the right password, which is not checked then
-        passwords = {"old_password": NEW_PASSWORD, "new_password": PASSWORD, "new_password_repeated": PASSWORD}
+        passwords = {"old_password": NEW_PASSWORD, "new_password1": PASSWORD, "new_password2": PASSWORD}
         with mock.patch.object(User, "check_password") as check_password:
             response = self.change_password(**passwords)
         check_password.assert_not_called()
@@ -229,8 +229,8 @@ class ProfileTests(ProfileTestCase):
         only checked, and counted, once the new one is valid. After more invalid saves than the limit allows, all 5
         checks are still left.
         """
-        weak = {"old_password": "wrong", "new_password": "12345678", "new_password_repeated": "12345678"}
-        mismatched = {"old_password": "wrong", "new_password_repeated": "something-else-42"}
+        weak = {"old_password": "wrong", "new_password1": "12345678", "new_password2": "12345678"}
+        mismatched = {"old_password": "wrong", "new_password2": "something-else-42"}
         with mock.patch.object(User, "check_password") as check_password:
             for _ in range(6):
                 response = self.change_password(**weak)
@@ -260,9 +260,9 @@ class ProfileTests(ProfileTestCase):
 
     def test_weak_or_mismatched_password(self):
         """The new password must pass the password validators and be entered twice."""
-        response = self.change_password(new_password="12345678", new_password_repeated="12345678")
+        response = self.change_password(new_password1="12345678", new_password2="12345678")
         self.assertContains(response, "This password is too common.")
-        response = self.change_password(new_password_repeated="something-else-42")
+        response = self.change_password(new_password2="something-else-42")
         self.assertContains(response, "The two password fields didn’t match.")
         # The values of the password fields are never sent back
         self.assertNotContains(response, NEW_PASSWORD)
@@ -272,7 +272,7 @@ class ProfileTests(ProfileTestCase):
         response = self.change_password()
         self.assertEqual(
             response.wsgi_request.sensitive_post_parameters,  # type: ignore[attr-defined]
-            ("old_password", "new_password", "new_password_repeated", "current_password"),
+            ("old_password", "new_password1", "new_password2", "current_password"),
         )
 
 
@@ -428,7 +428,7 @@ class ProfileApiTests(ProfileTestCase):
     def fields(self, **values):
         """The fields of the page loaded with the stored values, with `values` entered."""
         base = {"first_name": "Alice", "last_name": "", "email": "alice@example.com"}
-        passwords = dict.fromkeys(("old_password", "new_password", "new_password_repeated"), "") | {
+        passwords = dict.fromkeys(("old_password", "new_password1", "new_password2"), "") | {
             "current_password": PASSWORD
         }
         return {**base, **{f"base_{name}": value for name, value in base.items()}, **passwords, **values}
@@ -458,7 +458,7 @@ class ProfileApiTests(ProfileTestCase):
         """The password is changed and the session kept, with a new key."""
         key = self.client.session.session_key
         response = self.patch(
-            self.fields(old_password=PASSWORD, new_password=NEW_PASSWORD, new_password_repeated=NEW_PASSWORD)
+            self.fields(old_password=PASSWORD, new_password1=NEW_PASSWORD, new_password2=NEW_PASSWORD)
         )
         self.assertEqual(response.json()["message"], "Saved, the password was changed")
         self.assertTrue(response.json()["password_changed"])
@@ -473,8 +473,8 @@ class ProfileApiTests(ProfileTestCase):
                 first_name="Ally",
                 email="bob@example.com",
                 old_password="wrong",
-                new_password=NEW_PASSWORD,
-                new_password_repeated=NEW_PASSWORD,
+                new_password1=NEW_PASSWORD,
+                new_password2=NEW_PASSWORD,
             )
         )
         self.assertEqual(response.status_code, 422)
@@ -532,7 +532,7 @@ class ProfileApiTests(ProfileTestCase):
         response = self.patch(self.fields())
         self.assertEqual(
             response.wsgi_request.sensitive_post_parameters,  # type: ignore[attr-defined]
-            ("old_password", "new_password", "new_password_repeated", "current_password"),
+            ("old_password", "new_password1", "new_password2", "current_password"),
         )
 
 
