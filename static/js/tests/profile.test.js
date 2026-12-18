@@ -26,6 +26,7 @@ function page({
   errors = {},
   line = true,
   verified = null,
+  role = null,
 } = {}) {
   document.body.innerHTML = `
     <form id="profile-form" class="admin-page profile" method="post" data-api-url="${API_URL}">
@@ -47,7 +48,7 @@ function page({
       <section><div class="admin-fields">${["old_password", "new_password1", "new_password2"]
         .map((name) => field(name, "", errors[name]))
         .join("")}</div></section>
-    </form>`;
+    </form>${role === null ? "" : `<dl><div><dt>Role</dt><dd><span id="profile-role" class="tag role-tag--${role}">${role}</span></dd></div></dl>`}`;
   return document.getElementById("profile-form");
 }
 
@@ -140,6 +141,22 @@ describe("profile page", () => {
     assert.equal(value(form, "first_name"), "Ally");
     assert.equal(state.status.textContent, "Saved.");
     assert.equal(state.banner.hidden, true);
+  });
+
+  it("shows a new role under Account at once", async () => {
+    const { form, socket } = live({ role: "viewer" });
+    const role = form.ownerDocument.getElementById("profile-role");
+    await socket.update("profile", { ...BASE, role: "admin" });
+    assert.equal(role.textContent, "admin");
+    assert.equal(role.className, "tag role-tag--admin");
+    await socket.update("profile", { ...BASE }); // Without a role it is left alone
+    assert.equal(role.textContent, "admin");
+  });
+
+  it("works without the role on the page", async () => {
+    const { form, socket } = live();
+    await socket.update("profile", { ...BASE, role: "admin" });
+    assert.equal(form.ownerDocument.getElementById("profile-role"), null);
   });
 
   it("takes the changes into an untouched form, without a banner", async () => {
