@@ -121,7 +121,8 @@ class FieldSpec:  # pylint: disable=too-many-instance-attributes
     def check_env(self, current: Any) -> None:
         """
         Raise ValueError if `current`, the value of the environment variable (see :meth:`from_env`), is invalid. The
-        server does not start then, see :func:`service.effective.environment_errors`. Only the hosts are checked.
+        server does not start then, see :func:`service.effective.environment_errors`. Only the hosts and the numbers
+        are checked.
         """
 
     def from_ui(self, stored: Any) -> Any:
@@ -222,6 +223,10 @@ class NumberField(FieldSpec):
 
     def from_env(self, raw: str) -> Any:
         return float(raw)
+
+    def check_env(self, current: Any) -> None:
+        # The same bounds as on the settings page: e.g. a timeout of 0 would mean "no limit" to libpq and PostgreSQL
+        self._check_bounds(current)
 
     def input_options(self) -> dict[str, Any]:
         return {"type": "number", "min": self.min_value, "max": self.max_value, "step": None, "choices": None}
