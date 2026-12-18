@@ -41,6 +41,9 @@ class ProfileForm(forms.Form):
     while one of them is invalid the password is not checked. The password comes before everything else about the new
     address: without the right one, the address is neither checked against those of the other users nor counted as an
     email change (``EMAIL_CHANGES_PER_USER``), so a guess tells nothing about it.
+
+    With ``check_password=False`` the current password is not checked (and nothing about the new address that comes
+    after it): the form only validates what costs no check, see :func:`web.views.save_profile`.
     """
 
     first_name = forms.CharField(label="First name", required=False, strip=False)
@@ -48,10 +51,11 @@ class ProfileForm(forms.Form):
     email = forms.CharField(label="Email", required=False, strip=False)
     current_password = forms.CharField(label="Current password", required=False, strip=False)
 
-    def __init__(self, user: AbstractUser, *args: Any, **kwargs: Any) -> None:
+    def __init__(self, user: AbstractUser, *args: Any, check_password: bool = True, **kwargs: Any) -> None:
         kwargs.setdefault("initial", {name: getattr(user, name) for name in PROFILE_FIELDS})
         super().__init__(*args, **kwargs)
         self.user = user
+        self.check_password = check_password
         # The fields that took a value changed by someone else since the page was loaded
         self.merged: list[str] = []
 
@@ -87,7 +91,7 @@ class ProfileForm(forms.Form):
             # The format of the address and the other fields are valid (see above). The password next: without it,
             # nothing else about the new address is checked or counted
             self._check_password(errors)
-            if errors:
+            if errors or not self.check_password:
                 pass  # Incorrect password, or another field is invalid: the password was not checked then
             elif not EMAIL_CHANGES_PER_USER.hit(str(self.user.pk)):
                 errors["email"] = [EMAIL_CHANGES_LIMIT]
@@ -112,7 +116,7 @@ class ProfileForm(forms.Form):
         would fail anyway, so it must not cost one of the checks.
         """
         password = self.cleaned_data.get("current_password", "")
-        if password and errors:
+        if password and (errors or not self.check_password):
             return
         error = check_current_password(self.user, password, PASSWORD_REQUIRED)
         if error is not None:
@@ -142,8 +146,13 @@ class LimitedPasswordChangeForm(PasswordChangeForm):
     the old password is not checked and the field shows :data:`service.users.PASSWORD_TRIES_EXCEEDED`.
 
     The new password is checked first (both fields the same, the password validators): the old password is only
-    checked, and counted, once the new one is valid, so that a typo in the new password costs no check.
+    checked, and counted, once the new one is valid, so that a typo in the new password costs no check. With
+    ``check_password=False`` the old password is not checked at all, see :func:`web.views.save_profile`.
     """
+
+    def __init__(self, user: Any, *args: Any, check_password: bool = True, **kwargs: Any) -> None:
+        super().__init__(user, *args, **kwargs)
+        self.check_password = check_password
 
     def clean_old_password(self) -> str:
         """Take the old password as it is: it is checked in :meth:`clean`, after the new password."""
@@ -152,7 +161,8 @@ class LimitedPasswordChangeForm(PasswordChangeForm):
     def clean(self) -> dict[str, Any]:
         """Check the new password, then count and check the old one, see the class docstring."""
         cleaned: dict[str, Any] = super().clean() or self.cleaned_data
-        if "old_password" not in cleaned or self.has_error("new_password1") or self.has_error("new_password2"):
+        new_invalid = self.has_error("new_password1") or self.has_error("new_password2")
+        if not self.check_password or "old_password" not in cleaned or new_invalid:
             return cleaned
         if not PASSWORD_CHECKS_PER_USER.hit(str(self.user.pk)):
             error = forms.ValidationError(PASSWORD_TRIES_EXCEEDED, code="password_tries_exceeded")
