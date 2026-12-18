@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% load modules static %}
+{% extends "base.html" %}{% load modules static urlprefix %}
 {% block head %}{{ block.super }}<link rel="stylesheet" href="{% static 'css/pages/topology.css' %}">{% endblock %}
 {% block page_class %} page--wide{% endblock %}
 {% block content %}
@@ -10,7 +10,7 @@
      data-node-logs-url="{% url 'realtime:node_logs' '00000000-0000-0000-0000-000000000000' %}"
      data-live-url="{% url 'web:live' %}"
      data-config-url="{% url 'web:config' %}"
-     data-document-url="/api/config/"
+     data-document-url="{% prefixed 'api/config/' %}"
      data-schema-url="{% url 'configdb:schema' %}"
      data-can-edit="{{ user.is_staff|yesno:'true,false' }}">
     <section class="split__main">

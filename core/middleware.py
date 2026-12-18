@@ -5,8 +5,7 @@ from django.http.response import HttpResponseBase
 from django.utils.cache import add_never_cache_headers
 from django.utils.deprecation import MiddlewareMixin
 
-# The JSON API of all apps is below this path
-API_PREFIX = "/api/"
+from core.api import is_api_request
 
 
 class NeverCacheMiddleware(MiddlewareMixin):
@@ -25,6 +24,6 @@ class NeverCacheMiddleware(MiddlewareMixin):
         if response.has_header("Cache-Control"):
             return response
         is_page = response.get("Content-Type", "").startswith("text/html")
-        if is_page or request.path_info.startswith(API_PREFIX):
+        if is_page or is_api_request(request):
             add_never_cache_headers(response)
         return response

@@ -16,9 +16,13 @@ from typing import Any
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.http.response import HttpResponseBase
 from django.shortcuts import render
+from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 
 from core.version import app_version
+
+# The JSON API of all apps is below this path
+API_PREFIX = "/api/"
 
 
 def error_response(message: str, status: int, details: Any = None) -> JsonResponse:
@@ -27,6 +31,24 @@ def error_response(message: str, status: int, details: Any = None) -> JsonRespon
     if details is not None:
         body["details"] = details
     return JsonResponse(body, status=status)
+
+
+def is_api_request(request: HttpRequest) -> bool:
+    """
+    Return whether ``request`` is for the JSON API. The path is taken below the sub-path the web interface may be
+    served from (``KRAKEN_URL_PREFIX``).
+
+    Parameters
+    ----------
+    request: HttpRequest
+        The request.
+
+    Returns
+    -------
+    bool
+        True if the path starts with ``/api/``.
+    """
+    return request.path_info.startswith(API_PREFIX)
 
 
 def csrf_failure(request: HttpRequest, reason: str = "") -> HttpResponse:
@@ -46,7 +68,7 @@ def csrf_failure(request: HttpRequest, reason: str = "") -> HttpResponse:
     HttpResponse
         A ``403`` response.
     """
-    if request.path.startswith("/api/"):
+    if is_api_request(request):
         return error_response(
             f"The request was rejected by the CSRF protection ({reason}) Reload the page and try again.",
             status=403,
@@ -55,7 +77,7 @@ def csrf_failure(request: HttpRequest, reason: str = "") -> HttpResponse:
     # the user signed in or out meanwhile, which rotates the CSRF token.
     referer = request.META.get("HTTP_REFERER", "")
     allowed = url_has_allowed_host_and_scheme(referer, {request.get_host()}, require_https=request.is_secure())
-    context = {"version": app_version(), "back_url": referer if referer and allowed else "/"}
+    context = {"version": app_version(), "back_url": referer if referer and allowed else reverse("web:topology")}
     return render(request, "registration/csrf_failure.html", context, status=403)
 
 
@@ -79,7 +101,7 @@ def page_not_found(request: HttpRequest, exception: Exception) -> HttpResponse: 
     HttpResponse
         A ``404`` response.
     """
-    if request.path.startswith("/api/"):
+    if is_api_request(request):
         return error_response("Not found.", status=404)
     return render(request, "404.html", status=404)
 

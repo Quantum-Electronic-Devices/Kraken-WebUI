@@ -15,7 +15,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import User  # pylint: disable=imported-auth-user  # For the type hints
 from django.contrib.auth.signals import user_logged_out
 from django.contrib.sessions.models import Session
-from django.test import AsyncClient, SimpleTestCase, TestCase
+from django.test import AsyncClient, SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 
 from config.asgi import application
@@ -158,6 +158,25 @@ class AuthTests(SocketTestCase):
         self.communicators.append(communicator)
         self.assertTrue(await communicator.connect())
         self.assertEqual(await self.receive(communicator), {"type": "hello", "user": self.user.pk})
+
+    async def test_below_sub_path(self):
+        """
+        Served from a sub-path (KRAKEN_URL_PREFIX), the connection is routed whether the proxy forwards the full path
+        or strips the sub-path, also with the root path of uvicorn (which adds it in front of the path it got).
+        """
+        cookie = (b"cookie", f"{settings.SESSION_COOKIE_NAME}={await self.session_key()}".encode())
+        with override_settings(FORCE_SCRIPT_NAME="/kraken"):
+            for path, root_path in (
+                ("/kraken/ws/live/", ""),
+                ("/ws/live/", ""),
+                ("/kraken/kraken/ws/live/", "/kraken"),
+                ("/kraken/ws/live/", "/kraken"),
+            ):
+                with self.subTest(path=path, root_path=root_path):
+                    communicator = WebsocketCommunicator(application, path, [ORIGIN, cookie], root_path)
+                    self.communicators.append(communicator)
+                    self.assertTrue(await communicator.connect())
+                    self.assertEqual(await self.receive(communicator), {"type": "hello", "user": self.user.pk})
 
     async def test_origin(self):
         """Handshakes from other origins, or without an origin, are refused before the consumer sees them."""

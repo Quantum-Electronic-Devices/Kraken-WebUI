@@ -137,6 +137,39 @@ Notes:
 
 - The Docker health check requests `/health/` with the first host name of `DJANGO_ALLOWED_HOSTS`.
 
+### Serving from a sub-path
+
+To serve the web interface below a path, e.g. `https://example.com/kraken/`, set `KRAKEN_URL_PREFIX` to that path.
+All links, redirects, static files, the API and the WebSocket then start with it. The proxy may forward the full path
+(`/kraken/static/...`) or strip the prefix first (e.g. Traefik's `StripPrefix` middleware): both work, so no
+`StripPrefix` is needed. Do not set uvicorn's `UVICORN_ROOT_PATH` as well; it is not needed.
+
+Example with Traefik, which forwards the full path:
+
+```yaml
+services:
+  kraken-webui:
+    image: ghcr.io/quantum-electronic-devices/kraken-webui:latest
+    environment:
+      - KRAKEN_URL_PREFIX=/kraken
+      - DJANGO_ALLOWED_HOSTS=example.com
+      # The origin only, without the path
+      - DJANGO_CSRF_TRUSTED_ORIGINS=https://example.com
+      # For the links in emails; with or without the prefix
+      - KRAKEN_BASE_URL=https://example.com/kraken
+      # ... the other settings, see above
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.kraken.rule: Host(`example.com`) && PathPrefix(`/kraken`)
+      traefik.http.routers.kraken.entrypoints: websecure
+      traefik.http.routers.kraken.tls: "true"
+      traefik.http.services.kraken.loadbalancer.server.port: 8000
+```
+
+The session and CSRF cookies keep the path `/`. They have names of their own (`kraken_sessionid`, `kraken_csrftoken`),
+so they do not clash with other applications on the same host. The Docker health check needs no change: requests
+without the prefix, such as `/health/` from inside the container, are served as well.
+
 ### Permissions of secret files
 
 A secret passed as a file (`..._FILE`) is read by the user of the container, `appuser` with the UID/GID `5556`, not
@@ -312,6 +345,7 @@ is ignored by git and not copied into the Docker image; with Docker Compose use 
 | `SMTP_FROM`\*                 | (none)                      | Sender of the emails, e.g. `Kraken <kraken@example.com>`. Without it, no emails are sent                                                      |
 | `SMTP_TIMEOUT`\*              | `10.0`                      | Timeout of the connection to the SMTP server in seconds (0.1 to 60)                                                                           |
 | `KRAKEN_BASE_URL`             | (none)                      | The address of the web interface for the links in emails, e.g. `https://kraken.example.com`. Default: the host of the request                 |
+| `KRAKEN_URL_PREFIX`           | (none)                      | The path the web interface is served below, e.g. `/kraken`, see [Serving from a sub-path](#serving-from-a-sub-path)                           |
 | `TZ`\*                        | `UTC`                       | Time zone used to display dates                                                                                                               |
 | `FORWARDED_ALLOW_IPS`         | `127.0.0.1`                 | Read by uvicorn: comma-separated addresses of reverse proxies whose `X-Forwarded-*` headers are trusted                                       |
 | `UVICORN_PORT`                | `8000`                      | Read by uvicorn: the port the web interface listens on inside the container. The health check follows it                                      |

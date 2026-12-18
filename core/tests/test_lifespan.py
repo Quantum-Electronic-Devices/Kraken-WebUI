@@ -7,6 +7,8 @@ import asyncio
 import threading
 from unittest import IsolatedAsyncioTestCase, mock
 
+from channels.routing import ProtocolTypeRouter
+
 from core import lifespan as lifespan_module
 from core.lifespan import lifespan, stop_services
 
@@ -81,7 +83,9 @@ class LifespanTests(IsolatedAsyncioTestCase):
         """The ASGI application routes the lifespan scope here, so uvicorn finds it supported."""
         from config.asgi import application  # pylint: disable=import-outside-toplevel
 
-        self.assertIs(application.application_mapping["lifespan"], lifespan)
+        router = application.app  # Inside UrlPrefixMiddleware
+        assert isinstance(router, ProtocolTypeRouter)
+        self.assertIs(router.application_mapping["lifespan"], lifespan)
 
 
 class StopServicesTests(IsolatedAsyncioTestCase):

@@ -130,6 +130,17 @@ describe("api", () => {
     assert.equal(handleAuthError(new Error("x"), location), false);
     assert.deepEqual(assigned, ["/accounts/login/?next=%2Fadmin%2Fsettings%2F"]);
   });
+
+  it("takes the login page from the page, below the sub-path of the web interface", () => {
+    const doc = document.implementation.createHTMLDocument("");
+    doc.body.dataset.loginUrl = "/kraken/accounts/login/";
+    assert.equal(
+      loginUrl({ pathname: "/kraken/live/", search: "" }, doc),
+      "/kraken/accounts/login/?next=%2Fkraken%2Flive%2F",
+    );
+    // A document without a body, e.g. while it is parsed
+    assert.equal(loginUrl({ pathname: "/", search: "" }, { body: null }), "/accounts/login/?next=%2F");
+  });
 });
 
 describe("connection", () => {

@@ -72,9 +72,13 @@ export async function sendJSON(
   return parse(response);
 }
 
-/** The URL of the login page, returning to the current page afterwards. */
-export function loginUrl(loc) {
-  return `/accounts/login/?next=${encodeURIComponent(loc.pathname + loc.search)}`;
+/**
+ * The URL of the login page, returning to the current page afterwards. The page names it in `data-login-url` of
+ * `<body>` (base.html), so that it includes the sub-path the web interface may be served from (KRAKEN_URL_PREFIX).
+ */
+export function loginUrl(loc, doc = globalThis.document) {
+  const login = doc.body?.dataset.loginUrl || "/accounts/login/";
+  return `${login}?next=${encodeURIComponent(loc.pathname + loc.search)}`;
 }
 
 /** Navigate to the login page and return here afterwards. */

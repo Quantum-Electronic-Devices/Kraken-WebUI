@@ -22,17 +22,21 @@ from channels.security.websocket import AllowedHostsOriginValidator  # noqa: E40
 
 from core.bodylimit import limit_request_body  # noqa: E402
 from core.lifespan import lifespan  # noqa: E402
+from core.urlprefix import UrlPrefixMiddleware  # noqa: E402
 from realtime.routing import websocket_urlpatterns  # noqa: E402
 from service.apply import apply_startup_settings  # noqa: E402
 
-application = ProtocolTypeRouter(
-    {
-        # Request bodies larger than DATA_UPLOAD_MAX_MEMORY_SIZE are refused before Django spools them to disk
-        "http": limit_request_body(django_application),
-        "websocket": AllowedHostsOriginValidator(AuthMiddlewareStack(URLRouter(websocket_urlpatterns))),
-        # Stops the background services on shutdown, see core.lifespan
-        "lifespan": lifespan,
-    }
+# Served from a sub-path (KRAKEN_URL_PREFIX), every path starts with it, whether the proxy strips it or not
+application = UrlPrefixMiddleware(
+    ProtocolTypeRouter(
+        {
+            # Request bodies larger than DATA_UPLOAD_MAX_MEMORY_SIZE are refused before Django spools them to disk
+            "http": limit_request_body(django_application),
+            "websocket": AllowedHostsOriginValidator(AuthMiddlewareStack(URLRouter(websocket_urlpatterns))),
+            # Stops the background services on shutdown, see core.lifespan
+            "lifespan": lifespan,
+        }
+    )
 )
 
 # The apps are ready now: apply the log level stored on the admin settings page.
