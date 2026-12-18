@@ -413,6 +413,17 @@ class DiscoveryTests(GraphTestCase):
         graph = build_graph([host(HOST_GPIB)], [], [], [])
         self.assertFalse([node for node in graph["nodes"] if node["kind"] == "discovery"])
 
+    def test_host_with_an_invalid_driver(self):
+        """A host whose driver is no text, e.g. a list written with mongosh, is shown, but discovers nothing."""
+        for driver in (["tinkerforge"], {"name": "labnode"}, 5, None):
+            with self.subTest(driver=driver):
+                invalid = host(HOST_GPIB, driver, _invalid=[{"loc": ["driver"], "msg": "Input should be a string"}])
+                graph = build_graph([invalid, host(HOST_LN, "labnode")], [], [], [])
+                nodes = self.nodes(graph)
+                self.assertEqual(nodes[f"host:{HOST_GPIB}"]["data"]["driver"], driver)
+                self.assertEqual(nodes["discovery:labnode"]["data"]["hosts"], 1)
+                self.assertNotIn("discovery:tinkerforge", nodes)
+
     def test_group_without_sensors(self):
         """A host of the driver creates a group even if no sensors are configured."""
         graph = build_graph([host(HOST_LN, "labnode")], [], [], [])
