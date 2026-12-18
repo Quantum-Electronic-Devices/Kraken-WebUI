@@ -6,7 +6,7 @@ import { formatDateTime, formatValue, hostAddress } from "../lib/format.js";
 import { MAX_PLOTTED } from "../live/channels.js";
 import { newConfigUrl } from "../config/unconfigured.js";
 import { COLUMNS, edgePath, sparklinePoints } from "./layout.js";
-import { knownNode, nodeDisplay, onlineText } from "../config/nodes.js";
+import { isUnassigned, knownNode, nodeDisplay, onlineText } from "../config/nodes.js";
 import { ANY_NODE_ID, RUNTIME_DRIVERS, UNCONFIGURED_TEXT, formatUid } from "./model.js";
 
 export { ANY_NODE_ID };
@@ -368,10 +368,10 @@ export function panelFields(node, parents) {
         ...(data.pad === null || data.pad === undefined
           ? []
           : [field("PAD / SAD", `${data.pad} / ${text(data.sad)}`, { mono: true })]),
-        // The label of the node if it published one, otherwise its id
+        // The label of the node if it published one, otherwise its id. No node, or the zero UUID of the daemon: any
         knownNode(data.node_id ?? "")?.label
           ? field("Kraken node", knownNode(data.node_id).label)
-          : field("Kraken node", data.node_id ?? "Any (unassigned)", { mono: true }),
+          : field("Kraken node", isUnassigned(data.node_id) ? "Any (unassigned)" : data.node_id, { mono: true }),
         // Whether a Kraken node is connected to the host, if one published it
         ...(node.online === null || node.online === undefined ? [] : [field("State", onlineText(node))]),
       ];

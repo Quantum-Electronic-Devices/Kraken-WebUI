@@ -48,7 +48,7 @@ import { ApiError } from "../lib/api.js";
 import { LIVE_HINT } from "../config/stream.js";
 import { formatDateTime } from "../lib/format.js";
 import { h } from "../lib/dom.js";
-import { setKnownNodes } from "../config/nodes.js";
+import { ZERO_UUID, setKnownNodes } from "../config/nodes.js";
 import { FakeLiveSocket, changeStream, fakeFetch, jsonResponse, tick } from "./helpers.js";
 
 // Generated with topology.graph.build_graph from sample documents: two Kraken nodes, four hosts (one disabled, one
@@ -966,6 +966,9 @@ describe("topology rendering", () => {
       Modified: "…",
       UUID: "h-off",
     });
+    // The daemon stores "any node" as the zero UUID, which is no node to look up
+    const zero = { ...node("host:h-off"), data: { ...node("host:h-off").data, node_id: ZERO_UUID } };
+    assert.equal(panelFields(zero, [])[5].textContent, "Kraken nodeAny (unassigned)");
     assert.equal(fields("host:h-null").Address, "–");
     assert.equal(panelFields({ ...node("host:h-null"), data: { pad: 1 } }, [])[4].textContent, "Address–");
     // UUIDs have a copy button, "Any (unassigned)" has none
