@@ -335,12 +335,15 @@ class MqttHostsField(FieldSpec):
 
 @dataclass(frozen=True, kw_only=True)
 class TopicsField(FieldSpec):
-    """MQTT topic filters: a list, stored comma-separated. The page may send a list or a string."""
+    """
+    MQTT topic filters: a list, stored comma-separated. The page may send a list or a string. Empty entries (e.g. of a
+    trailing comma) are dropped, in the environment as on the page.
+    """
 
     max_length: int = 4096
 
     def from_env(self, raw: str) -> list[str]:
-        return [item.strip() for item in raw.split(",")]
+        return _split_list(raw)
 
     def from_ui(self, stored: Any) -> Any:
         return _split_list(stored)

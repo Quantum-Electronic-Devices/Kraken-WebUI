@@ -265,6 +265,13 @@ class PrecedenceTests(TestCase):
             },
         )
 
+    def test_environment_topics_without_empty_entries(self):
+        """Empty topics in the environment are dropped, like on the settings page."""
+        for raw in ("a/#,", "a/#,,b", " a/# , , b ", ",a/#,b,"):
+            with mock.patch.dict(os.environ, {"MQTT_SUBSCRIBE_TOPICS": raw}):
+                expected = ["a/#", "b"] if "b" in raw else ["a/#"]
+                self.assertEqual(effective.mqtt_settings()["topics"], expected, raw)
+
     def test_host_credentials_are_encoded(self):
         """Special characters of the credentials in the host are percent-encoded, from the environment and stored."""
         with mock.patch.dict(os.environ, {"CONFIG_DATABASE_HOST": "mongodb://kraken:p@ss/w+rd@env/x\n"}):

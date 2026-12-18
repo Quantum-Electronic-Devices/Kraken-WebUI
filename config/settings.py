@@ -146,7 +146,8 @@ KRAKEN_MQTT = {
     "username": env("MQTT_CLIENT_USER", cast=optional_text, default=None),
     "password": env("MQTT_CLIENT_PASSWORD", cast=optional_text, default=None),
     # The daemon publishes to the topic configured per sensor, so by default everything is subscribed.
-    "topics": env.list("MQTT_SUBSCRIBE_TOPICS", cast=str.strip, default=["#"]),
+    # Empty entries (e.g. of a trailing comma) are dropped, like on the settings page.
+    "topics": [topic for topic in env.list("MQTT_SUBSCRIBE_TOPICS", cast=str.strip, default=["#"]) if topic],
     # Number of data points kept per channel, so that a freshly opened plot is not empty.
     "history_size": env.int("REALTIME_HISTORY_SIZE", default=1000),
 }
