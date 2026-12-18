@@ -206,6 +206,21 @@ class AuthTests(SocketTestCase):
         await self.save_user()
         await self.assert_closed(communicator, consumers.UNAUTHORIZED)
         self.assertTrue(await Session.objects.filter(session_key=session_key).aexists())
+        # A new password right after the hello, while the connection still starts up, closes it as well: the connection
+        # is registered before the hello
+        started = asyncio.Event()
+        watch = consumers.watch_config_database
+
+        async def slow_watch(loop):
+            await started.wait()
+            await watch(loop)
+
+        with mock.patch.object(consumers, "watch_config_database", slow_watch):
+            communicator = await self.connect(await self.session_key())
+            self.user.set_password("changed again")
+            await self.save_user()
+            started.set()
+            await self.assert_closed(communicator, consumers.UNAUTHORIZED)
 
     async def test_session_expires(self):
         """The session is checked again when it expires."""

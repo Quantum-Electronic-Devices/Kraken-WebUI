@@ -358,14 +358,16 @@ class LiveConsumer(AsyncWebsocketConsumer):  # pylint: disable=too-many-instance
             return
         self.user_pk = user.pk
         self.session_key = self.scope["session"].session_key
-        await self.send(text_data=json.dumps({"type": "hello", "user": user.pk}))
         self._loop = asyncio.get_running_loop()
-        ensure_listener_started()
-        ensure_monitor_started()
-        await watch_config_database(self._loop)
+        # Registered before the hello: a change of the user right after it, e.g. a new password, must find the
+        # connection, see check_user_connections
         events.add_listener(self.on_change)
         with _connections_lock:
             _connections.add(self)
+        await self.send(text_data=json.dumps({"type": "hello", "user": user.pk}))
+        ensure_listener_started()
+        ensure_monitor_started()
+        await watch_config_database(self._loop)
         await self.schedule_session_check()
 
     async def disconnect(self, code: int) -> None:
