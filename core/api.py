@@ -84,13 +84,28 @@ def page_not_found(request: HttpRequest, exception: Exception) -> HttpResponse: 
     return render(request, "404.html", status=404)
 
 
+ADMIN_REQUIRED_MESSAGE = "Only administrators may use the admin settings."
+
+
+def _refusal(user: Any, admin: bool = False) -> JsonResponse | None:
+    """
+    Return the error response for a user who may not use an API view, None for one who may: 401 for an anonymous
+    user and, if the view is for admins only (`admin`), 403 for a user who is no superuser.
+    """
+    if not user.is_authenticated:
+        return error_response("Authentication required.", status=401)
+    if admin and not user.is_superuser:
+        return error_response(ADMIN_REQUIRED_MESSAGE, status=403)
+    return None
+
+
 def api_login_required(view: Callable[..., HttpResponse]) -> Callable[..., HttpResponse]:
     """Return 401 instead of redirecting to the login page for anonymous API requests. Works for sync views only."""
 
     @wraps(view)
     def wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
-        if not request.user.is_authenticated:
-            return error_response("Authentication required.", status=401)
+        if (refusal := _refusal(request.user)) is not None:
+            return refusal
         return view(request, *args, **kwargs)
 
     return wrapper
@@ -117,15 +132,11 @@ def async_api_login_required(view: AsyncView) -> AsyncView:
 
     @wraps(view)
     async def wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
-        user = await request.auser()
-        if not user.is_authenticated:
-            return error_response("Authentication required.", status=401)
+        if (refusal := _refusal(await request.auser())) is not None:
+            return refusal
         return await view(request, *args, **kwargs)
 
     return wrapper
-
-
-ADMIN_REQUIRED_MESSAGE = "Only administrators may use the admin settings."
 
 
 def admin_required(view: Callable[..., HttpResponse]) -> Callable[..., HttpResponse]:
@@ -145,10 +156,8 @@ def admin_required(view: Callable[..., HttpResponse]) -> Callable[..., HttpRespo
 
     @wraps(view)
     def wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
-        if not request.user.is_authenticated:
-            return error_response("Authentication required.", status=401)
-        if not request.user.is_superuser:
-            return error_response(ADMIN_REQUIRED_MESSAGE, status=403)
+        if (refusal := _refusal(request.user, admin=True)) is not None:
+            return refusal
         return view(request, *args, **kwargs)
 
     return wrapper
@@ -171,11 +180,8 @@ def async_admin_required(view: AsyncView) -> AsyncView:
 
     @wraps(view)
     async def wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
-        user = await request.auser()
-        if not user.is_authenticated:
-            return error_response("Authentication required.", status=401)
-        if not user.is_superuser:
-            return error_response(ADMIN_REQUIRED_MESSAGE, status=403)
+        if (refusal := _refusal(await request.auser(), admin=True)) is not None:
+            return refusal
         return await view(request, *args, **kwargs)
 
     return wrapper
