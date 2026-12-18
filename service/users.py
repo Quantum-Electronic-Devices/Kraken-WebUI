@@ -57,6 +57,8 @@ def user_dict(user: AbstractUser) -> dict[str, Any]:
 
 # The error of a name with a line break or another control character, see :func:`has_control_characters`
 NAME_CONTROL_CHARACTERS = "Names cannot contain line breaks or control characters."
+# The error of an email address with a control character, see :func:`has_control_characters`
+EMAIL_CONTROL_CHARACTERS = "Email addresses cannot contain control characters."
 # Characters that change the direction of the text that follows them (embeddings, overrides and isolates). They can
 # make a name look different from what it is, e.g. in the greeting of an email.
 BIDI_CONTROLS = frozenset("\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
@@ -111,6 +113,11 @@ def _email(value: Any) -> str:
     value = value.strip()
     if value:
         validate_email(value)
+        # A quoted local part may hold control characters, e.g. the escape character that starts a terminal sequence
+        # ("\x1b[2J"@example.com), and the domain a character that changes the direction of the text. Nobody has such
+        # an address, but it is shown on the users page and written to the log.
+        if has_control_characters(value):
+            raise ValidationError(EMAIL_CONTROL_CHARACTERS)
     return value
 
 

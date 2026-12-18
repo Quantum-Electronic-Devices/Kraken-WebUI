@@ -138,6 +138,13 @@ class CreateTests(UserApiTestCase):
                 {"last_name": ["Names cannot contain line breaks or control characters."]},
                 repr(name),
             )
+        for email in ('"fr\x1b[2Jank"@example.com', '"fr\x08ank"@example.com', "frank@exa\u202emple.com"):
+            response = self.send("post", USERS_URL, {"username": "frank", "password": PASSWORD, "email": email})
+            self.assertEqual(
+                response.json()["details"],
+                {"email": ["Email addresses cannot contain control characters."]},
+                repr(email),
+            )
         for password in ("", None):
             response = self.send("post", USERS_URL, {"username": "frank", "password": password})
             self.assertEqual(list(response.json()["details"]), ["password"])
