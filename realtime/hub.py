@@ -20,7 +20,7 @@ import threading
 from collections import deque
 from collections.abc import AsyncIterator, Iterable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, TypeGuard
 
 from core.subscription import BufferedSubscription
 from realtime import events
@@ -54,6 +54,30 @@ def json_safe(value: Value) -> Value:
     if isinstance(value, float) and not math.isfinite(value):
         return None
     return value
+
+
+def is_finite_number(value: Any) -> TypeGuard[int | float]:
+    """
+    Tell whether a decoded JSON value is a number that a float can hold, e.g. a timestamp.
+
+    Parameters
+    ----------
+    value: Any
+        The decoded value.
+
+    Returns
+    -------
+    bool
+        False for anything but an integer or a float (also for a boolean), for NaN and +-Infinity, and for an integer
+        beyond the range of a float (JSON allows any number of digits), which :func:`float` and :func:`math.isfinite`
+        raise an :class:`OverflowError` for.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 def topic_matches(topic_filter: str, topic: str) -> bool:

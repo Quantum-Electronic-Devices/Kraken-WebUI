@@ -339,6 +339,12 @@ class PresenceRegistryTests(SimpleTestCase):
             (f"nodes/{NODE}/logs/critical", logs(log_entry(), log_entry(timestamp=None))),
             (f"nodes/{NODE}/logs/warning", logs(log_entry(message=5))),
             (f"nodes/{NODE}/logs/debug", logs(log_entry(exception=["Traceback"]))),
+            # Numbers and nesting that Python refuses to read
+            (f"nodes/{NODE}/info", info(started=10**400)),  # Too large for a float
+            (host_topic(), host_info(node_started=10**400)),
+            (f"nodes/{NODE}/logs/error", logs(log_entry(timestamp=10**400))),
+            (f"nodes/{NODE}/info", b'{"started": ' + b"1" * 5000 + b"}"),  # More digits than int() converts
+            (f"nodes/{NODE}/logs/error", b"[" * 200_000),  # Nested deeper than the JSON decoder goes
         ]
         for topic, payload in cases:
             with self.subTest(topic=topic, payload=payload), self.assertRaises(InvalidPresenceError):

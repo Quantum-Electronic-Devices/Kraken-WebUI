@@ -23,7 +23,6 @@ import asyncio
 import itertools
 import json
 import logging
-import math
 import threading
 import time
 from collections.abc import Callable, Sequence
@@ -36,7 +35,7 @@ import aiomqtt
 from core.subscription import cancel_task
 from realtime import events
 from realtime.hosts import format_host, parse_hosts
-from realtime.hub import DataPoint, LiveDataHub, get_hub, validate_topic_filter
+from realtime.hub import DataPoint, LiveDataHub, get_hub, is_finite_number, validate_topic_filter
 from realtime.presence import ANNOUNCE_TOPIC, PRESENCE_TOPIC_FILTER, InvalidPresenceError, PresenceRegistry
 from service import effective
 
@@ -106,11 +105,14 @@ def parse_payload(topic: str, payload: Any) -> DataPoint:
         data = json.loads(payload)
     except json.JSONDecodeError as exc:
         raise InvalidPayloadError(f"Invalid JSON: {exc.msg}.") from None
+    except (ValueError, RecursionError) as exc:
+        # No syntax error, but nothing Python reads: an integer with too many digits, or lists nested too deeply
+        raise InvalidPayloadError(f"Invalid JSON: {exc}.") from None
     if not isinstance(data, dict):
         raise InvalidPayloadError("The payload is not a JSON object.")
 
     timestamp = data.get("timestamp")
-    if isinstance(timestamp, bool) or not isinstance(timestamp, (int, float)) or not math.isfinite(timestamp):
+    if not is_finite_number(timestamp):
         raise InvalidPayloadError("The timestamp must be a finite number.")
     sid = data.get("sid")
     if isinstance(sid, bool) or not isinstance(sid, int):
@@ -294,16 +296,18 @@ class MqttListener:  # pylint: disable=too-many-instance-attributes
         """
         self.last_message_time = time.time()
         self.messages_received += 1
-        if self.presence.is_presence_topic(topic):
-            try:
-                self.presence.handle(topic, payload)
-            except InvalidPresenceError as exc:
-                self._report_invalid_payload(topic, exc)
-            return
         try:
+            if self.presence.is_presence_topic(topic):
+                self.presence.handle(topic, payload)
+                return
             point = parse_payload(topic, payload)
-        except InvalidPayloadError as exc:
+        except (InvalidPayloadError, InvalidPresenceError) as exc:
             self._report_invalid_payload(topic, exc)
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            # Whatever a message does to the parsers, it is dropped like an invalid one. An error raised here would end
+            # the connection to the broker: every client of the broker could stop the live data with one message, and
+            # for good with a retained one, which the broker sends again after every reconnect.
+            self._report_invalid_payload(topic, ValueError(f"{type(exc).__name__}: {exc}"))
         else:
             self.hub.publish(point)
 
