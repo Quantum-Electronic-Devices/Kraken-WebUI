@@ -9,6 +9,7 @@
 
 import { ApiError, getJSON } from "../lib/api.js";
 import { alertBox, h, icon, updateChildren, warningIcon } from "../lib/dom.js";
+import { plural } from "../lib/format.js";
 import { findInSearchField, onPageRestore } from "../lib/page.js";
 import { sharedSocket } from "../lib/socket.js";
 import { loadPage } from "../lib/retry.js";
@@ -30,9 +31,8 @@ export function firstProblem(doc) {
 
 function invalidBanner(invalid, collection) {
   const count = invalid.length;
-  const noun = count === 1 ? "document" : "documents";
   const message = [
-    `${count} ${noun} of ${collection.label} in the database ${count === 1 ? "does" : "do"} not match the current schema (`,
+    `${plural(count, "document")} of ${collection.label} in the database ${count === 1 ? "does" : "do"} not match the current schema (`,
     invalid.map((doc, index) => [
       index ? "; " : "",
       h("span", { class: "mono" }, `${doc.label || doc.id}: ${firstProblem(doc)}`),
