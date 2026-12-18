@@ -508,6 +508,32 @@ h2 {
 .button-group > .button + .button {
   margin-left: -1px;
 }
+/* The cross in the upper right corner that closes a panel or a dialog, see closeButton() of js/lib/dom.js */
+.close-button {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 0;
+  color: var(--muted);
+  cursor: pointer;
+}
+.close-button:hover,
+.close-button:focus-visible {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+.close-button .icon {
+  width: 16px;
+  height: 16px;
+}
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;

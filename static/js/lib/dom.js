@@ -166,3 +166,15 @@ export function warningIcon(title) {
 export function errorAlert(message) {
   return h("div", { class: "alert alert--error", role: "alert" }, icon("cross"), h("span", {}, message));
 }
+
+/**
+ * The cross in the upper right corner of a panel or a dialog that closes it with `onClick`. `label` is its accessible
+ * name, e.g. "Close details"; the tooltip is "Close".
+ */
+export function closeButton(label, onClick) {
+  return h(
+    "button",
+    { type: "button", class: "close-button", title: "Close", aria: { label }, on: { click: onClick } },
+    icon("close"),
+  );
+}
