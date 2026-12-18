@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% load static version %}
+{% extends "base.html" %}{% load static %}
 {# The pages of the signed-out user, like the login page: the brand and one card. Blocks: card_title (the line below the title), card (the content of the card), card_tag (the element of the card, e.g. a form) #}
 {% block header %}{% endblock %}
 {% block scripts %}{% endblock %}
@@ -11,6 +11,6 @@
         <p class="muted">{% block card_title %}{% endblock %}</p>
     </div>
     {% block card_outer %}<div class="card card--accent login__card">{% block card %}{% endblock %}</div>{% endblock %}
-    <div class="login__footer"><span>Kraken WebUI {% app_version %}</span></div>
+    <div class="login__footer"><span>Kraken WebUI</span></div>
 </main>
 {% endblock %}
