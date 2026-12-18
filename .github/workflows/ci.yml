@@ -269,6 +269,7 @@ jobs:
     # database on the volume and report healthy anyway. It listens on a non-default port (UVICORN_PORT) to check that
     # both uvicorn and the health check follow the variable.
     - name: Start container
+      id: start
       run: |
         docker run -d -p 8000:8080 --name kraken-webui \
             -e UVICORN_PORT=8080 \
@@ -288,11 +289,11 @@ jobs:
         curl --fail --silent --show-error http://localhost:8000/health/
 
     - name: Show container logs
-      if: always()
+      if: always() && steps.start.outcome != 'skipped'
       run: docker logs kraken-webui
 
     - name: Cleanup
-      if: always()
+      if: always() && steps.start.outcome != 'skipped'
       run: docker rm -f kraken-webui
 
   # The one status check to require in the rulesets. It summarises the jobs it needs, so the rulesets do not have to
