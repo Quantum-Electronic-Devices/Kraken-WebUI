@@ -20,13 +20,15 @@ from channels.auth import AuthMiddlewareStack  # noqa: E402
 from channels.routing import ProtocolTypeRouter, URLRouter  # noqa: E402
 from channels.security.websocket import AllowedHostsOriginValidator  # noqa: E402
 
+from core.bodylimit import limit_request_body  # noqa: E402
 from core.lifespan import lifespan  # noqa: E402
 from realtime.routing import websocket_urlpatterns  # noqa: E402
 from service.apply import apply_startup_settings  # noqa: E402
 
 application = ProtocolTypeRouter(
     {
-        "http": django_application,
+        # Request bodies larger than DATA_UPLOAD_MAX_MEMORY_SIZE are refused before Django spools them to disk
+        "http": limit_request_body(django_application),
         "websocket": AllowedHostsOriginValidator(AuthMiddlewareStack(URLRouter(websocket_urlpatterns))),
         # Stops the background services on shutdown, see core.lifespan
         "lifespan": lifespan,
