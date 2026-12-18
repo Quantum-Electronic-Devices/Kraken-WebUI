@@ -171,7 +171,7 @@ class SettingsTests(ApiTestCase):
         self.assertEqual((response.status_code, ServiceSettings.objects.get().realtime_history_size), (200, 70))
 
     async def test_saves_are_queued(self):
-        """Two saves at the same moment are stored and applied one after the other; the second one is checked."""
+        """Saves at the same moment are applied one after the other; one based on an outdated revision is refused."""
         steps = []
 
         async def apply_settings(changed):
@@ -187,19 +187,26 @@ class SettingsTests(ApiTestCase):
             body = json.dumps(data)
             return await self.async_client.patch(SETTINGS_URL, data=body, content_type="application/json", **extra)
 
-        first, second, third = await asyncio.gather(
+        # Two saves based on the same revision at the same moment: whichever reaches the queue first is stored, the
+        # other one is checked against the new revision and refused
+        first, second = await asyncio.gather(
             save({"realtime_history_size": 50}, headers={"If-Match": revision}),
             save({"mqtt_topics": "lab/#"}, headers={"If-Match": revision}),
-            save({"config_db_timeout": 2.5}),
         )
-        # The saves may reach the queue in any order: of the two based on the same revision, one is refused
         self.assertEqual(sorted([first.status_code, second.status_code]), [200, 412])
-        self.assertEqual(third.status_code, 200)
         stored = ["realtime_history_size"] if first.status_code == 200 else ["mqtt_topics"]
+        # Two saves without If-Match at the same moment: both are stored. (Not in the same gather as the two above: a
+        # save without If-Match that comes first changes the revision, and both of them would be refused.)
+        third, fourth = await asyncio.gather(save({"config_db_timeout": 2.5}), save({"data_db_timeout": 4.0}))
+        self.assertEqual([third.status_code, fourth.status_code], [200, 200])
         # Applied one after the other, never overlapping
-        self.assertEqual([step for step, _ in steps], ["start", "end", "start", "end"])
-        self.assertEqual((steps[0][1], steps[2][1]), (steps[1][1], steps[3][1]))
-        self.assertCountEqual([steps[0][1], steps[2][1]], [stored, ["config_db_timeout"]])
+        self.assertEqual([step for step, _ in steps], ["start", "end"] * 3)
+        self.assertEqual(
+            [changed for step, changed in steps if step == "start"],
+            [changed for step, changed in steps if step == "end"],
+        )
+        self.assertEqual(steps[0][1], stored)
+        self.assertCountEqual([steps[2][1], steps[4][1]], [["config_db_timeout"], ["data_db_timeout"]])
 
     def test_secret_key_is_never_returned(self):
         """Only whether a secret key is configured is returned."""
