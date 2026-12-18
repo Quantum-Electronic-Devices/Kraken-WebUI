@@ -226,7 +226,7 @@ export function renderTable(
       actions,
     );
   });
-  const empty = documents.length ? `Nothing matches “${query.trim()}”.` : `No ${collection.label.toLowerCase()} yet.`;
+  const empty = documents.length ? `Nothing matches “${query.trim()}”.` : `No ${collection.item}s yet.`;
   const body = rows.length
     ? rows
     : [h("tr", {}, h("td", { class: "config-empty", colspan: columns.length + 2 }, empty))];
