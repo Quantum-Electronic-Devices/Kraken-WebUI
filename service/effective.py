@@ -182,6 +182,7 @@ class MongoHostField(HostField):
     def check(self, host: str) -> None:
         if not host.startswith(mongo_uri.SCHEMES):
             raise ValueError("Must be a MongoDB connection string starting with mongodb:// or mongodb+srv://.")
+        mongo_uri.check(host)
 
     def replaced_parts(self, host: str | None) -> list[str]:
         return list(self.replaces) if mongo_uri.credentials(host) is not None else []

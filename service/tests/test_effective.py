@@ -230,6 +230,16 @@ class PrecedenceTests(TestCase):
         self.assertIn("port between 1 and 65535", errors["DATABASE_HOST"])
         self.assertIn("mongodb://", errors["CONFIG_DATABASE_HOST"])
         self.assertNotIn("s3cret", " ".join(errors.values()))
+        with mock.patch.dict(os.environ, {"CONFIG_DATABASE_HOST": "mongodb://kraken:s3cret@db1:99999"}):
+            errors = effective.environment_errors()
+        self.assertEqual(
+            errors,
+            {
+                "CONFIG_DATABASE_HOST": (
+                    "Not a valid MongoDB connection string: Port must be an integer between 0 and 65535."
+                )
+            },
+        )
         for name in ("email_host", "data_db_host"):  # An empty variable is not set: nothing to check
             effective.FIELDS_BY_NAME[name].check_env(None)
 
@@ -565,6 +575,12 @@ class ValidationTests(TestCase):
         self.assert_invalid("config_db_password", 1, "Must be a string")
         self.assert_invalid("config_db_password", "x" * 256, "At most 255")
         self.assert_invalid("config_db_host", "http://db", "mongodb://")
+        for host, message in {
+            "mongodb://db:99999": "Port must be an integer",
+            "mongodb://db/?replicaSet": "MongoDB URI options are key=value pairs",
+            "mongodb+srv://cluster.example.com/?replicaSet": "MongoDB URI options are key=value pairs",
+        }.items():
+            self.assert_invalid("config_db_host", host, f"Not a valid MongoDB connection string: {message}")
         self.assert_invalid("config_db_name", "a.b", "must not contain")
         self.assert_invalid("config_db_name", "x" * 64, "At most 63")
         for value in (True, "1", float("nan")):

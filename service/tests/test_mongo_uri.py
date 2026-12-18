@@ -1,5 +1,7 @@
 """Tests of the credentials in MongoDB connection strings."""
 
+from unittest import mock
+
 from django.test import SimpleTestCase
 
 from service import mongo_uri
@@ -150,3 +152,41 @@ class RedactTests(SimpleTestCase):
             mongo_uri.redact("Unknown database 's@cret' at mongodb://u:s%40cret@db"),
             "Unknown database 's@cret' at mongodb://u:********@db",
         )
+
+
+class CheckTests(SimpleTestCase):
+    """The connection string is checked with the parser of pymongo, without looking up DNS records."""
+
+    def test_valid(self):
+        """Hosts, ports, credentials, a database, options and a socket are accepted."""
+        for uri in (
+            "mongodb://db",
+            "mongodb://kraken:s%40cret@db1,db2:27018/sensors?replicaSet=rs0&authSource=admin",
+            "mongodb://[::1]:27017",
+            "mongodb://%2Ftmp%2Fmongodb-27017.sock",
+            "mongodb+srv://cluster.example.com",
+            "mongodb+srv://kraken:s3cret@cluster.example.com/sensors?tls=true",
+        ):
+            mongo_uri.check(uri)
+
+    def test_invalid(self):
+        """The first sentence of the reason of pymongo is given, never the URI or its password."""
+        invalid = {
+            "mongodb://db:99999": "Port must be an integer between 0 and 65535.",
+            "mongodb://db:0": "Port must be an integer between 0 and 65535.",
+            "mongodb://kraken:s3cret@db:abc": "Port contains non-digit characters.",
+            "mongodb://db/?replicaSet": "MongoDB URI options are key=value pairs.",
+            "mongodb://kraken:s3cret@db/?foo=1": "Unknown option.",
+            "mongodb://db/?tls=maybe": "The value of tls must be 'true' or 'false'.",
+            "mongodb://": "Must provide at least one hostname or IP.",
+            "mongodb+srv://cluster.example.com/?replicaSet": "MongoDB URI options are key=value pairs.",
+        }
+        for uri, reason in invalid.items():
+            with self.assertRaises(ValueError, msg=uri) as context:
+                mongo_uri.check(uri)
+            self.assertEqual(str(context.exception), f"Not a valid MongoDB connection string: {reason}")
+
+    def test_srv_is_not_resolved(self):
+        """A mongodb+srv:// URI with a host that does not exist passes: only its options can be checked offline."""
+        with mock.patch("pymongo.uri_parser.parse_uri", side_effect=AssertionError("DNS lookup")):
+            mongo_uri.check("mongodb+srv://does-not-exist.invalid/?replicaSet=rs0")

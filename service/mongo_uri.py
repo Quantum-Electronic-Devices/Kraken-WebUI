@@ -11,15 +11,22 @@ Two views of the user information (``user[:password]@``) are used:
   information ends at the last ``@`` before the query string (``?``), so a password with an unescaped ``/`` or ``@``
   (which pymongo rejects) is found as well. :func:`encode_credentials` percent-encodes it, so that pymongo reads it as
   typed. See that module for the masking round trip of the admin settings page.
+
+:func:`check` validates a connection string with the parser of pymongo, so that an invalid one is rejected when it is
+saved instead of leaving the configuration database disconnected.
 """
 
 from urllib.parse import unquote_plus
 
+from pymongo import uri_parser
+from pymongo.errors import PyMongoError
+
 from service.uri_credentials import MASK, UriCredentials
 
-__all__ = ["MASK", "SCHEMES", "credentials", "encode_credentials", "is_masked", "mask", "redact", "unmask"]
+__all__ = ["MASK", "SCHEMES", "check", "credentials", "encode_credentials", "is_masked", "mask", "redact", "unmask"]
 
-SCHEMES = ("mongodb://", "mongodb+srv://")
+SRV_SCHEME = "mongodb+srv://"
+SCHEMES = ("mongodb://", SRV_SCHEME)
 _URIS = UriCredentials(SCHEMES)
 
 encode_credentials = _URIS.encode_credentials
@@ -58,3 +65,33 @@ def credentials(uri: str | None) -> tuple[str, str | None] | None:
         return None
     user, colon, password = userinfo.partition(":")
     return unquote_plus(user), unquote_plus(password) if colon else None
+
+
+def check(uri: str) -> None:
+    """
+    Check a MongoDB connection string with the parser of pymongo.
+
+    pymongo looks up the DNS records of a ``mongodb+srv://`` URI to parse it, which must not happen when a setting is
+    saved or the server starts. Of such a URI, only the options in the query string are checked.
+
+    Parameters
+    ----------
+    uri: str
+        The connection string, starting with one of :data:`SCHEMES`.
+
+    Raises
+    ------
+    ValueError
+        If pymongo rejects the connection string. The message does not contain the URI.
+    """
+    try:
+        if uri.startswith(SRV_SCHEME):
+            options = uri.partition("?")[2]
+            if options:
+                uri_parser.split_options(options)
+        else:
+            uri_parser.parse_uri(uri)
+    except (PyMongoError, ValueError) as exc:
+        # Only the first sentence: the rest of some messages is a hint for programmers ("Refer to docstring.")
+        reason = str(exc).split(". ", 1)[0].rstrip(".")
+        raise ValueError(f"Not a valid MongoDB connection string: {reason}.") from None
