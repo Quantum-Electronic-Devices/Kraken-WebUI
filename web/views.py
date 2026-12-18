@@ -28,7 +28,6 @@ from django.views.decorators.http import require_http_methods, require_POST
 from configdb.schema import COLLECTIONS
 from core.api import api_login_required, error_response, parse_json_body
 from core.ratelimit import LOGIN_ATTEMPTS
-from core.version import app_version
 from service import effective, mail, verification
 from service.backends import UsernameOrEmailBackend
 from service.users import record_change
@@ -45,8 +44,6 @@ class LoginView(auth_views.LoginView):
     The login page. Without "keep me signed in" the session ends when the browser is closed, with it the session lasts
     the effective ``session_days`` (see :mod:`service.effective`). A changed session length applies to future logins.
     """
-
-    extra_context = {"version": app_version()}
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         # "Forgot your password?" only while the web interface can send emails, see web.password_reset
@@ -297,16 +294,15 @@ def confirm_email(request: HttpRequest, token: str) -> HttpResponse:
     scanners open the links in emails. A void link, and the link of an address that is confirmed already, show the
     result at once.
     """
-    context: dict[str, Any] = {"version": app_version()}
     if request.method == "GET":
         user = verification.user_of(token)
         if user is not None and not verification.is_verified(user):
-            return render(request, "registration/email_confirm.html", context | {"pending_user": user})
+            return render(request, "registration/email_confirm.html", {"pending_user": user})
     else:
         user = verification.confirm(token)
         if user is not None:
             logger.info("web: %s confirmed their email address", user.get_username())
-    return render(request, "registration/email_confirmed.html", context | {"confirmed_user": user})
+    return render(request, "registration/email_confirmed.html", {"confirmed_user": user})
 
 
 def _collections() -> list[dict[str, str]]:

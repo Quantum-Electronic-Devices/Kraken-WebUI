@@ -19,8 +19,6 @@ from django.shortcuts import render
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 
-from core.version import app_version
-
 # The JSON API of all apps is below this path
 API_PREFIX = "/api/"
 
@@ -77,7 +75,7 @@ def csrf_failure(request: HttpRequest, reason: str = "") -> HttpResponse:
     # the user signed in or out meanwhile, which rotates the CSRF token.
     referer = request.META.get("HTTP_REFERER", "")
     allowed = url_has_allowed_host_and_scheme(referer, {request.get_host()}, require_https=request.is_secure())
-    context = {"version": app_version(), "back_url": referer if referer and allowed else reverse("web:topology")}
+    context = {"back_url": referer if referer and allowed else reverse("web:topology")}
     return render(request, "registration/csrf_failure.html", context, status=403)
 
 

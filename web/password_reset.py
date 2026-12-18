@@ -26,7 +26,6 @@ from django.utils.http import urlsafe_base64_encode
 from django.views.decorators.http import require_http_methods
 
 from core.ratelimit import PASSWORD_RESETS_PER_IP
-from core.version import app_version
 from service import mail, verification
 
 logger = logging.getLogger(__name__)
@@ -83,16 +82,12 @@ def send_link(request: HttpRequest, user: Any) -> bool:
     return mail.send(user.email, SUBJECT, body)
 
 
-def _context(**values: Any) -> dict[str, Any]:
-    return {"version": app_version(), **values}
-
-
 @require_http_methods(["GET", "POST"])
 def password_reset(request: HttpRequest) -> HttpResponse:
     """Ask for the link that sets a new password, see the module docstring."""
     if not mail.is_configured():
         # Also when an admin removed the email settings while the form was open: no 404 for a form that was shown
-        return render(request, "registration/password_reset_unavailable.html", _context(), status=503)
+        return render(request, "registration/password_reset_unavailable.html", status=503)
     form = PasswordResetRequestForm(request.POST if request.method == "POST" else None)
     if request.method == "POST" and form.is_valid():
         client = request.META.get("REMOTE_ADDR", "")
@@ -101,13 +96,13 @@ def password_reset(request: HttpRequest) -> HttpResponse:
         elif (user := form.user()) is not None and send_link(request, user):
             logger.info("web: sent a password reset link to %s", user.get_username())
         return redirect("password-reset-done")
-    return render(request, "registration/password_reset_form.html", _context(form=form))
+    return render(request, "registration/password_reset_form.html", {"form": form})
 
 
 @require_http_methods(["GET"])
 def password_reset_done(request: HttpRequest) -> HttpResponse:
     """The same answer whether an account exists or not."""
-    return render(request, "registration/password_reset_done.html", _context())
+    return render(request, "registration/password_reset_done.html")
 
 
 class PasswordResetConfirmView(auth_views.PasswordResetConfirmView):
@@ -115,7 +110,6 @@ class PasswordResetConfirmView(auth_views.PasswordResetConfirmView):
 
     template_name = "registration/password_reset_confirm.html"
     success_url = reverse_lazy("password-reset-complete")
-    extra_context = {"version": app_version()}
 
     def form_valid(self, form: Any) -> HttpResponse:
         response = super().form_valid(form)
@@ -131,4 +125,3 @@ class PasswordResetCompleteView(auth_views.PasswordResetCompleteView):
     """The new password is set."""
 
     template_name = "registration/password_reset_complete.html"
-    extra_context = {"version": app_version()}
