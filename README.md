@@ -171,10 +171,19 @@ Inactive users cannot sign in. The web interface keeps email addresses unique (s
 but `createsuperuser` and `manage.py shell` do not check this: an email address shared by several active users cannot
 be used to sign in, those users sign in with their username.
 
-Each client address and each username may try to sign in once per second: a faster attempt is not refused but waits
+Each client address and each account may try to sign in once per second: a faster attempt is not refused but waits
 until the second is over, and of several quick attempts only the latest is checked (the others get an empty status
-429, which the browser has already given up). Delayed and dropped attempts are logged as warnings. Behind a reverse proxy, the client address is the one in its
-`X-Forwarded-For` header if `FORWARDED_ALLOW_IPS` names the proxy, otherwise all clients share the address of the proxy.
+429, which the browser has already given up). The username and the email address of an account, and other spellings
+of them (e.g. full-width letters, or another case of the email address), count as the same account. A name that
+belongs to no account is limited the same way, per name ignoring the case, so that the limit does not tell which
+accounts exist. Delayed and dropped attempts are logged as warnings.
+
+The limit slows down guessing passwords, but it cannot tell the attempts of the owner from those of somebody else:
+whoever sends attempts for an account faster than once per second from anywhere keeps the attempts of its owner
+waiting or dropped, so that the owner cannot sign in while it goes on. The warnings in the log show such attempts.
+Behind a reverse proxy, the client address is the one in its `X-Forwarded-For` header if `FORWARDED_ALLOW_IPS` names
+the proxy, otherwise all clients share the address of the proxy, and so a single limit of one attempt per second for
+everybody.
 
 ### User accounts
 

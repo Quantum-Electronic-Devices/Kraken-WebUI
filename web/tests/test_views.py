@@ -14,6 +14,7 @@ from core import ratelimit
 from service import effective
 from service.models import ServiceSettings
 from service.tests.helpers import DEFAULT_CONFIG_DATABASE, DEFAULT_WEB, isolate_settings
+from web import views
 
 
 class PageTests(TestCase):
@@ -222,6 +223,8 @@ class LoginTests(TestCase):
 
     def setUp(self):
         isolate_settings(self)
+        # The key of alice in the sign-in limit
+        self.alice_key = f"user:{get_user_model().objects.get(username='alice').pk}"
         ratelimit.reset_all()
         self.addCleanup(ratelimit.reset_all)
         # The clock of the sign-in gate: every reading is 10 s later, unless a test sets `step`
@@ -256,7 +259,8 @@ class LoginTests(TestCase):
         self.assertRedirects(response, "/", fetch_redirect_response=False)  # Checked, and signed in
         self.assertEqual(self.slept, [0.75])
         self.assertEqual(
-            logs.output, ["WARNING:web.views:web: sign-in attempt for 'alice' from 127.0.0.1 delayed by 0.8 s"]
+            logs.output,
+            [f"WARNING:web.views:web: sign-in attempt for 'alice' ({self.alice_key}) from 127.0.0.1 delayed by 0.8 s"],
         )
         # Showing the login page is no sign-in attempt: it does not wait
         self.assertEqual(self.client.get(url).status_code, 200)
@@ -271,13 +275,58 @@ class LoginTests(TestCase):
             response = self.client.post(url, {"username": "bob", "password": "x"}, REMOTE_ADDR="192.0.2.8")
         self.assertContains(response, "Please enter a correct username")
         with self.assertLogs("web.views", "WARNING") as logs:
-            self.client.post(url, {"username": "ALICE", "password": "x"}, REMOTE_ADDR="")
-        self.assertIn("for 'alice' from an unknown address delayed by 1.0 s", logs.output[0])
+            self.client.post(url, {"username": " alice ", "password": "x"}, REMOTE_ADDR="")
+        self.assertIn(f"for 'alice' ({self.alice_key}) from an unknown address delayed by 1.0 s", logs.output[0])
         self.assertNotContains(self.client.get(url), "Too many")
+
+    def test_one_limit_per_account(self):
+        """The username, the email address and other spellings of them (NFKC, case of the email) share one limit."""
+        url = reverse("login")
+        self.step = 0.0
+        self.client.post(url, {"username": "alice", "password": "wrong"})
+        for number, login in enumerate(("Alice@Example.COM", "\uff41\uff4c\uff49\uff43\uff45", "alice@example.com")):
+            with self.subTest(login), self.assertLogs("web.views", "WARNING") as logs:
+                response = self.client.post(
+                    url, {"username": login, "password": "wrong"}, REMOTE_ADDR=f"192.0.2.{number + 1}"
+                )
+            self.assertContains(response, "Please enter a correct username")
+            self.assertIn(f"({self.alice_key}) from 192.0.2.{number + 1} delayed by 1.0 s", logs.output[0])
+        self.assertEqual(self.slept, [1.0, 1.0, 1.0])
+        # The full-width spelling signs in alice like the form reads it
+        self.now += 1.0
+        response = self.client.post(url, {"username": "\uff41\uff4c\uff49\uff43\uff45", "password": "pw-123456!"})
+        self.assertRedirects(response, "/", fetch_redirect_response=False)
+
+    def test_unknown_names_are_limited_too(self):
+        """A name of no account is limited per name like an account, ignoring the case and other spellings."""
+        url = reverse("login")
+        self.step = 0.0
+        self.client.post(url, {"username": "nobody", "password": "wrong"})
+        for number, login in enumerate(("NOBODY", "\uff4e\uff4f\uff42\uff4f\uff44\uff59")):
+            with self.subTest(login), self.assertLogs("web.views", "WARNING") as logs:
+                self.client.post(url, {"username": login, "password": "wrong"}, REMOTE_ADDR=f"192.0.2.{number + 1}")
+            self.assertIn(f"(name:nobody) from 192.0.2.{number + 1} delayed by 1.0 s", logs.output[0])
+        # Another unknown name, and an unknown email address, have their own limits
+        with self.assertNoLogs("web.views", "WARNING"):
+            self.client.post(url, {"username": "nobody2", "password": "wrong"}, REMOTE_ADDR="192.0.2.8")
+            self.client.post(url, {"username": "nobody@example.com", "password": "x"}, REMOTE_ADDR="192.0.2.9")
+        self.assertEqual(self.slept, [1.0, 1.0])
+
+    def test_login_limit_key(self):
+        """The keys of the sign-in limit: of the account, else of the name."""
+        alice = get_user_model().objects.get(username="alice")
+        Alice = get_user_model().objects.create_user("Alice", password="pw-123456!")  # pylint: disable=invalid-name
+        self.assertEqual(views.login_limit_key("alice"), f"user:{alice.pk}")
+        self.assertEqual(views.login_limit_key("Alice"), f"user:{Alice.pk}")  # Usernames are case-sensitive
+        self.assertEqual(views.login_limit_key("ALICE"), "name:alice")
+        self.assertEqual(views.login_limit_key(""), "name:")
+        long = "\uff41" * 200  # Too long for the form, which checks no password: not normalized
+        self.assertEqual(views.login_limit_key(long), f"name:{long}")
 
     async def test_only_the_latest_of_a_burst_is_checked(self):
         """Of three quick attempts the middle one is dropped with an empty 429 and no password check."""
         url = reverse("login")
+        key = self.alice_key
         self.step = 0.0
         self.real_wait = 0.3  # Long enough for the third attempt to arrive while the second waits
         with (
@@ -299,8 +348,8 @@ class LoginTests(TestCase):
         self.assertEqual(
             logs.output,
             [
-                "WARNING:web.views:web: sign-in attempt for 'alice' from 127.0.0.1 dropped for a newer one",
-                "WARNING:web.views:web: sign-in attempt for 'alice' from 127.0.0.1 delayed by 1.0 s",
+                f"WARNING:web.views:web: sign-in attempt for 'alice' ({key}) from 127.0.0.1 dropped for a newer one",
+                f"WARNING:web.views:web: sign-in attempt for 'alice' ({key}) from 127.0.0.1 delayed by 1.0 s",
             ],
         )
 

@@ -145,8 +145,9 @@ CONFIRMATIONS_PER_USER = RateLimit(5, 60 * 60)
 EMAIL_CHANGES_PER_USER = RateLimit(3, 60 * 60)
 # The password reset links a client (IP address) may ask for per hour (web.password_reset)
 PASSWORD_RESETS_PER_IP = RateLimit(3, 60 * 60)
-# The sign-in attempts, per client address and per username (web.views.login): one per second, so that passwords
-# cannot be guessed fast. A faster attempt waits instead of being refused, and of a burst only the latest is checked.
+# The sign-in attempts, per client address and per account (web.views.login): one per second, so that passwords
+# cannot be guessed fast. The username and the email address of an account share its limit; a name of no account has
+# its own. A faster attempt waits instead of being refused, and of a burst only the latest is checked.
 LOGIN_ATTEMPTS = StallGate(1.0)
 # The checks of the current password per user in 15 minutes (service.users.check_current_password): for a new email
 # address and the old password of a password change on the profile (web.forms), and when an admin demotes their own
