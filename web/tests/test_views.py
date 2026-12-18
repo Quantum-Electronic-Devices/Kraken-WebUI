@@ -212,6 +212,14 @@ class PageTests(TestCase):
         self.assertEqual(self.client.get(reverse("web:config-list", args=["nope"])).status_code, 404)
         self.assertEqual(self.client.get(reverse("web:config-new", args=["nope"])).status_code, 404)
 
+    def test_viewers_cannot_open_new_config(self):
+        """A viewer who opens the form of a new document, e.g. from a shared link, is sent to the list."""
+        self.client.force_login(self.user)
+        response = self.client.get(reverse("web:config-new", args=["hosts"]) + "?id=x")
+        self.assertRedirects(response, reverse("web:config-list", args=["hosts"]), fetch_redirect_response=False)
+        # A stored document stays readable
+        self.assertEqual(self.client.get(reverse("web:config-edit", args=["hosts", uuid4()])).status_code, 200)
+
 
 @override_settings(KRAKEN_WEB=DEFAULT_WEB)
 class LoginTests(TestCase):
