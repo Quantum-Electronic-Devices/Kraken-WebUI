@@ -449,7 +449,7 @@ class LiveConsumer(AsyncWebsocketConsumer):  # pylint: disable=too-many-instance
             names = request["streams"]
             if kind not in ("subscribe", "unsubscribe") or not isinstance(names, list):
                 raise ValueError
-        except (ValueError, TypeError, KeyError):
+        except (ValueError, TypeError, KeyError, RecursionError):  # RecursionError: JSON nested too deeply
             await self.send_error("Expected {'type': 'subscribe' or 'unsubscribe', 'streams': [...]}.")
             return
         for name in names:

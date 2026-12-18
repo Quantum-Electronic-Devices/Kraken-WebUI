@@ -368,7 +368,7 @@ class StreamTests(SocketTestCase):
     async def test_invalid_requests(self):
         """Invalid requests are answered with an error; the connection stays open."""
         communicator = await self.login_and_connect()
-        for request in ("no json", "[]", '{"type": "subscribe"}', '{"type": "x", "streams": []}'):
+        for request in ("no json", "[]", '{"type": "subscribe"}', '{"type": "x", "streams": []}', "[" * 200_000):
             await communicator.send_to(text_data=request)
             message = await self.receive(communicator)
             self.assertEqual(message["type"], "error")
