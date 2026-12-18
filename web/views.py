@@ -30,6 +30,7 @@ from core.api import api_login_required, error_response, parse_json_body
 from core.ratelimit import LOGIN_ATTEMPTS
 from core.version import app_version
 from service import effective, mail, verification
+from service.backends import UsernameOrEmailBackend
 from service.users import record_change
 from web.forms import PROFILE_FIELDS, LimitedPasswordChangeForm, ProfileForm
 from web.live_line import config_live_line, profile_live_line
@@ -63,24 +64,42 @@ class LoginView(auth_views.LoginView):
 _login_page = LoginView.as_view()
 
 
+def login_limit_key(entered: str) -> str:
+    """
+    The key of the sign-in limit for the input of the login form (the username or the email address), see
+    :func:`login`.
+
+    The input is read as the form reads it (stripped, NFKC-normalized, e.g. full-width letters) and looked up like the
+    authentication backend looks it up (:meth:`service.backends.UsernameOrEmailBackend.find_user`). An input that
+    names an account gives the key of the account, so that its username, its email address and their other spellings
+    share one limit. Any other input gives a key per name, ignoring the case: it is limited the same, so that the
+    limit does not tell which accounts exist.
+    """
+    name = str(LoginView.form_class().fields["username"].to_python(entered))  # Never None: the empty value is ""
+    user = UsernameOrEmailBackend().find_user(name)
+    return f"user:{user.pk}" if user is not None else f"name:{name.casefold()}"
+
+
 async def login(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
     """
     The login page (:class:`LoginView`), with at most one sign-in attempt per second per client address and per
-    username (:data:`core.ratelimit.LOGIN_ATTEMPTS`). A faster attempt is not refused: it waits, without blocking other
-    requests, and is then checked as usual. An attempt that is still waiting when a newer one of the same client or
-    username arrives is dropped with an empty ``429`` and no password check: in practice the browser has already given
-    it up for the newer one.
+    account (:data:`core.ratelimit.LOGIN_ATTEMPTS`, see :func:`login_limit_key`). A faster attempt is not refused: it
+    waits, without blocking other requests, and is then checked as usual. An attempt that is still waiting when a newer
+    one of the same client or account arrives is dropped with an empty ``429`` and no password check: in practice the
+    browser has already given it up for the newer one.
     """
     if request.method == "POST":
         client = request.META.get("REMOTE_ADDR", "")
-        username = request.POST.get("username", "").strip().casefold()
-        waited = await LOGIN_ATTEMPTS.wait(f"address:{client}", f"username:{username}")
+        login_input = request.POST.get("username", "")
+        account = await sync_to_async(login_limit_key)(login_input)
+        waited = await LOGIN_ATTEMPTS.wait(f"address:{client}", account)
         where = client or "an unknown address"
+        name = login_input.strip()
         if waited is None:
-            logger.warning("web: sign-in attempt for %r from %s dropped for a newer one", username, where)
+            logger.warning("web: sign-in attempt for %r (%s) from %s dropped for a newer one", name, account, where)
             return HttpResponse(status=429)
         if waited:
-            logger.warning("web: sign-in attempt for %r from %s delayed by %.1f s", username, where, waited)
+            logger.warning("web: sign-in attempt for %r (%s) from %s delayed by %.1f s", name, account, where, waited)
     return await sync_to_async(_login_page)(request, *args, **kwargs)
 
 
