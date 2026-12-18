@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { CONFIRMED_STATUS, LIVE_HINT, NO_CHANGES, autoMount, mount } from "../pages/profile.js";
+import { CONFIRMED_STATUS, LIVE_HINT, NO_CHANGES, PASSWORD_TEXT, autoMount, mount } from "../pages/profile.js";
 import { LOST_REASON } from "../lib/live_line.js";
 import { FakeLiveSocket, fakeFetch, jsonResponse } from "./helpers.js";
 
@@ -91,6 +91,13 @@ const type = (form, name, text) => {
 };
 const changed = (form, name) => form.elements.namedItem(name).classList.contains("input--changed");
 const fieldOf = (form, name) => form.elements.namedItem(name).closest(".admin-field");
+
+/** Saves a new email address: confirms the dialog with a password. */
+async function confirmed(state, password = "secret") {
+  await state.save();
+  state.passwordDialog.input.value = password;
+  return state.passwordDialog.confirm(new Event("submit"));
+}
 
 describe("profile page", () => {
   it("mounts automatically only when the form is present", () => {
@@ -333,49 +340,131 @@ describe("profile page", () => {
     assert.equal(socket.renewals, 1);
   });
 
-  it("asks for the current password only while the email address is changed", async () => {
+  it("asks for the current password in a dialog before saving a new email address", async () => {
     const values = { ...BASE, email: "ally@example.com" };
     const { form, state, fetchFn } = live({ api: { message: "Saved", values, password_changed: false } });
-    const passwordField = () => form.elements.namedItem("current_password").closest(".admin-field");
-    assert.equal(passwordField().hidden, true);
-    // Another case is not another address
-    type(form, "email", "ALICE@example.com");
-    assert.equal(passwordField().hidden, true);
+    const dialog = state.passwordDialog;
+    // The field below the address is for pages without the script
+    assert.equal(form.elements.namedItem("current_password").closest(".admin-field").hidden, true);
     type(form, "email", "ally@example.com");
-    assert.equal(passwordField().hidden, false);
-    type(form, "current_password", "secret");
-    // Typing the password alone is no change
-    assert.equal(changed(form, "current_password"), false);
-    // Changing the address back hides the password and forgets it
-    type(form, "email", "alice@example.com");
-    assert.equal(passwordField().hidden, true);
-    assert.equal(value(form, "current_password"), "");
-    type(form, "email", "ally@example.com");
-    type(form, "current_password", "secret");
-    await state.save();
+    assert.equal(await state.save(), null);
+    assert.equal(fetchFn.calls.length, 0);
+    assert.ok(dialog.el.hasAttribute("open"));
+    assert.equal(dialog.el.querySelector("p").textContent, `${PASSWORD_TEXT} ally@example.com.`);
+    assert.equal(document.activeElement, dialog.input);
+    dialog.input.value = "secret";
+    const result = await dialog.confirm(new Event("submit"));
+    assert.deepEqual(result, { message: "Saved", values, password_changed: false });
     assert.equal(JSON.parse(fetchFn.calls[0].init.body).current_password, "secret");
-    // Saved: the address is the stored one, the password is cleared and hidden
+    // Closed, nothing of the password is kept
+    assert.equal(dialog.el.hasAttribute("open"), false);
+    assert.equal(dialog.input.value, "");
     assert.equal(value(form, "current_password"), "");
-    assert.equal(passwordField().hidden, true);
   });
 
-  it("shows the error of the current password below it", async () => {
-    const details = {
-      errors: { current_password: ["The password is not correct."] },
-      values: { ...BASE, email: "ally@example.com" },
-      merged: [],
-      base: BASE,
-    };
-    const api = () => jsonResponse({ error: "Not saved: correct the marked fields.", details }, 422);
-    const { form, state } = live({ api });
+  it("confirms with the button of the dialog", async () => {
+    const values = { ...BASE, email: "ally@example.com" };
+    const { form, state, fetchFn } = live({ api: { message: "Saved", values, password_changed: false } });
     type(form, "email", "ally@example.com");
-    type(form, "current_password", "wrong");
     await state.save();
-    const passwordField = form.elements.namedItem("current_password").closest(".admin-field");
-    assert.equal(passwordField.hidden, false);
-    assert.equal(passwordField.querySelector(".field__error").textContent, "The password is not correct.");
-    // Kept for another try
-    assert.equal(value(form, "current_password"), "wrong");
+    state.passwordDialog.input.value = "secret";
+    state.passwordDialog.confirmButton.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(JSON.parse(fetchFn.calls[0].init.body).current_password, "secret");
+    assert.equal(fetchFn.calls.length, 1); // The profile form itself is not sent
+  });
+
+  it("needs no password for another case of the address or without an address", async () => {
+    for (const email of ["ALICE@example.com", ""]) {
+      const values = { ...BASE, email };
+      const { form, state, fetchFn } = live({ api: { message: "Saved", values, password_changed: false } });
+      type(form, "email", email);
+      await state.save();
+      assert.equal(fetchFn.calls.length, 1, email);
+      assert.equal(state.passwordDialog.el.hasAttribute("open"), false, email);
+    }
+  });
+
+  it("keeps the dialog open with the error of the password, and shows other errors on the page", async () => {
+    const reply = (errors) => () =>
+      jsonResponse(
+        {
+          error: "Not saved: correct the marked fields.",
+          details: { errors, values: { ...BASE, email: "ally@example.com" }, merged: [], base: BASE },
+        },
+        422,
+      );
+    let errors = { current_password: ["The password is not correct."] };
+    const { form, state } = live({ api: (...args) => reply(errors)(...args) });
+    const dialog = state.passwordDialog;
+    type(form, "email", "ally@example.com");
+    await state.save();
+    dialog.input.value = "wrong";
+    assert.equal(await dialog.confirm(new Event("submit")), null);
+    assert.ok(dialog.el.hasAttribute("open"));
+    assert.equal(dialog.error.hidden, false);
+    assert.equal(dialog.error.textContent, "The password is not correct.");
+    assert.equal(dialog.input.getAttribute("aria-invalid"), "true");
+    assert.equal(form.querySelectorAll(".field__error").length, 0); // Not on the page
+    // Another error closes the dialog and is shown below its field
+    errors = { email: ["The email address is already used by another user."] };
+    await dialog.confirm(new Event("submit"));
+    assert.equal(dialog.el.hasAttribute("open"), false);
+    assert.equal(dialog.error.hidden, true);
+    assert.equal(dialog.input.hasAttribute("aria-invalid"), false);
+    assert.equal(form.querySelector(".field__error").textContent, "The email address is already used by another user.");
+  });
+
+  it("shows the dialog as busy while it saves, and ignores a second confirm", async () => {
+    let finish;
+    const values = { ...BASE, email: "ally@example.com" };
+    const api = () => new Promise((resolve) => (finish = () => resolve(jsonResponse({ message: "Saved", values }))));
+    const { form, state, fetchFn } = live({ api });
+    const dialog = state.passwordDialog;
+    type(form, "email", "ally@example.com");
+    await state.save();
+    dialog.input.value = "secret";
+    const sent = dialog.confirm(new Event("submit"));
+    assert.ok(dialog.confirmButton.disabled);
+    assert.ok(dialog.cancelButton.disabled);
+    assert.ok(dialog.confirmButton.classList.contains("button--busy"));
+    assert.equal(dialog.confirmButton.getAttribute("aria-busy"), "true");
+    assert.equal(await dialog.confirm(new Event("submit")), null);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    finish();
+    await sent;
+    assert.equal(fetchFn.calls.length, 1);
+    assert.equal(dialog.confirmButton.disabled, false);
+    assert.equal(dialog.confirmButton.classList.contains("button--busy"), false);
+    assert.equal(dialog.confirmButton.hasAttribute("aria-busy"), false);
+  });
+
+  it("saves nothing when the dialog is cancelled, with the button or with Esc in a browser", async () => {
+    const { form, state, fetchFn } = live();
+    const dialog = state.passwordDialog;
+    // A browser's modal dialog: Esc closes it, which fires "close"
+    let modal = false;
+    dialog.el.showModal = () => {
+      modal = true;
+      dialog.el.setAttribute("open", "");
+    };
+    dialog.el.close = () => {
+      dialog.el.removeAttribute("open");
+      dialog.el.dispatchEvent(new Event("close"));
+    };
+    type(form, "email", "ally@example.com");
+    await state.save();
+    assert.ok(modal);
+    dialog.input.value = "secret";
+    dialog.cancelButton.click();
+    assert.equal(dialog.el.hasAttribute("open"), false);
+    assert.equal(dialog.input.value, "");
+    await state.save();
+    dialog.input.value = "secret";
+    dialog.el.close(); // Esc
+    assert.equal(fetchFn.calls.length, 0);
+    assert.equal(value(form, "email"), "ally@example.com"); // The edit stays
+    assert.equal(value(form, "current_password"), "");
   });
 
   it("saves the name without renewing the connection", async () => {
@@ -398,7 +487,7 @@ describe("profile page", () => {
     const { form, state } = live({ api });
     type(form, "email", "bob@example.com");
     type(form, "new_password1", "secret");
-    assert.equal(await state.save(), null);
+    assert.equal(await confirmed(state), null);
     assert.equal(state.status.textContent, "Not saved: correct the marked fields.");
     assert.ok(state.status.classList.contains("admin-status--warning"));
     assert.equal(fieldOf(form, "email").querySelector(".field__error").textContent, "Already used.");
@@ -411,7 +500,7 @@ describe("profile page", () => {
     assert.equal(value(form, "email"), "bob@example.com");
     assert.equal(changed(form, "email"), true);
     // The next save starts without them
-    await state.save();
+    await confirmed(state);
     assert.equal(form.querySelectorAll(".profile-errors").length, 1);
     assert.equal(fieldOf(form, "email").querySelectorAll(".field__error").length, 1);
   });
@@ -477,7 +566,7 @@ describe("profile page", () => {
     });
     assert.equal(document.getElementById("email-verification").textContent, "Confirmed");
     type(form, "email", "new@example.com");
-    await state.save();
+    await confirmed(state);
     assert.equal(
       document.getElementById("email-verification").textContent,
       "Not confirmed yet: open the link sent to new@example.com.Send the link again",
@@ -495,7 +584,7 @@ describe("profile page", () => {
       api: { message: "Saved · open the link sent to new@example.com to confirm it", values, email_verified: false },
     });
     type(form, "email", "new@example.com");
-    await state.save();
+    await confirmed(state);
     await state.save(); // no changes: a text that says nothing about the link
     assert.equal(state.status.textContent, NO_CHANGES);
     state.update({ ...values, email_verified: true });

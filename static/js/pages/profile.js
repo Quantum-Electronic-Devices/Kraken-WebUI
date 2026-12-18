@@ -35,8 +35,12 @@ export const FIELDS = ["first_name", "last_name", "email"];
 export const CONFIRMED_STATUS = "Your email address is confirmed";
 /** The fields of the password change, changed if filled in. */
 export const PASSWORDS = ["old_password", "new_password1", "new_password2"];
-/** The input of the current password, needed for a new email address. */
+/** The input of the current password, needed for a new email address; the script asks for it in a dialog. */
 export const CURRENT_PASSWORD = "current_password";
+/** The title of the dialog that asks for the current password. */
+export const PASSWORD_TITLE = "Confirm your password";
+/** The text of the dialog, before the new address. */
+export const PASSWORD_TEXT = "Enter your current password to change your email address to";
 /** The text next to the save button if nothing changed. */
 export const NO_CHANGES = "No changes to save";
 /** The tooltip of the "Live" line while it is green. */
@@ -89,6 +93,8 @@ export function mount(
     resolveShown: false,
     // The text next to the save button tells to open the link mailed to the address
     linkSent: false,
+    // The errors of the current password of the last save, shown in the dialog
+    passwordErrors: null,
   };
 
   /** The text next to the save button; `kind` "warning" instead of the green of "Saved". */
@@ -106,16 +112,11 @@ export function mount(
     for (const name of [...FIELDS, ...PASSWORDS]) {
       input(name).classList.toggle("input--changed", isChanged(name));
     }
-    askPassword();
   };
-  /** Show the current password while the email address is changed; a hidden one is cleared. */
-  const askPassword = () => {
-    const password = input(CURRENT_PASSWORD);
-    const asks = input("email").value.toLowerCase() !== input("base_email").value.toLowerCase();
-    fieldOf(CURRENT_PASSWORD).hidden = !asks;
-    if (!asks) {
-      password.value = "";
-    }
+  /** A new email address needs the current password: another address than the saved one, ignoring the case. */
+  const needsPassword = () => {
+    const email = input("email").value.trim();
+    return email !== "" && email.toLowerCase() !== input("base_email").value.trim().toLowerCase();
   };
   /** Save is disabled while saving and while conflicts are unresolved. */
   const refresh = () => {
@@ -273,6 +274,10 @@ export function mount(
   /** Show the errors of a 422 below their fields; the errors of no field above the password fields. */
   const showErrors = (errors) => {
     for (const [name, messages] of Object.entries(errors)) {
+      if (name === CURRENT_PASSWORD) {
+        state.passwordErrors = messages; // Shown in the dialog, see confirm()
+        continue;
+      }
       const control = input(name);
       if (control) {
         control.setAttribute("aria-invalid", "true");
@@ -320,6 +325,8 @@ export function mount(
     markChanged();
   };
 
+  const passwordDialog = makePasswordDialog();
+
   async function save() {
     if (state.saving || state.conflicts.size) {
       return null;
@@ -329,6 +336,11 @@ export function mount(
       setStatus(NO_CHANGES);
       return null;
     }
+    if (needsPassword() && !passwordDialog.confirming) {
+      passwordDialog.open(input("email").value.trim());
+      return null;
+    }
+    state.passwordErrors = null;
     const names = [...FIELDS, ...FIELDS.map((name) => `base_${name}`), ...PASSWORDS, CURRENT_PASSWORD];
     const body = Object.fromEntries(names.map((name) => [name, input(name).value]));
     state.saving = true;
@@ -378,12 +390,125 @@ export function mount(
     save,
     resend,
     hasChanges,
+    passwordDialog,
     unloadHandler: guardUnload(win, hasChanges),
   });
+  // The script asks for the current password in a dialog; the field below the address is for pages without it
+  fieldOf(CURRENT_PASSWORD).hidden = true;
   if (socket) {
     follow(socket);
   }
   return state;
+
+  /**
+   * The dialog that asks for the current password before a new email address is saved, centered over the page. Confirm
+   * saves the form with the password; an error of the password is shown in the dialog, which stays open, other errors
+   * close it and are shown on the page. Cancel and Esc close it without saving; the edits stay.
+   */
+  function makePasswordDialog() {
+    const passwordInput = h("input", {
+      class: "input",
+      id: "password-dialog-input",
+      type: "password",
+      autocomplete: "current-password",
+      required: true,
+    });
+    const error = h("span", { class: "field__error", role: "alert" });
+    error.hidden = true;
+    const text = h("p", { class: "password-dialog__text" });
+    const confirmButton = h(
+      "button",
+      { type: "submit", class: "button button--primary" },
+      h("span", { class: "spinner", aria: { hidden: "true" } }),
+      "Confirm",
+    );
+    const cancelButton = h("button", { type: "button", class: "button", on: { click: () => close() } }, "Cancel");
+    const el = h(
+      "dialog",
+      { class: "card card--accent password-dialog", aria: { labelledby: "password-dialog-title" } },
+      h(
+        "form",
+        { class: "password-dialog__form", method: "dialog", on: { submit: (event) => confirm(event) } },
+        h("h2", { id: "password-dialog-title" }, PASSWORD_TITLE),
+        text,
+        h(
+          "div",
+          { class: "field" },
+          h("label", { class: "admin-field__label", for: "password-dialog-input" }, "Current password"),
+          passwordInput,
+          error,
+        ),
+        h("div", { class: "password-dialog__actions" }, cancelButton, confirmButton),
+      ),
+    );
+    doc.body.append(el);
+    const dialog = { el, input: passwordInput, error, confirmButton, cancelButton, confirming: false };
+    /** Busy while the form is sent: the button is blue with the spinning circle, like "Sign in". */
+    const busy = (on) => {
+      confirmButton.disabled = on;
+      cancelButton.disabled = on;
+      confirmButton.classList.toggle("button--busy", on);
+      if (on) {
+        confirmButton.setAttribute("aria-busy", "true");
+      } else {
+        confirmButton.removeAttribute("aria-busy");
+      }
+    };
+    const showError = (messages) => {
+      error.textContent = messages ? messages.join(" ") : "";
+      error.hidden = !messages;
+      if (messages) {
+        passwordInput.setAttribute("aria-invalid", "true");
+      } else {
+        passwordInput.removeAttribute("aria-invalid");
+      }
+    };
+    function open(email) {
+      text.textContent = `${PASSWORD_TEXT} ${email}.`;
+      passwordInput.value = "";
+      showError(null);
+      if (typeof el.showModal === "function") {
+        el.showModal();
+      } else {
+        el.setAttribute("open", "");
+      }
+      passwordInput.focus();
+    }
+    function close() {
+      if (typeof el.close === "function") {
+        el.close();
+      } else {
+        el.removeAttribute("open");
+        el.dispatchEvent(new Event("close"));
+      }
+    }
+    async function confirm(event) {
+      event.preventDefault(); // Not the browser's own closing of a method="dialog" form
+      if (dialog.confirming) {
+        return null;
+      }
+      dialog.confirming = true;
+      input(CURRENT_PASSWORD).value = passwordInput.value;
+      busy(true);
+      const result = await save();
+      busy(false);
+      dialog.confirming = false;
+      if (!result && state.passwordErrors) {
+        showError(state.passwordErrors);
+        passwordInput.select();
+        return null;
+      }
+      close();
+      return result;
+    }
+    // Closed by Cancel, Esc or after saving: nothing of the password is kept
+    el.addEventListener("close", () => {
+      passwordInput.value = "";
+      input(CURRENT_PASSWORD).value = "";
+      showError(null);
+    });
+    return Object.assign(dialog, { open, close, confirm });
+  }
 
   /** Follow the stream "profile" and the connection of the WebSocket. */
   function follow(liveSocket) {

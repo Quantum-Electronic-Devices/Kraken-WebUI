@@ -26,3 +26,43 @@
 .profile-verification--ok .profile-verification__state::before {
   content: "✓ ";
 }
+
+/* The dialog that asks for the current password before a new email address is saved, centered over the page */
+.password-dialog {
+  width: min(440px, calc(100vw - 32px));
+  margin: auto;
+  padding: 24px;
+  color: var(--text);
+  /* The accent gradient is translucent: over the page it needs a solid ground */
+  background: var(--accent-panel-bg), var(--surface);
+}
+.password-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.6);
+}
+.password-dialog__form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.password-dialog h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+.password-dialog__text {
+  margin: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.password-dialog .field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.password-dialog .field__error[hidden] {
+  display: none;
+}
+.password-dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
