@@ -213,7 +213,7 @@ def async_admin_required(view: AsyncView) -> AsyncView:
 def staff_required_for_writes(request: HttpRequest) -> JsonResponse | None:
     """Return a 403 response if a non-staff user tries to modify data, otherwise None."""
     if request.method not in ("GET", "HEAD", "OPTIONS") and not request.user.is_staff:
-        return error_response("Only staff users may change the configuration.", status=403)
+        return error_response("Only editors and admins may change the configuration.", status=403)
     return None
 
 
