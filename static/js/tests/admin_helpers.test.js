@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { ApiError } from "../lib/api.js";
-import { adminTabs, errorAlert, guardUnload, handleAuthError, lockIcon, setAlert } from "../admin/common.js";
+import { adminTabs, errorAlert, guardUnload, handleAuthError, setAlert } from "../admin/common.js";
 import {
   GROUPS,
   MASK,
@@ -61,8 +61,7 @@ const key = (el, name) => {
 };
 
 describe("admin common", () => {
-  it("renders the lock icon and alerts", () => {
-    assert.equal(lockIcon().querySelectorAll("rect, path").length, 2);
+  it("renders alerts", () => {
     const alert = errorAlert("Boom");
     assert.equal(alert.getAttribute("role"), "alert");
     assert.equal(alert.textContent, "Boom");

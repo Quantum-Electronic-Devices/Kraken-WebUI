@@ -84,15 +84,6 @@ export function formatTime(timestamp) {
 
 const unitLabel = (unit) => unit || "no unit";
 
-function searchIcon() {
-  return s(
-    "svg",
-    { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2", aria: { hidden: "true" } },
-    s("circle", { cx: "11", cy: "11", r: "7" }),
-    s("path", { d: "M21 21l-4.3-4.3" }),
-  );
-}
-
 function pauseIcon(paused) {
   const shapes = paused
     ? [s("path", { d: "M6 4l14 8-14 8z" })]
@@ -167,7 +158,7 @@ export class LivePage {
       h(
         "label",
         { class: "live-filter" },
-        searchIcon(),
+        icon("search"),
         h("span", { class: "visually-hidden" }, "Filter channels"),
         this.filterInput,
       ),

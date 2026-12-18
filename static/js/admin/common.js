@@ -1,18 +1,7 @@
 /** Building blocks shared by the admin pages (pages/admin_settings.js and pages/admin_users.js). */
 
 import { ApiError, loginRedirect } from "../lib/api.js";
-import { h, icon, s } from "../lib/dom.js";
-
-/** The padlock of settings locked by an environment variable. */
-export function lockIcon() {
-  const attrs = { fill: "none", stroke: "currentColor", "stroke-width": "2.4", "stroke-linecap": "round" };
-  return s(
-    "svg",
-    { viewBox: "0 0 24 24", class: "icon icon--lock", aria: { hidden: "true" } },
-    s("rect", { x: "5", y: "11", width: "14", height: "10", rx: "2", ...attrs }),
-    s("path", { d: "M8 11V7a4 4 0 0 1 8 0v4", ...attrs }),
-  );
-}
+import { h, icon } from "../lib/dom.js";
 
 /** An error alert box. */
 export function errorAlert(message) {

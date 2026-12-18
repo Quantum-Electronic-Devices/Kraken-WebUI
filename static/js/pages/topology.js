@@ -50,8 +50,6 @@ import {
   renderNode,
   renderPanel,
   renderSparkline,
-  searchIcon,
-  closeIcon,
   statTile,
 } from "../topology/render.js";
 
@@ -200,7 +198,7 @@ export async function mount(
   const toolbar = h(
     "div",
     { class: "topo-toolbar" },
-    h("label", { class: "search-box" }, searchIcon(), h("span", { class: "visually-hidden" }, "Search"), search),
+    h("label", { class: "search-box" }, icon("search"), h("span", { class: "visually-hidden" }, "Search"), search),
     filters,
   );
   const body = h("div", { class: "topo-body" });
@@ -407,7 +405,7 @@ export async function mount(
         aria: { label: "Close details" },
         on: { click: deselect },
       },
-      closeIcon(),
+      icon("close"),
     );
   const onKeydown = (event) => {
     if (event.key === "Escape" && filters.open) {
