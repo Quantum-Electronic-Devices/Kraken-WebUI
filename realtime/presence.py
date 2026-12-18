@@ -199,14 +199,29 @@ def _text(payload: dict[str, Any], key: str) -> str:
     return value
 
 
+def finite_float(value: Any) -> float | None:
+    """
+    Return a JSON number as a float. None if `value` is no number, not finite (NaN or +-Infinity) or an integer too
+    large for a float.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        number = float(value)
+    except OverflowError:
+        return None
+    return number if math.isfinite(number) else None
+
+
 def _timestamp(payload: dict[str, Any], key: str, *, required: bool = False) -> float | None:
     """A Unix timestamp field of a payload."""
     value = payload.get(key)
     if value is None and not required:
         return None
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    timestamp = finite_float(value)
+    if timestamp is None:
         raise InvalidPresenceError(f"'{key}' must be a Unix timestamp.")
-    return float(value)
+    return timestamp
 
 
 def _flag(payload: dict[str, Any], key: str) -> bool | None:
@@ -267,7 +282,8 @@ def _decode(payload: Any) -> Any:
         return None
     try:
         return json.loads(payload)
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, RecursionError) as exc:
+        # Also an integer with more digits than Python converts (a ValueError) and a payload nested too deeply
         raise InvalidPresenceError(f"The payload is not valid JSON: {exc}") from None
 
 

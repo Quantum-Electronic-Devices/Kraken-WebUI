@@ -23,7 +23,6 @@ import asyncio
 import itertools
 import json
 import logging
-import math
 import threading
 import time
 from collections.abc import Callable, Sequence
@@ -37,7 +36,13 @@ from core.subscription import cancel_task
 from realtime import events
 from realtime.hosts import format_host, parse_hosts
 from realtime.hub import DataPoint, LiveDataHub, get_hub, validate_topic_filter
-from realtime.presence import ANNOUNCE_TOPIC, PRESENCE_TOPIC_FILTER, InvalidPresenceError, PresenceRegistry
+from realtime.presence import (
+    ANNOUNCE_TOPIC,
+    PRESENCE_TOPIC_FILTER,
+    InvalidPresenceError,
+    PresenceRegistry,
+    finite_float,
+)
 from service import effective
 
 logger = logging.getLogger(__name__)
@@ -106,11 +111,14 @@ def parse_payload(topic: str, payload: Any) -> DataPoint:
         data = json.loads(payload)
     except json.JSONDecodeError as exc:
         raise InvalidPayloadError(f"Invalid JSON: {exc.msg}.") from None
+    except (ValueError, RecursionError):
+        # An integer with more digits than Python converts, or a payload nested too deeply
+        raise InvalidPayloadError("Invalid JSON: a number is too long or the payload is nested too deeply.") from None
     if not isinstance(data, dict):
         raise InvalidPayloadError("The payload is not a JSON object.")
 
-    timestamp = data.get("timestamp")
-    if isinstance(timestamp, bool) or not isinstance(timestamp, (int, float)) or not math.isfinite(timestamp):
+    timestamp = finite_float(data.get("timestamp"))
+    if timestamp is None:
         raise InvalidPayloadError("The timestamp must be a finite number.")
     sid = data.get("sid")
     if isinstance(sid, bool) or not isinstance(sid, int):
@@ -121,7 +129,7 @@ def parse_payload(topic: str, payload: Any) -> DataPoint:
     value = data.get("value")
     if value is not None and not isinstance(value, (int, float, str, bool)):
         raise InvalidPayloadError("The value must be a JSON scalar.")
-    return DataPoint(topic=topic, timestamp=float(timestamp), value=value, unit=unit, uuid=uuid, sid=sid)
+    return DataPoint(topic=topic, timestamp=timestamp, value=value, unit=unit, uuid=uuid, sid=sid)
 
 
 class MqttListener:  # pylint: disable=too-many-instance-attributes

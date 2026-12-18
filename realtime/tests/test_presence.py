@@ -339,6 +339,11 @@ class PresenceRegistryTests(SimpleTestCase):
             (f"nodes/{NODE}/logs/critical", logs(log_entry(), log_entry(timestamp=None))),
             (f"nodes/{NODE}/logs/warning", logs(log_entry(message=5))),
             (f"nodes/{NODE}/logs/debug", logs(log_entry(exception=["Traceback"]))),
+            # Numbers that Python cannot convert: an integer too large for a float, or with too many digits
+            (f"nodes/{NODE}/info", b'{"started": 1' + b"0" * 400 + b"}"),
+            (f"nodes/{NODE}/info", b'{"started": 1' + b"0" * 5000 + b"}"),
+            (host_topic(), b'{"node_started": 1' + b"0" * 400 + b"}"),
+            (f"nodes/{NODE}/online", b"[" * 100_000),  # Nested too deeply
         ]
         for topic, payload in cases:
             with self.subTest(topic=topic, payload=payload), self.assertRaises(InvalidPresenceError):

@@ -253,6 +253,11 @@ class PayloadTests(SimpleTestCase):
             payload(unit=1),
             payload(value=[1]),
             payload(value={"a": 1}),
+            # Numbers that Python cannot convert: an integer too large for a float, or with too many digits
+            b'{"timestamp": 1' + b"0" * 400 + b', "uuid": "u", "sid": 0, "value": 1}',
+            b'{"timestamp": 1' + b"0" * 5000 + b', "uuid": "u", "sid": 0, "value": 1}',
+            b'{"timestamp": 1, "uuid": "u", "sid": 0, "value": 1' + b"0" * 5000 + b"}",
+            b'{"timestamp": 1, "uuid": "u", "sid": 0, "value": ' + b"[" * 100_000 + b"}",  # Nested too deeply
         ]
         for data in invalid:
             with self.assertRaises(InvalidPayloadError, msg=data):
