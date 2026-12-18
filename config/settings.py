@@ -189,7 +189,10 @@ TIME_ZONE = env.str("TZ", default="UTC")
 USE_I18N = True
 USE_TZ = True
 
-STATIC_URL = "static/"
+# Absolute and with the sub-path: Django adds the script prefix to a relative STATIC_URL only on its first use and keeps
+# it, and under uvicorn (django.core.asgi.get_asgi_application, which sets no script prefix) that first use, e.g. by
+# ServeStatic when the middleware is loaded, comes before any request, so it would always be "/static/".
+STATIC_URL = f"{FORCE_SCRIPT_NAME or ''}/static/"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
