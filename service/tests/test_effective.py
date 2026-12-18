@@ -626,9 +626,12 @@ class ValidationTests(TestCase):
 
     def test_locked(self):
         """Fields set in the environment are rejected, whatever the value, before the values are checked."""
-        with mock.patch.dict(os.environ, {"MQTT_HOST": "env", "MQTT_CLIENT_PASSWORD_FILE": "/run/secrets/x"}):
-            with self.assertRaises(LockedFieldsError) as context:
-                clean_values({"mqtt_hosts": None, "mqtt_password": "pw", "mqtt_username": 1, "unknown": 1})
+        with (
+            tempfile.NamedTemporaryFile("w", encoding="utf-8") as secret,  # A secret file that can be read
+            mock.patch.dict(os.environ, {"MQTT_HOST": "env", "MQTT_CLIENT_PASSWORD_FILE": secret.name}),
+            self.assertRaises(LockedFieldsError) as context,
+        ):
+            clean_values({"mqtt_hosts": None, "mqtt_password": "pw", "mqtt_username": 1, "unknown": 1})
         self.assertEqual(context.exception.fields, ["mqtt_hosts", "mqtt_password"])
         self.assertIn("mqtt_hosts, mqtt_password", str(context.exception))
 
@@ -922,10 +925,13 @@ class DataHostUrlTests(TestCase):
         with self.assertNoLogs("service.effective", "WARNING"):
             effective.warn_ignored_credentials()  # Nothing ignored: the default database name does not count
         self.store(data_db_username="ui-user")
-        environ = {"DATABASE_PASSWORD_FILE": "/run/secrets/x", "DATABASE_NAME": "env_db"}
-        with mock.patch.dict(os.environ, environ), mock.patch.object(effective, "env", return_value="env-pw"):
-            with self.assertLogs("service.effective", "WARNING") as logs:
-                effective.warn_ignored_credentials()
+        with (
+            tempfile.NamedTemporaryFile("w", encoding="utf-8") as secret,  # A secret file that can be read
+            mock.patch.dict(os.environ, {"DATABASE_PASSWORD_FILE": secret.name, "DATABASE_NAME": "env_db"}),
+            mock.patch.object(effective, "env", return_value="env-pw"),
+            self.assertLogs("service.effective", "WARNING") as logs,
+        ):
+            effective.warn_ignored_credentials()
         self.assertEqual(
             logs.output,
             [
