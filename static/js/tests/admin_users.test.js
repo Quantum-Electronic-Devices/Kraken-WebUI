@@ -6,7 +6,7 @@ import { formatDateTime } from "../lib/format.js";
 import { LOST_REASON } from "../lib/live_line.js";
 import { PASSWORD_EMPTY } from "../lib/password_dialog.js";
 import { ADMIN_ID, EDITOR_ID, USERS_URL, data } from "./admin_fixtures.js";
-import { FakeLiveSocket, jsonResponse, tick } from "./helpers.js";
+import { FakeLiveSocket, click, fakeLocation, jsonResponse, tick } from "./helpers.js";
 
 const STUDENT_ID = 3;
 const OLD_ID = 4;
@@ -71,15 +71,9 @@ function api(answers = {}) {
   return fn;
 }
 
-function fakeLocation() {
-  const location = { pathname: "/admin/users/", search: "", assigned: [] };
-  location.assign = (url) => location.assigned.push(url);
-  return location;
-}
-
 const deps = (fetchFn, extra = {}) => ({
   fetchFn,
-  location: fakeLocation(),
+  location: fakeLocation("/admin/users/"),
   confirm: () => true,
   document: { cookie: "kraken_csrftoken=t" },
   window: { addEventListener: () => {} },
@@ -93,7 +87,6 @@ const choose = (root, id, role) => {
   el.value = role;
   el.dispatchEvent(new Event("change"));
 };
-const click = (el) => el.dispatchEvent(new Event("click", { bubbles: true }));
 const conflict = (message) => jsonResponse({ error: message }, 409);
 
 describe("admin users page", () => {
@@ -182,7 +175,7 @@ describe("admin users page", () => {
 
   it("shows refusals of immediate actions on the row", async () => {
     const root = page();
-    const location = fakeLocation();
+    const location = fakeLocation("/admin/users/");
     const fetchFn = api({
       [`PATCH ${USERS_URL}${EDITOR_ID}/`]: conflict("Refused."),
       [`DELETE ${USERS_URL}${EDITOR_ID}/`]: conflict("Cannot delete."),
@@ -224,7 +217,7 @@ describe("admin users page", () => {
 
   it("sets passwords inline", async () => {
     const root = page();
-    const location = fakeLocation();
+    const location = fakeLocation("/admin/users/");
     const weak = data().password_422;
     let next = jsonResponse(weak.body, weak.status);
     const fetchFn = api({ [`PATCH ${USERS_URL}${EDITOR_ID}/`]: () => next });
@@ -260,7 +253,7 @@ describe("admin users page", () => {
 
   it("edits the name and email address inline", async () => {
     const root = page();
-    const location = fakeLocation();
+    const location = fakeLocation("/admin/users/");
     const taken = data().email_422;
     let next = jsonResponse(taken.body, taken.status);
     const fetchFn = api({ [`PATCH ${USERS_URL}${STUDENT_ID}/`]: () => next });
@@ -319,7 +312,7 @@ describe("admin users page", () => {
       jsonResponse(data().created, 201),
     ];
     const fetchFn = api({ [`POST ${USERS_URL}`]: () => answers.shift() });
-    const location = fakeLocation();
+    const location = fakeLocation("/admin/users/");
     const state = await mount(root, deps(fetchFn, { location }));
     const user = { username: "newbie", first_name: "New", last_name: "Bie", role: "editor", password: "pw" };
     assert.deepEqual(await state.create(user), invalid.body.details);
@@ -340,7 +333,7 @@ describe("admin users page", () => {
 
   it("asks for the password before saving the own demotion, and leaves the page once saved", async () => {
     const root = page();
-    const location = fakeLocation();
+    const location = fakeLocation("/admin/users/");
     // mlab is an admin too: the own role can be changed
     const users = data().users.map((user) => (user.id === EDITOR_ID ? { ...user, role: "admin" } : user));
     const wrong = {
@@ -418,7 +411,7 @@ describe("admin users page", () => {
       null,
     );
     assert.equal(root.querySelector(".alert--error").textContent, "Only administrators may use the admin settings.");
-    const location = fakeLocation();
+    const location = fakeLocation("/admin/users/");
     assert.equal(
       await mount(
         page(),

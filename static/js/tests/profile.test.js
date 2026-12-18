@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 import { CONFIRMED_STATUS, LIVE_HINT, NO_CHANGES, autoMount, mount } from "../pages/profile.js";
 import { PASSWORD_EMPTY, PASSWORD_TEXT } from "../lib/password_dialog.js";
 import { LOST_REASON } from "../lib/live_line.js";
-import { FakeLiveSocket, fakeFetch, jsonResponse } from "./helpers.js";
+import { FakeLiveSocket, fakeFetch, fakeWindow, jsonResponse } from "./helpers.js";
 
 const API_URL = "/api/profile/";
 const CONFIRMATION_URL = "/api/profile/confirmation/";
@@ -51,22 +51,6 @@ function page({
         .join("")}</div></section>
     </form>${role === null ? "" : `<dl><div><dt>Role</dt><dd><span id="profile-role" class="tag role-tag--${role}">${role}</span></dd></div></dl>`}`;
   return document.getElementById("profile-form");
-}
-
-function fakeWindow() {
-  return {
-    handlers: [],
-    addEventListener(name, fn) {
-      this.handlers.push([name, fn]);
-    },
-    fire(name) {
-      for (const [type, fn] of this.handlers) {
-        if (type === name) {
-          fn();
-        }
-      }
-    },
-  };
 }
 
 const NOW = () => new Date("2026-12-15T13:05:00");

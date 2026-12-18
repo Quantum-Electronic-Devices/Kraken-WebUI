@@ -22,7 +22,7 @@ import {
   documentsOf,
   schema,
 } from "./config_fixtures.js";
-import { FakeLiveSocket, fakeFetch, jsonResponse } from "./helpers.js";
+import { FakeLiveSocket, click, fakeFetch, fakeLocation, jsonResponse, type } from "./helpers.js";
 
 const SLUGS = ["hosts", "generic-sensors", "tinkerforge-sensors", "labnode-sensors"];
 const SERVER_FIELDS = ["id", "date_created", "date_modified"];
@@ -72,18 +72,6 @@ function routes(overrides = {}) {
   };
 }
 
-function fakeLocation() {
-  const location = { pathname: "/config/x/", search: "", assigned: [] };
-  location.assign = (url) => location.assigned.push(url);
-  return location;
-}
-
-function type(input, value) {
-  input.value = value;
-  input.dispatchEvent(new Event("input", { bubbles: true }));
-}
-
-const click = (el) => el.dispatchEvent(new Event("click", { bubbles: true }));
 const crumb = () => document.querySelector(".breadcrumbs__item--current").textContent;
 const preview = (root) => JSON.parse(root.querySelector(".config-json__preview").textContent);
 
@@ -278,7 +266,7 @@ describe("config editor: loading", () => {
       document.querySelector(".alert--error").textContent,
       "Could not load the configuration: Unknown collection nope",
     );
-    const location = fakeLocation();
+    const location = fakeLocation("/config/x/");
     await mount(page("hosts", HOST_ID), {
       fetchFn: async () => jsonResponse({ error: "Authentication required." }, 401),
       location,
@@ -337,7 +325,7 @@ describe("config editor: loading", () => {
 
     root = page("hosts", HOST_ID);
     let status = 503;
-    const location = fakeLocation();
+    const location = fakeLocation("/config/x/");
     mounted = mount(root, {
       fetchFn: fakeFetch(routes({ "/api/config/schema/": () => jsonResponse({ error: "Down" }, status) })),
       document,
@@ -445,7 +433,7 @@ describe("config editor: saving", () => {
 
   it("creates a new document with POST and opens it", async () => {
     const root = page("hosts");
-    const location = fakeLocation();
+    const location = fakeLocation("/config/x/");
     const created = { ...documentsOf("hosts")[0], id: "11111111-2222-3333-4444-555555555555" };
     const fetchFn = fakeFetch(
       routes({
@@ -480,7 +468,7 @@ describe("config editor: saving", () => {
   it("prefills a new config of a device without one and creates it with the uuid of the device", async () => {
     const id = "7c2e1d4a-3b5f-4a6c-9d8e-0f1a2b3c4d66";
     const root = page("labnode-sensors");
-    const location = { ...fakeLocation(), search: `?uid=1042&id=${id}` };
+    const location = { ...fakeLocation("/config/x/"), search: `?uid=1042&id=${id}` };
     location.assign = (url) => location.assigned.push(url);
     const created = { ...documentsOf("labnode-sensors")[0], id };
     const fetchFn = fakeFetch(
@@ -525,7 +513,7 @@ describe("config editor: saving", () => {
     });
     const root = page("labnode-sensors");
     root.dataset.devicesUrl = "/api/live/devices/";
-    const location = { ...fakeLocation(), search: `?uid=1042&id=${found}` };
+    const location = { ...fakeLocation("/config/x/"), search: `?uid=1042&id=${found}` };
     const socket = new FakeLiveSocket();
     const fetchFn = fakeFetch(routes({ "/api/live/devices/": devices([found]) }));
     await mount(root, { fetchFn, location, document, socket });
@@ -585,7 +573,7 @@ describe("config editor: saving", () => {
     const root = page("labnode-sensors");
     root.dataset.devicesUrl = "/api/live/devices/";
     const fetchFn = fakeFetch(routes({ "/api/live/devices/": () => jsonResponse({ error: "Down" }, 503) }));
-    await mount(root, { fetchFn, location: fakeLocation(), document });
+    await mount(root, { fetchFn, location: fakeLocation("/config/x/"), document });
     assert.deepEqual(
       [...root.querySelector("[name=id]").options].map((option) => option.value),
       ["", "__other__"],
@@ -699,7 +687,7 @@ describe("config editor: saving", () => {
   it("asks for the uuid of a new LabNode config, but not of other new configs or stored LabNode configs", async () => {
     const root = page("labnode-sensors");
     const fetchFn = fakeFetch(routes());
-    await mount(root, { fetchFn, location: fakeLocation(), document });
+    await mount(root, { fetchFn, location: fakeLocation("/config/x/"), document });
     const select = root.querySelector("[name=id]");
     assert.equal(select.value, "");
     type(root.querySelector("[name=uid]"), "7");
@@ -717,12 +705,16 @@ describe("config editor: saving", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     assert.match(root.querySelector(".config-summary").textContent, /id: Not a valid UUID/);
 
-    await mount(page("tinkerforge-sensors"), { fetchFn: fakeFetch(routes()), location: fakeLocation(), document });
+    await mount(page("tinkerforge-sensors"), {
+      fetchFn: fakeFetch(routes()),
+      location: fakeLocation("/config/x/"),
+      document,
+    });
     assert.equal(document.querySelector("[name=id]"), null);
     const stored = documentsOf("labnode-sensors")[0];
     await mount(page("labnode-sensors", stored.id), {
       fetchFn: fakeFetch(routes()),
-      location: fakeLocation(),
+      location: fakeLocation("/config/x/"),
       document,
     });
     assert.equal(document.querySelector("[name=id]"), null);
@@ -859,7 +851,7 @@ describe("config editor: saving", () => {
             : jsonResponse(documentsOf("hosts")[0]),
       }),
     );
-    const location = fakeLocation();
+    const location = fakeLocation("/config/x/");
     const state = await mount(root, { fetchFn, location, document });
     type(root.querySelector("[name=label]"), "Edited");
     await state.save();
@@ -884,7 +876,7 @@ describe("config editor: deleting", () => {
 
   it("asks before deleting and goes back to the list", async () => {
     const root = page("hosts", HOST_ID);
-    const location = fakeLocation();
+    const location = fakeLocation("/config/x/");
     const fetchFn = fakeFetch(
       routes({
         [url]: (requestUrl, init) =>
@@ -917,7 +909,7 @@ describe("config editor: deleting", () => {
 
   it("shows delete errors and redirects on 401", async () => {
     const root = page("hosts", HOST_ID);
-    const location = fakeLocation();
+    const location = fakeLocation("/config/x/");
     let status = 404;
     const fetchFn = fakeFetch(
       routes({
@@ -1008,7 +1000,11 @@ describe("config editor: helpers", () => {
       ["hosts", "New sensor host"],
       ["labnode-sensors", "New LabNode sensor"],
     ]) {
-      const state = await mount(page(slug), { fetchFn: fakeFetch(routes()), location: fakeLocation(), document });
+      const state = await mount(page(slug), {
+        fetchFn: fakeFetch(routes()),
+        location: fakeLocation("/config/x/"),
+        document,
+      });
       assert.equal(state.heading.textContent, title);
     }
   });
@@ -1058,7 +1054,7 @@ describe("config editor: copy JSON", () => {
     const timers = fakeTimers();
     const state = await mount(page("hosts", HOST_ID, { canEdit }), {
       fetchFn: fakeFetch(routes()),
-      location: fakeLocation(),
+      location: fakeLocation("/config/x/"),
       clipboard,
       ...timers,
     });

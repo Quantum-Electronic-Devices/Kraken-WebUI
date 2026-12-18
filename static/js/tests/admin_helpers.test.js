@@ -45,15 +45,10 @@ import {
   userRow,
 } from "../admin/users.js";
 import { ADMIN_ID, TEST_OK, data, fieldOf } from "./admin_fixtures.js";
-import { tick } from "./helpers.js";
+import { click, tick, type } from "./helpers.js";
 
 const settings = () => data().settings;
 const field = (name) => fieldOf(settings(), name);
-const type = (input, value) => {
-  input.value = value;
-  input.dispatchEvent(new Event("input", { bubbles: true }));
-};
-const click = (el) => el.dispatchEvent(new Event("click", { bubbles: true }));
 const key = (el, name) => {
   const event = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true });
   el.dispatchEvent(event);
