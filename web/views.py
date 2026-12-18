@@ -112,7 +112,8 @@ def save_profile(request: HttpRequest, data: Any) -> ProfileSave:
     :class:`web.forms.ProfileForm`). A new address is not
     confirmed until the user opens the link mailed to it (see :mod:`service.verification`). The password is only
     changed if one of its fields is filled in: the new password needs the current one and must pass the password
-    validators; changing it keeps the user signed in. Nothing is saved while a field is invalid.
+    validators; changing it keeps the user signed in. Nothing is saved while a field is invalid, and only a save that
+    would otherwise succeed costs a check of the old or the current password.
 
     Parameters
     ----------
@@ -127,14 +128,22 @@ def save_profile(request: HttpRequest, data: Any) -> ProfileSave:
         The bound forms, and the text shown next to the save button if it was saved, else None.
     """
     user: Any = request.user  # Signed in, see the views
-    profile_form = ProfileForm(user, data)
-    password_form = LimitedPasswordChangeForm(user)
     wants_password = any(data.get(name) for name in PASSWORD_FIELDS)
-    if wants_password:
+    # Only a save that would otherwise succeed costs a check of a password (PASSWORD_CHECKS_PER_USER): first
+    # everything that costs none, both forms at once so that all errors are shown, then the old password of the
+    # password change, then the current password of a new email address
+    profile_form = ProfileForm(user, data, check_password=False)
+    password_form = LimitedPasswordChangeForm(user, data, check_password=False) if wants_password else None
+    valid = profile_form.is_valid() and (password_form is None or password_form.is_valid())
+    if valid and password_form is not None:
         password_form = LimitedPasswordChangeForm(user, data)
-    # Validate both forms, so that all errors are shown at once
-    valid = [profile_form.is_valid(), password_form.is_valid() if wants_password else True]
-    if not all(valid):
+        valid = password_form.is_valid()
+    if valid:
+        profile_form = ProfileForm(user, data)
+        valid = profile_form.is_valid()
+    if password_form is None:
+        password_form = LimitedPasswordChangeForm(user)
+    if not valid:
         return ProfileSave(profile_form, password_form, None)
     # One transaction: the WebSocket connections check the session and the admins get the users once it is committed
     # (realtime.signals), with the new session key and the last change of the user accounts

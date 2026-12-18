@@ -355,6 +355,35 @@ class EmailPasswordTests(ProfileTestCase):
         self.alice.refresh_from_db()
         self.assertEqual((self.alice.first_name, self.alice.email), ("Alice", "mallory@example.com"))
 
+    def test_failed_saves_cost_no_check(self):
+        """
+        A save with a failed password change checks no current password for the new address, and a save with an
+        invalid profile field checks no old password: only a save that would otherwise succeed costs checks.
+        """
+        new_address = {"email": "mallory@example.com", "current_password": PASSWORD}
+        weak = {"old_password": PASSWORD, "new_password1": "12345678", "new_password2": "12345678"}
+        with mock.patch.object(
+            get_user_model(), "check_password", autospec=True, side_effect=lambda user, raw: raw == PASSWORD
+        ) as check_password:
+            # A weak new password: neither password is checked
+            for _ in range(6):
+                self.assertContains(self.save(**new_address, **weak), "This password is too common.")
+            check_password.assert_not_called()
+            # A wrong old password: only the old one is checked, the current password of the address is not
+            response = self.change_password(**new_address, old_password="wrong")
+            self.assertContains(response, "Your old password was entered incorrectly.")
+            self.assertEqual([call.args[1] for call in check_password.call_args_list], ["wrong"])
+            # An invalid name: the old password of the password change is not checked
+            check_password.reset_mock()
+            self.assertContains(self.change_password(first_name="x" * 151), "At most 150 characters are allowed.")
+            check_password.assert_not_called()
+        # 1 of the 5 checks is used: 4 are left
+        for _ in range(4):
+            self.assertNotContains(
+                self.save(**new_address | {"current_password": "wrong"}), "Too many password attempts."
+            )
+        self.assertContains(self.save(**new_address | {"current_password": "wrong"}), "Too many password attempts.")
+
     def test_api(self):
         """The page gets the error of the password below its field."""
         body = {
@@ -504,9 +533,9 @@ class ProfileApiTests(ProfileTestCase):
             body["details"],
             {
                 "errors": {
-                    "old_password": ["Your old password was entered incorrectly. Please enter it again."],
                     "first_name": ["Changed meanwhile to “Alicia”. Save again to replace it with your value."],
-                    # Not checked while another field is invalid, see test_email_changes_are_limited
+                    # The old password and the address are not checked while another field is invalid, see
+                    # test_failed_saves_cost_no_check and test_email_changes_are_limited
                 },
                 "values": {"first_name": "Ally", "last_name": "Liddell", "email": "bob@example.com"},
                 "merged": ["last_name"],

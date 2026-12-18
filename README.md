@@ -184,8 +184,9 @@ password validators; changing it keeps the user signed in. A new email address n
 someone at an unattended session cannot set their own address and take the account over with "Forgot your password?".
 The current password, of a new email address or a new password, is checked at most five times per user in 15
 minutes, also when it is correct, so that the profile cannot be used to guess it; for a new email address only for a
-save that would otherwise succeed (a malformed address or another invalid field costs no check), for a new password
-only once the new password itself is valid, so that a typo in it costs no check. Only an admin can change the username
+save that would otherwise succeed (a malformed address, another invalid field or a failed password change costs no
+check), for a new password only once the new password itself and the other fields are valid, so that a typo costs no
+check. Only an admin can change the username
 and the role. Admins also change the name and the email address of any user on the users page of the admin settings.
 An admin can demote their own account there while another active admin is left, after entering their password
 (counted against the same five checks), but never deactivate or delete it.
