@@ -997,6 +997,96 @@ describe("config editor: raw JSON", () => {
   });
 });
 
+describe("config editor: unsaved changes", () => {
+  /** Whether leaving the page now asks first. */
+  const asks = (state) => {
+    const event = new Event("beforeunload", { cancelable: true });
+    state.unloadHandler(event);
+    return event.defaultPrevented;
+  };
+
+  it("asks before leaving with edits, also in the raw JSON, but not without", async () => {
+    const root = page("tinkerforge-sensors", TF_ID);
+    const listeners = [];
+    const win = { addEventListener: (name) => listeners.push(name) };
+    const state = await mount(root, { fetchFn: fakeFetch(routes()), document, window: win });
+    assert.ok(listeners.includes("beforeunload"));
+    assert.equal(state.hasChanges(), false);
+    assert.equal(asks(state), false);
+    type(root.querySelector("[name=label]"), "Renamed");
+    assert.equal(asks(state), true);
+    type(root.querySelector("[name=label]"), documentsOf("tinkerforge-sensors")[0].label);
+    assert.equal(state.hasChanges(), false);
+    state.setRaw(true);
+    assert.equal(state.hasChanges(), false);
+    state.rawInput.value = "{";
+    assert.equal(state.hasChanges(), true);
+    state.rawInput.value = "{}";
+    state.discard();
+    assert.equal(state.hasChanges(), false);
+  });
+
+  it("counts a removed entry as a change", async () => {
+    const root = page("tinkerforge-sensors", TF_ID);
+    const state = await mount(root, { fetchFn: fakeFetch(routes()), document });
+    state.setRaw(true);
+    const value = JSON.parse(state.rawInput.value);
+    delete value.config["1"];
+    state.rawInput.value = JSON.stringify(value);
+    state.setRaw(false);
+    assert.equal(state.hasChanges(), true);
+  });
+
+  it("does not ask after saving, or for read-only users", async () => {
+    const url = `/api/config/tinkerforge-sensors/${TF_ID}/`;
+    const saved = { ...documentsOf("tinkerforge-sensors")[0], label: "Renamed", date_modified: "2026-12-01T10:00:00Z" };
+    const fetchFn = fakeFetch(
+      routes({
+        [url]: (requestUrl, init) =>
+          jsonResponse(init.method === "PATCH" ? saved : documentsOf("tinkerforge-sensors")[0]),
+      }),
+    );
+    let root = page("tinkerforge-sensors", TF_ID);
+    let state = await mount(root, { fetchFn, document });
+    type(root.querySelector("[name=label]"), "Renamed");
+    await state.save();
+    assert.equal(state.hasChanges(), false);
+    root = page("tinkerforge-sensors", TF_ID, { canEdit: "false" });
+    state = await mount(root, { fetchFn, document });
+    type(root.querySelector("[name=label]"), "Renamed");
+    assert.equal(state.hasChanges(), false);
+  });
+
+  it("does not ask when the own save or deletion leaves the page", async () => {
+    const created = { ...documentsOf("hosts")[0], id: "11111111-2222-3333-4444-555555555555" };
+    const fetchFn = fakeFetch(
+      routes({
+        "/api/config/hosts/": (requestUrl, init) =>
+          jsonResponse(init.method === "POST" ? created : data().documents.hosts, init.method === "POST" ? 201 : 200),
+        [`/api/config/hosts/${HOST_ID}/`]: (requestUrl, init) =>
+          jsonResponse(
+            init.method === "DELETE" ? undefined : documentsOf("hosts")[0],
+            init.method === "DELETE" ? 204 : 200,
+          ),
+      }),
+    );
+    let root = page("hosts");
+    let state = await mount(root, { fetchFn, location: fakeLocation("/config/x/"), document });
+    type(root.querySelector("[name=hostname]"), "10.0.0.1");
+    type(root.querySelector("[name=port]"), "4223");
+    type(root.querySelector("[name=driver]"), "labnode");
+    assert.equal(state.hasChanges(), true);
+    await state.save();
+    assert.equal(state.hasChanges(), false);
+    root = page("hosts", HOST_ID);
+    state = await mount(root, { fetchFn, location: fakeLocation("/config/x/"), document, confirm: () => true });
+    type(root.querySelector("[name=hostname]"), "10.0.0.2");
+    assert.equal(state.hasChanges(), true);
+    assert.equal(await state.remove(), true);
+    assert.equal(state.hasChanges(), false);
+  });
+});
+
 describe("config editor: helpers", () => {
   it("names a new document by the item name of its collection, keeping brand names", async () => {
     for (const [slug, title] of [
