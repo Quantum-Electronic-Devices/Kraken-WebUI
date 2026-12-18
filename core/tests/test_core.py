@@ -131,7 +131,10 @@ class EnvTests(SimpleTestCase):
             self.assertIn('env.read_env(BASE_DIR / ".env")', file.read())
 
     def test_is_set(self):
-        """Variables count as set if they or their ``_FILE`` variant are non-empty; files are not read."""
+        """
+        Variables count as set if they are non-empty or their ``_FILE`` variant names a readable file; files are not
+        read. A secret file that cannot be read is ignored, as when reading the value.
+        """
         with mock.patch.dict(os.environ, {}, clear=True):
             self.assertFalse(is_set("SECRET"))
         with mock.patch.dict(os.environ, {"SECRET": ""}, clear=True):
@@ -139,7 +142,46 @@ class EnvTests(SimpleTestCase):
         with mock.patch.dict(os.environ, {"SECRET": "x"}, clear=True):
             self.assertTrue(is_set("SECRET"))
         with mock.patch.dict(os.environ, {"SECRET_FILE": "/does/not/exist"}, clear=True):
+            self.assertFalse(is_set("SECRET"))
+        with mock.patch.dict(os.environ, {"SECRET_FILE": "/does/not/exist", "SECRET": "x"}, clear=True):
             self.assertTrue(is_set("SECRET"))
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8") as secret_file:
+            with mock.patch.dict(os.environ, {"SECRET_FILE": secret_file.name}, clear=True):
+                self.assertTrue(is_set("SECRET"))
+
+    def test_unreadable_secret_file(self):
+        """
+        A ``_FILE`` secret that cannot be read (missing, a directory, not text) is ignored with one warning per file,
+        instead of stopping the server: the variable without the suffix, or the default, is used.
+        """
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            binary = os.path.join(tmp_dir, "binary")
+            with open(binary, "wb") as file:
+                file.write(b"\xff\xfe")
+            for path in (os.path.join(tmp_dir, "missing"), tmp_dir, binary):
+                with self.subTest(path=path), mock.patch.dict(os.environ, {"SECRET_FILE": path}, clear=True):
+                    with self.assertLogs("config.env", "WARNING") as logs:
+                        self.assertEqual(env("SECRET", cast=text, default="default"), "default")
+                    self.assertEqual(len(logs.output), 1)
+                    self.assertIn(f"Ignoring SECRET_FILE: cannot read {path} (", logs.output[0])
+                    self.assertIn("Using SECRET instead, if set.", logs.output[0])
+                    # The variable without the suffix is used; the same file is warned about once
+                    with mock.patch.dict(os.environ, {"SECRET": "plain"}), self.assertNoLogs("config.env"):
+                        self.assertEqual(env("SECRET", cast=text), "plain")
+        # A file without permission to read it (the tests may run as root, who may read every file)
+        with (
+            mock.patch.dict(os.environ, {"SECRET_FILE": "/run/secrets/locked"}, clear=True),
+            mock.patch("builtins.open", side_effect=PermissionError(13, "Permission denied")),
+            self.assertLogs("config.env", "WARNING") as logs,
+        ):
+            self.assertIsNone(env("SECRET", cast=optional_text, default=None))
+        self.assertIn("Ignoring SECRET_FILE: cannot read /run/secrets/locked (Permission denied).", logs.output[0])
+        with (
+            mock.patch.dict(os.environ, {"SECRET_FILE": "/run/secrets/locked"}, clear=True),
+            mock.patch("os.path.isfile", return_value=True),
+            mock.patch("os.access", return_value=False),
+        ):
+            self.assertFalse(is_set("SECRET"))
 
 
 class ApiHelperTests(TestCase):
