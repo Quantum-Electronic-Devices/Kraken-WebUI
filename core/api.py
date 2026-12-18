@@ -84,6 +84,9 @@ def page_not_found(request: HttpRequest, exception: Exception) -> HttpResponse: 
     Report a page or an API endpoint that does not exist (the ``handler404`` of the URL configuration). API requests
     get a JSON error, other requests a page that leads back to the topology. Django logs the request.
 
+    A visitor who is not signed in does not get here for an address that matches no URL: see
+    :class:`core.middleware.HiddenSitemapMiddleware`.
+
     The message of the :class:`~django.http.Http404` is not shown: it is meant for the log, and if no URL matched, it
     names the URL patterns tried.
 

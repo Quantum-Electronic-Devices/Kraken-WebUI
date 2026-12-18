@@ -2,10 +2,11 @@
 
 from typing import Any
 
+from django.contrib.auth.views import redirect_to_login
 from django.http import HttpRequest
 from django.http.response import HttpResponseBase
 from django.shortcuts import redirect
-from django.urls import reverse
+from django.urls import Resolver404, resolve, reverse
 from django.utils.cache import add_never_cache_headers
 from django.utils.deprecation import MiddlewareMixin
 
@@ -32,6 +33,29 @@ class NeverCacheMiddleware(MiddlewareMixin):
         if is_page or is_api_request(request):
             add_never_cache_headers(response)
         return response
+
+
+class HiddenSitemapMiddleware(MiddlewareMixin):
+    """
+    Tell a visitor who is not signed in nothing about which addresses exist: an address that matches no URL is answered
+    like one that needs a signed-in user, a page with a redirect to the login page (``?next=`` the address) and an API
+    endpoint with ``401``. Signed-in users get the ``404`` of :func:`core.api.page_not_found`.
+
+    Decided here, in the context of the request, not in the ``handler404``: Django runs that one in another thread for
+    async requests, where reading the user from the session would use another database connection.
+    """
+
+    def process_request(self, request: HttpRequest) -> HttpResponseBase | None:
+        """Answer an unknown address of a visitor who is not signed in like a known one."""
+        if request.user.is_authenticated:  # type: ignore[union-attr]  # AuthenticationMiddleware runs first
+            return None
+        try:
+            resolve(request.path_info)
+        except Resolver404:
+            if is_api_request(request):
+                return error_response("Authentication required.", status=401)
+            return redirect_to_login(request.get_full_path())
+        return None
 
 
 class PasswordChangeMiddleware(MiddlewareMixin):
