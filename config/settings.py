@@ -63,6 +63,8 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
+    # After the authentication: answers an unknown address of a visitor like a known one (no sitemap for visitors)
+    "core.middleware.HiddenSitemapMiddleware",
     # After the authentication: keeps a user who must change the password on the profile page
     "core.middleware.PasswordChangeMiddleware",
     "django.middleware.csp.ContentSecurityPolicyMiddleware",

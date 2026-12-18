@@ -286,15 +286,14 @@ class PageNotFoundTests(TestCase):
         self.assertEqual(logs.records[0].getMessage(), "Not Found: /no/such/page/ (user viewer, 127.0.0.1)")
 
     def test_unknown_page_when_not_signed_in(self):
-        """A visitor gets a page like the login page: no navigation, no "Sign out", and it leads to the login page."""
-        with self.assertLogs("django.request", "WARNING"):
-            response = self.client.get("/no/such/page/")
-        self.assertContains(response, "<title>Not found | Kraken</title>", status_code=404)
-        self.assertContains(response, "Page not found", status_code=404)
-        self.assertContains(response, f'href="{reverse("login")}">Sign in', status_code=404)
-        self.assertNotContains(response, "site-header", status_code=404)
-        self.assertNotContains(response, "Sign out", status_code=404)
-        self.assertNotContains(response, "URLconf", status_code=404)
+        """
+        A visitor learns nothing about which pages exist: an unknown page is answered like an existing one that needs a
+        signed-in user, with a redirect to the login page.
+        """
+        for path in ("/no/such/page/", reverse("web:live")):
+            with self.subTest(path=path):
+                response = self.client.get(f"{path}?a=1")
+                self.assertRedirects(response, f"{reverse('login')}?next={path}%3Fa%3D1", fetch_redirect_response=False)
 
     def test_message_of_the_view(self):
         """The message of an ``Http404`` raised by a view is not shown."""
@@ -305,7 +304,15 @@ class PageNotFoundTests(TestCase):
         self.assertNotContains(response, "Unknown collection", status_code=404)
 
     def test_unknown_api_endpoint(self):
-        """An unknown API endpoint gets a JSON error, also when not signed in."""
+        """
+        An unknown API endpoint gets a JSON error. A visitor gets the 401 of every endpoint, so the answer does not
+        tell which endpoints exist.
+        """
+        for path in ("/api/no-such-endpoint/", reverse("service:users")):
+            with self.subTest(path=path), self.assertLogs("django.request", "WARNING"):
+                response = self.client.get(path)
+            self.assertEqual((response.status_code, response.json()), (401, {"error": "Authentication required."}))
+        self.client.force_login(self.user)
         with self.assertLogs("django.request", "WARNING"):
             response = self.client.get("/api/no-such-endpoint/")
         self.assertEqual(response.status_code, 404)

@@ -188,8 +188,11 @@ class ServedBelowSubPathTests(TestCase):
                     self.assertNotIn('="/static/', page)
             status, headers, _ = await http_get(application, "/kraken/live/")
             self.assertEqual((status, headers["location"]), (302, "/kraken/accounts/login/?next=/kraken/live/"))
+            # Not signed in: an unknown page and endpoint are answered like existing ones, also below the sub-path
+            status, headers, _ = await http_get(application, "/kraken/nothing/")
+            self.assertEqual((status, headers["location"]), (302, "/kraken/accounts/login/?next=/kraken/nothing/"))
             status, _, body = await http_get(application, "/kraken/api/nothing/")
-            self.assertEqual((status, json.loads(body)), (404, {"error": "Not found."}))
+            self.assertEqual((status, json.loads(body)), (401, {"error": "Authentication required."}))
             # The limit of the request body (core.bodylimit) also holds below the sub-path
             too_large = str(settings.DATA_UPLOAD_MAX_MEMORY_SIZE + 1).encode()
             request_headers = [(b"host", b"localhost"), (b"content-length", too_large)]
