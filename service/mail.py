@@ -220,6 +220,25 @@ def link_host_error() -> str | None:
     return MAIL_LINKS_UNSAFE
 
 
+def missing_sender_warning() -> str | None:
+    """
+    Tell that no email is sent because an SMTP server is set but no sender, e.g. ``SMTP_HOST`` without ``SMTP_FROM``.
+    Logged as a warning when the server starts, see :mod:`core.lifespan`.
+
+    Returns
+    -------
+    str or None
+        The warning, None if no SMTP server is set or a sender is.
+    """
+    config = effective.email_settings()
+    if not config["host"] or config["sender"]:
+        return None
+    return (
+        "Sending emails is turned off: an SMTP server is set (SMTP_HOST or the settings page), but no sender. "
+        "Set SMTP_FROM or the sender on the settings page, e.g. Kraken <kraken@example.com>."
+    )
+
+
 def absolute_url(request: HttpRequest, path: str) -> str:
     """
     Return the URL of a path of the web interface for an email.
