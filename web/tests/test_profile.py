@@ -194,6 +194,61 @@ class ProfileTests(ProfileTestCase):
         self.alice.refresh_from_db()
         self.assertTrue(self.alice.check_password(PASSWORD))
 
+    def test_old_password_limit(self):
+        """
+        The old password is checked at most 5 times per user in 15 minutes, also when it is correct, so that the form
+        cannot be used to guess the password.
+        """
+        response = self.change_password()  # Correct: counts as well
+        self.assertRedirects(response, self.url, fetch_redirect_response=False)
+        for _ in range(4):
+            response = self.change_password(old_password="wrong")
+            self.assertContains(response, "Your old password was entered incorrectly.")
+        # The sixth check is refused, even with the right password, which is not checked then
+        passwords = {"old_password": NEW_PASSWORD, "new_password1": PASSWORD, "new_password2": PASSWORD}
+        with mock.patch.object(User, "check_password") as check_password:
+            response = self.change_password(**passwords)
+        check_password.assert_not_called()
+        self.assertContains(response, "Too many password attempts. Try again later.")
+        self.assertNotContains(response, "Your old password was entered incorrectly.")
+        self.alice.refresh_from_db()
+        self.assertTrue(self.alice.check_password(NEW_PASSWORD))
+        # A new email address shares the limit
+        response = self.save(email="ally@example.com", current_password=NEW_PASSWORD)
+        self.assertContains(response, "Too many password attempts. Try again later.")
+        # The limit is per user, and a save without a new password checks none
+        response = self.save(last_name="Liddell")
+        self.assertRedirects(response, self.url, fetch_redirect_response=False)
+        self.client.force_login(self.bob)
+        response = self.change_password()
+        self.assertRedirects(response, self.url, fetch_redirect_response=False)
+
+    def test_invalid_new_password_costs_no_check(self):
+        """
+        An invalid new password (too common, or the two fields differ) does not trigger the limit: the old password is
+        only checked, and counted, once the new one is valid. After more invalid saves than the limit allows, all 5
+        checks are still left.
+        """
+        weak = {"old_password": "wrong", "new_password1": "12345678", "new_password2": "12345678"}
+        mismatched = {"old_password": "wrong", "new_password2": "something-else-42"}
+        with mock.patch.object(User, "check_password") as check_password:
+            for _ in range(6):
+                response = self.change_password(**weak)
+                self.assertContains(response, "This password is too common.")
+                self.assertNotContains(response, "Too many password attempts.")
+                response = self.change_password(**mismatched)
+                self.assertContains(response, "The two password fields didn’t match.")
+                self.assertNotContains(response, "Too many password attempts.")
+        check_password.assert_not_called()
+        self.assertNotContains(response, "Your old password was entered incorrectly.")
+        # The whole limit is left: 5 checks of a wrong old password, then the sixth is refused
+        for _ in range(5):
+            response = self.change_password(old_password="wrong")
+            self.assertContains(response, "Your old password was entered incorrectly.")
+            self.assertNotContains(response, "Too many password attempts.")
+        response = self.change_password(old_password="wrong")
+        self.assertContains(response, "Too many password attempts. Try again later.")
+
     def test_nothing_is_saved_while_a_field_is_invalid(self):
         """A wrong password keeps the name from being saved, and an invalid email the password."""
         self.change_password(old_password="wrong", last_name="Liddell")
@@ -414,7 +469,13 @@ class ProfileApiTests(ProfileTestCase):
         """Nothing is saved; the errors per field, the values to show and the new base of the merge."""
         self.change_elsewhere(last_name="Liddell", first_name="Alicia")
         response = self.patch(
-            self.fields(first_name="Ally", email="bob@example.com", old_password="wrong", new_password1="x")
+            self.fields(
+                first_name="Ally",
+                email="bob@example.com",
+                old_password="wrong",
+                new_password1=NEW_PASSWORD,
+                new_password2=NEW_PASSWORD,
+            )
         )
         self.assertEqual(response.status_code, 422)
         body = response.json()
@@ -424,7 +485,6 @@ class ProfileApiTests(ProfileTestCase):
             {
                 "errors": {
                     "old_password": ["Your old password was entered incorrectly. Please enter it again."],
-                    "new_password2": ["This field is required."],
                     "first_name": ["Changed meanwhile to “Alicia”. Save again to replace it with your value."],
                     "email": ["The email address is already used by another user."],
                 },
