@@ -332,7 +332,7 @@ is ignored by git and not copied into the Docker image; with Docker Compose use 
 | `CONFIG_DATABASE_USER`\*      | (none)                      | MongoDB user name. Ignored if the host contains credentials                                                                                   |
 | `CONFIG_DATABASE_PASSWORD`\*  | (none)                      | MongoDB password. Ignored if the host contains credentials                                                                                    |
 | `CONFIG_DATABASE_NAME`\*      | `sensor_config`             | Name of the configuration database. The daemon uses `sensor_config`                                                                           |
-| `CONFIG_DATABASE_TIMEOUT`\*   | `2.0`                       | Server selection timeout of the configuration database in seconds                                                                             |
+| `CONFIG_DATABASE_TIMEOUT`\*   | `2.0`                       | Server selection timeout of the configuration database in seconds (0.1 to 60)                                                                 |
 | `DATABASE_HOST`\*             | (none)                      | PostgreSQL sensor data database: `hostname[:port]` or a URL, see [below](#the-sensor-data-database). Required to store the data of sensors    |
 | `DATABASE_USER`\*             | (none)                      | PostgreSQL user name. Ignored if the URL in `DATABASE_HOST` contains a user                                                                   |
 | `DATABASE_PASSWORD`\*         | (none)                      | PostgreSQL password. Ignored if the URL in `DATABASE_HOST` contains a password                                                                |
@@ -342,7 +342,7 @@ is ignored by git and not copied into the Docker image; with Docker Compose use 
 | `MQTT_CLIENT_USER`\*          | (none)                      | MQTT user name. It must be allowed to publish to `nodes/announce`, which asks the Kraken nodes to publish their status again                  |
 | `MQTT_CLIENT_PASSWORD`\*      | (none)                      | MQTT password                                                                                                                                 |
 | `MQTT_SUBSCRIBE_TOPICS`       | `#`                         | Comma-separated topics (wildcards allowed) the live data view subscribes to                                                                   |
-| `REALTIME_HISTORY_SIZE`\*     | `1000`                      | Number of data points kept in memory per channel                                                                                              |
+| `REALTIME_HISTORY_SIZE`\*     | `1000`                      | Number of data points kept in memory per channel (1 to 100000)                                                                                |
 | `LOG_LEVEL`\*                 | `INFO`                      | Log level (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`)                                                                                   |
 | `DJANGO_SESSION_DAYS`\*       | `14`                        | Lifetime in days (1 to 365) of a login with "keep me signed in". Without it, the session ends when the browser is closed                      |
 | `SMTP_HOST`\*                 | (none)                      | URL of the SMTP server that sends the emails, e.g. `smtp+ssl://example.com`, see [Email](#email). Without it, no emails are sent              |

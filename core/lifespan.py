@@ -1,9 +1,9 @@
 """
 The ASGI lifespan of the web interface: log the banner when the server starts (:mod:`core.banner`), refuse to start
-with an invalid host in the environment (:func:`service.effective.environment_errors`), log an error if sending emails
-is turned off because their links could point to another server (:func:`service.mail.link_host_error`), warn if an
-SMTP server is set without a sender (:func:`service.mail.missing_sender_warning`), and stop the background services
-when it shuts down.
+with an invalid host or number in the environment (:func:`service.effective.environment_errors`), log an error if
+sending emails is turned off because their links could point to another server (:func:`service.mail.link_host_error`),
+warn if an SMTP server is set without a sender (:func:`service.mail.missing_sender_warning`), and stop the background
+services when it shuts down.
 
 The services (the MQTT listener, the watcher of the configuration database, the monitor and the connection pool of
 the data database) are started lazily from the event loop of the server, when they are first needed. uvicorn sends

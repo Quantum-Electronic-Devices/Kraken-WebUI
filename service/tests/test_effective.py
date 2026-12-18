@@ -209,7 +209,10 @@ class PrecedenceTests(TestCase):
             "MQTT_HOST": "broker1, [::1]:1884",
             "DATABASE_HOST": "postgres://kraken:s3cret@pg:5432/sensors",
             "CONFIG_DATABASE_HOST": "mongodb://kraken:s3cret@db1,db2/?replicaSet=rs0",
-            "DATABASE_TIMEOUT": "99",  # Only the hosts are checked
+            "DATABASE_TIMEOUT": "0.1",
+            "CONFIG_DATABASE_TIMEOUT": "60",
+            "REALTIME_HISTORY_SIZE": "100000",
+            "DJANGO_SESSION_DAYS": "1",
         }
         with mock.patch.dict(os.environ, valid):
             self.assertEqual(effective.environment_errors(), {})
@@ -229,6 +232,28 @@ class PrecedenceTests(TestCase):
         self.assertNotIn("s3cret", " ".join(errors.values()))
         for name in ("email_host", "data_db_host"):  # An empty variable is not set: nothing to check
             effective.FIELDS_BY_NAME[name].check_env(None)
+
+    def test_environment_errors_numbers(self):
+        """The numbers in the environment are checked with the bounds of the settings page."""
+        invalid = {
+            "CONFIG_DATABASE_TIMEOUT": "nan",
+            "DATABASE_TIMEOUT": "0",  # No limit to libpq and PostgreSQL
+            "SMTP_TIMEOUT": "61",
+            "REALTIME_HISTORY_SIZE": "0",
+            "DJANGO_SESSION_DAYS": "366",
+        }
+        with mock.patch.dict(os.environ, invalid):
+            errors = effective.environment_errors()
+        self.assertEqual(
+            errors,
+            {
+                "CONFIG_DATABASE_TIMEOUT": "Must be between 0.1 and 60.",
+                "DATABASE_TIMEOUT": "Must be between 0.1 and 60.",
+                "REALTIME_HISTORY_SIZE": "Must be between 1 and 100000.",
+                "SMTP_TIMEOUT": "Must be between 0.1 and 60.",
+                "DJANGO_SESSION_DAYS": "Must be between 1 and 365.",
+            },
+        )
 
     def test_host_credentials_are_encoded(self):
         """Special characters of the credentials in the host are percent-encoded, from the environment and stored."""

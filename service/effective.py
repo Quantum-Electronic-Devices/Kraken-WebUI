@@ -550,8 +550,10 @@ def resolve(spec: FieldSpec, overrides: dict[str, Any] | None = None) -> tuple[A
 
 def environment_errors() -> dict[str, str]:
     """
-    Check the hosts set in the environment (``SMTP_HOST``, ``MQTT_HOST``, ``DATABASE_HOST``, ``CONFIG_DATABASE_HOST``):
-    the server does not start with an invalid one, see :mod:`core.lifespan`. The messages never contain a password.
+    Check the hosts set in the environment (``SMTP_HOST``, ``MQTT_HOST``, ``DATABASE_HOST``, ``CONFIG_DATABASE_HOST``)
+    and the numbers (the timeouts, ``REALTIME_HISTORY_SIZE`` and ``DJANGO_SESSION_DAYS``, within the bounds of the
+    settings page): the server does not start with an invalid one, see :mod:`core.lifespan`. The messages never
+    contain a password.
 
     Returns
     -------
