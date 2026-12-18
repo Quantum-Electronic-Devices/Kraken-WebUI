@@ -82,7 +82,6 @@ class ProfileTests(ProfileTestCase):
         """The page shows the current values; the username in the site header links to it."""
         response = self.client.get(self.url)
         self.assertContains(response, "<title>Profile | Kraken</title>")
-        self.assertContains(response, "Only an admin can change the username and the role.")
         # The read-only account panel: the username, the role and the dates
         self.assertContains(response, '<dt>Username</dt><dd class="mono">alice</dd>')
         self.assertContains(response, '<span id="profile-role" class="tag role-tag--viewer">viewer</span>')

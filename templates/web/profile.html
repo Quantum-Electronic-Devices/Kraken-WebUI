@@ -13,7 +13,6 @@
         <div>
             <h1>Profile</h1>
             {% include "components/live_line.html" %}
-            <p class="page-head__lead">Your account. Only an admin can change the username and the role.</p>
         </div>
         <div class="tabbar__actions">
             {% for message in messages %}<span class="admin-status" role="status">{{ message }}</span>{% empty %}{% if status %}<span class="admin-status admin-status--warning" role="status">{{ status }}</span>{% endif %}{% endfor %}
