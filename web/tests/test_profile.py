@@ -144,8 +144,10 @@ class ProfileTests(ProfileTestCase):
         self.assertEqual(self.alice.email, "")
 
     def test_own_email_in_another_case(self):
-        """Users may change the case of their own address."""
+        """Users may change the case of their own address, with the password like for any new address."""
         self.assertEqual(self.save(email="Alice@Example.COM").status_code, 302)
+        self.alice.refresh_from_db()
+        self.assertEqual(self.alice.email, "Alice@Example.COM")
 
     def test_email_of_another_user(self):
         """The address of another user is refused, ignoring the case."""
@@ -305,14 +307,21 @@ class EmailPasswordTests(ProfileTestCase):
         self.assertEqual(self.alice.email, "mallory@example.com")
 
     def test_other_changes_need_no_password(self):
-        """The name, the own address in another case and removing the address need no password."""
-        for values in ({"last_name": "Liddell"}, {"email": "ALICE@example.com"}, {"email": ""}):
+        """The name and removing the address need no password."""
+        for values in ({"last_name": "Liddell"}, {"email": ""}):
             with self.subTest(values=values):
                 self.alice.refresh_from_db()
                 base = {name: getattr(self.alice, name) for name in ("first_name", "last_name", "email")}
                 self.assertEqual(self.save(base=base, current_password="", **values).status_code, 302)
         self.alice.refresh_from_db()
         self.assertEqual((self.alice.last_name, self.alice.email), ("Liddell", ""))
+
+    def test_address_in_another_case_needs_the_password(self):
+        """The own address in another case is another address (the part before the @ is case-sensitive, RFC 5321)."""
+        response = self.save(email="ALICE@example.com", current_password="")
+        self.assert_not_saved(response, forms.PASSWORD_REQUIRED)
+        self.alice.refresh_from_db()
+        self.assertEqual(self.alice.email, "alice@example.com")
 
     def test_address_changed_meanwhile(self):
         """An address someone else changed while the page was open is taken without the password."""
@@ -555,7 +564,8 @@ class ProfileApiTests(ProfileTestCase):
     def test_email_changes_are_limited(self):
         """
         A user may try 3 new addresses per hour: the answer tells whether an address is used by another user. A request
-        with another invalid field does not check or count the address. The own address, in any case, is not counted.
+        with another invalid field does not check or count the address. The own address is not counted; in another case
+        it is another address and counts.
         """
 
         def email_error(email, **values):
@@ -568,14 +578,13 @@ class ProfileApiTests(ProfileTestCase):
             self.assertIsNone(email_error("bob@example.com", first_name="x" * 151))  # Never saved, nor counted
         self.assertEqual(email_error("bob@example.com"), ["The email address is already used by another user."])
         self.assertIsNone(email_error("free0@example.com"))
-        for own in ("free0@example.com", "FREE0@example.com"):
-            self.assertIsNone(email_error(own))
-        self.assertIsNone(email_error("free1@example.com"))
+        self.assertIsNone(email_error("free0@example.com"))  # The own address: not counted
+        self.assertIsNone(email_error("FREE0@example.com"))  # Another case: another address, counted
         self.assertEqual(email_error("bob@example.com"), ["Too many email changes. Try again later."])
-        self.assertEqual(email_error("free9@example.com"), ["Too many email changes. Try again later."])
-        self.assertIsNone(email_error("free1@example.com", first_name="Ally"))  # Other changes are not limited
+        self.assertEqual(email_error("free0@example.com"), ["Too many email changes. Try again later."])
+        self.assertIsNone(email_error("FREE0@example.com", first_name="Ally"))  # Other changes are not limited
         self.alice.refresh_from_db()
-        self.assertEqual((self.alice.first_name, self.alice.email), ("Ally", "free1@example.com"))
+        self.assertEqual((self.alice.first_name, self.alice.email), ("Ally", "FREE0@example.com"))
 
     def test_invalid_requests(self):
         """Anonymous requests get 401, other methods 405, a body that is no JSON object 400."""
@@ -655,10 +664,10 @@ class EmailConfirmationTests(ProfileTestCase):
 
     def test_address_in_another_case(self):
         """
-        The own address in another case needs no password, but is not confirmed until the link is opened: the part
+        The own address in another case needs the password and is not confirmed until the link is opened: the part
         before the @ is case-sensitive (RFC 5321).
         """
-        response = self.api_save(email="Alice@example.com", current_password="")
+        response = self.api_save(email="Alice@example.com")
         self.assertEqual(response.json()["message"], "Saved · open the link sent to Alice@example.com to confirm it")
         self.assertFalse(response.json()["email_verified"])
         (sent,) = mail.outbox

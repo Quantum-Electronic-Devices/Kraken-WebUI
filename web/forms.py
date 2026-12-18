@@ -36,7 +36,8 @@ class ProfileForm(forms.Form):
     differently is a conflict. A conflict is not saved: the field shows the current value in its error, and saving again
     keeps the user's value, because the page then sends the current value as its base.
 
-    A new email address (not only in another case, and not an empty one) needs the current password
+    A new email address (also the own one in another case, as the part before the @ is case-sensitive, RFC 5321; not an
+    empty one) needs the current password
     (``current_password``), checked at most ``PASSWORD_CHECKS_PER_USER`` times per user and window
     (:func:`service.users.check_current_password`). Only a save that would otherwise succeed costs a check: the format
     of the address (pure syntax, it tells nothing about other users) and the other fields are validated first, and
@@ -107,9 +108,10 @@ class ProfileForm(forms.Form):
 
     def email_changes(self, email: str | None) -> bool:
         """
-        Whether `email` is a new address: another one than the current, ignoring the case. Removing the address is not.
+        Whether `email` is a new address: another one than the current, also if it differs only in case (the part before
+        the @ is case-sensitive, RFC 5321, so it may reach another mailbox). Removing the address is not.
         """
-        return email is not None and email != "" and email.casefold() != self.user.email.casefold()
+        return email is not None and email != "" and email != self.user.email
 
     def _check_password(self, errors: dict[str, list[str]]) -> None:
         """

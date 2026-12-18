@@ -397,15 +397,22 @@ describe("profile page", () => {
     assert.equal(fetchFn.calls.length, 1); // The profile form itself is not sent
   });
 
-  it("needs no password for another case of the address or without an address", async () => {
-    for (const email of ["ALICE@example.com", ""]) {
-      const values = { ...BASE, email };
-      const { form, state, fetchFn } = live({ api: { message: "Saved", values, password_changed: false } });
-      type(form, "email", email);
-      await state.save();
-      assert.equal(fetchFn.calls.length, 1, email);
-      assert.equal(state.passwordDialog.el.hasAttribute("open"), false, email);
-    }
+  it("needs no password without an address", async () => {
+    const values = { ...BASE, email: "" };
+    const { form, state, fetchFn } = live({ api: { message: "Saved", values, password_changed: false } });
+    type(form, "email", "");
+    await state.save();
+    assert.equal(fetchFn.calls.length, 1);
+    assert.equal(state.passwordDialog.el.hasAttribute("open"), false);
+  });
+
+  it("asks for the password for the own address in another case", async () => {
+    const { form, state, fetchFn } = live({ api: { message: "Saved", values: BASE, password_changed: false } });
+    type(form, "email", BASE.email.toUpperCase());
+    state.save();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(fetchFn.calls.length, 0);
+    assert.equal(state.passwordDialog.el.hasAttribute("open"), true);
   });
 
   it("keeps the dialog open with the error of the password, and shows other errors on the page", async () => {
