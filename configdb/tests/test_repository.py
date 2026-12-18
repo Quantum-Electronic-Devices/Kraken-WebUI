@@ -224,6 +224,13 @@ class RepositoryTests(SimpleTestCase):
             self.repository.update("hosts", other["id"], {"port": 1234}, partial=True)
         # A document does not collide with itself
         self.repository.update("hosts", host["id"], {"label": "Renamed"}, partial=True)
+        # The models strip the spaces around a hostname (kraken-config-models 5.4.3): a padded hostname collides with
+        # the same host; an empty one is refused
+        with self.assertRaises(DuplicateKey):
+            self.repository.create("hosts", host_data(hostname="\t192.0.2.1 \n"))
+        self.assertEqual(self.repository.create("hosts", host_data(hostname=" 192.0.2.9 "))["hostname"], "192.0.2.9")
+        with self.assertRaises(ValidationFailed):
+            self.repository.create("hosts", host_data(hostname="   "))
 
         self.repository.create("generic-sensors", generic_data(host["id"]))
         with self.assertRaises(DuplicateKey):
