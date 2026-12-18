@@ -380,6 +380,47 @@ def _sensor_node(
     return node
 
 
+def _is_uuid(value: str) -> bool:
+    """Return True if the string is a UUID."""
+    try:
+        UUID(value)
+    except ValueError:
+        return False
+    return True
+
+
+def _kraken_node(graph: _GraphBuilder, node_id: str | None) -> str:
+    """
+    Return the id of the kraken node that serves the hosts with the given node id, adding the node if it is new.
+
+    Parameters
+    ----------
+    graph: _GraphBuilder
+        The graph to add the node to.
+    node_id: str or None
+        The normalized ``node_id`` of a host, see :func:`_normalize_uuid`.
+
+    Returns
+    -------
+    str
+        The id of the node of this Kraken node, :data:`ANY_NODE_ID` for hosts that are not assigned to one (no node id
+        or the nil UUID). A node id that is no UUID gets a node flagged as invalid.
+    """
+    if node_id is None or node_id == str(UUID(int=0)):
+        return ANY_NODE_ID
+    kraken_id = f"kraken:{node_id}"
+    if kraken_id not in graph.nodes:
+        graph.add_node(
+            kraken_id,
+            "kraken",
+            f"Kraken {node_id}",
+            enabled=True,
+            invalid=not _is_uuid(node_id),
+            data={"node_id": node_id, "virtual": False},
+        )
+    return kraken_id
+
+
 def _add_hosts(graph: _GraphBuilder, hosts: Iterable[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """
     Add the kraken and host nodes.
@@ -402,24 +443,7 @@ def _add_hosts(graph: _GraphBuilder, hosts: Iterable[dict[str, Any]]) -> dict[st
     host_nodes: dict[str, dict[str, Any]] = {}
     for doc in hosts:
         node_id = _normalize_uuid(doc.get("node_id"))
-        kraken_id = ANY_NODE_ID
-        if node_id is not None and node_id != str(UUID(int=0)):
-            kraken_id = f"kraken:{node_id}"
-            if kraken_id not in graph.nodes:
-                try:
-                    UUID(node_id)
-                    is_uuid = True
-                except ValueError:
-                    is_uuid = False
-                graph.add_node(
-                    kraken_id,
-                    "kraken",
-                    f"Kraken {node_id}",
-                    enabled=True,
-                    invalid=not is_uuid,
-                    data={"node_id": node_id, "virtual": False},
-                )
-
+        kraken_id = _kraken_node(graph, node_id)
         doc_id = str(doc["id"])
         enabled = doc.get("enabled", True) is not False
         hostname, port = doc.get("hostname"), doc.get("port")
