@@ -353,6 +353,13 @@ describe("config list page", () => {
     await mount(root, { fetchFn: fakeFetch(routes({ "/api/config/hosts/": { documents: [] } })), document });
     assert.equal(root.querySelector(".config-empty").textContent, "No sensor hosts yet.");
     assert.equal(root.querySelector(".config-empty").getAttribute("colspan"), "10");
+    // Brand names keep their case
+    root = page("labnode-sensors");
+    await mount(root, {
+      fetchFn: fakeFetch(routes({ "/api/config/labnode-sensors/": { documents: [] } })),
+      document,
+    });
+    assert.equal(root.querySelector(".config-empty").textContent, "No LabNode sensors yet.");
     root = page("hosts");
     const hosts = documentsOf("hosts").map((host, index) => ({
       ...host,
