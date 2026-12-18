@@ -71,10 +71,13 @@ class VerificationTests(TestCase):
     def test_send_confirmation(self):
         """The link is mailed to the address, at most three times per hour."""
         request = RequestFactory().get("/")
+        self.user.last_name = "Call +1 555 0100 now"  # Text of the user's choice
         self.assertTrue(verification.send_confirmation(request, self.user))
         (sent,) = django_mail.outbox
         self.assertEqual((sent.to, sent.subject), (["Alice@example.com"], verification.CONFIRMATION_SUBJECT))
-        self.assertIn("Hello Alice,", sent.body)
+        # Greeted with the username: the address is not confirmed yet, so the name the user chose is not sent to it
+        self.assertIn("Hello alice,", sent.body)
+        self.assertNotIn("Call", sent.body)
         # The token embeds the second it was signed in: read it from the link instead of signing another one
         link = re.search(r"https://kraken\.example\.com/accounts/confirm-email/([^/\s]+)/\n", str(sent.body))
         assert link is not None
