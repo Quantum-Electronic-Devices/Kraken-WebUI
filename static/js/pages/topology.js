@@ -15,7 +15,7 @@
 
 import { getJSON, loginRedirect } from "../lib/api.js";
 import { connectionState, reportConnection } from "../lib/connection.js";
-import { clear, errorAlert, h, icon } from "../lib/dom.js";
+import { clear, closeButton, errorAlert, h, icon } from "../lib/dom.js";
 import { RETRY_INTERVAL, isRetryable, unavailableMessage } from "../lib/retry.js";
 import { formatDateTime } from "../lib/format.js";
 import { findLiveLine, readLast, readStatus, showLive } from "../lib/live_line.js";
@@ -395,18 +395,6 @@ export async function mount(
     panel.hidden = true;
     panel.replaceChildren();
   };
-  const closeButton = () =>
-    h(
-      "button",
-      {
-        type: "button",
-        class: "topo-panel__close",
-        title: "Close",
-        aria: { label: "Close details" },
-        on: { click: deselect },
-      },
-      icon("close"),
-    );
   const onKeydown = (event) => {
     if (event.key === "Escape" && filters.open) {
       // Escape closes the dropdown first, then deselects the node
@@ -492,7 +480,7 @@ export async function mount(
     // and the scroll position, so that nothing flickers and open tracebacks stay open
     const shownLogs = state.logs === id ? panel.querySelector(".topo-logs") : null;
     const scrollTop = again ? panel.scrollTop : 0;
-    panel.replaceChildren(closeButton(), ...content.flat().filter(Boolean));
+    panel.replaceChildren(closeButton("Close details", deselect), ...content.flat().filter(Boolean));
     panel.hidden = false;
     const loads = [];
     const logsButton = panel.querySelector("[data-logs]");

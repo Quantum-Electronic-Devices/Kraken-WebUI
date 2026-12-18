@@ -466,7 +466,7 @@ describe("admin settings page", () => {
       assert.equal(modal, 1);
       dialog.el.close(); // Esc
       await state.save();
-      dialog.el.querySelector(".password-dialog__close").click();
+      dialog.el.querySelector(".close-button").click();
       assert.equal(isOpen(dialog), false);
       await state.save();
       const sent = submit(dialog, "smtp-pw");

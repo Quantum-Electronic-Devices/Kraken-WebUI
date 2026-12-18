@@ -534,31 +534,6 @@ input[type="radio"] {
   /* The accent gradient is translucent: over the page it needs a solid ground */
   background: var(--accent-panel-bg), var(--surface);
 }
-.password-dialog__close {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 0;
-  color: var(--muted);
-  cursor: pointer;
-}
-.password-dialog__close:hover,
-.password-dialog__close:focus-visible {
-  color: var(--text);
-  border-color: var(--border-strong);
-}
-.password-dialog__close .icon {
-  width: 16px;
-  height: 16px;
-}
 .password-dialog::backdrop {
   background: rgba(0, 0, 0, 0.6);
 }

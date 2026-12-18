@@ -1509,7 +1509,7 @@ describe("topology page", () => {
     await controller.select(TF);
     assert.equal(panel.hidden, false);
     assert.equal(panel.firstElementChild.getAttribute("aria-label"), "Close details");
-    panel.querySelector(".topo-panel__close").click();
+    panel.querySelector(".close-button").click();
     assert.equal(panel.hidden, true);
     assert.equal(controller.state.selected, null);
     assert.equal(nodeEl(root, TF).getAttribute("aria-pressed"), "false");
@@ -1868,7 +1868,7 @@ describe("topology page", () => {
       panel.querySelector("[data-logs]").click();
       await tick();
       const section = panel.querySelector(".topo-logs");
-      panel.querySelector(".topo-panel__close").click();
+      panel.querySelector(".close-button").click();
       pending.shift()(response);
       await tick();
       assert.equal(section.textContent, "Loading the logs…");

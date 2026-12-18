@@ -10,7 +10,7 @@
  * whenever it closes, and nothing of the password is kept.
  */
 
-import { h, icon } from "./dom.js";
+import { closeButton, h } from "./dom.js";
 
 /** The title of the dialog. */
 export const PASSWORD_TITLE = "Password required";
@@ -41,24 +41,14 @@ export function passwordDialog({ onConfirm, onClose = () => {}, doc = globalThis
   );
   const cancelButton = h("button", { type: "button", class: "button", on: { click: () => close() } }, "Cancel");
   /** The cross in the upper right corner, like the one of the topology's detail panel: closes like Cancel. */
-  const closeButton = h(
-    "button",
-    {
-      type: "button",
-      class: "password-dialog__close",
-      title: "Close",
-      aria: { label: "Close" },
-      on: { click: () => close() },
-    },
-    icon("close"),
-  );
+  const cross = closeButton("Close", () => close());
   const el = h(
     "dialog",
     { class: "card card--accent password-dialog", aria: { labelledby: "password-dialog-title" } },
     h(
       "form",
       { class: "password-dialog__form", method: "dialog", on: { submit: (event) => confirm(event) } },
-      closeButton,
+      cross,
       h("h2", { id: "password-dialog-title" }, PASSWORD_TITLE),
       h("p", { class: "password-dialog__text" }, PASSWORD_TEXT),
       h(

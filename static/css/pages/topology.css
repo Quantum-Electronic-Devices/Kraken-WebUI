@@ -441,31 +441,6 @@
 .topo-panel[hidden] {
   display: none;
 }
-.topo-panel__close {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 0;
-  color: var(--muted);
-  cursor: pointer;
-}
-.topo-panel__close:hover,
-.topo-panel__close:focus-visible {
-  color: var(--text);
-  border-color: var(--border-strong);
-}
-.topo-panel__close .icon {
-  width: 16px;
-  height: 16px;
-}
 .topo-panel__head {
   padding-right: 28px;
 }

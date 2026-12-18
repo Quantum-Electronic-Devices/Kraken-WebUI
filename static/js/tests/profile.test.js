@@ -463,7 +463,7 @@ describe("profile page", () => {
     assert.equal(dialog.el.hasAttribute("open"), false);
     await state.save();
     // The cross in the upper right corner
-    const cross = dialog.el.querySelector(".password-dialog__close");
+    const cross = dialog.el.querySelector(".close-button");
     assert.ok(cross.querySelector("svg.icon.icon--close"));
     cross.click();
     assert.equal(dialog.el.hasAttribute("open"), false);
