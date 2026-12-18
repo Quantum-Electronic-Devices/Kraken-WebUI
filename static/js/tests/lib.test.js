@@ -636,6 +636,27 @@ describe("header status", () => {
     assert.deepEqual([...socket.handlers.keys()], []);
   });
 
+  it("shows the hidden dots of a user who changed the password with the first states", () => {
+    // A user who must change the password gets the dots hidden and empty
+    const mqtt = h("span", { dataset: { status: "mqtt" }, hidden: true });
+    const configDb = h("span", { dataset: { status: "configdb" }, hidden: true });
+    const dataDb = h("span", { dataset: { status: "datadb" }, hidden: true });
+    const status = h("div", { class: "site-header__status" }, mqtt, configDb, dataDb);
+    h("header", { class: "site-header" }, status);
+    const socket = new FakeLiveSocket();
+    mount(status, { socket, mqtt, configDb, dataDb, doc: h("div"), win: h("div"), loc });
+    socket.setState("lost");
+    assert.deepEqual([mqtt.hidden, configDb.hidden, dataDb.hidden], [true, true, true], "no state to lose");
+    assert.equal(mqtt.getAttribute("aria-label"), null);
+    // The new connection after the password change sends the states
+    socket.setState("open");
+    socket.update("status", { connected: true, state: "connected" });
+    socket.update("configdb", { state: "connected", reason: null });
+    socket.update("datadb", { state: "connected", reason: null });
+    assert.deepEqual([mqtt.hidden, configDb.hidden, dataDb.hidden], [false, false, false]);
+    assert.equal(mqtt.getAttribute("aria-label"), "MQTT connected");
+  });
+
   it("mounts automatically only when the header is present, with the shared socket", () => {
     assert.equal(autoMount({ querySelector: () => null }), null);
     assert.equal(autoMount(undefined), null);

@@ -105,7 +105,8 @@ class PasswordChangeRequiredTests(ProfileTestCase):
         self.assertContains(response, '<span class="admin-section__sub" id="profile-password-sub">required</span>')
         self.assertContains(response, 'name="old_password" autocomplete="current-password" autofocus>')
         # The header shows no states of the services, and they are not even read; the page still gets its socket
-        self.assertNotContains(response, "data-status=")
+        for name, label in (("mqtt", "MQTT"), ("configdb", "MongoDB"), ("datadb", "PostgreSQL")):
+            self.assertContains(response, f'<span class="status-dot" data-status="{name}" hidden>{label}</span>')
         self.assertContains(
             response, f'<div class="site-header__status" data-socket-url="/ws/live/" data-user="{self.alice.pk}">'
         )
