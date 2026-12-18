@@ -538,7 +538,7 @@ describe("header status", () => {
     renderNotice(notice, "expired", loc);
     assert.ok(notice.classList.contains("alert--error"));
     assert.ok(!notice.classList.contains("alert--warning"));
-    assert.equal(notice.textContent, `${EXPIRED_TEXT} Log in`);
+    assert.equal(notice.textContent, `${EXPIRED_TEXT} Sign in`);
     assert.equal(notice.querySelector("a").getAttribute("href"), "/accounts/login/?next=%2Ftopology%2F%3Fid%3D1");
     renderNotice(notice, "ok", loc);
     assert.equal(notice.hidden, true);
