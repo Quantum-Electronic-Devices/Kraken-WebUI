@@ -3,6 +3,7 @@
 from typing import Any
 
 from django import forms
+from django.contrib.auth.forms import PasswordChangeForm
 from django.contrib.auth.models import AbstractUser
 
 from core.ratelimit import EMAIL_CHANGES_PER_USER, PASSWORD_CHECKS_PER_USER
@@ -125,3 +126,17 @@ class ProfileForm(forms.Form):
         if changed:
             self.user.save(update_fields=changed)
         return changed
+
+
+class LimitedPasswordChangeForm(PasswordChangeForm):
+    """
+    The password change of the profile: the old password is checked at most ``PASSWORD_CHECKS_PER_USER`` times per
+    user and window, also when it is correct, so that the form cannot be used to guess the password. Above the limit,
+    the old password is not checked and the field shows :data:`PASSWORD_TRIES_EXCEEDED`.
+    """
+
+    def clean_old_password(self) -> str:
+        """Count the check of the old password, then check it, see the class docstring."""
+        if not PASSWORD_CHECKS_PER_USER.hit(str(self.user.pk)):
+            raise forms.ValidationError(PASSWORD_TRIES_EXCEEDED, code="password_tries_exceeded")
+        return super().clean_old_password()

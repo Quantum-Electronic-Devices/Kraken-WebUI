@@ -17,7 +17,6 @@ from django.contrib import messages
 from django.contrib.auth import update_session_auth_hash
 from django.contrib.auth import views as auth_views
 from django.contrib.auth.decorators import login_required
-from django.contrib.auth.forms import PasswordChangeForm
 from django.db import transaction
 from django.http import Http404, HttpRequest, HttpResponse, JsonResponse
 from django.http.response import HttpResponseBase
@@ -32,7 +31,7 @@ from core.ratelimit import LOGIN_ATTEMPTS
 from core.version import app_version
 from service import effective, mail, verification
 from service.users import record_change
-from web.forms import PROFILE_FIELDS, ProfileForm
+from web.forms import PROFILE_FIELDS, LimitedPasswordChangeForm, ProfileForm
 from web.live_line import config_live_line, profile_live_line
 
 logger = logging.getLogger(__name__)
@@ -85,7 +84,7 @@ async def login(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse
     return await sync_to_async(_login_page)(request, *args, **kwargs)
 
 
-# The fields of the password change, see PasswordChangeForm
+# The fields of the password change, see LimitedPasswordChangeForm
 PASSWORD_FIELDS = ("old_password", "new_password1", "new_password2")
 # The fields with a password, kept out of the error reports
 SECRET_FIELDS = (*PASSWORD_FIELDS, "current_password")
@@ -100,7 +99,7 @@ class ProfileSave:
     """The forms of a save of the profile page and its result, see :func:`save_profile`."""
 
     profile_form: ProfileForm
-    password_form: PasswordChangeForm
+    password_form: LimitedPasswordChangeForm
     result: str | None
     password_changed: bool = False
 
@@ -129,10 +128,10 @@ def save_profile(request: HttpRequest, data: Any) -> ProfileSave:
     """
     user: Any = request.user  # Signed in, see the views
     profile_form = ProfileForm(user, data)
-    password_form = PasswordChangeForm(user)
+    password_form = LimitedPasswordChangeForm(user)
     wants_password = any(data.get(name) for name in PASSWORD_FIELDS)
     if wants_password:
-        password_form = PasswordChangeForm(user, data)
+        password_form = LimitedPasswordChangeForm(user, data)
     # Validate both forms, so that all errors are shown at once
     valid = [profile_form.is_valid(), password_form.is_valid() if wants_password else True]
     if not all(valid):
@@ -182,7 +181,7 @@ def profile(request: HttpRequest) -> HttpResponse:
     """
     user: Any = request.user  # Signed in, see login_required
     profile_form = ProfileForm(user)
-    password_form = PasswordChangeForm(user)
+    password_form = LimitedPasswordChangeForm(user)
     status = None
     if request.method == "POST":
         saved = save_profile(request, request.POST)

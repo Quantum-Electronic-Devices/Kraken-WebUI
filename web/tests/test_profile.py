@@ -194,6 +194,35 @@ class ProfileTests(ProfileTestCase):
         self.alice.refresh_from_db()
         self.assertTrue(self.alice.check_password(PASSWORD))
 
+    def test_old_password_limit(self):
+        """
+        The old password is checked at most 5 times per user in 15 minutes, also when it is correct, so that the form
+        cannot be used to guess the password.
+        """
+        response = self.change_password()  # Correct: counts as well
+        self.assertRedirects(response, self.url, fetch_redirect_response=False)
+        for _ in range(4):
+            response = self.change_password(old_password="wrong")
+            self.assertContains(response, "Your old password was entered incorrectly.")
+        # The sixth check is refused, even with the right password, which is not checked then
+        passwords = {"old_password": NEW_PASSWORD, "new_password1": PASSWORD, "new_password2": PASSWORD}
+        with mock.patch.object(User, "check_password") as check_password:
+            response = self.change_password(**passwords)
+        check_password.assert_not_called()
+        self.assertContains(response, "Too many password attempts. Try again later.")
+        self.assertNotContains(response, "Your old password was entered incorrectly.")
+        self.alice.refresh_from_db()
+        self.assertTrue(self.alice.check_password(NEW_PASSWORD))
+        # A new email address shares the limit
+        response = self.save(email="ally@example.com", current_password=NEW_PASSWORD)
+        self.assertContains(response, "Too many password attempts. Try again later.")
+        # The limit is per user, and a save without a new password checks none
+        response = self.save(last_name="Liddell")
+        self.assertRedirects(response, self.url, fetch_redirect_response=False)
+        self.client.force_login(self.bob)
+        response = self.change_password()
+        self.assertRedirects(response, self.url, fetch_redirect_response=False)
+
     def test_nothing_is_saved_while_a_field_is_invalid(self):
         """A wrong password keeps the name from being saved, and an invalid email the password."""
         self.change_password(old_password="wrong", last_name="Liddell")
