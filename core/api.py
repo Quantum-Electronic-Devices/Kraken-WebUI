@@ -201,6 +201,9 @@ def parse_json_body(request: HttpRequest) -> dict[str, Any]:
         data = json.loads(request.body or b"null")
     except json.JSONDecodeError as exc:
         raise ValueError(f"Invalid JSON: {exc.msg}") from None
+    except (ValueError, RecursionError):
+        # An integer with more digits than Python converts, or a body nested too deeply
+        raise ValueError("Invalid JSON: a number is too long or the body is nested too deeply.") from None
     if not isinstance(data, dict):
         raise ValueError("The request body must be a JSON object.")
     return data

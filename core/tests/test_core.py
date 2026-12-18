@@ -246,7 +246,8 @@ class ApiHelperTests(TestCase):
         """Only JSON objects are accepted."""
         request = self.factory.post("/", data=b'{"a": 1}', content_type="application/json")
         self.assertEqual(parse_json_body(request), {"a": 1})
-        for body in (b"[1]", b"", b"{broken"):
+        # Also a body nested too deeply for Python, and an integer with more digits than Python converts
+        for body in (b"[1]", b"", b"{broken", b'{"a": ' + b"[" * 100_000, b'{"a": 1' + b"0" * 5000 + b"}"):
             request = self.factory.post("/", data=body, content_type="application/json")
             with self.assertRaises(ValueError):
                 parse_json_body(request)

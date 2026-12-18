@@ -544,6 +544,7 @@ class ValidationTests(TestCase):
         self.assert_invalid("config_db_name", "x" * 64, "At most 63")
         for value in (True, "1", float("nan")):
             self.assert_invalid("config_db_timeout", value, "Must be a number")
+        self.assert_invalid("config_db_timeout", 10**400, "Must be between 0.1 and 60")  # Too large for a float
         for value in (0, 0.05, -1, 61):
             self.assert_invalid("config_db_timeout", value, "between 0.1 and 60")
         for value in (0.05, 61):
