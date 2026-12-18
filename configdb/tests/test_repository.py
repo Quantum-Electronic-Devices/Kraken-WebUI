@@ -144,6 +144,8 @@ class RepositoryTests(SimpleTestCase):
         with self.assertRaises(ValidationFailed) as context:
             self.repository.create("hosts", host_data(sad=1, port=70000))
         errors = {error["loc"][0]: error for error in context.exception.errors}
+        # Only the fields to correct: pydantic also reports the dates, which a default factory fills in from the others
+        self.assertEqual(sorted(errors), ["port", "sad"])
         self.assertEqual(errors["port"]["type"], "less_than_equal")
         self.assertIn("Invalid secondary address", errors["sad"]["msg"])
         self.assertIsInstance(errors["sad"]["ctx"]["error"], str)
