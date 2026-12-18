@@ -300,6 +300,7 @@ class PrecedenceTests(TestCase):
                 "locked": False,
                 "overridden_by": None,
                 "env_var": "MQTT_CLIENT_PASSWORD",
+                "sent_to": ["mqtt_hosts"],
             },
         )
         self.assertEqual(

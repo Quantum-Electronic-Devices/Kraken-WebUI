@@ -175,7 +175,9 @@ async def settings_view(request: HttpRequest) -> HttpResponseBase:
 
     ``PATCH`` with ``{"<field>": <value>, ...}`` stores the values and applies them right away. A value sets the
     field, null clears it (the default is used again), omitted fields are kept. Fields set in the environment cannot
-    be changed (409), invalid values are rejected with the errors per field (422). Returns the new ``GET`` body.
+    be changed (409), invalid values are rejected with the errors per field (422). Returns the new ``GET`` body. A
+    change of the server of a password needs the current password in ``"confirm_passwords": {"<password field>":
+    "<password>"}``, see :func:`service.validation.clean_values`; it is only compared, never stored.
 
     The header ``If-Match: "<revision>"`` (the ``revision`` of the ``GET`` body, the quotes are optional; a weak tag
     ``W/"<revision>"`` counts like the strong one, see :func:`configdb.repository.parse_revision`) makes the

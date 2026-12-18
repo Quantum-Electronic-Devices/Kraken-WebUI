@@ -37,6 +37,7 @@ The settings are grouped: ``config_db`` (the sensor configuration database), ``d
         "locked": False,                   # set in the environment, cannot be changed on the page
         "overridden_by": None,             # the field whose value replaces this one, see below
         "env_var": "REALTIME_HISTORY_SIZE",
+        "sent_to": None,                   # passwords: the settings naming their server, see below
     }
 
 A choice field, e.g. ``log_level``, has ``"type": "choice"``, ``"choices": ["DEBUG", "INFO", "WARNING", "ERROR",
@@ -56,6 +57,12 @@ password is masked like that of the configuration database.
 The SMTP server is a URL, too (``smtp+ssl://user:password@host:port``, see :mod:`service.smtp_url`). Its user and its
 password replace the username and the password settings each, like the parts of the URL of the sensor data database
 (``"overridden_by": "email_host"``), and its password is masked the same way.
+
+A password is only sent to the server it was stored for. The settings that name that server are listed in
+:data:`PASSWORD_DESTINATIONS` (described as ``"sent_to"`` of the password): a change of them on the settings page, also
+for a connection test, requires the current password (stored on the page or set in the environment) to be entered to
+confirm the change, unless a new password is set with it (see :func:`service.validation.clean_values`); the page asks
+for it in a dialog. The entered password is only compared with the current one, never stored.
 
 The values of the settings page are cached in the process. The cache is replaced when the row is saved (see
 :mod:`service.signals`), so reading the settings is cheap. If the table does not exist yet (before ``migrate``) or
@@ -361,6 +368,14 @@ FIELDS: tuple[FieldSpec, ...] = (
 FIELDS_BY_NAME: dict[str, FieldSpec] = {spec.name: spec for spec in FIELDS}
 # The hosts that replace other settings of their group.
 HOST_FIELDS: tuple[HostField, ...] = tuple(spec for spec in FIELDS if isinstance(spec, HostField))
+
+# The settings that name the server a password is sent to, by the name of the password, see the module docstring.
+PASSWORD_DESTINATIONS: dict[str, tuple[str, ...]] = {
+    "config_db_password": ("config_db_host",),
+    "data_db_password": ("data_db_host",),
+    "mqtt_password": ("mqtt_hosts",),
+    "email_password": ("email_host",),
+}
 
 # The stored values and the last change, see :func:`ui_values` and :func:`last_change`
 _cache: tuple[dict[str, Any], dict[str, Any]] | None = None  # pylint: disable=invalid-name
@@ -760,13 +775,15 @@ def describe() -> list[dict[str, Any]]:
         ``type``, ``min``, ``max``, ``step``, ``choices``, ``value`` (None for secrets), ``default`` (None for
         secrets), ``is_secret``, ``is_set`` (whether the effective value is not empty), ``source`` (``"environment"``,
         ``"ui"`` or ``"default"``), ``locked``, ``overridden_by`` (the host field that replaces the setting, see
-        :func:`overridden_fields`, else None) and ``env_var``. See the module docstring for an example.
+        :func:`overridden_fields`, else None), ``env_var`` and ``sent_to`` (the settings naming the server a password
+        is sent to, see :data:`PASSWORD_DESTINATIONS`, else None). See the module docstring for an example.
     """
     result = []
     overridden = overridden_fields()
     for spec in FIELDS:
         current, source = resolve(spec)
         default = spec.settings_dict.get(spec.key, spec.default)
+        destinations = PASSWORD_DESTINATIONS.get(spec.name)
         result.append(
             {
                 "name": spec.name,
@@ -784,6 +801,7 @@ def describe() -> list[dict[str, Any]]:
                 "locked": source == "environment",
                 "overridden_by": overridden.get(spec.name),
                 "env_var": spec.env_var,
+                "sent_to": list(destinations) if destinations else None,
             }
         )
     return result

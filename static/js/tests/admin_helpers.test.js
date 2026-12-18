@@ -15,6 +15,7 @@ import {
   overrideNoteText,
   placeholderOf,
   parseValue,
+  passwordsToEnter,
   postgresUrlParts,
   sectionsOf,
   smtpCredentials,
@@ -550,6 +551,36 @@ describe("admin settings fields", () => {
     assert.equal(lockNote.hidden, false);
     assert.equal(locked.control.disabled, true);
     assert.equal(locked.el.querySelector(".admin-secret__clear").hidden, false);
+  });
+
+  it("finds the passwords to enter again because their server changes", () => {
+    const host = fieldControl(field("config_db_host"));
+    const passwordField = { ...field("config_db_password"), sent_to: ["config_db_host"] };
+    const environment = fieldControl(passwordField);
+    const names = (controls) => passwordsToEnter(controls).map((control) => control.name);
+    assert.deepEqual(names([host, environment]), []);
+    type(host.control, "mongodb://other:27017");
+    assert.deepEqual(names([host, environment]), ["config_db_password"]);
+    // Only with its server among the controls
+    assert.deepEqual(names([environment]), []);
+    // A stored password, unless a new one is typed or it is cleared
+    const stored = fieldControl({ ...passwordField, locked: false, source: "ui" });
+    assert.deepEqual(names([host, stored]), ["config_db_password"]);
+    type(stored.control, "new");
+    assert.deepEqual(names([host, stored]), []);
+    type(stored.control, "");
+    click(stored.el.querySelector(".admin-secret__clear"));
+    assert.deepEqual(names([host, stored]), []);
+    // Not a password that is not set or a default of the settings file, nor one the host URI replaces
+    assert.deepEqual(names([host, fieldControl({ ...passwordField, is_set: false })]), []);
+    assert.deepEqual(names([host, fieldControl({ ...passwordField, locked: false, source: "default" })]), []);
+    const replaced = fieldControl(passwordField);
+    linkHostCredentials([host, replaced]);
+    type(host.control, "mongodb://user:pw@other:27017");
+    assert.equal(replaced.overridden(), true);
+    assert.deepEqual(names([host, replaced]), []);
+    // Plain fields have no server
+    assert.deepEqual(names([host, fieldControl(field("config_db_name"))]), []);
   });
 
   it("locks username and password while the host has credentials, also while typing", () => {
