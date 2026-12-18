@@ -2,7 +2,7 @@
 
 import { copyButton } from "../lib/clipboard.js";
 import { alertBox, h, icon, s, stateBadge, warningIcon } from "../lib/dom.js";
-import { formatDateTime, formatValue, hostAddress, plural } from "../lib/format.js";
+import { formatDateTime, formatValue, hostAddress, isoTime, plural } from "../lib/format.js";
 import { MAX_PLOTTED } from "../live/channels.js";
 import { newConfigUrl } from "../config/unconfigured.js";
 import { COLUMNS, edgePath, sparklinePoints } from "./layout.js";
@@ -564,7 +564,7 @@ function logEntry(entry, kind) {
       h("span", { class: "topo-log__level" }, entry.level || kind.toUpperCase()),
       h(
         "time",
-        { class: "topo-log__time mono", datetime: new Date(entry.timestamp * 1000).toISOString() },
+        { class: "topo-log__time mono", datetime: isoTime(entry.timestamp) },
         formatDateTime(entry.timestamp, { seconds: true }),
       ),
       entry.logger ? h("span", { class: "topo-log__logger mono", title: "Logger" }, entry.logger) : null,

@@ -184,6 +184,13 @@ describe("CSV export", () => {
     assert.equal(toCSV([]), "timestamp,topic,value,unit\r\n");
   });
 
+  it("leaves out the rows whose timestamp is beyond the dates of JavaScript", () => {
+    assert.equal(
+      toCSV([{ topic: "a", unit: "V", timestamps: [1, 1e300, -1e300], values: [1.5, 2, 3] }]),
+      'timestamp,topic,value,unit\r\n"1970-01-01T00:00:01.000Z","a",1.5,"V"\r\n',
+    );
+  });
+
   it("names the file after the local time", () => {
     assert.equal(csvFilename(new Date(2026, 11, 2, 9, 4, 5)), "kraken-live-20261202-090405.csv");
   });

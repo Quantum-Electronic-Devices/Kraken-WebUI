@@ -11,6 +11,7 @@ import {
   formatClock,
   formatDateTime,
   formatRate,
+  isoTime,
   formatValue,
   hostAddress,
   pad2,
@@ -323,6 +324,15 @@ describe("format", () => {
     assert.equal(formatDateTime(undefined), "–");
     assert.equal(formatDateTime(""), "–");
     assert.equal(formatDateTime("garbage"), "–");
+  });
+
+  it("gives a Unix timestamp in ISO 8601, unless it is beyond the dates of JavaScript", () => {
+    assert.equal(isoTime(1700000007.9), "2023-11-14T22:13:27.900Z");
+    assert.equal(isoTime(0), "1970-01-01T00:00:00.000Z");
+    assert.equal(isoTime(8.64e12), "+275760-09-13T00:00:00.000Z");
+    for (const timestamp of [1e300, -1e300, 8.64e12 + 1, NaN, Infinity]) {
+      assert.equal(isoTime(timestamp), null);
+    }
   });
 
   it("formats the time of day", () => {
