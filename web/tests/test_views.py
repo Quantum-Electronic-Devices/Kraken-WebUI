@@ -268,6 +268,19 @@ class LoginTests(TestCase):
         self.assertIn("for 'alice' from an unknown address delayed by 1.0 s", logs.output[0])
         self.assertNotContains(self.client.get(url), "Too many")
 
+    def test_other_spelling_of_a_username_waits(self):
+        """A username the login form reads as the same one (NFKC, e.g. full-width letters) shares its limit."""
+        url = reverse("login")
+        self.step = 0.0
+        self.client.post(url, {"username": "alice", "password": "wrong"})
+        with self.assertLogs("web.views", "WARNING") as logs:
+            response = self.client.post(
+                url, {"username": "\uff41\uff4c\uff49\uff43\uff45", "password": "pw-123456!"}, REMOTE_ADDR="192.0.2.8"
+            )
+        self.assertRedirects(response, "/", fetch_redirect_response=False)  # The form signs in alice
+        self.assertEqual(self.slept, [1.0])
+        self.assertIn("for 'alice' from 192.0.2.8 delayed by 1.0 s", logs.output[0])
+
     async def test_only_the_latest_of_a_burst_is_checked(self):
         """Of three quick attempts the middle one is dropped with an empty 429 and no password check."""
         url = reverse("login")

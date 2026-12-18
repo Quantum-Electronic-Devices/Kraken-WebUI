@@ -8,6 +8,7 @@ Django forms rendered on the server.
 """
 
 import logging
+import unicodedata
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -73,7 +74,9 @@ async def login(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse
     """
     if request.method == "POST":
         client = request.META.get("REMOTE_ADDR", "")
-        username = request.POST.get("username", "").strip().casefold()
+        # The name as the form checks it (Django normalizes it with NFKC), so that other spellings of a username, e.g.
+        # with full-width letters, share its limit
+        username = unicodedata.normalize("NFKC", request.POST.get("username", "").strip()).casefold()
         waited = await LOGIN_ATTEMPTS.wait(f"address:{client}", f"username:{username}")
         where = client or "an unknown address"
         if waited is None:
