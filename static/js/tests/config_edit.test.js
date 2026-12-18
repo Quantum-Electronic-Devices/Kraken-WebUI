@@ -461,7 +461,9 @@ describe("config editor: saving", () => {
       label: null,
       description: "",
     });
-    assert.deepEqual(location.assigned, ["/config/hosts/11111111-2222-3333-4444-555555555555/"]);
+    // In place of the form: "back" leads to the list, not to the form that would create the host again
+    assert.deepEqual(location.replaced, ["/config/hosts/11111111-2222-3333-4444-555555555555/"]);
+    assert.deepEqual(location.assigned, []);
     assert.equal(state.saveButton.disabled, false);
   });
 
@@ -469,7 +471,6 @@ describe("config editor: saving", () => {
     const id = "7c2e1d4a-3b5f-4a6c-9d8e-0f1a2b3c4d66";
     const root = page("labnode-sensors");
     const location = { ...fakeLocation("/config/x/"), search: `?uid=1042&id=${id}` };
-    location.assign = (url) => location.assigned.push(url);
     const created = { ...documentsOf("labnode-sensors")[0], id };
     const fetchFn = fakeFetch(
       routes({
@@ -489,7 +490,7 @@ describe("config editor: saving", () => {
     const post = JSON.parse(fetchFn.calls.find((call) => call.init.method === "POST").init.body);
     assert.equal(post.id, id);
     assert.equal(post.uid, 1042);
-    assert.deepEqual(location.assigned, [`/config/labnode-sensors/${id}/`]);
+    assert.deepEqual(location.replaced, [`/config/labnode-sensors/${id}/`]);
   });
 
   it("lists the LabNodes without a config for a new LabNode config, and takes the UID from the chosen one", async () => {
@@ -904,7 +905,9 @@ describe("config editor: deleting", () => {
     click(root.querySelector(".config-delete"));
     await new Promise((resolve) => setTimeout(resolve, 0));
     assert.equal(fetchFn.calls.filter((call) => call.init.method === "DELETE").length, 1);
-    assert.deepEqual(location.assigned, ["/config/hosts/"]);
+    // In place of the page of the deleted host: "back" does not lead to a document that is gone
+    assert.deepEqual(location.replaced, ["/config/hosts/"]);
+    assert.deepEqual(location.assigned, []);
   });
 
   it("shows delete errors and redirects on 401", async () => {

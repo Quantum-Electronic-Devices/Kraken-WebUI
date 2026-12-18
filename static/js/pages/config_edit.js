@@ -794,7 +794,8 @@ export async function mount(
       return null;
     }
     if (!state.doc) {
-      location.assign(`${listUrl}${saved.id}/`);
+      // Replaces the form in the history: "back" leads to the list, not to the form that would create it again
+      location.replace(`${listUrl}${saved.id}/`);
       return saved;
     }
     const lost = state.dataDb.available && !dataDbOf(saved).available;
@@ -836,7 +837,8 @@ export async function mount(
       flushQueue(stale);
       return false;
     }
-    location.assign(listUrl);
+    // Replaces the page of the deleted document in the history: "back" must not lead to a document that is gone
+    location.replace(listUrl);
     return true;
   };
 
