@@ -1,7 +1,7 @@
 /** DOM builders of the topology page: graph nodes, edges, toolbar parts and the detail panel. Safe DOM only. */
 
 import { copyButton } from "../lib/clipboard.js";
-import { h, icon, s, stateBadge, warningIcon } from "../lib/dom.js";
+import { alertBox, h, icon, s, stateBadge, warningIcon } from "../lib/dom.js";
 import { formatDateTime, formatValue, hostAddress } from "../lib/format.js";
 import { MAX_PLOTTED } from "../live/channels.js";
 import { newConfigUrl } from "../config/unconfigured.js";
@@ -412,27 +412,19 @@ export function panelFields(node, parents) {
 
 /** The problems of a node shown as alerts in the panel. */
 export function panelAlerts(node) {
-  const alerts = nodeWarnings(node).map((warning) =>
-    h("div", { class: "alert alert--warning", role: "note" }, icon("warning"), h("span", {}, warning)),
-  );
+  const alerts = nodeWarnings(node).map((warning) => alertBox("warning", "warning", warning));
   if (node.unconfigured) {
     alerts.push(
-      h(
-        "div",
-        { class: "alert alert--note", role: "note" },
-        icon("runtime"),
-        h("span", {}, "A host found this device, but there is no sensor config for it, so it sends no data."),
+      alertBox(
+        "note",
+        "runtime",
+        "A host found this device, but there is no sensor config for it, so it sends no data.",
       ),
     );
   }
   if (node.kind === "orphans" || node.flags.includes("orphan")) {
     alerts.push(
-      h(
-        "div",
-        { class: "alert alert--error", role: "note" },
-        icon("cross"),
-        h("span", {}, "The configured host does not exist. Assign an existing host in the configuration."),
-      ),
+      alertBox("error", "cross", "The configured host does not exist. Assign an existing host in the configuration."),
     );
   }
   return alerts;
