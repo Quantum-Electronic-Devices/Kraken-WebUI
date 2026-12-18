@@ -682,14 +682,15 @@ export async function mount(
   }
 
   renderStage();
-  // "Show in graph" links from the configuration pages: ?collection=<slug>&id=<document id> selects that node.
+  // "Show in graph" links from the configuration pages: ?collection=<slug>&id=<document id> selects that node, unless
+  // the search or the filters of the URL hide it.
   const params = new URLSearchParams(query);
   const linked = state.prepared.nodes.find(
     (node) => node.ref && node.ref.collection === params.get("collection") && node.ref.id === params.get("id"),
   );
-  if (linked) {
+  if (linked && state.nodes.has(linked.id)) {
     select(linked.id);
-    state.nodes.get(linked.id)?.focus(); // not rendered if the search or the filters of the URL hide it
+    state.nodes.get(linked.id).focus();
   }
   await refresh();
   // From now on the server pushes the changes; the first updates repeat what was just loaded.

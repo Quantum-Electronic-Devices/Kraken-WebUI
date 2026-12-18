@@ -1730,9 +1730,9 @@ describe("topology page", () => {
     assert.equal(root.querySelector(".topo-filters__count").textContent, "4");
     assert.equal(controller.state.query, "dm6");
     assert.equal(root.querySelector(".topo-no-match").hidden, false, "no unconfigured device matches dm6");
-    // A linked node hidden by the search of the URL is selected, but not focused
+    // A linked node hidden by the search of the URL is not selected
     const linked = await setup({}, "?collection=tinkerforge-sensors&id=s-tf&search=no%20such%20node");
-    assert.equal(linked.controller.state.selected, TF);
+    assert.equal(linked.controller.state.selected, null);
     assert.equal(nodeEl(linked.root, TF), null);
   });
 
