@@ -91,6 +91,22 @@ class StallGateTests(SimpleTestCase):
 
         self.assertEqual(asyncio.run(run()), (None, 1.0))
 
+    def test_cancelled_caller_gives_up_its_keys(self):
+        """A caller cancelled while it waits, e.g. because its client is gone, leaves no key behind."""
+        gate = StallGate(1.0, clock=lambda: self.now)  # The real sleep, which is cancelled
+
+        async def run():
+            await gate.wait("ip:a", "user:alice")
+            waiting = asyncio.ensure_future(gate.wait("ip:a", "user:bob"))
+            await asyncio.sleep(0)  # Let it start to wait
+            self.assertEqual(set(gate._waiting), {"ip:a", "user:bob"})  # pylint: disable=protected-access
+            waiting.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await waiting
+
+        asyncio.run(run())
+        self.assertEqual(gate._waiting, {})  # pylint: disable=protected-access
+
     def test_old_keys_are_forgotten(self):
         """The keys whose last caller passed more than an interval ago are dropped from memory."""
 

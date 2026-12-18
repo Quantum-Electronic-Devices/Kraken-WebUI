@@ -109,22 +109,25 @@ class StallGate:
         for key in keys:
             self._waiting[key] = token
         start = now = self._clock()
-        while True:
-            if any(self._waiting.get(key) is not token for key in keys):
-                # Replaced by a newer caller: give up the keys that are still this caller's
-                for key in [key for key in keys if self._waiting.get(key) is token]:
+        try:
+            while True:
+                if any(self._waiting.get(key) is not token for key in keys):
+                    return None  # Replaced by a newer caller
+                ready = max((self._passed.get(key, -math.inf) + self.interval for key in keys), default=now)
+                if ready <= now:
+                    break
+                await self._sleep(ready - now)
+                now = self._clock()
+        finally:
+            # Give up the keys that are still this caller's, however it leaves: passed, replaced, or cancelled while it
+            # waited, e.g. because the client closed the connection. A key that stayed would never be forgotten.
+            for key in keys:
+                if self._waiting.get(key) is token:
                     del self._waiting[key]
-                return None
-            ready = max((self._passed.get(key, -math.inf) + self.interval for key in keys), default=now)
-            if ready <= now:
-                break
-            await self._sleep(ready - now)
-            now = self._clock()
         # Forget the keys whose last caller passed long ago, so that the dict does not grow without bound
         for key in [key for key, passed in self._passed.items() if passed <= now - self.interval]:
             del self._passed[key]
         for key in keys:
-            del self._waiting[key]
             self._passed[key] = now
         return now - start
 
