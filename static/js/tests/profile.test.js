@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { CONFIRMED_STATUS, LIVE_HINT, NO_CHANGES, autoMount, mount } from "../pages/profile.js";
+import { CONFIRMED_STATUS, LIVE_HINT, NO_CHANGES, PASSWORD_OPTIONAL, autoMount, mount } from "../pages/profile.js";
 import { PASSWORD_EMPTY, PASSWORD_TEXT } from "../lib/password_dialog.js";
 import { LOST_REASON } from "../lib/live_line.js";
 import { FakeLiveSocket, fakeFetch, fakeWindow, jsonResponse } from "./helpers.js";
@@ -28,6 +28,7 @@ function page({
   line = true,
   verified = null,
   role = null,
+  mustChange = false,
 } = {}) {
   document.body.innerHTML = `
     <form id="profile-form" class="admin-page profile" method="post" data-api-url="${API_URL}">
@@ -38,7 +39,7 @@ function page({
         <div><h1>Profile</h1>${line ? '<p id="live-line" class="live-line status-dot status-dot--ok">Live</p>' : ""}</div>
         <div class="tabbar__actions">${status ? `<span class="admin-status${warning ? " admin-status--warning" : ""}" role="status">${status}</span>` : ""}
           <button class="button button--primary admin-save" type="submit">Save changes</button></div>
-      </div>
+      </div>${mustChange ? '<div class="alert alert--warning" id="password-change-required" role="alert"></div>' : ""}
       <section><div class="admin-fields">${Object.entries(values)
         .map(([name, value]) => field(name, value, errors[name]))
         .join("")}${
@@ -46,9 +47,10 @@ function page({
           ? ""
           : `<p id="email-verification" data-url="${CONFIRMATION_URL}" data-verified="${verified}"></p>`
       }${field("current_password", "", errors.current_password)}</div></section>
-      <section><div class="admin-fields">${["old_password", "new_password1", "new_password2"]
-        .map((name) => field(name, "", errors[name]))
-        .join("")}</div></section>
+      <section><h2>Password<span id="profile-password-sub">${mustChange ? "required" : PASSWORD_OPTIONAL}</span></h2>
+        <div class="admin-fields">${["old_password", "new_password1", "new_password2"]
+          .map((name) => field(name, "", errors[name]))
+          .join("")}</div></section>
     </form>${role === null ? "" : `<dl><div><dt>Role</dt><dd><span id="profile-role" class="tag role-tag--${role}">${role}</span></dd></div></dl>`}`;
   return document.getElementById("profile-form");
 }
@@ -327,6 +329,29 @@ describe("profile page", () => {
     assert.equal(changed(form, "old_password"), false);
     // The new session key needs a new connection
     assert.equal(socket.renewals, 1);
+  });
+
+  it("removes the notice once the password an admin set is changed", async () => {
+    const values = { ...BASE };
+    const { form, state, socket } = live({
+      mustChange: true,
+      api: { message: "Saved, the password was changed", values, password_changed: true },
+    });
+    const note = document.getElementById("profile-password-sub");
+    type(form, "old_password", "secret");
+    await state.save();
+    assert.equal(socket.renewals, 1);
+    assert.equal(document.getElementById("password-change-required"), null);
+    assert.equal(note.textContent, PASSWORD_OPTIONAL);
+  });
+
+  it("keeps the notice while the password is not changed", async () => {
+    const values = { ...BASE, first_name: "Ally" };
+    const { form, state } = live({ mustChange: true, api: { message: "Saved", values, password_changed: false } });
+    type(form, "first_name", "Ally");
+    await state.save();
+    assert.notEqual(document.getElementById("password-change-required"), null);
+    assert.equal(document.getElementById("profile-password-sub").textContent, "required");
   });
 
   it("asks for the current password in a dialog before saving a new email address", async () => {

@@ -26,3 +26,8 @@
 .profile-verification--ok .profile-verification__state::before {
   content: "✓ ";
 }
+
+/* The user must change the password an admin set (service/password_change.py), above the sections */
+.profile-password-required strong {
+  font-weight: 600;
+}

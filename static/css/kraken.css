@@ -231,6 +231,10 @@ h2 {
   align-items: center;
   gap: 6px;
 }
+/* The dots of the header are hidden for a user who must change the password (components/site_header.html) */
+.status-dot[hidden] {
+  display: none;
+}
 .status-dot::before {
   content: "";
   width: 8px;

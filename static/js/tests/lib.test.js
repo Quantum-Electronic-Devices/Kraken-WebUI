@@ -132,6 +132,17 @@ describe("api", () => {
     assert.deepEqual(assigned, ["/accounts/login/?next=%2Fadmin%2Fsettings%2F"]);
   });
 
+  it("sends a user who must change the password to the profile page", () => {
+    const assigned = [];
+    const location = { pathname: "/live/", search: "", assign: (url) => assigned.push(url) };
+    const details = { password_change_url: "/kraken/accounts/profile/" };
+    assert.equal(handleAuthError(new ApiError("You must change your password first.", 403, details), location), true);
+    // Another refusal, e.g. of the admin settings, is the page's to show
+    assert.equal(handleAuthError(new ApiError("x", 403, { other: 1 }), location), false);
+    assert.equal(handleAuthError(new ApiError("x", 409, details), location), false);
+    assert.deepEqual(assigned, ["/kraken/accounts/profile/"]);
+  });
+
   it("takes the login page from the page, below the sub-path of the web interface", () => {
     const doc = document.implementation.createHTMLDocument("");
     doc.body.dataset.loginUrl = "/kraken/accounts/login/";
@@ -621,6 +632,39 @@ describe("header status", () => {
     const parent = h("div", {}, dot);
     const watcher = mount(dot, { socket: new FakeLiveSocket(), doc: h("div"), win: h("div"), loc });
     assert.equal(parent.lastChild.firstChild, watcher.notice);
+  });
+
+  it("watches the connection without the states of the services", () => {
+    // A user who must change the password gets the status part of the header without its dots
+    const status = h("div", { class: "site-header__status", dataset: { socketUrl: "/ws/live/" } });
+    h("header", { class: "site-header" }, status);
+    const socket = new FakeLiveSocket();
+    const watcher = mount(status, { socket, mqtt: null, doc: h("div"), win: h("div"), loc });
+    socket.setState("lost");
+    assert.equal(watcher.notice.hidden, false);
+    assert.equal(status.childElementCount, 0, "no dot is added");
+    assert.deepEqual([...socket.handlers.keys()], []);
+  });
+
+  it("shows the hidden dots of a user who changed the password with the first states", () => {
+    // A user who must change the password gets the dots hidden and empty
+    const mqtt = h("span", { dataset: { status: "mqtt" }, hidden: true });
+    const configDb = h("span", { dataset: { status: "configdb" }, hidden: true });
+    const dataDb = h("span", { dataset: { status: "datadb" }, hidden: true });
+    const status = h("div", { class: "site-header__status" }, mqtt, configDb, dataDb);
+    h("header", { class: "site-header" }, status);
+    const socket = new FakeLiveSocket();
+    mount(status, { socket, mqtt, configDb, dataDb, doc: h("div"), win: h("div"), loc });
+    socket.setState("lost");
+    assert.deepEqual([mqtt.hidden, configDb.hidden, dataDb.hidden], [true, true, true], "no state to lose");
+    assert.equal(mqtt.getAttribute("aria-label"), null);
+    // The new connection after the password change sends the states
+    socket.setState("open");
+    socket.update("status", { connected: true, state: "connected" });
+    socket.update("configdb", { state: "connected", reason: null });
+    socket.update("datadb", { state: "connected", reason: null });
+    assert.deepEqual([mqtt.hidden, configDb.hidden, dataDb.hidden], [false, false, false]);
+    assert.equal(mqtt.getAttribute("aria-label"), "MQTT connected");
   });
 
   it("mounts automatically only when the header is present, with the shared socket", () => {

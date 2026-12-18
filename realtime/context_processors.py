@@ -8,9 +8,18 @@ from configdb import status as config_status
 from configdb.repository import ensure_repository
 from realtime.mqtt import get_listener_status
 from service import datapool
+from service.context_processors import password_change
 
 
-def mqtt_status(request: HttpRequest) -> dict[str, Any]:  # pylint: disable=unused-argument
+def _hidden(request: HttpRequest) -> bool:
+    """
+    Whether the site header leaves out the states of the services: for a user who must change the password an admin
+    set (see :mod:`service.password_change`). The states are then not even read.
+    """
+    return password_change(request)["password_change_required"]
+
+
+def mqtt_status(request: HttpRequest) -> dict[str, Any]:
     """
     Expose the state of the MQTT listener as ``mqtt_state``, so that the site header is rendered with it.
 
@@ -25,13 +34,16 @@ def mqtt_status(request: HttpRequest) -> dict[str, Any]:  # pylint: disable=unus
     Returns
     -------
     dict
-        ``{"mqtt_state": "connected" | "connecting" | "disconnected" | "stopped" | "misconfigured"}``.
+        ``{"mqtt_state": "connected" | "connecting" | "disconnected" | "stopped" | "misconfigured"}``, empty for a user
+        who must change the password.
     """
+    if _hidden(request):
+        return {}
     status = get_listener_status()
     return {"mqtt_state": "connected" if status["connected"] else status["state"]}
 
 
-def data_db_status(request: HttpRequest) -> dict[str, Any]:  # pylint: disable=unused-argument
+def data_db_status(request: HttpRequest) -> dict[str, Any]:
     """
     Expose the state of the sensor data database as ``data_db_state`` and why it is disconnected or read-only as
     ``data_db_reason``, so that the site header is rendered with them, like :func:`mqtt_status`.
@@ -45,13 +57,15 @@ def data_db_status(request: HttpRequest) -> dict[str, Any]:  # pylint: disable=u
     -------
     dict
         ``{"data_db_state": "connected" | "connecting" | "read-only" | "disconnected" | "unconfigured",
-        "data_db_reason": str or None}``, see :mod:`service.datapool`.
+        "data_db_reason": str or None}``, see :mod:`service.datapool`, empty for a user who must change the password.
     """
+    if _hidden(request):
+        return {}
     status = datapool.get_status()
     return {"data_db_state": status["state"], "data_db_reason": status["reason"]}
 
 
-def config_db_status(request: HttpRequest) -> dict[str, Any]:  # pylint: disable=unused-argument
+def config_db_status(request: HttpRequest) -> dict[str, Any]:
     """
     Expose the state of the configuration database as ``config_db_state`` and why it is disconnected or read-only as
     ``config_db_reason``, so that the site header is rendered with them, like :func:`mqtt_status`. Creates the client
@@ -66,8 +80,10 @@ def config_db_status(request: HttpRequest) -> dict[str, Any]:  # pylint: disable
     -------
     dict
         ``{"config_db_state": "connected" | "connecting" | "read-only" | "disconnected", "config_db_reason": str or
-        None}``, see :mod:`configdb.status`.
+        None}``, see :mod:`configdb.status`, empty for a user who must change the password.
     """
+    if _hidden(request):
+        return {}
     ensure_repository()
     status = config_status.get_status()
     return {"config_db_state": status["state"], "config_db_reason": status["reason"]}

@@ -17,6 +17,7 @@ from django.views.decorators.debug import sensitive_variables
 from core.ratelimit import PASSWORD_CHECKS_PER_USER
 from service.effective import change_of
 from service.models import SINGLETON_PK, AccountsChange
+from service.password_change import must_change_password
 from service.roles import ROLES, role_of
 from service.verification import is_verified
 
@@ -38,8 +39,9 @@ def user_dict(user: AbstractUser) -> dict[str, Any]:
     -------
     dict
         The keys ``id``, ``username``, ``first_name``, ``last_name``, ``email``, ``email_verified`` (whether the user
-        confirmed the address, see :mod:`service.verification`), ``role``, ``is_active``, ``last_login`` and
-        ``date_joined`` (ISO 8601 or None).
+        confirmed the address, see :mod:`service.verification`), ``must_change_password`` (whether the user must
+        still change the password an admin set, see :mod:`service.password_change`), ``role``, ``is_active``,
+        ``last_login`` and ``date_joined`` (ISO 8601 or None).
     """
     return {
         "id": user.pk,
@@ -48,6 +50,7 @@ def user_dict(user: AbstractUser) -> dict[str, Any]:
         "last_name": user.last_name,
         "email": user.email,
         "email_verified": is_verified(user),
+        "must_change_password": must_change_password(user),
         "role": role_of(user),
         "is_active": user.is_active,
         "last_login": user.last_login.isoformat() if user.last_login else None,

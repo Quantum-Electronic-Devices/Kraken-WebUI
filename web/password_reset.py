@@ -26,7 +26,7 @@ from django.utils.http import urlsafe_base64_encode
 from django.views.decorators.http import require_http_methods
 
 from core.ratelimit import PASSWORD_RESETS_PER_IP
-from service import mail, verification
+from service import mail, password_change, verification
 
 logger = logging.getLogger(__name__)
 
@@ -106,13 +106,17 @@ def password_reset_done(request: HttpRequest) -> HttpResponse:
 
 
 class PasswordResetConfirmView(auth_views.PasswordResetConfirmView):
-    """The link of the email: set a new password. Signs out the other sessions of the user."""
+    """
+    The link of the email: set a new password. Signs out the other sessions of the user. The user need no longer change
+    a password an admin set (see :mod:`service.password_change`).
+    """
 
     template_name = "registration/password_reset_confirm.html"
     success_url = reverse_lazy("password-reset-complete")
 
     def form_valid(self, form: Any) -> HttpResponse:
         response = super().form_valid(form)
+        password_change.set_must_change_password(form.user, False)  # The user chose this one
         if self.request.session.get(SESSION_KEY) == str(form.user.pk):
             # The login of this browser ended with the new password: start a new session now, before the response
             # saves the old one, which another request of the browser may end meanwhile (SessionInterrupted)

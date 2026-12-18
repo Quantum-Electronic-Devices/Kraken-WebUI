@@ -19,6 +19,8 @@
             <button class="button button--primary admin-save" type="submit">Save changes</button>
         </div>
     </div>
+    {# A password an admin set must be changed before anything else, see service.password_change; the script removes the notice once it is #}
+    {% if must_change_password %}<div class="alert alert--warning profile-password-required" id="password-change-required" role="alert"><span><strong>Change your password to continue.</strong> An admin has set your password. Enter it as the old password below, then choose a new one.</span></div>{% endif %}
     <div class="admin-grid">
         <section class="card admin-section" aria-labelledby="profile-details-title">
             <div class="admin-section__head">
@@ -36,11 +38,11 @@
         </section>
         <section class="card admin-section" aria-labelledby="profile-password-title">
             <div class="admin-section__head">
-                <h2 id="profile-password-title">Password<span class="admin-section__sub">leave empty to keep it</span></h2>
+                <h2 id="profile-password-title">Password<span class="admin-section__sub" id="profile-password-sub">{% if must_change_password %}required{% else %}leave empty to keep it{% endif %}</span></h2>
             </div>
             {% for error in password_form.non_field_errors %}<div class="alert alert--error profile-errors" role="alert"><span>{{ error }}</span></div>{% endfor %}
             <div class="admin-fields">
-                {% include "components/form_field.html" with field=password_form.old_password type="password" autocomplete="current-password" wide=True %}
+                {% include "components/form_field.html" with field=password_form.old_password type="password" autocomplete="current-password" wide=True autofocus=must_change_password %}
                 {% include "components/form_field.html" with field=password_form.new_password1 type="password" autocomplete="new-password" hint="At least 8 characters, not a common password." %}
                 {% include "components/form_field.html" with field=password_form.new_password2 type="password" autocomplete="new-password" %}
             </div>

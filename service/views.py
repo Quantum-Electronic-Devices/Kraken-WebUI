@@ -46,6 +46,7 @@ from service.connection import (
     success,
 )
 from service.models import ServiceSettings
+from service.password_change import set_must_change_password
 from service.roles import role_of, set_role
 from service.users import (
     CREATE_FIELDS,
@@ -363,6 +364,7 @@ def _create_user(request: HttpRequest) -> HttpResponse:
             user.save()
             record_change(request.user)
             verification.set_verified(user, True)  # An address set by an admin counts as confirmed
+            set_must_change_password(user, True)  # The admin knows the password
     except IntegrityError:
         return error_response(f"A user named {cleaned['username']!r} already exists.", status=409)
     _log_user_change(request, user, ["created", *sorted(data)])
@@ -440,15 +442,23 @@ def _update_user(request: HttpRequest, user: Any) -> HttpResponse:
         if (response := _password_errors(password, user)) is not None:
             return response
         user.set_password(password)
+    _save_user(request, user, new_email=new_email, new_password=password is not None)
+    _log_user_change(request, user, changed)
+    return JsonResponse(user_dict(user))
+
+
+def _save_user(request: HttpRequest, user: Any, new_email: bool, new_password: bool) -> None:
+    """Save a user changed by an admin, with a new email address or a new password set by the admin."""
+    own = user.pk == request.user.pk
     with transaction.atomic():
         user.save()
         record_change(request.user)
         if new_email:
             verification.set_verified(user, True)  # An address set by an admin counts as confirmed
-    if password is not None and user.pk == request.user.pk:
+        if new_password and not own:
+            set_must_change_password(user, True)  # The admin knows the password; their own they may keep
+    if new_password and own:
         update_session_auth_hash(request, user)  # Changing the own password must not log out
-    _log_user_change(request, user, changed)
-    return JsonResponse(user_dict(user))
 
 
 @require_http_methods(["PATCH", "DELETE"])

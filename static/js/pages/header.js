@@ -137,14 +137,17 @@ export function renderNotice(notice, connection, loc) {
 }
 
 /**
- * Show the status and watch the connection of `socket` (a LiveSocket). `configDb` and `dataDb` are the elements of the
- * state of the configuration database and of the sensor data database, if any; `role` the element of the role of the
- * user and `nav` the navigation, see renderRole(). Returns the watcher {notice, connection}.
+ * Show the status and watch the connection of `socket` (a LiveSocket). `el` is the status part of the header, after
+ * which the connection notice is placed. `mqtt`, `configDb` and `dataDb` are the elements of the state of the MQTT
+ * broker (default: `el`), of the configuration database and of the sensor data database, if any. For a user who must
+ * change the password they are hidden and empty, and shown with the first states the server sends. `role` is the
+ * element of the role of the user and `nav` the navigation, see renderRole(). Returns the watcher {notice, connection}.
  */
 export function mount(
   el,
   {
     socket,
+    mqtt = el,
     configDb = null,
     dataDb = null,
     role = null,
@@ -175,22 +178,39 @@ export function mount(
     if (state === "open") {
       show("ok");
     } else {
-      renderStatus(el, state === "expired" ? "unknown" : "unreachable");
-      if (configDb) {
-        renderConfigDb(configDb, state === "expired" ? "unknown" : "unreachable");
+      // A hidden dot (a user who must change the password) stays hidden: it has no state to lose
+      const lost = state === "expired" ? "unknown" : "unreachable";
+      if (mqtt && !mqtt.hidden) {
+        renderStatus(mqtt, lost);
       }
-      if (dataDb) {
-        renderDataDb(dataDb, state === "expired" ? "unknown" : "unreachable");
+      if (configDb && !configDb.hidden) {
+        renderConfigDb(configDb, lost);
+      }
+      if (dataDb && !dataDb.hidden) {
+        renderDataDb(dataDb, lost);
       }
       show(state);
     }
   });
-  socket.subscribe("status", (status) => renderStatus(el, status.connected ? "connected" : status.state));
+  // The server refuses these streams while the user must change the password, and the dots stay hidden. Once it is
+  // changed, the page opens a new connection, whose first states show them.
+  if (mqtt) {
+    socket.subscribe("status", (status) => {
+      mqtt.hidden = false;
+      renderStatus(mqtt, status.connected ? "connected" : status.state);
+    });
+  }
   if (configDb) {
-    socket.subscribe("configdb", (status) => renderConfigDb(configDb, status.state, status.reason));
+    socket.subscribe("configdb", (status) => {
+      configDb.hidden = false;
+      renderConfigDb(configDb, status.state, status.reason);
+    });
   }
   if (dataDb) {
-    socket.subscribe("datadb", (status) => renderDataDb(dataDb, status.state, status.reason));
+    socket.subscribe("datadb", (status) => {
+      dataDb.hidden = false;
+      renderDataDb(dataDb, status.state, status.reason);
+    });
   }
   if (role) {
     socket.subscribe("profile", (profile) => renderRole(role, nav, profile, loc));
@@ -219,11 +239,13 @@ export function mount(
 }
 
 export function autoMount(doc = globalThis.document) {
-  const el = doc?.querySelector("[data-status='mqtt']");
+  // The status part of the header; its dots are left out for a user who must change the password
+  const el = doc?.querySelector("[data-socket-url]");
   const socket = el ? sharedSocket(doc) : null;
   return socket
     ? mount(el, {
         socket,
+        mqtt: doc.querySelector("[data-status='mqtt']"),
         configDb: doc.querySelector("[data-status='configdb']"),
         dataDb: doc.querySelector("[data-status='datadb']"),
         role: doc.querySelector("[data-header-role]"),
