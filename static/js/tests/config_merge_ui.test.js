@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { conflictBox, mergeBanner, resolveText, statusSetter } from "../config/merge_ui.js";
+import { clearUpdated, conflictBox, markUpdated, mergeBanner, resolveText, statusSetter } from "../config/merge_ui.js";
+import { h } from "../lib/dom.js";
 
 describe("conflictBox", () => {
   it("shows who set which value, with the two choices", () => {
@@ -39,6 +40,56 @@ describe("conflictBox", () => {
         .textContent,
       "x",
     );
+  });
+});
+
+describe("markUpdated", () => {
+  /** A field: the label, a hint and the input. */
+  const field = () => {
+    const label = h("label", { for: "f" }, "Name");
+    const input = h("input", { id: "f", class: "input" });
+    const el = h("div", { class: "field" }, label, h("span", { class: "field__hint" }, "hint"), input);
+    return { el, label, input };
+  };
+  const tags = (el, prefix) => [...el.querySelectorAll(`.${prefix}-updated-tag`)].map((tag) => tag.textContent);
+
+  it("tints the field and tags it after the anchor, with who changed it if known", () => {
+    const { el, label } = field();
+    markUpdated("admin", el, label, "bob");
+    assert.equal(el.className, "field admin-updated");
+    assert.deepEqual(tags(el, "admin"), ["updated by bob"]);
+    assert.equal(label.nextElementSibling.className, "admin-updated-tag");
+    // Marked again: one tag, with the new name
+    markUpdated("admin", el, label);
+    assert.deepEqual(tags(el, "admin"), ["updated"]);
+    // The anchor can be a text node, e.g. the text of a label
+    const other = field();
+    markUpdated("config", other.el, other.label.firstChild, "alice");
+    assert.equal(other.label.lastElementChild.className, "config-updated-tag");
+    assert.equal(other.label.textContent, "Nameupdated by alice");
+    assert.ok(other.el.classList.contains("config-updated"));
+  });
+
+  it("goes with the next edit of the field", () => {
+    const { el, label, input } = field();
+    markUpdated("admin", el, label, "bob");
+    markUpdated("admin", el, label, "bob");
+    input.value = "mine";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    assert.equal(el.className, "field");
+    assert.deepEqual(tags(el, "admin"), []);
+    // Marked again, it is tagged again
+    markUpdated("admin", el, label, "carol");
+    assert.deepEqual(tags(el, "admin"), ["updated by carol"]);
+  });
+
+  it("is removed by clearUpdated()", () => {
+    const { el, label } = field();
+    clearUpdated("admin", el);
+    markUpdated("admin", el, label);
+    clearUpdated("admin", el);
+    assert.equal(el.className, "field");
+    assert.deepEqual(tags(el, "admin"), []);
   });
 });
 

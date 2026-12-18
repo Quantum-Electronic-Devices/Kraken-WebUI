@@ -678,6 +678,7 @@ describe("admin settings page", () => {
       assert.match(el.textContent, / by bob$/);
       assert.equal(control(root, "config_db_name").value, "other");
       assert.deepEqual(tags(root), [["config_db_name", "updated by bob"]]);
+      assert.ok(control(root, "config_db_name").closest(".admin-updated"));
       assert.equal(control(root, "session_days").value, "30");
       assert.equal(control(root, "config_db_timeout").value, "5");
       assert.equal(control(root, "realtime_history_size").value, "6000");
@@ -709,6 +710,11 @@ describe("admin settings page", () => {
       assert.equal(state.saveButton.disabled, false);
       assert.equal(state.status.textContent, "");
       assert.equal(banner.hidden, true);
+      // The mark of the taken field stays until the field is edited
+      assert.deepEqual(tags(root), [["config_db_name", "updated by bob"]]);
+      type(control(root, "config_db_name"), "mine");
+      assert.deepEqual(tags(root), []);
+      assert.equal(control(root, "config_db_name").closest(".admin-updated"), null);
     });
 
     it("keeps the banner without conflicts until it is dismissed", async () => {

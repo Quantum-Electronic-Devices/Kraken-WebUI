@@ -27,7 +27,7 @@ import { followConnection, lastChange, newerChange, readLast, showLive } from ".
 import { passwordDialog } from "../lib/password_dialog.js";
 import { sharedSocket } from "../lib/socket.js";
 import { sameValue, threeWay } from "../config/merge.js";
-import { conflictBox, mergeBanner } from "../config/merge_ui.js";
+import { conflictBox, markUpdated, mergeBanner } from "../config/merge_ui.js";
 import { clockTime } from "../config/stream.js";
 import { adminTabs, guardUnload, handleAuthError } from "../admin/common.js";
 import {
@@ -440,12 +440,6 @@ export async function mount(
     return null;
   }
 
-  /** Tag a field of the edit form that took the new value. */
-  const markUpdated = (field) => {
-    field.el.classList.add("admin-updated");
-    field.el.querySelector(".admin-updated-tag") ??
-      field.el.insertBefore(h("span", { class: "admin-updated-tag" }, "updated"), field.el.childNodes[1]);
-  };
   const resolve = (name) => {
     const edit = state.edit;
     edit.conflicts.get(name)?.remove();
@@ -489,7 +483,8 @@ export async function mount(
     edit.base = theirs;
     for (const name of result.take) {
       inputs[name].value = theirs[name];
-      markUpdated(fields[name]);
+      // The tag goes after the text of the label; who changed it is not known
+      markUpdated("admin", fields[name].el, fields[name].el.firstChild);
     }
     for (const name of result.same) {
       resolve(name);

@@ -180,6 +180,10 @@ describe("profile page", () => {
     // Changed again: one tag
     await socket.update("profile", { ...BASE, last_name: "Brown" });
     assert.equal(fieldOf(form, "last_name").querySelectorAll(".admin-updated-tag").length, 1);
+    // The next edit removes the mark
+    type(form, "last_name", "Smith");
+    assert.equal(fieldOf(form, "last_name").classList.contains("admin-updated"), false);
+    assert.equal(fieldOf(form, "last_name").querySelector(".admin-updated-tag"), null);
   });
 
   it("keeps the edits and takes the other changes, with a banner", async () => {

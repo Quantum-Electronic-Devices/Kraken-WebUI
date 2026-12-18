@@ -4,8 +4,9 @@
  * Every field returns a controller {name, field, el, changed(), value(), showErrors(messages), setOverride(text),
  * snapshot(), restore(snapshot), reset(), markUpdated(user)}. `snapshot()` is the state of the input (the edits), which
  * `restore()` puts back, e.g. into the control of a newer version of the settings (pages/admin_settings.js); `reset()`
- * shows the stored value again, `markUpdated(user)` tags a field another admin changed. A value set on this page can
- * be reset to the default ("Reset to default"): the field then shows the default and sends null.
+ * shows the stored value again, `markUpdated(user)` marks a field another admin changed (see config/merge_ui.js). A
+ * value set on this page can be reset to the default ("Reset to default"): the field then shows the default and sends
+ * null.
  * `value()` is the value sent with `PATCH settings/`: a string or number sets the field, null clears it (the default
  * is used again). `setOverride(text)` locks the field while another field replaces its value (the credentials in the
  * host URI replace the username and password, the parts of a PostgreSQL URL also the database name, the user and the
@@ -18,6 +19,7 @@
  */
 
 import { h, icon } from "../lib/dom.js";
+import { markUpdated } from "../config/merge_ui.js";
 
 /** Titles of the known groups. Unknown groups are shown with their `group_label` (or name), so nothing is lost. */
 export const GROUPS = {
@@ -285,14 +287,6 @@ function overrideNote(name) {
   return h("span", { class: "field__hint admin-override", hidden: true }, overrideNoteText(name));
 }
 
-/** Tag the label of a field another admin changed. */
-function markUpdated(el, user) {
-  el.classList.add("admin-updated");
-  el.querySelector(".admin-field__label label").after(
-    h("span", { class: "admin-updated-tag" }, user ? `updated by ${user}` : "updated"),
-  );
-}
-
 function errorsSlot() {
   const el = h("span", { class: "field__error", hidden: true });
   const show = (control, messages) => {
@@ -469,7 +463,7 @@ function plainControl(field, id) {
     snapshot: () => control.value,
     restore,
     reset: () => restore(initial),
-    markUpdated: (user) => markUpdated(el, user),
+    markUpdated: (user) => markUpdated("admin", el, label.el.querySelector("label"), user),
   };
 }
 
@@ -597,7 +591,7 @@ function secretControl(field, id) {
     snapshot: () => ({ typed: input.value, staged }),
     restore,
     reset: () => restore({ typed: "", staged: undefined }),
-    markUpdated: (user) => markUpdated(el, user),
+    markUpdated: (user) => markUpdated("admin", el, label.el.querySelector("label"), user),
   };
 }
 
