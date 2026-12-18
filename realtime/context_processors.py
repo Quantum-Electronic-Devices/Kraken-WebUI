@@ -2,11 +2,10 @@
 
 from typing import Any
 
-import pymongo.errors
 from django.http import HttpRequest
 
 from configdb import status as config_status
-from configdb.repository import get_repository
+from configdb.repository import DatabaseUnavailable, get_repository
 from realtime.mqtt import get_listener_status
 from service import datapool
 
@@ -71,7 +70,7 @@ def config_db_status(request: HttpRequest) -> dict[str, Any]:  # pylint: disable
     """
     try:
         get_repository()
-    except pymongo.errors.PyMongoError:
+    except DatabaseUnavailable:
         pass  # reported as the state
     status = config_status.get_status()
     return {"config_db_state": status["state"], "config_db_reason": status["reason"]}

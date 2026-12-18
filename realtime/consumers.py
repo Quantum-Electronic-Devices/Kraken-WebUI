@@ -75,7 +75,6 @@ from importlib import import_module
 from typing import Any
 from uuid import UUID
 
-import pymongo.errors
 from channels.auth import get_user
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
@@ -86,7 +85,7 @@ from django.utils import timezone
 
 from configdb import status as config_status
 from configdb.changes import STATUS, get_change_hub, status_event
-from configdb.repository import get_repository
+from configdb.repository import DatabaseUnavailable, get_repository
 from configdb.watcher import ensure_watcher_started
 from realtime import events, snapshots
 from realtime.hub import get_hub
@@ -145,7 +144,7 @@ async def watch_config_database(loop: asyncio.AbstractEventLoop) -> None:
     config_status.bind_loop(loop)
     try:
         await database_sync_to_async(get_repository)()
-    except pymongo.errors.PyMongoError:
+    except DatabaseUnavailable:
         pass  # reported as the status
 
 

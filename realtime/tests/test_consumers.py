@@ -9,7 +9,6 @@ from datetime import timedelta
 from importlib import import_module
 from unittest import mock
 
-import pymongo.errors
 from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -21,6 +20,7 @@ from django.utils import timezone
 
 from config.asgi import application
 from configdb.changes import change_event, get_change_hub, reset_change_hub, reset_event, status_event
+from configdb.repository import DatabaseUnavailable
 from realtime import consumers, events
 from realtime import hub as hub_module
 from realtime import snapshots
@@ -303,7 +303,7 @@ class StreamTests(SocketTestCase):
 
     async def test_invalid_config_database(self):
         """A client of the configuration database that cannot be created does not stop the connection."""
-        self.get_repository.side_effect = pymongo.errors.InvalidURI("Bad host")
+        self.get_repository.side_effect = DatabaseUnavailable("Bad host")
         communicator = await self.login_and_connect()
         await self.subscribe(communicator, "configdb")
         self.assertEqual((await self.receive(communicator))["stream"], "configdb")

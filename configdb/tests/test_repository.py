@@ -622,12 +622,29 @@ class GetRepositoryTests(SimpleTestCase):
     )
     def test_invalid_host(self):
         """A client that cannot be created is reported as the status of the database, and tried again."""
-        with self.assertRaises(pymongo.errors.InvalidURI):
+        with self.assertRaisesMessage(DatabaseUnavailable, "Invalid URI scheme"):
             get_repository()
         self.assertEqual(config_status.get_status()["state"], config_status.DISCONNECTED)
         self.assertIn("Invalid URI scheme", config_status.get_status()["reason"])
         reconnect_repository()  # The error is reported, not raised
         self.assertEqual(config_status.get_status()["state"], config_status.DISCONNECTED)
+
+    def test_host_refused_by_the_driver(self):
+        """The driver refuses some hosts with other errors than its own, e.g. a port: reported in the same way."""
+        for host, reason in (
+            ("mongodb://db.example.com:99999", "Port must be an integer between 0 and 65535"),
+            ("mongodb://u:s%40cret@db.example.com:port", "Port contains non-digit characters"),
+            ("mongodb://db.example.com/?tls=true&tlsCAFile=/nonexistent/ca.pem", "The tlscafile file is not readable"),
+        ):
+            config = {"host": host, "username": None, "password": None, "database": "x", "timeout": 1}
+            with self.subTest(host=host), override_settings(KRAKEN_CONFIG_DATABASE=config):
+                reset_repository()
+                with self.assertRaisesMessage(DatabaseUnavailable, reason):
+                    get_repository()
+                self.assertEqual(config_status.get_status()["state"], config_status.DISCONNECTED)
+                self.assertIn(reason, config_status.get_status()["reason"])
+                reconnect_repository()  # The error is reported, not raised
+                self.assertEqual(config_status.get_status()["state"], config_status.DISCONNECTED)
 
     def test_reconnect(self):
         """The client is replaced by one with the current settings, which reports the status from now on."""

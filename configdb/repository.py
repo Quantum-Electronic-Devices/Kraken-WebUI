@@ -39,7 +39,7 @@ from bson.binary import UUID_SUBTYPE
 from pydantic import ValidationError
 from pydantic_core import to_jsonable_python
 
-from service import effective
+from service import effective, mongo_uri
 from service.connection import missing_actions
 
 from . import status
@@ -794,6 +794,12 @@ def get_repository() -> ConfigRepository:
     -------
     ConfigRepository
         The shared repository.
+
+    Raises
+    ------
+    DatabaseUnavailable
+        If the client cannot be created, e.g. the host is not a valid MongoDB URI. The reason is reported as the
+        status of the database, too.
     """
     global _repository  # pylint: disable=global-statement
     with _repository_lock:
@@ -804,9 +810,12 @@ def get_repository() -> ConfigRepository:
                 client: pymongo.MongoClient[Any] = pymongo.MongoClient(
                     config["host"], event_listeners=[monitor], **client_options(config)
                 )
-            except pymongo.errors.PyMongoError as exc:
-                status.report_error(monitor, str(exc))
-                raise
+            except (pymongo.errors.PyMongoError, ValueError, OSError) as exc:
+                # The driver refuses some hosts with other errors than its own: a ValueError for a port that is no
+                # port, an OSError for a certificate file that cannot be read. It may echo parts of the URI.
+                reason = mongo_uri.redact(str(exc))
+                status.report_error(monitor, reason)
+                raise DatabaseUnavailable(reason) from exc
             database = config["database"]
             monitor.set_check(lambda: write_problem(client, database))
             _repository = ConfigRepository(client, config["database"])
@@ -831,5 +840,5 @@ def reconnect_repository() -> None:
     reset_repository()
     try:
         get_repository()
-    except pymongo.errors.PyMongoError:
+    except DatabaseUnavailable:
         pass
