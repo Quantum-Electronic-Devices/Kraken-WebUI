@@ -178,7 +178,7 @@ describe("config editor: live updates", () => {
     assert.equal(state.banner.hidden, false);
     assert.equal(
       state.banner.querySelector(".config-banner__body").textContent,
-      `Alice changed this sensor host at ${AT} while you were editing. 2 fields you changed were also changed by alice. Pick a value for each before saving. 1 field you did not touch was updated to the new value.`,
+      `alice changed this sensor host at ${AT} while you were editing. 2 fields you changed were also changed by alice. Pick a value for each before saving. 1 field you did not touch was updated to the new value.`,
     );
     assert.equal(state.saveButton.disabled, true);
     assert.equal(state.status.textContent, "Resolve 2 conflicts to save");
@@ -342,7 +342,7 @@ describe("config editor: live updates", () => {
       user: "bob",
       time: TIME,
     });
-    assert.match(state.deletedAlert.textContent, /^Bob deleted/);
+    assert.match(state.deletedAlert.textContent, /^bob deleted/);
   });
 });
 
@@ -367,7 +367,7 @@ describe("config editor: conditional writes", () => {
     assert.match(
       state.banner.textContent,
       new RegExp(
-        `^Alice changed this sensor host at 15:00:01 while you were editing\\. 1 field you changed was also changed by alice\\.`,
+        `^alice changed this sensor host at 15:00:01 while you were editing\\. 1 field you changed was also changed by alice\\.`,
       ),
     );
     assert.equal(state.saveButton.disabled, true);

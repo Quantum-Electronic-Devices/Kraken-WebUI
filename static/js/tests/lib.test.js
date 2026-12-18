@@ -16,6 +16,7 @@ import {
   hostAddress,
   pad2,
   plural,
+  sentenceSubject,
 } from "../lib/format.js";
 import { findInSearchField, guardUnload, onPageRestore } from "../lib/page.js";
 import { RETRY_INTERVAL, loadPage } from "../lib/retry.js";
@@ -298,6 +299,8 @@ describe("format", () => {
     assert.equal(plural(2, "unsaved change"), "2 unsaved changes");
     assert.equal(plural(0, "conflict"), "0 conflicts");
     assert.equal(capitalize("someone"), "Someone");
+    assert.equal(sentenceSubject("someone", ["someone"]), "Someone");
+    assert.equal(sentenceSubject("alice", ["someone"]), "alice");
     assert.equal(capitalize(""), "");
   });
 

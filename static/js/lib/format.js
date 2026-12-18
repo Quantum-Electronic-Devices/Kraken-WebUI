@@ -94,3 +94,11 @@ export function plural(count, word) {
 export function capitalize(text) {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
+
+/**
+ * Who did something, at the start of a sentence: one of the generic `phrases` (e.g. "someone") gets a capital, a
+ * username is shown as it is, as usernames are case-sensitive: "alice changed …", "Someone changed …".
+ */
+export function sentenceSubject(name, phrases) {
+  return phrases.includes(name) ? capitalize(name) : name;
+}
