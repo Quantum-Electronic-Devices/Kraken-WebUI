@@ -102,12 +102,13 @@ class AdminPageTests(TestCase):
         )
 
     def test_users_page(self):
-        """The users page carries the users API URL."""
+        """The users page carries the users API URL and the start page."""
         self.client.force_login(self.admin)
         response = self.client.get(reverse("web:admin-users"))
         self.assertContains(response, 'id="admin-users"')
         self.assertContains(response, 'data-users-url="/api/service/users/"')
         self.assertContains(response, 'data-settings-page-url="/admin/settings/"')
+        self.assertContains(response, 'data-home-url="/"')  # Where the page goes after the own demotion
         self.assertContains(response, "js/pages/admin_users.js")
         self.assertContains(response, 'aria-current="page">Users and roles')
         # The users are followed live

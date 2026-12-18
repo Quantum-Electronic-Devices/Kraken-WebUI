@@ -187,6 +187,8 @@ minutes, also when it is correct, so that the profile cannot be used to guess it
 save that would otherwise succeed (a malformed address or another invalid field costs no check), for a new password
 only once the new password itself is valid, so that a typo in it costs no check. Only an admin can change the username
 and the role. Admins also change the name and the email address of any user on the users page of the admin settings.
+An admin can demote their own account there while another active admin is left, after entering their password
+(counted against the same five checks), but never deactivate or delete it.
 
 Email addresses are optional, but no two users may have the same one, ignoring the case: the users page and the
 profile page refuse an address that belongs to another user. Addresses that several active users already share (e.g.

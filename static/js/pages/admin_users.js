@@ -6,6 +6,12 @@
  * immediately. Refusals of the server
  * (e.g. demoting the last admin, 409) are shown on the row of the user.
  *
+ * The own role can be changed while another active admin is left. Demoting the own account cannot be undone from this
+ * page, so "Save changes" first asks for the password in a dialog (lib/password_dialog.js) and saves the own role last,
+ * with the password; a wrong one is shown in the dialog. Once saved, the user is no admin anymore: the page goes to the
+ * start page (`data-home-url`) instead of being reloaded into the "No access" page by the header (pages/header.js), see
+ * `data-leaving` on the body.
+ *
  * The page follows the stream "users" of the WebSocket: the users saved elsewhere, e.g. by another admin or by a user
  * on the profile page, and the times of their last sign-in. The rows are updated in place; a staged role that equals
  * the new one is dropped. The name and email form of a user that is open while the user changes is merged three-way
@@ -18,12 +24,14 @@ import { ApiError, getJSON, sendJSON } from "../lib/api.js";
 import { clear, h } from "../lib/dom.js";
 import { capitalize, plural } from "../lib/format.js";
 import { followConnection, lastChange, newerChange, readLast, showLive } from "../lib/live_line.js";
+import { passwordDialog } from "../lib/password_dialog.js";
 import { sharedSocket } from "../lib/socket.js";
 import { sameValue, threeWay } from "../config/merge.js";
 import { conflictBox, mergeBanner } from "../config/merge_ui.js";
 import { clockTime } from "../config/stream.js";
 import { adminTabs, errorAlert, guardUnload, handleAuthError } from "../admin/common.js";
 import {
+  canChangeOwnRole,
   changedDetails,
   createPanel,
   detailRow,
@@ -56,7 +64,7 @@ export async function mount(
     now = () => new Date(),
   } = {},
 ) {
-  const { usersUrl } = root.dataset;
+  const { usersUrl, homeUrl } = root.dataset;
   const currentUserId = Number(root.dataset.currentUserId);
   const userUrl = (id) => `${usersUrl}${id}/`;
   clear(root).append(h("p", { class: "muted" }, "Loading …"));
@@ -85,6 +93,8 @@ export async function mount(
     pending: null,
     live: { live: true },
     last: null,
+    // The errors of the password of the last save of the own role, shown in the dialog
+    passwordErrors: null,
   };
   const liveEl = root.ownerDocument.getElementById("live-line");
   // The last change the server rendered the line with
@@ -171,6 +181,7 @@ export async function mount(
         userRow(user, {
           staged: state.staged.get(user.id),
           isSelf: user.id === currentUserId,
+          roleLocked: user.id === currentUserId && !canChangeOwnRole(state.users, currentUserId),
           onRole: (role) => stage(user, role),
           onEdit: () => openEdit(user),
           onPassword: () => openPassword(user),
@@ -333,17 +344,51 @@ export async function mount(
     return removed;
   }
 
-  async function save() {
+  /** Mark the page as leaving by itself, so that the header does not reload it, see the module docstring. */
+  const setLeaving = (on) => {
+    if (on) {
+      root.ownerDocument.body.dataset.leaving = "true";
+    } else {
+      delete root.ownerDocument.body.dataset.leaving;
+    }
+  };
+
+  /**
+   * Save the staged roles, one `PATCH` per user. The own role needs the current `password`: without it, the dialog
+   * asks for it and nothing is saved yet. Returns the number of roles saved.
+   */
+  async function save(password = null) {
+    const own = state.staged.get(currentUserId);
+    if (own !== undefined && password === null) {
+      ownDialog.open();
+      return 0;
+    }
     status.textContent = "";
     saveButton.disabled = true;
+    state.passwordErrors = null;
     let saved = 0;
-    for (const [id, role] of [...state.staged]) {
+    // The own role last: the admin is no longer one afterwards
+    const changes = [...state.staged].filter(([id]) => id !== currentUserId);
+    for (const [id, role] of own === undefined ? changes : [...changes, [currentUserId, own]]) {
+      const self = id === currentUserId;
+      setLeaving(self);
       try {
-        replaceUser(await send(userUrl(id), "PATCH", { role }));
+        replaceUser(await send(userUrl(id), "PATCH", self ? { role, current_password: password } : { role }));
         state.staged.delete(id);
         state.errors.delete(id);
         saved += 1;
+        if (self) {
+          // No admin anymore: this page would answer "No access"
+          state.staged.clear();
+          location.assign(homeUrl);
+          return saved;
+        }
       } catch (error) {
+        setLeaving(false);
+        if (self && error instanceof ApiError && error.status === 422 && error.details?.current_password) {
+          state.passwordErrors = error.details.current_password; // Shown in the dialog
+          continue;
+        }
         const message = failed(error);
         if (message === null) {
           break;
@@ -358,6 +403,19 @@ export async function mount(
     flush();
     return saved;
   }
+
+  /**
+   * The dialog that asks for the password before the own role is saved. Confirm saves the staged roles with it; an
+   * error of the password is shown in the dialog, which stays open; other errors close it and are shown on the rows.
+   * Cancel and Esc close it without saving; the staged roles stay.
+   */
+  const ownDialog = passwordDialog({
+    doc: root.ownerDocument,
+    onConfirm: async (password) => {
+      const saved = await save(password);
+      return state.passwordErrors ? { passwordErrors: state.passwordErrors } : saved;
+    },
+  });
 
   async function create(data) {
     status.textContent = "";
@@ -478,6 +536,9 @@ export async function mount(
         state.staged.delete(id);
       }
     }
+    if (!canChangeOwnRole(next, currentUserId)) {
+      state.staged.delete(currentUserId); // The other admins were demoted meanwhile: the own role is locked again
+    }
     const edited = next.find((user) => user.id === state.edit?.id);
     if (edited) {
       mergeEdit(edited);
@@ -485,7 +546,7 @@ export async function mount(
     render();
   }
 
-  saveButton.addEventListener("click", save);
+  saveButton.addEventListener("click", () => save());
   const panel = createPanel({ onCreate: create });
   render();
   clear(root).append(
@@ -535,6 +596,7 @@ export async function mount(
     discard,
     banner,
     save,
+    ownDialog,
     create,
     stage,
     setActive,

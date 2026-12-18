@@ -7,7 +7,7 @@ from django.contrib.auth.forms import PasswordChangeForm
 from django.contrib.auth.models import AbstractUser
 
 from core.ratelimit import EMAIL_CHANGES_PER_USER, PASSWORD_CHECKS_PER_USER
-from service.users import clean_user_data, email_in_use
+from service.users import PASSWORD_TRIES_EXCEEDED, check_current_password, clean_user_data, email_in_use
 
 PROFILE_FIELDS = ("first_name", "last_name", "email")
 # The error of an address of another user. Unlike the user management of the admins, it does not name that user: any
@@ -17,8 +17,6 @@ EMAIL_CHANGES_LIMIT = "Too many email changes. Try again later."
 # A new email address needs the current password: someone at an unattended session could otherwise set their own address
 # and take the account over with "Forgot your password?"
 PASSWORD_REQUIRED = "Enter your current password to change your email address."
-PASSWORD_INCORRECT = "The password is not correct."
-PASSWORD_TRIES_EXCEEDED = "Too many password attempts. Try again later."
 
 
 class ProfileForm(forms.Form):
@@ -37,12 +35,12 @@ class ProfileForm(forms.Form):
     keeps the user's value, because the page then sends the current value as its base.
 
     A new email address (not only in another case, and not an empty one) needs the current password
-    (``current_password``), checked at most ``PASSWORD_CHECKS_PER_USER`` times per user and window. Only a save that
-    would otherwise succeed costs a check: the format of the address (pure syntax, it tells nothing about other users)
-    and the other fields are validated first, and while one of them is invalid the password is not checked. The
-    password comes before everything else about the new address: without the right one, the address is neither
-    checked against those of the other users nor counted as an email change (``EMAIL_CHANGES_PER_USER``), so a guess
-    tells nothing about it.
+    (``current_password``), checked at most ``PASSWORD_CHECKS_PER_USER`` times per user and window
+    (:func:`service.users.check_current_password`). Only a save that would otherwise succeed costs a check: the format
+    of the address (pure syntax, it tells nothing about other users) and the other fields are validated first, and
+    while one of them is invalid the password is not checked. The password comes before everything else about the new
+    address: without the right one, the address is neither checked against those of the other users nor counted as an
+    email change (``EMAIL_CHANGES_PER_USER``), so a guess tells nothing about it.
     """
 
     first_name = forms.CharField(label="First name", required=False, strip=False)
@@ -114,14 +112,11 @@ class ProfileForm(forms.Form):
         would fail anyway, so it must not cost one of the checks.
         """
         password = self.cleaned_data.get("current_password", "")
-        if not password:
-            errors["current_password"] = [PASSWORD_REQUIRED]
-        elif errors:
-            pass
-        elif not PASSWORD_CHECKS_PER_USER.hit(str(self.user.pk)):
-            errors["current_password"] = [PASSWORD_TRIES_EXCEEDED]
-        elif not self.user.check_password(password):
-            errors["current_password"] = [PASSWORD_INCORRECT]
+        if password and errors:
+            return
+        error = check_current_password(self.user, password, PASSWORD_REQUIRED)
+        if error is not None:
+            errors["current_password"] = [error]
 
     def save(self) -> list[str]:
         """
@@ -144,7 +139,7 @@ class LimitedPasswordChangeForm(PasswordChangeForm):
     """
     The password change of the profile: the old password is checked at most ``PASSWORD_CHECKS_PER_USER`` times per
     user and window, also when it is correct, so that the form cannot be used to guess the password. Above the limit,
-    the old password is not checked and the field shows :data:`PASSWORD_TRIES_EXCEEDED`.
+    the old password is not checked and the field shows :data:`service.users.PASSWORD_TRIES_EXCEEDED`.
 
     The new password is checked first (both fields the same, the password validators): the old password is only
     checked, and counted, once the new one is valid, so that a typo in the new password costs no check.

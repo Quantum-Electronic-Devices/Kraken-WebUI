@@ -148,8 +148,9 @@ PASSWORD_RESETS_PER_IP = RateLimit(3, 60 * 60)
 # The sign-in attempts, per client address and per username (web.views.login): one per second, so that passwords
 # cannot be guessed fast. A faster attempt waits instead of being refused, and of a burst only the latest is checked.
 LOGIN_ATTEMPTS = StallGate(1.0)
-# The checks of the current password per user in 15 minutes on the profile (web.forms): for a new email address and the
-# old password of a password change, so that they cannot be used to guess the password
+# The checks of the current password per user in 15 minutes (service.users.check_current_password): for a new email
+# address and the old password of a password change on the profile (web.forms), and when an admin demotes their own
+# account (service.views), so that they cannot be used to guess the password
 PASSWORD_CHECKS_PER_USER = RateLimit(5, 15 * 60)
 # The attempts to enter the password of a server (stored or set in the environment) on the settings page to use another
 # host, per password in 15 minutes (service.validation), so that it cannot be guessed

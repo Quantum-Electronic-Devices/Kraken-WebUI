@@ -12,7 +12,9 @@ from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import transaction
 from django.utils import timezone
+from django.views.decorators.debug import sensitive_variables
 
+from core.ratelimit import PASSWORD_CHECKS_PER_USER
 from service.effective import change_of
 from service.models import SINGLETON_PK, AccountsChange
 from service.roles import ROLES, role_of
@@ -205,8 +207,9 @@ def guard_admin_change(
     """
     Check the guard rails that keep the web interface manageable.
 
-    An admin cannot demote, deactivate or delete their own account, and the last active admin can never be demoted,
-    deactivated or deleted.
+    An admin cannot deactivate or delete their own account, and the last active admin can never be demoted,
+    deactivated or deleted. An admin may demote their own account while another active admin is left; the caller
+    then asks for the password (:func:`check_current_password`), see :func:`service.views.user_detail`.
 
     Parameters
     ----------
@@ -230,8 +233,8 @@ def guard_admin_change(
     deactivate = is_active is False
     if not (demote or deactivate or delete):
         return None
-    action = "delete" if delete else "demote" if demote else "deactivate"
-    if target.pk == actor.pk:
+    action = "delete" if delete else "deactivate" if deactivate else "demote"
+    if target.pk == actor.pk and action != "demote":
         return f"You cannot {action} your own account."
     if (
         target.is_superuser
@@ -239,6 +242,42 @@ def guard_admin_change(
         and not get_user_model().objects.filter(is_superuser=True, is_active=True).exclude(pk=target.pk).exists()
     ):
         return f"Cannot {action} {target.get_username()!r}: it is the last active administrator."
+    return None
+
+
+# The errors of the current password, checked before sensitive changes: a new email address on the profile
+# (web.forms.ProfileForm) and an admin demoting their own account (service.views.user_detail)
+PASSWORD_INCORRECT = "The password is not correct."
+PASSWORD_TRIES_EXCEEDED = "Too many password attempts. Try again later."
+
+
+@sensitive_variables("password")
+def check_current_password(user: AbstractUser, password: Any, required: str) -> str | None:
+    """
+    Check the current password of a user before a sensitive change. Each check counts against
+    ``PASSWORD_CHECKS_PER_USER`` (see :mod:`core.ratelimit`), the correct ones too, so that the checks cannot be used
+    to guess the password.
+
+    Parameters
+    ----------
+    user: User
+        The user whose password is checked.
+    password: Any
+        The password sent, None or an empty string if none was given.
+    required: str
+        The error if no password was given; nothing is counted then.
+
+    Returns
+    -------
+    str or None
+        The error message, or None if the password is correct.
+    """
+    if not isinstance(password, str) or not password:
+        return required
+    if not PASSWORD_CHECKS_PER_USER.hit(str(user.pk)):
+        return PASSWORD_TRIES_EXCEEDED
+    if not user.check_password(password):
+        return PASSWORD_INCORRECT
     return None
 
 

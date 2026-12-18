@@ -20,9 +20,10 @@
  */
 
 import { ApiError, sendJSON } from "../lib/api.js";
-import { h, icon } from "../lib/dom.js";
+import { h } from "../lib/dom.js";
 import { capitalize } from "../lib/format.js";
 import { followConnection, showLive } from "../lib/live_line.js";
+import { passwordDialog as makePasswordDialog } from "../lib/password_dialog.js";
 import { sharedSocket } from "../lib/socket.js";
 import { guardUnload, handleAuthError } from "../admin/common.js";
 import { sameValue, threeWay } from "../config/merge.js";
@@ -37,12 +38,6 @@ export const CONFIRMED_STATUS = "Your email address is confirmed";
 export const PASSWORDS = ["old_password", "new_password1", "new_password2"];
 /** The input of the current password, needed for a new email address; the script asks for it in a dialog. */
 export const CURRENT_PASSWORD = "current_password";
-/** The title of the dialog that asks for the password. */
-export const PASSWORD_TITLE = "Password required";
-/** The text of the dialog, kept generic: it may ask for the password before other sensitive changes too. */
-export const PASSWORD_TEXT = "Password required to change sensitive data.";
-/** The error of the dialog if Confirm is pressed without a password, shown like a wrong one. */
-export const PASSWORD_EMPTY = "Enter your password.";
 /** The text next to the save button if nothing changed. */
 export const NO_CHANGES = "No changes to save";
 /** The tooltip of the "Live" line while it is green. */
@@ -277,7 +272,7 @@ export function mount(
   const showErrors = (errors) => {
     for (const [name, messages] of Object.entries(errors)) {
       if (name === CURRENT_PASSWORD) {
-        state.passwordErrors = messages; // Shown in the dialog, see confirm()
+        state.passwordErrors = messages; // Shown in the dialog, see passwordDialog
         continue;
       }
       const control = input(name);
@@ -327,7 +322,22 @@ export function mount(
     markChanged();
   };
 
-  const passwordDialog = makePasswordDialog();
+  /**
+   * The dialog that asks for the current password before a new email address is saved (lib/password_dialog.js).
+   * Confirm saves the form with the password; an error of the password is shown in the dialog, which stays open, other
+   * errors close it and are shown on the page. Cancel and Esc close it without saving; the edits stay.
+   */
+  const passwordDialog = makePasswordDialog({
+    doc,
+    onConfirm: async (password) => {
+      input(CURRENT_PASSWORD).value = password;
+      const result = await save();
+      return !result && state.passwordErrors ? { passwordErrors: state.passwordErrors } : result;
+    },
+    onClose: () => {
+      input(CURRENT_PASSWORD).value = "";
+    },
+  });
 
   async function save() {
     if (state.saving || state.conflicts.size) {
@@ -401,132 +411,6 @@ export function mount(
     follow(socket);
   }
   return state;
-
-  /**
-   * The dialog that asks for the current password before a new email address is saved, centered over the page. Confirm
-   * saves the form with the password; an error of the password is shown in the dialog, which stays open, other errors
-   * close it and are shown on the page. Cancel and Esc close it without saving; the edits stay.
-   */
-  function makePasswordDialog() {
-    const passwordInput = h("input", {
-      class: "input",
-      id: "password-dialog-input",
-      type: "password",
-      autocomplete: "current-password",
-    });
-    const error = h("span", { class: "field__error", role: "alert" });
-    error.hidden = true;
-    const confirmButton = h(
-      "button",
-      { type: "submit", class: "button button--primary" },
-      h("span", { class: "spinner", aria: { hidden: "true" } }),
-      "Confirm",
-    );
-    const cancelButton = h("button", { type: "button", class: "button", on: { click: () => close() } }, "Cancel");
-    /** The cross in the upper right corner, like the one of the topology's detail panel: closes like Cancel. */
-    const closeButton = h(
-      "button",
-      {
-        type: "button",
-        class: "password-dialog__close",
-        title: "Close",
-        aria: { label: "Close" },
-        on: { click: () => close() },
-      },
-      icon("close"),
-    );
-    const el = h(
-      "dialog",
-      { class: "card card--accent password-dialog", aria: { labelledby: "password-dialog-title" } },
-      h(
-        "form",
-        { class: "password-dialog__form", method: "dialog", on: { submit: (event) => confirm(event) } },
-        closeButton,
-        h("h2", { id: "password-dialog-title" }, PASSWORD_TITLE),
-        h("p", { class: "password-dialog__text" }, PASSWORD_TEXT),
-        h(
-          "div",
-          { class: "field" },
-          h("label", { class: "admin-field__label", for: "password-dialog-input" }, "Password"),
-          passwordInput,
-          error,
-        ),
-        h("div", { class: "password-dialog__actions" }, cancelButton, confirmButton),
-      ),
-    );
-    doc.body.append(el);
-    const dialog = { el, input: passwordInput, error, confirmButton, cancelButton, confirming: false };
-    /** Busy while the form is sent: the button is blue with the spinning circle, like "Sign in". */
-    const busy = (on) => {
-      confirmButton.disabled = on;
-      cancelButton.disabled = on;
-      confirmButton.classList.toggle("button--busy", on);
-      if (on) {
-        confirmButton.setAttribute("aria-busy", "true");
-      } else {
-        confirmButton.removeAttribute("aria-busy");
-      }
-    };
-    const showError = (messages) => {
-      error.textContent = messages ? messages.join(" ") : "";
-      error.hidden = !messages;
-      if (messages) {
-        passwordInput.setAttribute("aria-invalid", "true");
-      } else {
-        passwordInput.removeAttribute("aria-invalid");
-      }
-    };
-    function open() {
-      passwordInput.value = "";
-      showError(null);
-      if (typeof el.showModal === "function") {
-        el.showModal();
-      } else {
-        el.setAttribute("open", "");
-      }
-      passwordInput.focus();
-    }
-    function close() {
-      if (typeof el.close === "function") {
-        el.close();
-      } else {
-        el.removeAttribute("open");
-        el.dispatchEvent(new Event("close"));
-      }
-    }
-    async function confirm(event) {
-      event.preventDefault(); // Not the browser's own closing of a method="dialog" form
-      if (dialog.confirming) {
-        return null;
-      }
-      if (!passwordInput.value) {
-        // Not the browser's balloon of a required field: the same error line as a wrong password
-        showError([PASSWORD_EMPTY]);
-        passwordInput.focus();
-        return null;
-      }
-      dialog.confirming = true;
-      input(CURRENT_PASSWORD).value = passwordInput.value;
-      busy(true);
-      const result = await save();
-      busy(false);
-      dialog.confirming = false;
-      if (!result && state.passwordErrors) {
-        showError(state.passwordErrors);
-        passwordInput.select();
-        return null;
-      }
-      close();
-      return result;
-    }
-    // Closed by Cancel, Esc or after saving: nothing of the password is kept
-    el.addEventListener("close", () => {
-      passwordInput.value = "";
-      input(CURRENT_PASSWORD).value = "";
-      showError(null);
-    });
-    return Object.assign(dialog, { open, close, confirm });
-  }
 
   /** Follow the stream "profile" and the connection of the WebSocket. */
   function follow(liveSocket) {
