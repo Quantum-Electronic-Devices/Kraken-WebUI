@@ -1,8 +1,9 @@
 """
 Credentials embedded in a connection string (``scheme://user:password@host/...``): encoding, masking and redaction.
 
-The helpers are shared by the MongoDB connection string of the configuration database (:mod:`service.mongo_uri`) and
-the PostgreSQL URL of the sensor data database (:mod:`service.postgres`). Each module creates a
+The helpers are shared by the MongoDB connection string of the configuration database (:mod:`service.mongo_uri`),
+the PostgreSQL URL of the sensor data database (:mod:`service.postgres`) and the URL of the SMTP server
+(:mod:`service.smtp_url`). Each module creates a
 :class:`UriCredentials` for its schemes; the schemes are matched case-insensitively.
 
 The user information (``user[:password]@``) is found defensively: it ends at the last ``@`` before the query string

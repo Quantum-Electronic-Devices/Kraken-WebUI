@@ -53,6 +53,10 @@ The host of the sensor data database may be a URL (``postgres://user:password@ho
 described with ``"overridden_by": "data_db_host"``; the parts it leaves out are taken from the separate settings. Its
 password is masked like that of the configuration database.
 
+The SMTP server is a URL, too (``smtp+ssl://user:password@host:port``, see :mod:`service.smtp_url`). Its user and its
+password replace the username and the password settings each, like the parts of the URL of the sensor data database
+(``"overridden_by": "email_host"``), and its password is masked the same way.
+
 The values of the settings page are cached in the process. The cache is replaced when the row is saved (see
 :mod:`service.signals`), so reading the settings is cheap. If the table does not exist yet (before ``migrate``) or
 the database cannot be read, the environment and the defaults are used.
@@ -90,7 +94,6 @@ from service.fields import (  # pylint: disable=unused-import  # GROUPS and CONN
     MqttHostsField,
     PasswordField,
     SenderField,
-    SmtpServerField,
     TimeoutField,
     TopicsField,
     UsernameField,
@@ -158,6 +161,10 @@ class HostField(FieldSpec):
         """Name the part of the host that replaces the setting of the key, e.g. ``"user name"``."""
         return PART_LABELS[key]
 
+    def subject(self) -> str:
+        """Name the host in a message, e.g. ``"host of the configuration database"``."""
+        return f"host of the {GROUP_LABELS[self.group].lower()}"
+
 
 @dataclass(frozen=True, kw_only=True)
 class MongoHostField(HostField):
@@ -188,6 +195,33 @@ class PostgresHostField(HostField):
     def replaced_parts(self, host: str | None) -> list[str]:
         parts = postgres.url_parts(host)
         return [key for key in self.replaces if key in parts]
+
+
+@dataclass(frozen=True, kw_only=True)
+class SmtpServerField(HostField):
+    """
+    The SMTP server: a URL whose scheme selects the encryption, e.g. ``smtp+ssl://example.com``, see
+    :mod:`service.smtp_url`. Its user name and password replace their own settings.
+    """
+
+    uris: ClassVar[Any] = smtp_url
+
+    max_length: int = 255
+
+    def clean(self, raw: Any) -> str | None:
+        server = super().clean(raw)
+        return None if server is None else smtp_url.parse(server).url
+
+    def check(self, host: str) -> None:
+        smtp_url.parse(host)
+
+    def replaced_parts(self, host: str | None) -> list[str]:
+        server = _smtp_server(host)
+        parts = {"username": server.username, "password": server.password} if server else {}
+        return [key for key in self.replaces if parts.get(key) is not None]
+
+    def subject(self) -> str:
+        return "URL of the SMTP server"
 
 
 PART_LABELS = {"username": "user name", "password": "password", "database": "database name"}
@@ -281,8 +315,10 @@ FIELDS: tuple[FieldSpec, ...] = (
         help_text=(
             "URL of the SMTP server. The scheme selects the encryption: smtp+ssl:// SSL (port 465), smtp+tls://"
             " STARTTLS (port 587) or smtp:// none (port 25). Add :port for another port, e.g."
-            " smtp+tls://mail.example.com:2525. Without it and a sender, Kraken sends no emails."
+            " smtp+tls://mail.example.com:2525, and user:password@ before the host to sign in; special characters"
+            " in them are percent-encoded. Without it and a sender, Kraken sends no emails."
         ),
+        replaces={"username": "email_username", "password": "email_password"},
     ),
     UsernameField(name="email_username", group=GROUP_EMAIL, env_var="SMTP_HOST_USER", key="username"),
     PasswordField(name="email_password", group=GROUP_EMAIL, env_var="SMTP_HOST_PASSWORD", key="password"),
@@ -616,7 +652,7 @@ def overridden_fields() -> dict[str, str]:
     dict
         The names of the replaced settings and of the host field replacing them: the username and password of the
         configuration database if its host contains credentials, the username, password and database name of the
-        sensor data database that its URL gives.
+        sensor data database that its URL gives, and the username and password of the SMTP server that its URL gives.
     """
     result: dict[str, str] = {}
     for host in HOST_FIELDS:
@@ -628,7 +664,8 @@ def overridden_fields() -> dict[str, str]:
 def warn_ignored_credentials() -> None:
     """
     Warn if a host replaces settings that are set, too: the username or password of the configuration database by
-    credentials in its host, or the username, password or database name of the sensor data database by its URL.
+    credentials in its host, the username, password or database name of the sensor data database by its URL, or the
+    username or password of the SMTP server by its URL.
     """
     for spec in HOST_FIELDS:
         host = value(spec.name)
@@ -636,8 +673,8 @@ def warn_ignored_credentials() -> None:
         ignored = _ignored([spec.replaces[key] for key in parts])
         if ignored:
             logger.warning(
-                "The host of the %s (%s) contains the %s. They are used, %s ignored.",
-                GROUP_LABELS[spec.group].lower(),
+                "The %s (%s) contains the %s. They are used, %s ignored.",
+                spec.subject(),
                 spec.display(host),
                 _join(list(dict.fromkeys(spec.part_label(key) for key in parts))),
                 ignored,
@@ -696,15 +733,17 @@ def email_settings(overrides: dict[str, Any] | None = None) -> dict[str, Any]:
         ``password``, ``sender`` (None if not configured) and ``timeout``. ``host``, ``port`` and ``security`` are
         taken from the URL of the SMTP server (see :mod:`service.smtp_url`), the port is the default of the encryption
         if the URL names none. All three are None if no server is set (or the URL is invalid, only possible in
-        ``SMTP_HOST``, which stops the server at startup, see :func:`environment_errors`).
+        ``SMTP_HOST``, which stops the server at startup, see :func:`environment_errors`). A user name or a password
+        in the URL wins over ``username`` and ``password``.
     """
     config = _group_settings(GROUP_EMAIL, overrides)
     server = _smtp_server(config["host"])
+    from_url = {"username": server.username, "password": server.password} if server else {}
     return {
         "host": server.host if server else None,
         "port": server.effective_port if server else None,
         "security": server.security if server else None,
-    } | {key: item for key, item in config.items() if key != "host"}
+    } | {key: item if from_url.get(key) is None else from_url[key] for key, item in config.items() if key != "host"}
 
 
 def _smtp_server(url: str | None) -> smtp_url.SmtpServer | None:

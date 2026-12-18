@@ -16,7 +16,6 @@ from django.core.validators import validate_email
 from config.env import optional_text, text
 from realtime.hosts import parse_hosts
 from realtime.topics import validate_topic_filter
-from service import smtp_url
 
 GROUP_CONFIG_DB = "config_db"
 GROUP_DATA_DB = "data_db"
@@ -161,22 +160,6 @@ class OptionalTextField(FieldSpec):
 
     def from_env(self, raw: str) -> str | None:
         return optional_text(raw)
-
-
-@dataclass(frozen=True, kw_only=True)
-class SmtpServerField(OptionalTextField):
-    """
-    The SMTP server as a URL whose scheme selects the encryption, e.g. ``smtp+ssl://example.com``, see
-    :mod:`service.smtp_url`.
-    """
-
-    def check_env(self, current: Any) -> None:
-        if current is not None:
-            smtp_url.parse(current)
-
-    def clean(self, raw: Any) -> str | None:
-        server = super().clean(raw)
-        return None if server is None else smtp_url.parse(server).url
 
 
 @dataclass(frozen=True, kw_only=True)

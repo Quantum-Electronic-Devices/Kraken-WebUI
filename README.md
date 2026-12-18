@@ -218,9 +218,10 @@ The server is a URL whose scheme selects the encryption, like the email URLs of 
 | `smtp://`     | none                                     | 25           |
 
 Add `:port` for another port, e.g. `smtp+tls://mail.example.com:2525`; an IPv6 address goes in brackets
-(`smtp+ssl://[2001:db8::25]`). The user name and the password are separate settings (`SMTP_HOST_USER`,
-`SMTP_HOST_PASSWORD`), so the URL contains no credentials, path or query. `smtps://` is refused, because it means
-STARTTLS to django-environ but SSL elsewhere.
+(`smtp+ssl://[2001:db8::25]`). The URL may contain the credentials, `smtp+ssl://user:password@mail.example.com`,
+percent-encoded like the database hosts (a `@` in the password is `%40`). Each of them replaces its separate setting
+(`SMTP_HOST_USER`, `SMTP_HOST_PASSWORD`), and the password is masked on the settings page. A path or a query is
+refused, and so is `smtps://`, because it means STARTTLS to django-environ but SSL elsewhere.
 
 The emails are sent in the background, so a page never waits for the server; failures are logged. "Test connection"
 signs in to the server, "Send test email" sends an email to the admin's own address, both with the values entered on
@@ -275,8 +276,8 @@ is ignored by git and not copied into the Docker image; with Docker Compose use 
 | `LOG_LEVEL`\*                 | `INFO`                      | Log level (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`)                                                                                   |
 | `DJANGO_SESSION_DAYS`\*       | `14`                        | Lifetime in days (1 to 365) of a login with "keep me signed in". Without it, the session ends when the browser is closed                      |
 | `SMTP_HOST`\*                 | (none)                      | URL of the SMTP server that sends the emails, e.g. `smtp+ssl://example.com`, see [Email](#email). Without it, no emails are sent              |
-| `SMTP_HOST_USER`\*            | (none)                      | User name on the SMTP server. Without it, Kraken does not sign in                                                                             |
-| `SMTP_HOST_PASSWORD`\*        | (none)                      | Password on the SMTP server                                                                                                                   |
+| `SMTP_HOST_USER`\*            | (none)                      | User name on the SMTP server. Ignored if the URL in `SMTP_HOST` contains a user. Without it, Kraken does not sign in                          |
+| `SMTP_HOST_PASSWORD`\*        | (none)                      | Password on the SMTP server. Ignored if the URL in `SMTP_HOST` contains a password                                                            |
 | `SMTP_FROM`\*                 | (none)                      | Sender of the emails, e.g. `Kraken <kraken@example.com>`. Without it, no emails are sent                                                      |
 | `SMTP_TIMEOUT`\*              | `10.0`                      | Timeout of the connection to the SMTP server in seconds (0.1 to 60)                                                                           |
 | `KRAKEN_BASE_URL`             | (none)                      | The address of the web interface for the links in emails, e.g. `https://kraken.example.com`. Default: the host of the request                 |

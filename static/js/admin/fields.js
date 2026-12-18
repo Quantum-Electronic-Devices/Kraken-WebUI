@@ -8,8 +8,8 @@
  * be reset to the default ("Reset to default"): the field then shows the default and sends null.
  * `value()` is the value sent with `PATCH settings/`: a string or number sets the field, null clears it (the default
  * is used again). `setOverride(text)` locks the field while another field replaces its value (the credentials in the
- * host URI replace the username and password, the parts of a PostgreSQL URL also the database name, see
- * `linkHostCredentials`); null unlocks it again.
+ * host URI replace the username and password, the parts of a PostgreSQL URL also the database name, the user and the
+ * password of the SMTP URL their fields, see `linkHostCredentials`); null unlocks it again.
  */
 
 import { h, icon } from "../lib/dom.js";
@@ -44,6 +44,14 @@ export const HOST_CREDENTIALS = {
       };
     },
   },
+  // SMTP: the user and the password given in the URL replace their fields each, like PostgreSQL (service.smtp_url).
+  email_host: {
+    fields: { username: "email_username", password: "email_password" },
+    parse: (host) => {
+      const credentials = smtpCredentials(host);
+      return { username: credentials?.username || null, password: credentials?.hasPassword ? MASK : null };
+    },
+  },
   // PostgreSQL: every part given in the URL replaces its field, the others are used (service.postgres).
   data_db_host: {
     fields: { username: "data_db_username", password: "data_db_password", database: "data_db_name" },
@@ -66,6 +74,8 @@ const OVERRIDE_PARTS = {
   data_db_username: "the user name",
   data_db_password: "the password",
   data_db_name: "the database name",
+  email_username: "the user name",
+  email_password: "the password",
 };
 
 /** The note shown under a field, while the host overrides it. */
@@ -202,6 +212,20 @@ function splitUserinfo(userinfo) {
 export function hostCredentials(host) {
   const uri = String(host ?? "").trim();
   const scheme = /^mongodb(\+srv)?:\/\//.exec(uri);
+  if (!scheme) {
+    return null;
+  }
+  const at = userinfoEnd(uri, scheme[0].length);
+  return at < 0 ? null : splitUserinfo(uri.slice(scheme[0].length, at));
+}
+
+/**
+ * The credentials in an SMTP URL (smtp://, smtp+tls://, smtp+ssl://), found like the server does: {username,
+ * hasPassword}, or null without user information.
+ */
+export function smtpCredentials(host) {
+  const uri = String(host ?? "").trim();
+  const scheme = /^smtp(\+tls|\+ssl)?:\/\//i.exec(uri);
   if (!scheme) {
     return null;
   }

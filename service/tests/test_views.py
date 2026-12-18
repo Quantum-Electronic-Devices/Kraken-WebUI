@@ -641,11 +641,14 @@ class ConnectionTestTests(ApiTestCase):
             "service.views.check_email", return_value={"ok": True, "message": "Connected.", "latency_ms": 1.0}
         ) as check:
             response = self.send(
-                "post", TEST_URL, {"target": "email", "overrides": {"email_host": "smtp+ssl://smtp.new.example:2525"}}
+                "post",
+                TEST_URL,
+                {"target": "email", "overrides": {"email_host": "smtp+ssl://mailer:p%40w@smtp.new.example:2525"}},
             )
         self.assertEqual(response.json(), {"ok": True, "message": "Connected.", "latency_ms": 1.0})
         config = check.call_args.args[0]
         self.assertEqual((config["host"], config["port"], config["security"]), ("smtp.new.example", 2525, "SSL"))
+        self.assertEqual((config["username"], config["password"]), ("mailer", "p@w"))
 
     def test_email_failure(self):
         """A failed test of the SMTP server is logged as an error."""

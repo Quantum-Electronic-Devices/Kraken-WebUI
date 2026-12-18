@@ -566,7 +566,6 @@ class ValidationTests(TestCase):
             "2001:db8::25": "Must be a URL with the encryption as scheme. Use smtp://",
             "smtp+starttls://smtp.example.com": "Unknown scheme smtp+starttls://. Use",
             "smtps://smtp.example.com": "smtps:// is ambiguous",
-            "smtp+ssl://user:pw@smtp.example.com": "user name or password",
             "smtp+ssl://smtp.example.com/x": "path, a query or a fragment",
             "smtp://smtp.example.com?a=1": "path, a query or a fragment",
             "smtp://smtp.example.com#x": "path, a query or a fragment",

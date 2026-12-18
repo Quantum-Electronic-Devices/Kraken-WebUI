@@ -17,6 +17,7 @@ import {
   parseValue,
   postgresUrlParts,
   sectionsOf,
+  smtpCredentials,
   sourceLegend,
   sourceTag,
   stepWhole,
@@ -643,6 +644,49 @@ describe("admin settings fields", () => {
     type(host.control, "db:5432");
     assert.equal(username.control.disabled, false);
     assert.equal(username.control.value, "");
+  });
+
+  it("locks the username and password given in the SMTP URL, also while typing", () => {
+    const like = (name, base) => ({
+      ...field(base),
+      name,
+      locked: false,
+      source: "default",
+      is_set: false,
+      value: null,
+      default: null,
+    });
+    const controls = [
+      fieldControl(like("email_host", "config_db_name")),
+      fieldControl(like("email_username", "config_db_name")),
+      fieldControl(like("email_password", "mqtt_password")),
+    ];
+    const [host, username, password] = controls;
+    linkHostCredentials(controls);
+    type(host.control, "smtp+ssl://mail%40er:s3cret@mail.example.com");
+    assert.equal(username.control.disabled, true);
+    assert.equal(username.control.value, "mail@er");
+    assert.equal(password.control.disabled, true);
+    assert.equal(password.control.placeholder, MASK);
+    assert.equal(username.el.querySelector(".admin-override").textContent, overrideNoteText("email_username"));
+    assert.equal(
+      overrideNoteText("email_password"),
+      "Taken from the host URL. Remove the password from the host URL to set it here.",
+    );
+    assert.deepEqual(changedValues(controls), { email_host: "smtp+ssl://mail%40er:s3cret@mail.example.com" });
+    // Only the given parts are locked
+    type(host.control, "SMTP+TLS://mailer@mail.example.com:2525");
+    assert.equal(username.control.value, "mailer");
+    assert.equal(password.control.disabled, false);
+    type(host.control, "smtp://:pw@mail.example.com");
+    assert.equal(username.control.disabled, false);
+    assert.equal(password.control.disabled, true);
+    for (const url of ["smtp+tls://mail.example.com", "smtps://u:p@mail.example.com", ""]) {
+      type(host.control, url);
+      assert.equal(username.control.disabled, false, url);
+      assert.equal(password.control.disabled, false, url);
+    }
+    assert.equal(smtpCredentials(null), null);
   });
 
   it("collects the changed values", () => {
