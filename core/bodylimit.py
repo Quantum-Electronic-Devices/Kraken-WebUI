@@ -23,6 +23,8 @@ Message = Mapping[str, Any]
 Receive = Callable[[], Awaitable[Message]]
 Send = Callable[[Message], Awaitable[None]]
 ASGIApp = Callable[[Scope, Receive, Send], Awaitable[None]]
+# The wrapped application may type its arguments more narrowly, e.g. Django's ASGIHandler with the TypedDicts of asgiref
+WrappedApp = Callable[..., Awaitable[None]]
 
 TOO_LARGE_BODY = b"Request body too large."
 
@@ -54,14 +56,14 @@ async def _send_too_large(send: Send) -> None:
     await send({"type": "http.response.body", "body": TOO_LARGE_BODY})
 
 
-def limit_request_body(app: ASGIApp) -> ASGIApp:
+def limit_request_body(app: WrappedApp) -> ASGIApp:
     """
     Wrap an ASGI application so that HTTP request bodies larger than ``DATA_UPLOAD_MAX_MEMORY_SIZE`` are refused with
     413. Other connections (WebSocket, lifespan) and a limit of None pass through unchanged.
 
     Parameters
     ----------
-    app: ASGIApp
+    app: WrappedApp
         The application to wrap, e.g. the ASGI handler of Django.
 
     Returns
