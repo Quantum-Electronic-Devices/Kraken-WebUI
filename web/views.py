@@ -87,6 +87,8 @@ async def login(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse
 
 # The fields of the password change, see PasswordChangeForm
 PASSWORD_FIELDS = ("old_password", "new_password1", "new_password2")
+# The fields with a password, kept out of the error reports
+SECRET_FIELDS = (*PASSWORD_FIELDS, "current_password")
 # The names of the profile fields in the messages of the page
 FIELD_NAMES = {"first_name": "first name", "last_name": "last name", "email": "email"}
 # The text next to the save button if a field is invalid
@@ -107,7 +109,8 @@ def save_profile(request: HttpRequest, data: Any) -> ProfileSave:
     """
     Save the profile of the signed-in user: the name and the email address, and a new password.
 
-    The email address must not belong to another user (see :class:`web.forms.ProfileForm`). A new address is not
+    The email address must not belong to another user, and a new address needs the current password (see
+    :class:`web.forms.ProfileForm`). A new address is not
     confirmed until the user opens the link mailed to it (see :mod:`service.verification`). The password is only
     changed if one of its fields is filled in: the new password needs the current one and must pass the password
     validators; changing it keeps the user signed in. Nothing is saved while a field is invalid.
@@ -165,7 +168,7 @@ def save_profile(request: HttpRequest, data: Any) -> ProfileSave:
     return ProfileSave(profile_form, password_form, result, password_changed=wants_password)
 
 
-@sensitive_post_parameters(*PASSWORD_FIELDS)
+@sensitive_post_parameters(*SECRET_FIELDS)
 @require_http_methods(["GET", "POST"])
 @login_required
 def profile(request: HttpRequest) -> HttpResponse:
@@ -199,13 +202,14 @@ def profile(request: HttpRequest) -> HttpResponse:
     return render(request, "web/profile.html", context)
 
 
-@sensitive_post_parameters(*PASSWORD_FIELDS)
+@sensitive_post_parameters(*SECRET_FIELDS)
 @require_http_methods(["PATCH"])
 @api_login_required
 def profile_api(request: HttpRequest) -> HttpResponse:
     """
     ``PATCH api/profile/`` with the fields of the profile page as a JSON object (see :func:`save_profile`): the
-    profile fields, the values the page was loaded with (``base_<field>``) and the password fields, all strings.
+    profile fields, the values the page was loaded with (``base_<field>``), the current password for a new email
+    address (``current_password``) and the password fields, all strings.
 
     Returns ``{"message": str, "values": {...}, "password_changed": bool}``: the text shown next to the save button,
     the current values of the profile fields, and whether the password was changed, which changes the session key.

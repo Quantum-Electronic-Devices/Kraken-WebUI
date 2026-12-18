@@ -14,6 +14,7 @@ from service import verification
 from service.tests.helpers import DEFAULT_WEB, isolate_settings
 from service.tests.test_mail import CONFIGURED, run_now
 from service.users import last_change
+from web import forms
 
 PASSWORD = "Correct-Horse-42!"
 NEW_PASSWORD = "Another-Horse-17!"
@@ -46,7 +47,12 @@ class ProfileTestCase(TestCase):
         response.
         """
         base = base or {"first_name": "Alice", "last_name": "", "email": "alice@example.com"}
-        data = {**base, **values, **{f"base_{name}": value for name, value in base.items()}}
+        data = {
+            "current_password": PASSWORD,
+            **base,
+            **values,
+            **{f"base_{name}": value for name, value in base.items()},
+        }
         return self.client.post(self.url, data)
 
     def change_password(self, **values):
@@ -211,8 +217,92 @@ class ProfileTests(ProfileTestCase):
         response = self.change_password()
         self.assertEqual(
             response.wsgi_request.sensitive_post_parameters,  # type: ignore[attr-defined]
-            ("old_password", "new_password1", "new_password2"),
+            ("old_password", "new_password1", "new_password2", "current_password"),
         )
+
+
+class EmailPasswordTests(ProfileTestCase):
+    """A new email address needs the current password, so that an unattended session cannot be taken over."""
+
+    def assert_not_saved(self, response, error):
+        """The page shows `error` below the current password and the address is not changed."""
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, f'<span class="field__error">{error}</span>', html=True)
+        self.alice.refresh_from_db()
+        self.assertEqual(self.alice.email, "alice@example.com")
+
+    def test_password_is_needed(self):
+        """Without the password or with a wrong one, a new address is not saved, nor the other values."""
+        self.assert_not_saved(self.save(email="mallory@example.com", current_password=""), forms.PASSWORD_REQUIRED)
+        response = self.save(email="mallory@example.com", last_name="Liddell", current_password="wrong")
+        self.assert_not_saved(response, forms.PASSWORD_INCORRECT)
+        self.assertEqual(self.alice.last_name, "")
+        # The password is never sent back
+        self.assertNotContains(response, "wrong")
+        self.assertEqual(self.save(email="mallory@example.com").status_code, 302)
+        self.alice.refresh_from_db()
+        self.assertEqual(self.alice.email, "mallory@example.com")
+
+    def test_other_changes_need_no_password(self):
+        """The name, the own address in another case and removing the address need no password."""
+        for values in ({"last_name": "Liddell"}, {"email": "ALICE@example.com"}, {"email": ""}):
+            with self.subTest(values=values):
+                self.alice.refresh_from_db()
+                base = {name: getattr(self.alice, name) for name in ("first_name", "last_name", "email")}
+                self.assertEqual(self.save(base=base, current_password="", **values).status_code, 302)
+        self.alice.refresh_from_db()
+        self.assertEqual((self.alice.last_name, self.alice.email), ("Liddell", ""))
+
+    def test_address_changed_meanwhile(self):
+        """An address someone else changed while the page was open is taken without the password."""
+        self.change_elsewhere(email="alice@example.org")
+        self.assertEqual(self.save(last_name="Liddell", current_password="").status_code, 302)
+        self.alice.refresh_from_db()
+        self.assertEqual(self.alice.email, "alice@example.org")
+
+    def test_wrong_password_reveals_nothing(self):
+        """Without the right password the new address is neither checked nor counted as an email change."""
+        for _ in range(4):
+            response = self.save(email=self.bob.email, current_password="wrong")
+            self.assert_not_saved(response, forms.PASSWORD_INCORRECT)
+            self.assertNotContains(response, forms.EMAIL_IN_USE)
+            self.assertNotContains(response, forms.EMAIL_CHANGES_LIMIT)
+
+    def test_password_checks_are_limited(self):
+        """The password is checked at most five times per user and window, also a correct one."""
+        for _ in range(5):
+            self.assert_not_saved(
+                self.save(email="mallory@example.com", current_password="wrong"), forms.PASSWORD_INCORRECT
+            )
+        self.assert_not_saved(self.save(email="mallory@example.com"), forms.PASSWORD_TRIES_EXCEEDED)
+        # Another user has tries of their own
+        self.client.force_login(self.bob)
+        base = {"first_name": "", "last_name": "", "email": self.bob.email}
+        self.assertEqual(self.save(base=base, email="robert@example.com").status_code, 302)
+
+    def test_api(self):
+        """The page gets the error of the password below its field."""
+        body = {
+            "first_name": "Alice",
+            "last_name": "",
+            "email": "mallory@example.com",
+            **{f"base_{name}": value for name, value in self.alice_base().items()},
+            "current_password": "wrong",
+        }
+        response = self.client.patch(reverse("profile-api"), json.dumps(body), content_type="application/json")
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json()["details"]["errors"], {"current_password": [forms.PASSWORD_INCORRECT]})
+
+    def test_page(self):
+        """The page has the field, which the script shows only while the address is changed."""
+        response = self.client.get(self.url)
+        self.assertContains(response, 'name="current_password"')
+        self.assertContains(response, "Needed to change the email address.")
+
+    @staticmethod
+    def alice_base():
+        """The stored values of Alice, the base of the merge."""
+        return {"first_name": "Alice", "last_name": "", "email": "alice@example.com"}
 
 
 class ProfileMergeTests(ProfileTestCase):
@@ -283,7 +373,9 @@ class ProfileApiTests(ProfileTestCase):
     def fields(self, **values):
         """The fields of the page loaded with the stored values, with `values` entered."""
         base = {"first_name": "Alice", "last_name": "", "email": "alice@example.com"}
-        passwords = dict.fromkeys(("old_password", "new_password1", "new_password2"), "")
+        passwords = dict.fromkeys(("old_password", "new_password1", "new_password2"), "") | {
+            "current_password": PASSWORD
+        }
         return {**base, **{f"base_{name}": value for name, value in base.items()}, **passwords, **values}
 
     def test_save(self):
@@ -380,7 +472,7 @@ class ProfileApiTests(ProfileTestCase):
         response = self.patch(self.fields())
         self.assertEqual(
             response.wsgi_request.sensitive_post_parameters,  # type: ignore[attr-defined]
-            ("old_password", "new_password1", "new_password2"),
+            ("old_password", "new_password1", "new_password2", "current_password"),
         )
 
 
@@ -399,7 +491,12 @@ class EmailConfirmationTests(ProfileTestCase):
     def api_save(self, **values):
         """Save with the API of the page."""
         base = {"first_name": "Alice", "last_name": "", "email": "alice@example.com"}
-        data = {**base, **values, **{f"base_{name}": value for name, value in base.items()}}
+        data = {
+            "current_password": PASSWORD,
+            **base,
+            **values,
+            **{f"base_{name}": value for name, value in base.items()},
+        }
         return self.client.patch(reverse("profile-api"), json.dumps(data), content_type="application/json")
 
     def test_new_address(self):
