@@ -75,7 +75,7 @@ def _method_not_allowed(allowed: tuple[str, ...]) -> JsonResponse:
 def _repository_error_response(exc: RepositoryError) -> JsonResponse:
     """Translate an error of the repository to the matching HTTP response."""
     if isinstance(exc, (DatabaseRefused, DatabaseUnavailable)):
-        return _database_error_response(exc)
+        return database_error_response(exc)
     if isinstance(exc, ValidationFailed):
         return error_response(str(exc), status=422, details=exc.errors)
     if isinstance(exc, DuplicateKey):
@@ -89,8 +89,22 @@ def _repository_error_response(exc: RepositoryError) -> JsonResponse:
     return error_response(str(exc), status=404)
 
 
-def _database_error_response(exc: DatabaseRefused | DatabaseUnavailable) -> JsonResponse:
-    """Translate an error of the configuration database to the matching HTTP response."""
+def database_error_response(exc: DatabaseRefused | DatabaseUnavailable) -> JsonResponse:
+    """
+    Translate an error of the configuration database to the matching HTTP response and log it as a warning. Shared
+    by the views that read the configuration database, also those of other apps.
+
+    Parameters
+    ----------
+    exc: DatabaseRefused or DatabaseUnavailable
+        The error of the repository.
+
+    Returns
+    -------
+    JsonResponse
+        ``502`` with the reason if the database refused the request, ``503`` with the reason in ``details`` (left
+        out if there is none) if it is unavailable. A password in a connection string is never returned.
+    """
     if isinstance(exc, DatabaseRefused):
         message = mongo_uri.redact(str(exc))
         logger.warning("%s", message)
@@ -98,7 +112,7 @@ def _database_error_response(exc: DatabaseRefused | DatabaseUnavailable) -> Json
     # pymongo may echo parts of the URI: never return a password to the browser.
     details = mongo_uri.redact(str(exc))
     logger.warning("The configuration database is unavailable: %s", details)
-    return error_response("The configuration database is unavailable.", status=503, details=details)
+    return error_response("The configuration database is unavailable.", status=503, details=details or None)
 
 
 def _document_response(data: dict[str, Any], status: int = 200) -> JsonResponse:

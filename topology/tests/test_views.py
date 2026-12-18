@@ -80,9 +80,12 @@ class GraphViewTests(TestCase):
             (DatabaseUnavailable(), {"error": "The configuration database is unavailable."}),
         ):
             self.get_repository.side_effect = exc
-            response = self.client.get(self.url)
+            with self.assertLogs("configdb.views", "WARNING") as logs:
+                response = self.client.get(self.url)
             self.assertEqual(response.status_code, 503)
             self.assertEqual(response.json(), expected)
+            # Logged like the errors of the configuration API, see configdb.views.database_error_response
+            self.assertEqual(logs.output, [f"WARNING:configdb.views:The configuration database is unavailable: {exc}"])
 
     @override_settings(KRAKEN_CONFIG_DATABASE=DEFAULT_CONFIG_DATABASE | {"host": "mongodb://u:s%40cret@db"})
     def test_database_unavailable_hides_password(self):

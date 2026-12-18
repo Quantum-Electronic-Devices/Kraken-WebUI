@@ -4,8 +4,8 @@ from django.http import HttpRequest, JsonResponse
 from django.views.decorators.http import require_GET
 
 from configdb.repository import DatabaseRefused, DatabaseUnavailable, get_repository
-from core.api import api_login_required, error_response
-from service import mongo_uri
+from configdb.views import database_error_response
+from core.api import api_login_required
 from topology.graph import build_graph
 
 
@@ -34,10 +34,6 @@ def graph(request: HttpRequest) -> JsonResponse:  # pylint: disable=unused-argum
             repository.list("tinkerforge-sensors"),
             repository.list("labnode-sensors"),
         )
-    except DatabaseRefused as exc:
-        return error_response(mongo_uri.redact(str(exc)), status=502)
-    except DatabaseUnavailable as exc:
-        # pymongo may echo parts of the URI: never return a password to the browser.
-        details = mongo_uri.redact(str(exc)) or None
-        return error_response("The configuration database is unavailable.", status=503, details=details)
+    except (DatabaseRefused, DatabaseUnavailable) as exc:
+        return database_error_response(exc)
     return JsonResponse(result)
