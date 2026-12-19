@@ -379,7 +379,7 @@ describe("live page sidebar", () => {
     const toggle = menu.querySelector(".filters__option input[data-filter=hideDisabled]");
     assert.equal(button.textContent, "Filters");
     assert.equal(menu.querySelector(".filters__label").textContent, "Hide disabled");
-    assert.match(menu.querySelector(".field__hint").textContent, /^Hide the channels of disabled sensors/);
+    assert.match(menu.querySelector(".field__hint").textContent, /^Hide disabled sensors$/);
     assert.equal(toggle.checked, true);
     assert.equal(menu.querySelector(".filters__count").hidden, true);
     // The plotted channel of the disabled sensor is shown, the other one is not

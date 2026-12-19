@@ -180,7 +180,7 @@ export class LivePage {
         {
           name: "hideDisabled",
           label: "Hide disabled",
-          description: "Hide the channels of disabled sensors, unless they are plotted",
+          description: "Hide disabled sensors",
         },
       ],
       DEFAULT_FILTERS,
