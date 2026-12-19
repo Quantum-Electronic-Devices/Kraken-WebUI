@@ -109,6 +109,11 @@ export function formatTime(timestamp) {
 
 const unitLabel = (unit) => unit || "no unit";
 
+/** A topic that may wrap after each "/" of its levels, e.g. in the narrow label column of the statistics table. */
+export function breakableTopic(topic) {
+  return topic.split("/").flatMap((level, i) => (i ? [h("wbr"), `/${level}`] : [level]));
+}
+
 function pauseIcon(paused) {
   const shapes = paused
     ? [s("path", { d: "M6 4l14 8-14 8z" })]
@@ -1005,19 +1010,25 @@ export class LivePage {
       });
       const cells = stats.points
         ? [
-            h("td", {}, formatStat(stats.last, stats.std, exponent)),
-            h("td", {}, formatStat(stats.mean, stats.std, exponent)),
-            h("td", {}, formatStd(stats.std)),
-            h("td", {}, formatStat(stats.min, stats.std, exponent)),
-            h("td", {}, formatStat(stats.max, stats.std, exponent)),
+            h("td", { dataset: { label: "Last" } }, formatStat(stats.last, stats.std, exponent)),
+            h("td", { dataset: { label: "Mean" } }, formatStat(stats.mean, stats.std, exponent)),
+            h("td", { dataset: { label: "Std dev" } }, formatStd(stats.std)),
+            h("td", { dataset: { label: "Min" } }, formatStat(stats.min, stats.std, exponent)),
+            h("td", { dataset: { label: "Max" } }, formatStat(stats.max, stats.std, exponent)),
           ]
         : [h("td", { colspan: "5", class: "live-stats__nodata" }, "no data")];
       return h(
         "tr",
         {},
-        h("th", { scope: "row" }, swatch, name, unit ? h("span", { class: "live-stats__unit" }, ` ${unit}`) : null),
+        h(
+          "th",
+          { scope: "row" },
+          swatch,
+          breakableTopic(name),
+          unit ? h("span", { class: "live-stats__unit" }, ` ${unit}`) : null,
+        ),
         cells,
-        h("td", {}, formatCount(stats.points)),
+        h("td", { dataset: { label: "Points" } }, formatCount(stats.points)),
       );
     });
     if (!rows.length) {

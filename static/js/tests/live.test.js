@@ -12,6 +12,7 @@ import {
   NO_DATA_TEXT,
   TICK_INTERVAL,
   autoMount,
+  breakableTopic,
   formatTime,
   loadUPlot,
   mount,
@@ -285,6 +286,13 @@ describe("live page helpers", () => {
     assert.equal(formatTime(null), "–");
     assert.equal(formatTime(undefined), "–");
     assert.equal(formatTime(new Date(2026, 11, 2, 9, 4, 5).getTime() / 1000), "2026-12-02 09:04:05");
+  });
+
+  it("lets a topic wrap after each level", () => {
+    const el = document.createElement("span");
+    el.append(...breakableTopic("lab1/dmm/voltage"));
+    assert.equal(el.innerHTML, "lab1<wbr>/dmm<wbr>/voltage");
+    assert.deepEqual(breakableTopic("voltage"), ["voltage"]);
   });
 
   it("reads the preselected topics", () => {
@@ -826,6 +834,9 @@ describe("live page plots", () => {
       ["false", "true", "false", "false"],
     );
     assert.equal(root.querySelector(".live-stats caption").textContent, "Statistics over the 5 min window");
+    // The column names of the values, shown above each value on phones
+    const labels = [...root.querySelector(".live-stats tbody tr").querySelectorAll("td")].map((td) => td.dataset.label);
+    assert.deepEqual(labels, ["Last", "Mean", "Std dev", "Min", "Max", "Points"]);
     buttons[3].click();
     flush();
     assert.deepEqual(
