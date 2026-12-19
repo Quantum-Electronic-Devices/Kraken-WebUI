@@ -57,8 +57,27 @@ describe("the dialog before deleting", () => {
       generic: [{ label: "Furnace", ref: ref("generic", "c") }],
       discovered: [],
     });
+    // With another Tinkerforge host: a bricklet only stops if only this host finds it now
+    const two = graph([HOST.toLowerCase(), OTHER]);
+    const found = (...hosts) => hosts.map((host) => ({ host_uuid: host, device_uuid: "T" }));
+    assert.deepEqual(hostDeleteEffects(two, HOST, found(HOST)).discovered, [
+      { label: "Climate", ref: ref("tinkerforge", "t") },
+    ]);
+    assert.deepEqual(hostDeleteEffects(two, HOST, found(HOST, OTHER)).discovered, []);
+    assert.deepEqual(hostDeleteEffects(two, HOST, found(OTHER)).discovered, []);
+    assert.deepEqual(hostDeleteEffects(two, HOST, [{ host_uuid: HOST, device_uuid: "other" }]).discovered, []);
     // Not in the graph, e.g. a host created meanwhile
     assert.deepEqual(hostDeleteEffects(graph([]), "unknown"), { generic: [], discovered: [] });
+  });
+
+  it("sorts the sensors by name, numbers by their value", () => {
+    const g = graph([HOST.toLowerCase()]);
+    g.nodes.find((node) => node.id === "sensor:generic:a").label = "Lab 10";
+    g.nodes.find((node) => node.id === "sensor:generic:b").label = "lab 2";
+    assert.deepEqual(
+      hostDeleteEffects(g, HOST).generic.map((s) => s.label),
+      ["lab 2", "Lab 10"],
+    );
   });
 
   it("offers the sensors that stop to delete as well", () => {
@@ -123,7 +142,7 @@ describe("the confirm dialog", () => {
     assert.equal(el.hasAttribute("open"), true);
     assert.equal(el.querySelector("h2").textContent, 'Delete "Bench"?');
     assert.equal(el.getAttribute("aria-labelledby"), el.querySelector("h2").id);
-    const boxes = [...el.querySelectorAll(".confirm-dialog__option input[type=checkbox]")];
+    const boxes = [...el.querySelectorAll(".confirm-dialog__options input[type=checkbox]")];
     assert.deepEqual(
       boxes.map((box) => box.checked),
       [false, false],
@@ -131,10 +150,35 @@ describe("the confirm dialog", () => {
     assert.equal(el.querySelector(".confirm-dialog__group").getAttribute("aria-label"), "Delete as well:");
     // Enter right away cancels: the focus is on Cancel
     assert.equal(document.activeElement.textContent, "Cancel");
+    // "Select all" checks and unchecks the options of its group, and follows them
+    const all = el.querySelector(".confirm-dialog__all");
+    const click = (box, checked) => {
+      box.checked = checked;
+      box.dispatchEvent(new Event("change"));
+    };
+    click(all, true);
+    assert.deepEqual(
+      boxes.map((box) => box.checked),
+      [true, true],
+    );
+    click(boxes[0], false);
+    assert.equal(all.checked, false);
+    assert.equal(all.indeterminate, true);
+    click(boxes[0], true);
+    assert.equal(all.checked, true);
+    assert.equal(all.indeterminate, false);
+    click(all, false);
     boxes[1].checked = true;
     el.querySelector("form").dispatchEvent(new Event("submit", { cancelable: true }));
     assert.deepEqual(await answer, ["b"]);
     assert.equal(dialog(), null);
+    // A single option needs no "Select all"
+    const single = confirmDialog({ ...content, groups: [{ text: "One:", options: [{ value: "a", label: "DMM" }] }] });
+    assert.equal(dialog().querySelector(".confirm-dialog__all"), null);
+    dialog()
+      .querySelector("form")
+      .dispatchEvent(new Event("submit", { cancelable: true }));
+    assert.deepEqual(await single, []);
     // Without options
     const plain = confirmDialog({ title: "Delete?", text: "Sure?", confirmLabel: "Remove", doc: document });
     assert.equal(dialog().querySelector(".button--danger").textContent, "Remove");

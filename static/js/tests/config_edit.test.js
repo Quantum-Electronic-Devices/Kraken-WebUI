@@ -977,6 +977,21 @@ describe("config editor: deleting", () => {
     assert.deepEqual(questions, [0, 0]);
   });
 
+  it("asks with the devices the hosts find now, if they can be loaded", async () => {
+    const groups = [];
+    const confirmDelete = async (content) => groups.push(content.groups.length) && null;
+    for (const devices of [{ nodes: [], devices: [] }, {}, () => jsonResponse({ error: "Down" }, 503)]) {
+      const root = page("hosts", HOST_ID);
+      root.dataset.devicesUrl = "/api/live/devices/";
+      const fetchFn = fakeFetch(routes({ [url]: documentsOf("hosts")[0], "/api/live/devices/": devices }));
+      const state = await mount(root, { fetchFn, document, confirmDelete });
+      await state.remove();
+      assert.ok(fetchFn.calls.some((call) => call.url === "/api/live/devices/"));
+    }
+    // The generic sensor of the host is named in each case
+    assert.deepEqual(groups, [1, 1, 1]);
+  });
+
   it("asks with its own dialog by default", async () => {
     const fetchFn = fakeFetch(routes({ [url]: documentsOf("hosts")[0] }));
     const state = await mount(page("hosts", HOST_ID), { fetchFn, document });

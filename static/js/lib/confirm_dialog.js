@@ -17,10 +17,39 @@ export function confirmDialog({ title, text, groups = [], confirmLabel = "Delete
   dialogs += 1;
   const titleId = `confirm-dialog-title-${dialogs}`;
   const boxes = [];
-  const option = ({ value, label }) => {
+  const option = (list, { value, label }) => {
     const box = h("input", { type: "checkbox", value });
     boxes.push(box);
+    list.push(box);
     return h("label", { class: "confirm-dialog__option" }, box, h("span", { class: "confirm-dialog__label" }, label));
+  };
+  /** A group of options: its text, a "Select all" box if it has more than one, and the options in a scrolling list. */
+  const groupEl = (group) => {
+    const list = [];
+    const options = group.options.map((item) => option(list, item));
+    const all = h("input", { type: "checkbox", class: "confirm-dialog__all" });
+    const sync = () => {
+      const checked = list.filter((box) => box.checked).length;
+      all.checked = checked === list.length;
+      all.indeterminate = checked > 0 && checked < list.length;
+    };
+    all.addEventListener("change", () => {
+      for (const box of list) {
+        box.checked = all.checked;
+      }
+    });
+    for (const box of list) {
+      box.addEventListener("change", sync);
+    }
+    return h(
+      "div",
+      { class: "confirm-dialog__group", role: "group", aria: { label: group.text } },
+      h("p", { class: "confirm-dialog__text" }, group.text),
+      list.length > 1
+        ? h("label", { class: "confirm-dialog__option confirm-dialog__option--all" }, all, h("span", {}, "Select all"))
+        : null,
+      h("div", { class: "confirm-dialog__options" }, options),
+    );
   };
   return new Promise((resolve) => {
     let result = null;
@@ -46,14 +75,7 @@ export function confirmDialog({ title, text, groups = [], confirmLabel = "Delete
         closeButton("Close", close),
         h("h2", { id: titleId }, title),
         h("p", { class: "confirm-dialog__text" }, text),
-        groups.map((group) =>
-          h(
-            "div",
-            { class: "confirm-dialog__group", role: "group", aria: { label: group.text } },
-            h("p", { class: "confirm-dialog__text" }, group.text),
-            group.options.map(option),
-          ),
-        ),
+        groups.map(groupEl),
         h("div", { class: "confirm-dialog__actions" }, cancelButton, confirmButton),
       ),
     );

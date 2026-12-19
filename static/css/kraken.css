@@ -1070,6 +1070,18 @@ input[type="checkbox"] {
   height: 15px;
   margin: 2px 0 0;
 }
+/* A long list of options scrolls within the dialog, so that its title and buttons stay in view */
+.confirm-dialog__options {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: min(40vh, 360px);
+  overflow-y: auto;
+}
+.confirm-dialog__option--all {
+  border-bottom: 1px solid var(--border-faint);
+  color: var(--text-soft);
+}
 .confirm-dialog__label {
   font-size: 0.875rem;
   color: var(--text);

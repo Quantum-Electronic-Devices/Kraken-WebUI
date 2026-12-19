@@ -826,13 +826,22 @@ export async function mount(
     return saved;
   };
 
-  // The sensors that stop if a host is deleted, from the current graph; none if it cannot be loaded
+  // The sensors that stop if a host is deleted, from the current graph and the devices the hosts find now; none if the
+  // graph cannot be loaded, and only those of the graph if the devices cannot be loaded
   const deleteEffects = async () => {
     if (slug !== "hosts" || !root.dataset.graphUrl) {
       return undefined;
     }
+    const devices = async () => {
+      try {
+        return (await getJSON(root.dataset.devicesUrl, { fetchFn })).devices ?? [];
+      } catch {
+        return [];
+      }
+    };
     try {
-      return hostDeleteEffects(await getJSON(root.dataset.graphUrl, { fetchFn }), docId);
+      const [graph, found] = await Promise.all([getJSON(root.dataset.graphUrl, { fetchFn }), devices()]);
+      return hostDeleteEffects(graph, docId, found);
     } catch {
       return undefined;
     }
