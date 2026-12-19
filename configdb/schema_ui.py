@@ -15,7 +15,9 @@ Every descriptor is a JSON object with the following keys:
 ``title`` (str)
     A human readable label.
 ``description`` (str or null)
-    A help text.
+    A help text. A field of a nested model has only its own description, not the docstring of the model.
+``model`` (str, only for a field of a nested model)
+    The name of the model, e.g. ``"FunctionCall"``; the form shows it as the subtitle of the fieldset.
 ``type`` (str)
     The JSON type of the value: ``"string"``, ``"integer"``, ``"number"``, ``"boolean"``, ``"object"``, ``"array"``,
     ``"union"`` (one of several scalar types, see ``types``) or ``"any"``.
@@ -133,6 +135,13 @@ class _SchemaWalker:
             schema = {**target, **{key: value for key, value in schema.items() if key != "$ref"}}
         return schema
 
+    def _model_name(self, schema: dict[str, Any]) -> str | None:
+        """The title of the definition ``schema`` refers to (the name of the model), None if it is no reference."""
+        if "$ref" not in schema:
+            return None
+        title: str | None = self.definitions[schema["$ref"].rsplit("/", 1)[-1]].get("title")
+        return title
+
     @staticmethod
     def _is_null(schema: dict[str, Any]) -> bool:
         return schema.get("type") == "null"
@@ -162,11 +171,15 @@ class _SchemaWalker:
         """
         # The title of a referenced definition is the name of the model, prefer the name of the field.
         title = schema.get("title") or (name.replace("_", " ").title() if name else None)
+        # The description of a referenced definition is the docstring of the model, written for developers: a field of
+        # a nested model keeps only its own description and names the model instead
+        own_description = schema.get("description")
+        model = self._model_name(schema)
         schema = self.resolve(schema)
         descriptor: dict[str, Any] = {
             "name": name,
             "title": title or schema.get("title", ""),
-            "description": schema.get("description"),
+            "description": own_description if model else schema.get("description"),
             "required": required,
             "nullable": False,
             "read_only": False,
@@ -175,7 +188,8 @@ class _SchemaWalker:
         if "default" in schema:
             descriptor["default"] = schema["default"]
 
-        variants = [self.resolve(variant) for variant in schema.get("anyOf", schema.get("oneOf", []))]
+        raw_variants = schema.get("anyOf", schema.get("oneOf", []))
+        variants = [self.resolve(variant) for variant in raw_variants]
         if variants:
             descriptor["nullable"] = any(self._is_null(variant) for variant in variants)
             variants = [variant for variant in variants if not self._is_null(variant)]
@@ -183,7 +197,9 @@ class _SchemaWalker:
                 variants = [variant for variant in variants if not self._is_null_list(variant)] or variants[:1]
             if len(variants) == 1:
                 schema = variants[0]
-                descriptor["description"] = descriptor["description"] or schema.get("description")
+                model = model or next(filter(None, map(self._model_name, raw_variants)), None)
+                if not model:
+                    descriptor["description"] = descriptor["description"] or schema.get("description")
             else:
                 types = [variant.get("type") for variant in variants]
                 if all(variant_type in SCALAR_WIDGETS for variant_type in types):
@@ -196,6 +212,8 @@ class _SchemaWalker:
 
         descriptor["constraints"] = {key: schema[key] for key in CONSTRAINT_KEYWORDS if key in schema}
         descriptor.update(self._describe_type(schema))
+        if model and name is not None and descriptor.get("widget") == "fieldset":
+            descriptor["model"] = model
         return descriptor
 
     def _describe_type(self, schema: dict[str, Any]) -> dict[str, Any]:

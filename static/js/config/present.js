@@ -128,6 +128,17 @@ export function mapLabels(desc) {
   );
 }
 
+/**
+ * The sub-title of a fieldset: its description, else for a nested model the field name and the model, like the lists:
+ * "on_read · function call".
+ */
+export function fieldsetSub(desc) {
+  if (desc.description) {
+    return desc.description;
+  }
+  return desc.model ? `${desc.name} · ${humanize(desc.model)}` : null;
+}
+
 /** The legend, sub-title and item noun of a list. */
 export function listLabels(desc) {
   const item = humanize(desc.items.title || "item");

@@ -513,7 +513,7 @@
       "items": {
        "name": null,
        "title": "FunctionCall",
-       "description": "Abstracted function call that can be called on a sensor.",
+       "description": null,
        "required": false,
        "nullable": false,
        "read_only": false,
@@ -582,7 +582,7 @@
      {
       "name": "on_read",
       "title": "On Read",
-      "description": "Abstracted function call that can be called on a sensor.",
+      "description": null,
       "required": true,
       "nullable": false,
       "read_only": false,
@@ -590,6 +590,7 @@
       "constraints": {},
       "type": "object",
       "widget": "fieldset",
+      "model": "FunctionCall",
       "fields": [
        {
         "name": "function",
@@ -661,7 +662,7 @@
       "items": {
        "name": null,
        "title": "FunctionCall",
-       "description": "Abstracted function call that can be called on a sensor.",
+       "description": null,
        "required": false,
        "nullable": false,
        "read_only": false,
@@ -742,7 +743,7 @@
       "items": {
        "name": null,
        "title": "FunctionCall",
-       "description": "Abstracted function call that can be called on a sensor.",
+       "description": null,
        "required": false,
        "nullable": false,
        "read_only": false,
@@ -1252,7 +1253,7 @@
       "items": {
        "name": null,
        "title": "FunctionCall",
-       "description": "Abstracted function call that can be called on a sensor.",
+       "description": null,
        "required": false,
        "nullable": false,
        "read_only": false,
@@ -1731,7 +1732,7 @@
       "items": {
        "name": null,
        "title": "FunctionCall",
-       "description": "Abstracted function call that can be called on a sensor.",
+       "description": null,
        "required": false,
        "nullable": false,
        "read_only": false,
