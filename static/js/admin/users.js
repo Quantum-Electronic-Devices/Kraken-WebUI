@@ -368,7 +368,7 @@ export function editForm(user, { onSubmit, onCancel }) {
 /**
  * The initial password of the "New user" panel: the input with an eye button inside that shows or hides the password
  * (lib/password.js passwordBox), a button that copies the password, and "Generate", which fills in a random password
- * (lib/password.js) and shows it. The admin can also type one. Returns the field like `formField` with its `buttons`
+ * (lib/password.js) without showing it. The admin can also type one. Returns the field like `formField` with its `buttons`
  * and `reset()`, which empties and hides the password.
  */
 function initialPasswordField({ generate, clipboard, doc }) {
@@ -392,8 +392,8 @@ function initialPasswordField({ generate, clipboard, doc }) {
       class: "button button--small admin-password-generate",
       on: {
         click: () => {
+          // The password stays hidden unless the admin shows it with the eye button
           input.value = generate();
-          box.setVisible(true);
           refresh();
         },
       },

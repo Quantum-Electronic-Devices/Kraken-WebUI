@@ -133,8 +133,9 @@ describe("new user panel", () => {
     assert.equal(panel.el.querySelector("label[for=new-user-password]").textContent, "Initial password");
     click(generate);
     assert.equal(password.value, "Generated-Pass-42");
-    assert.equal(password.type, "text");
-    assert.equal(show.getAttribute("aria-pressed"), "true");
+    // Generating does not show the password
+    assert.equal(password.type, "password");
+    assert.equal(show.getAttribute("aria-pressed"), "false");
     // The eye button is inside the box of the input, copy and generate beside it
     assert.equal(show.parentElement, password.parentElement);
     assert.equal(password.parentElement.className, "password-box");
@@ -143,6 +144,12 @@ describe("new user panel", () => {
     click(copy);
     await tick();
     assert.deepEqual(written, ["Generated-Pass-42"]);
+    click(show);
+    assert.equal(password.type, "text");
+    assert.equal(show.getAttribute("aria-pressed"), "true");
+    // Generating again while it is shown keeps it shown
+    click(generate);
+    assert.equal(password.type, "text");
     click(show);
     assert.equal(password.type, "password");
     assert.equal(show.getAttribute("aria-pressed"), "false");
