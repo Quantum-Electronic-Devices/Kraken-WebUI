@@ -334,6 +334,13 @@
   font-weight: 500;
   background: none;
   border-top: 1px solid var(--border-faint);
+  /* A long topic wraps after a "/" (see breakableTopic() of js/pages/live.js), so that the values keep their room;
+     only a level longer than the column, which keeps at least min-width, breaks within */
+  min-width: 18ch;
+  overflow-wrap: anywhere;
+}
+.live-stats tbody td,
+.live-stats thead th {
   white-space: nowrap;
 }
 .live-stats tbody th .live-swatch {

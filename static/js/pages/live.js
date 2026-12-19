@@ -109,6 +109,11 @@ export function formatTime(timestamp) {
 
 const unitLabel = (unit) => unit || "no unit";
 
+/** A topic that may wrap after each "/" of its levels, e.g. in the narrow label column of the statistics table. */
+export function breakableTopic(topic) {
+  return topic.split("/").flatMap((level, i) => (i ? [h("wbr"), `/${level}`] : [level]));
+}
+
 function pauseIcon(paused) {
   const shapes = paused
     ? [s("path", { d: "M6 4l14 8-14 8z" })]
@@ -1014,7 +1019,13 @@ export class LivePage {
       return h(
         "tr",
         {},
-        h("th", { scope: "row" }, swatch, name, unit ? h("span", { class: "live-stats__unit" }, ` ${unit}`) : null),
+        h(
+          "th",
+          { scope: "row" },
+          swatch,
+          breakableTopic(name),
+          unit ? h("span", { class: "live-stats__unit" }, ` ${unit}`) : null,
+        ),
         cells,
         h("td", {}, formatCount(stats.points)),
       );
