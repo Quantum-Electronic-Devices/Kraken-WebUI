@@ -1410,9 +1410,9 @@ describe("topology page", () => {
       "Receiving data2 / 5",
     ]);
     assert.equal(root.querySelectorAll(".topo-node").length, 11);
-    const disabled = root.querySelector(".topo-filters__option input[data-filter=disabled]");
-    assert.equal(disabled.checked, false);
-    disabled.checked = true;
+    const disabled = root.querySelector(".topo-filters__option input[data-filter=hideDisabled]");
+    assert.equal(disabled.checked, true);
+    disabled.checked = false;
     disabled.dispatchEvent(new Event("change"));
     assert.equal(root.querySelectorAll(".topo-node").length, 18);
     // Nothing hidden: the tiles show the totals only
@@ -1499,7 +1499,7 @@ describe("topology page", () => {
     assert.equal(root.querySelectorAll(".topo-node--channel").length, 0);
     assert.equal(root.querySelectorAll(".topo-column-label").length, 3);
     assert.ok(nodeEl(root, TF).classList.contains("topo-node--selected"));
-    disabled.checked = false;
+    disabled.checked = true;
     disabled.dispatchEvent(new Event("change"));
     assert.equal(root.querySelectorAll(".topo-node--disabled").length, 0);
     assert.equal(nodeEl(root, "orphans"), null);
@@ -1536,8 +1536,8 @@ describe("topology page", () => {
     const [channels, disabled] = root.querySelectorAll(".topo-filters__option");
     assert.equal(inactive.closest("label").querySelector(".topo-filters__label").textContent, "Hide inactive nodes");
     assert.equal(description(channels), "Show the channels (MQTT topics) sensors publish to");
-    assert.match(description(disabled), /^Show disabled hosts, sensors and channels/);
-    assert.match(description(inactive.closest("label")), /^Hide the Kraken nodes without an enabled host/);
+    assert.match(description(disabled), /^Hide disabled hosts, sensors and channels, and their entries$/);
+    assert.match(description(inactive.closest("label")), /^Hide Kraken nodes without an enabled host$/);
     assert.equal(controller.state.hideInactive, true);
     assert.equal(nodeEl(root, `kraken:${MQTT}`), null);
     assert.ok(nodeEl(root, KRAKEN));
@@ -1634,7 +1634,13 @@ describe("topology page", () => {
     // Sorted by their labels
     const labels = [...root.querySelectorAll(".topo-filters__label")].map((el) => el.textContent);
     assert.deepEqual(labels, [...labels].sort());
-    assert.deepEqual(labels, ["Channels", "Disabled", "Hide inactive nodes", "Hide unconfigured", "Unconfigured only"]);
+    assert.deepEqual(labels, [
+      "Channels",
+      "Hide disabled",
+      "Hide inactive nodes",
+      "Hide unconfigured",
+      "Unconfigured only",
+    ]);
     const input = (name) => root.querySelector(`.topo-filters__option input[data-filter=${name}]`);
     const change = (name, checked) => {
       input(name).checked = checked;
@@ -1662,7 +1668,7 @@ describe("topology page", () => {
     assert.equal(button.title, "");
     // A click inside keeps it open, a click outside closes it
     filters.open = true;
-    input("disabled").dispatchEvent(new Event("click", { bubbles: true }));
+    input("hideDisabled").dispatchEvent(new Event("click", { bubbles: true }));
     assert.equal(filters.open, true);
     root.querySelector(".topo-stage").dispatchEvent(new Event("click", { bubbles: true }));
     assert.equal(filters.open, false);
@@ -1714,7 +1720,7 @@ describe("topology page", () => {
   });
 
   it("restores the search and the filters of the URL after a reload", async () => {
-    const { root, controller } = await setup({}, "?search=dm6&channels=0&disabled=1&unconfiguredOnly=1");
+    const { root, controller } = await setup({}, "?search=dm6&channels=0&hideDisabled=0&unconfiguredOnly=1");
     assert.equal(root.querySelector(".search-box__input").value, "dm6");
     const checked = [...root.querySelectorAll(".topo-filters__option input")].map((el) => [
       el.dataset.filter,
@@ -1722,7 +1728,7 @@ describe("topology page", () => {
     ]);
     assert.deepEqual(Object.fromEntries(checked), {
       channels: false,
-      disabled: true,
+      hideDisabled: false,
       hideInactive: true,
       hideUnconfigured: false,
       unconfiguredOnly: true,
@@ -1738,10 +1744,10 @@ describe("topology page", () => {
 
   it("reads the search and valid filters from the URL, else the defaults", () => {
     assert.deepEqual(readView(""), { query: "", ...DEFAULT_FILTERS });
-    assert.deepEqual(readView("?search=a+b&channels=true&disabled=1&hideInactive=0&hideUnconfigured=x"), {
+    assert.deepEqual(readView("?search=a+b&channels=true&hideDisabled=0&hideInactive=0&hideUnconfigured=x"), {
       ...DEFAULT_FILTERS,
       query: "a b",
-      disabled: true,
+      hideDisabled: false,
       hideInactive: false,
     });
     // Of the filters that exclude each other, the changed one wins
@@ -1751,15 +1757,15 @@ describe("topology page", () => {
     assert.deepEqual(viewParams({ query: "", ...DEFAULT_FILTERS }), {
       search: null,
       channels: null,
-      disabled: null,
+      hideDisabled: null,
       hideInactive: null,
       hideUnconfigured: null,
       unconfiguredOnly: null,
     });
-    assert.deepEqual(viewParams({ ...DEFAULT_FILTERS, query: "x", channels: false, disabled: true }), {
+    assert.deepEqual(viewParams({ ...DEFAULT_FILTERS, query: "x", channels: false, hideDisabled: false }), {
       search: "x",
       channels: "0",
-      disabled: "1",
+      hideDisabled: "0",
       hideInactive: null,
       hideUnconfigured: null,
       unconfiguredOnly: null,
@@ -1772,7 +1778,7 @@ describe("topology page", () => {
     assert.equal(toggle.checked, false);
     assert.match(
       toggle.parentElement.querySelector(".field__hint").textContent,
-      /^Show only the devices the hosts found without a sensor config/,
+      /^Show only discovered devices without a config$/,
     );
     const shown = () => [...root.querySelectorAll(".topo-node")].map((el) => el.dataset.id);
     const noMatch = root.querySelector(".topo-no-match");

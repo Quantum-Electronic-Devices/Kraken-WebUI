@@ -58,7 +58,7 @@ export { RETRY_INTERVAL, isRetryable };
 /** The filters of the graph and their defaults: the options of the "Filters" dropdown, sorted by their labels. */
 export const DEFAULT_FILTERS = Object.freeze({
   channels: true,
-  disabled: false,
+  hideDisabled: true,
   hideInactive: true,
   hideUnconfigured: true,
   unconfiguredOnly: false,
@@ -199,22 +199,10 @@ export async function mount(
       "div",
       { class: "card topo-filters__panel", role: "group", aria: { label: "Filters" } },
       filterOption("channels", "Channels", "Show the channels (MQTT topics) sensors publish to"),
-      filterOption(
-        "disabled",
-        "Disabled",
-        "Show disabled hosts, sensors and channels, and the entries that depend on a disabled one",
-      ),
-      filterOption(
-        "hideInactive",
-        "Hide inactive nodes",
-        "Hide the Kraken nodes without an enabled host, e.g. the nodes only seen on MQTT",
-      ),
-      filterOption("hideUnconfigured", "Hide unconfigured", "Hide the devices the hosts found without a sensor config"),
-      filterOption(
-        "unconfiguredOnly",
-        "Unconfigured only",
-        "Show only the devices the hosts found without a sensor config, and the hosts that found them",
-      ),
+      filterOption("hideDisabled", "Hide disabled", "Hide disabled hosts, sensors and channels, and their entries"),
+      filterOption("hideInactive", "Hide inactive nodes", "Hide Kraken nodes without an enabled host"),
+      filterOption("hideUnconfigured", "Hide unconfigured", "Hide devices without a sensor config"),
+      filterOption("unconfiguredOnly", "Unconfigured only", "Show only discovered devices without a config"),
     ),
   );
   const showFilterCount = () => {
@@ -549,7 +537,7 @@ export async function mount(
   const renderStage = () => {
     const filtered = filterGraph(state.prepared, {
       channels: state.channels,
-      disabled: state.disabled,
+      disabled: !state.hideDisabled,
       inactive: !state.hideInactive,
       unconfigured: state.unconfiguredOnly,
       hideUnconfigured: state.hideUnconfigured,
