@@ -402,16 +402,26 @@ USER_CHANGED = "The user was changed by someone else."
 OWN_ROLE_PASSWORD_REQUIRED = "Enter your current password to change your own role."
 
 
-@sensitive_variables("current_password")
-def _refusal(request: HttpRequest, user: Any, cleaned: dict[str, Any], current_password: Any) -> JsonResponse | None:
+def _stale(request: HttpRequest, user: Any) -> JsonResponse | None:
     """
-    Check that `user` was not changed since the revision in ``If-Match`` (412, see :func:`user_detail`), the guard rails
-    of a change of `user` (409, see :func:`service.users.guard_admin_change`) and the current password of an admin
-    demoting their own account (422). Returns the error response, or None if the change may be made.
+    Check that `user` was not changed since the revision in ``If-Match``, if any (see :func:`user_detail`). Returns the
+    412 response with the current user, or None.
     """
     revision = parse_revision(request.headers.get("If-Match", ""))
     if revision and revision != user_revision(user):
         return error_response(USER_CHANGED, status=412, details=user_dict(user))
+    return None
+
+
+@sensitive_variables("current_password")
+def _refusal(request: HttpRequest, user: Any, cleaned: dict[str, Any], current_password: Any) -> JsonResponse | None:
+    """
+    Check that `user` was not changed since the revision in ``If-Match`` (412, see :func:`_stale`), the guard rails
+    of a change of `user` (409, see :func:`service.users.guard_admin_change`) and the current password of an admin
+    demoting their own account (422). Returns the error response, or None if the change may be made.
+    """
+    if (response := _stale(request, user)) is not None:
+        return response
     reason = guard_admin_change(request.user, user, role=cleaned.get("role"), is_active=cleaned.get("is_active"))
     if reason is not None:
         return error_response(reason, status=409)
@@ -512,9 +522,10 @@ def user_detail(request: HttpRequest, user_id: uuid.UUID) -> HttpResponse:
     :func:`service.users.admin_change`; an admin who was demoted meanwhile gets 403.
 
     The header ``If-Match: "<revision>"`` (the ``revision`` of the user, see :func:`service.users.user_revision`; the
-    quotes are optional, a weak tag counts like the strong one) makes the ``PATCH`` conditional: if the user was
-    changed since, e.g. by another admin at the same moment, nothing is changed and the answer is ``412`` with the
-    current user in ``details``. Without the header the change is made regardless.
+    quotes are optional, a weak tag counts like the strong one) makes the ``PATCH`` and the ``DELETE`` conditional: if
+    the user was changed since, e.g. by another admin at the same moment, nothing is changed or deleted and the answer
+    is ``412`` with the current user in ``details``, before the guard rails (409). Without the header the change is
+    made regardless. Setting a password alone does not change the revision.
     """
     # One change at a time, each reading the users anew: two admins demoting each other at the same time must not
     # leave the web interface without an admin
@@ -529,6 +540,8 @@ def user_detail(request: HttpRequest, user_id: uuid.UUID) -> HttpResponse:
             return error_response(f"No user with id {user_id}.", status=404)
         if request.method == "PATCH":
             return _update_user(request, user)
+        if (response := _stale(request, user)) is not None:
+            return response
         reason = guard_admin_change(request.user, user, delete=True)
         if reason is not None:
             return error_response(reason, status=409)

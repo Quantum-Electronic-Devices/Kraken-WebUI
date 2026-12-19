@@ -6,85 +6,21 @@ import { formatDateTime } from "../lib/format.js";
 import { LOST_REASON } from "../lib/live_line.js";
 import { PASSWORD_EMPTY } from "../lib/password_dialog.js";
 import { ADMIN_ID, EDITOR_ID, OLD_ID, VIEWER_ID, USERS_URL, data } from "./admin_fixtures.js";
-import { FakeLiveSocket, click, fakeLocation, jsonResponse, tick } from "./helpers.js";
-
-/** The server-rendered mount element, with the "Live" line if `line`. */
-/** The data of the stream "users": the users and their last change. */
-function stream(users, updated_at = null, updated_by = null) {
-  return { users, updated_at, updated_by };
-}
-
-function page(line = false) {
-  document.body.replaceChildren();
-  if (line) {
-    const el = document.createElement("p");
-    el.id = "live-line";
-    el.textContent = "Live";
-    document.body.append(el);
-  }
-  const root = document.createElement("div");
-  root.id = "admin-users";
-  Object.assign(root.dataset, {
-    usersUrl: USERS_URL,
-    settingsPageUrl: "/admin/settings/",
-    usersPageUrl: "/admin/users/",
-    homeUrl: "/",
-    userCount: "4",
-    currentUserId: ADMIN_ID,
-  });
-  document.body.append(root);
-  return root;
-}
-
-/**
- * A fake users API. `answers` maps "METHOD url" to a response or a function(body) -> response; unanswered PATCH
- * requests return the user with the changes applied.
- */
-function api(answers = {}) {
-  const users = data().users;
-  const calls = [];
-  const fn = async (url, init = {}) => {
-    const method = init.method ?? "GET";
-    const body = init.body ? JSON.parse(init.body) : undefined;
-    calls.push({ method, url, body, ifMatch: init.headers?.["If-Match"] });
-    const answer = answers[`${method} ${url}`];
-    if (answer !== undefined) {
-      return typeof answer === "function" ? answer(body) : answer;
-    }
-    if (method === "GET" && url === USERS_URL) {
-      return jsonResponse(users);
-    }
-    const user = users.find((item) => `${USERS_URL}${item.id}/` === url);
-    if (method === "PATCH" && user) {
-      const { password, ...changes } = body;
-      return jsonResponse({ ...user, ...changes });
-    }
-    if (method === "DELETE" && user) {
-      return jsonResponse(undefined, 204);
-    }
-    return jsonResponse({ error: "not found" }, 404);
-  };
-  fn.calls = calls;
-  return fn;
-}
-
-const deps = (fetchFn, extra = {}) => ({
-  fetchFn,
-  location: fakeLocation("/admin/users/"),
-  confirm: () => true,
-  document: { cookie: "kraken_csrftoken=t" },
-  window: { addEventListener: () => {} },
-  ...extra,
-});
-const row = (root, id) => root.querySelector(`tr[data-user-id="${id}"]`);
-const detail = (root, id) => root.querySelector(`tr[data-detail-of="${id}"]`);
-const select = (root, id) => row(root, id).querySelector("select");
-const choose = (root, id, role) => {
-  const el = select(root, id);
-  el.value = role;
-  el.dispatchEvent(new Event("change"));
-};
-const conflict = (message) => jsonResponse({ error: message }, 409);
+import { FakeLiveSocket, click, fakeLocation, jsonResponse, tick, type } from "./helpers.js";
+import {
+  api,
+  changed,
+  choose,
+  conflict,
+  deps,
+  detail,
+  editInputs,
+  live,
+  page,
+  row,
+  select,
+  stream,
+} from "./admin_users_helpers.js";
 
 describe("admin users page", () => {
   it("renders the role cards, the users and the single-admin notice", async () => {
@@ -487,28 +423,6 @@ describe("admin users page", () => {
   });
 
   describe("live", () => {
-    /** Mount with a fake socket and the real document (for the focus); `fetchFn` defaults to the fake API. */
-    async function live({ fetchFn = api(), line = false } = {}) {
-      const root = page(line);
-      const socket = new FakeLiveSocket();
-      const handlers = [];
-      const win = { addEventListener: (name, fn) => handlers.push([name, fn]) };
-      const state = await mount(
-        root,
-        deps(fetchFn, { socket, window: win, document, now: () => new Date("2026-12-15T13:05:00") }),
-      );
-      const leave = () => handlers.filter(([name]) => name === "beforeunload").forEach(([, fn]) => fn());
-      return { root, state, socket, leave, fetchFn };
-    }
-    /** The users of the fixture with `changes` applied to the user with `id`. */
-    const changed = (id, changes, users = data().users) =>
-      users.map((user) => (user.id === id ? { ...user, ...changes } : user));
-    const editInputs = (root, id) => detail(root, id).querySelectorAll("form.admin-edit input");
-    const type = (input, value) => {
-      input.value = value;
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    };
-
     it("drops the staged own role once no other active admin is left", async () => {
       const twoAdmins = changed(EDITOR_ID, { role: "admin" });
       const { root, state, socket } = await live({ fetchFn: api({ [`GET ${USERS_URL}`]: jsonResponse(twoAdmins) }) });
