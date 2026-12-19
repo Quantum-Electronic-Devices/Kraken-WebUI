@@ -5,7 +5,7 @@ import random
 
 from django.test import SimpleTestCase
 
-from topology.graph import ANY_NODE_ID, build_graph
+from topology.graph import ANY_NODE_ID, build_graph, natural_key
 
 NODE_A = "11111111-1111-1111-1111-111111111111"
 NODE_B = "22222222-2222-2222-2222-222222222222"
@@ -151,8 +151,8 @@ class FullGraphTests(GraphTestCase):
                 "discovery:labnode",
                 "discovery:tinkerforge",
                 "sensor:generic:" + SENSOR_DMM,
-                "sensor:tinkerforge:" + SENSOR_TF,  # "Stack 42" < "Stack 7"
-                "sensor:labnode:" + SENSOR_LN,
+                "sensor:labnode:" + SENSOR_LN,  # "Stack 7" < "Stack 42"
+                "sensor:tinkerforge:" + SENSOR_TF,
                 "channel:sensors/dmm/voltage",
                 "channel:sensors/ln/temp",
                 "channel:sensors/tf/rh",
@@ -347,6 +347,72 @@ class LabelTests(GraphTestCase):
         self.assertEqual(nodes[f"sensor:generic:{SENSOR_DMM}"]["label"], SENSOR_DMM)
         self.assertEqual(nodes[f"sensor:tinkerforge:{SENSOR_TF}"]["label"], SENSOR_TF)
         self.assertEqual(nodes[f"sensor:labnode:{SENSOR_LN}"]["label"], SENSOR_LN)
+
+
+class OrderTests(GraphTestCase):
+    """Nodes of a kind are sorted by label in natural order, then by id."""
+
+    @staticmethod
+    def sensor_labels(labels):
+        """Build a graph of generic sensors with these labels and ids in reverse order, return the sorted labels."""
+        hosts = [host(HOST_GPIB)]
+        sensors = [
+            generic(f"bbbbbbbb-0000-0000-0000-{len(labels) - index:012d}", HOST_GPIB, label=label, topic=f"t/{index}")
+            for index, label in enumerate(labels)
+        ]
+        graph = build_graph(hosts, sensors, [], [])
+        return [node["label"] for node in graph["nodes"] if node["kind"] == "sensor"]
+
+    def test_numbers(self):
+        """Numbers are compared by their value."""
+        labels = [f"West PID {number}" for number in range(14)]
+        self.assertEqual(self.sensor_labels(list(reversed(labels))), labels)
+        self.assertEqual(self.sensor_labels(["DMM 100", "DMM 20", "DMM 3"]), ["DMM 3", "DMM 20", "DMM 100"])
+
+    def test_case(self):
+        """The case does not matter."""
+        self.assertEqual(self.sensor_labels(["b", "A", "a 2", "C", "B 1"]), ["A", "a 2", "b", "B 1", "C"])
+
+    def test_leading_and_trailing_numbers(self):
+        """Numbers at the start or the end of a label, several numbers and a number before text."""
+        self.assertEqual(
+            self.sensor_labels(["10 kV", "2 kV", "kV", "Rack 1 slot 10", "Rack 1 slot 9", "Rack 10", "Rack 1"]),
+            ["2 kV", "10 kV", "kV", "Rack 1", "Rack 1 slot 9", "Rack 1 slot 10", "Rack 10"],
+        )
+
+    def test_equal_labels(self):
+        """Labels that only differ in case or leading zeros fall back to the id."""
+        hosts = [host(HOST_GPIB)]
+        sensors = [
+            generic("bbbbbbbb-0000-0000-0000-000000000003", HOST_GPIB, label="PID 2", topic="t/3"),
+            generic("bbbbbbbb-0000-0000-0000-000000000001", HOST_GPIB, label="pid 02", topic="t/1"),
+            generic("bbbbbbbb-0000-0000-0000-000000000002", HOST_GPIB, label="Pid 2", topic="t/2"),
+        ]
+        graph = build_graph(hosts, sensors, [], [])
+        self.assertEqual(
+            [node["id"] for node in graph["nodes"] if node["kind"] == "sensor"],
+            [f"sensor:generic:bbbbbbbb-0000-0000-0000-00000000000{number}" for number in (1, 2, 3)],
+        )
+
+    def test_channels(self):
+        """Channels are sorted by topic in natural order as well."""
+        hosts = [host(HOST_GPIB)]
+        sensors = [
+            generic(f"bbbbbbbb-0000-0000-0000-{number:012d}", HOST_GPIB, topic=f"sensors/west/pid{number}")
+            for number in (10, 2, 1)
+        ]
+        graph = build_graph(hosts, sensors, [], [])
+        self.assertEqual(
+            [node["label"] for node in graph["nodes"] if node["kind"] == "channel"],
+            ["sensors/west/pid1", "sensors/west/pid2", "sensors/west/pid10"],
+        )
+
+    def test_natural_key(self):
+        """The key alternates text and number runs and always starts with a text run."""
+        self.assertEqual(natural_key("West PID 10"), ("west pid ", 10, ""))
+        self.assertEqual(natural_key("10 kV"), ("", 10, " kv"))
+        self.assertEqual(natural_key(""), ("",))
+        self.assertEqual(natural_key("Straße"), ("strasse",))
 
 
 class EnabledTests(GraphTestCase):

@@ -435,6 +435,11 @@ describe("channel grouping", () => {
     assert.deepEqual(groupTopics([], new Map()), []);
   });
 
+  it("sorts the topics of a group in natural order", () => {
+    const groups = groupTopics(["west/pid10", "west/PID3", "west/pid2", "west/pid1"], new Map());
+    assert.deepEqual(groups, [{ label: NOT_IN_CONFIG, topics: ["west/pid1", "west/pid2", "west/PID3", "west/pid10"] }]);
+  });
+
   it("filters by topic or group, case-insensitively", () => {
     assert.equal(matchesFilter("lab1/Temp", "DMM", ""), true);
     assert.equal(matchesFilter("lab1/Temp", "DMM", " temp "), true);

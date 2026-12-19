@@ -33,7 +33,7 @@ export function indexGraph(graph) {
 
 /**
  * Group topics for the sidebar. Groups keep the order of the graph (sorted by label), "Not in config database"
- * comes last, topics are sorted within a group. Returns [{label, topics: [...]}].
+ * comes last, topics are sorted within a group in natural order like the graph (numbers by their value). Returns [{label, topics: [...]}].
  */
 export function groupTopics(topics, index) {
   const groups = new Map();
@@ -43,7 +43,8 @@ export function groupTopics(topics, index) {
     }
   }
   groups.set(NOT_IN_CONFIG, []);
-  for (const topic of [...new Set(topics)].sort()) {
+  const natural = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
+  for (const topic of [...new Set(topics)].sort(natural)) {
     groups.get(index.get(topic)?.group ?? NOT_IN_CONFIG).push(topic);
   }
   return [...groups].filter(([, list]) => list.length).map(([label, list]) => ({ label, topics: list }));

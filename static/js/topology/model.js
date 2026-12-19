@@ -405,7 +405,10 @@ export function searchGraph({ nodes, edges }, query) {
   };
 }
 
-/** The MQTT topics of a node: its own (channel) or those of all channels below it. */
+/**
+ * The MQTT topics of a node: its own (channel) or those of all channels below it, in natural order like the graph
+ * (numbers by their value, "pid2" before "pid10").
+ */
 export function topicsOf(nodeId, { nodes, edges }) {
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const seen = new Set([nodeId]);
@@ -423,7 +426,7 @@ export function topicsOf(nodeId, { nodes, edges }) {
       }
     }
   }
-  return topics.sort();
+  return topics.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
 }
 
 /** The nodes directly connected to a node: {parents, children}, in API order. */

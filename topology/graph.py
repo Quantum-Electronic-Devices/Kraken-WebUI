@@ -70,9 +70,10 @@ Nodes whose own document is disabled carry the ``disabled`` flag.
 
 Ordering
 --------
-Nodes are sorted by kind (kraken, host, discovery, orphans, sensor, channel), then by lower-cased label, then by id;
-``kraken:any`` always comes first. Edges are sorted by id. The output only depends on the input contents, not on the
-order of the input lists.
+Nodes are sorted by kind (kraken, host, discovery, orphans, sensor, channel), then by label in natural order, then by
+id; ``kraken:any`` always comes first. The natural order compares labels case-insensitively and numbers in them by
+their value, so "West PID 2" comes before "West PID 10" (see :func:`natural_key`). Edges are sorted by id. The
+output only depends on the input contents, not on the order of the input lists.
 
 Stats::
 
@@ -96,6 +97,7 @@ Example: one unassigned tinkerforge host and one generic sensor on it::
      "stats": {...}}
 """
 
+import re
 from collections.abc import Iterable
 from typing import Any
 from uuid import UUID
@@ -124,6 +126,29 @@ DISCOVERY_HOST_DRIVERS = {
     "tinkerforge": frozenset({"tinkerforge", "tinkerforge2"}),
     "labnode": frozenset({"labnode"}),
 }
+
+
+_DIGITS = re.compile(r"([0-9]+)")
+
+
+def natural_key(text: str) -> tuple[str | int, ...]:
+    """
+    Return a sort key that orders texts naturally: case-insensitively and with numbers by their value.
+
+    The text is split into runs of text and digits, e.g. "West PID 10" into ("west pid ", 10, ""). The runs alternate
+    and always start with a text run, so keys of different texts compare text with text and number with number.
+
+    Parameters
+    ----------
+    text: str
+        The text to sort, e.g. a label.
+
+    Returns
+    -------
+    tuple of str and int
+        The case-folded text runs and the numbers.
+    """
+    return tuple(int(run) if index % 2 else run.casefold() for index, run in enumerate(_DIGITS.split(text)))
 
 
 def _normalize_uuid(value: Any) -> str | None:
@@ -242,7 +267,12 @@ class _GraphBuilder:
             node["flags"] = sorted(set(node["flags"]))
         nodes = sorted(
             self.nodes.values(),
-            key=lambda node: (node["id"] != ANY_NODE_ID, KIND_ORDER[node["kind"]], node["label"].lower(), node["id"]),
+            key=lambda node: (
+                node["id"] != ANY_NODE_ID,
+                KIND_ORDER[node["kind"]],
+                natural_key(node["label"]),
+                node["id"],
+            ),
         )
         edges = sorted(self.edges.values(), key=lambda edge: edge["id"])
 

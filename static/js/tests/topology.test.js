@@ -487,6 +487,15 @@ describe("topology model", () => {
     assert.deepEqual(topicsOf("channel:lab/dmm", prepared), ["lab/dmm"]);
     assert.deepEqual(topicsOf(KRAKEN, prepared), ["lab/dmm", "lab/humidity", "lab/temp"]);
     assert.deepEqual(topicsOf("host:h-null", prepared), []);
+    // Numbers by their value, the case does not matter
+    const many = {
+      nodes: [
+        { id: "sensor:s", kind: "sensor" },
+        ...["pid10", "PID3", "pid2"].map((topic) => ({ id: `channel:${topic}`, kind: "channel", data: { topic } })),
+      ],
+      edges: ["pid10", "PID3", "pid2"].map((topic) => ({ source: "sensor:s", target: `channel:${topic}` })),
+    };
+    assert.deepEqual(topicsOf("sensor:s", many), ["pid2", "PID3", "pid10"]);
     const { parents, children } = neighbours("channel:lab/dmm", prepared);
     assert.deepEqual(
       parents.map((node) => node.id),
