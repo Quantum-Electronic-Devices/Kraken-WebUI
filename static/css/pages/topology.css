@@ -42,10 +42,26 @@
   fill: none;
   stroke: var(--border-grey);
   stroke-width: 1.6;
-  transition: opacity 0.15s;
+  transition:
+    opacity 0.25s ease,
+    stroke 0.25s ease;
 }
 .topo-edge--live {
   stroke: var(--accent);
+}
+/* The lineage of the hovered or selected node stands out, everything else fades */
+.topo-edge--focus {
+  stroke: var(--text-dim);
+  stroke-width: 2.2;
+}
+.topo-edge--focus.topo-edge--live {
+  stroke: var(--accent);
+}
+.topo-edge--faded {
+  opacity: 0.12;
+}
+.topo-node--faded {
+  opacity: 0.35;
 }
 /* An edge outside the layout tree (a second host or publisher) runs on its own trunk */
 .topo-edge--cross {
@@ -84,7 +100,7 @@
   color: var(--text);
   cursor: pointer;
   transition:
-    opacity 0.15s,
+    opacity 0.25s ease,
     box-shadow 0.15s;
 }
 .topo-node:hover {

@@ -28,6 +28,7 @@ import { layoutForest, treeParents } from "../topology/layout.js";
 import {
   buildForest,
   filterGraph,
+  lineage,
   isEmptyGraph,
   liveMap,
   neighbours,
@@ -98,6 +99,12 @@ export function viewParams(state) {
   return params;
 }
 
+/**
+ * The time the pointer has to rest on a node (`on`), or off the nodes (`off`), before the highlighted lineage follows it
+ * (ms). Leaving the nodes waits longer, so that crossing the gap between two nodes does not fade the graph back.
+ */
+export const HOVER_DELAY = Object.freeze({ on: 10, off: 1000 });
+
 /** The delay before the graph is reloaded after changes of the configuration database (ms). */
 export const RELOAD_DELAY = 500;
 
@@ -166,6 +173,7 @@ export async function mount(
     nodes: new Map(),
     edges: [],
     svg: null, // the edges layer
+    hovered: null, // the node under the pointer or with the keyboard focus
     unwatchLogs: null,
   };
 
@@ -335,7 +343,70 @@ export async function mount(
       el.classList.toggle("topo-node--selected", id === state.selected);
       el.setAttribute("aria-pressed", String(id === state.selected));
     }
+    applyFocus();
   };
+
+  /** Draw the live edges above the others and the highlighted edges (see applyFocus()) above all. */
+  const raiseEdges = (svg) => {
+    raiseLiveEdges(svg);
+    svg.append(...svg.querySelectorAll(".topo-edge--focus"));
+  };
+
+  /**
+   * Highlight the lineage (see lineage()) of the hovered node, else of the selected one, and fade everything else. The
+   * highlighted edges are drawn on top.
+   */
+  const applyFocus = () => {
+    const id = state.nodes.has(state.hovered) ? state.hovered : state.nodes.has(state.selected) ? state.selected : null;
+    const focus =
+      id === null
+        ? null
+        : lineage(
+            id,
+            state.edges.map(({ edge }) => edge),
+          );
+    for (const [nodeId, el] of state.nodes) {
+      el.classList.toggle("topo-node--faded", focus !== null && !focus.nodes.has(nodeId));
+    }
+    const svg = stage.querySelector(".topo-edges");
+    for (const { edge, el } of state.edges) {
+      el.classList.toggle("topo-edge--focus", focus !== null && focus.edges.has(edge));
+      el.classList.toggle("topo-edge--faded", focus !== null && !focus.edges.has(edge));
+    }
+    if (svg) {
+      raiseEdges(svg);
+    }
+  };
+  // The pointer has to rest on a node (or off the nodes) for HOVER_DELAY before the focus follows it, so that moving
+  // across the graph does not flicker. The keyboard focus is followed at once.
+  let hoverTimer = null;
+  const cancelHover = () => {
+    if (hoverTimer !== null) {
+      clearTimeoutFn(hoverTimer);
+      hoverTimer = null;
+    }
+  };
+  const hover = (event) => {
+    // Leaving a node for another one (or for a child element of the same node) is no change
+    const leaving = event.type === "pointerout" || event.type === "focusout";
+    const id = (leaving ? event.relatedTarget : event.target)?.closest?.(".topo-node")?.dataset.id ?? null;
+    const follow = () => {
+      hoverTimer = null;
+      if (id !== state.hovered) {
+        state.hovered = id;
+        applyFocus();
+      }
+    };
+    cancelHover();
+    if (event.type.startsWith("focus")) {
+      follow();
+    } else {
+      hoverTimer = setTimeoutFn(follow, id === null ? HOVER_DELAY.off : HOVER_DELAY.on);
+    }
+  };
+  for (const type of ["pointerover", "pointerout", "focusin", "focusout"]) {
+    stage.addEventListener(type, hover);
+  }
 
   /** Dim the nodes shown only as the path to or the part below a hit of the search, and the edges not between hits. */
   const applySearch = (matched) => {
@@ -364,7 +435,7 @@ export async function mount(
     for (const { edge, el } of state.edges) {
       el.classList.toggle("topo-edge--live", isLiveEdge(edge, state.byId, state.live));
     }
-    raiseLiveEdges(state.svg); // an edge that became live is moved up too
+    raiseEdges(state.svg); // an edge that became live is moved up too, below the highlighted ones
     for (const el of panel.querySelectorAll("[data-value]")) {
       const channel = state.byId.get(`channel:${el.dataset.value}`);
       el.textContent = channelValueText(channel, state.live);
@@ -597,6 +668,7 @@ export async function mount(
     watchLogs(null);
     stream?.close();
     root.ownerDocument.removeEventListener("keydown", onKeydown);
+    cancelHover();
     filters.stop();
   };
 
