@@ -1,5 +1,7 @@
 /** Statistics of the visible window, shown in the statistics table (also the text alternative of the plots). */
 
+import { engineeringExponent } from "./plots.js";
+
 /**
  * Compute the statistics of a list of values (number or null). Nulls (NaN) count as points but are excluded from
  * the statistics. The standard deviation is the sample standard deviation (n - 1), null for fewer than 2 values.
@@ -43,23 +45,44 @@ export function statDecimals(std) {
   return Math.min(12, Math.max(0, -Math.floor(Math.log10(std))));
 }
 
-/** Format a mean/min/max/last value with fixed decimals, or with 6 significant digits if decimals is null. */
-export function formatStat(value, decimals) {
+/**
+ * The exponent of the engineering notation of the values of a row (last, mean, min, max): that of the largest one, see
+ * engineeringExponent() of live/plots.js, so that all of them are shown alike.
+ */
+export function statExponent(stats) {
+  const values = [stats.last, stats.mean, stats.min, stats.max].filter((value) => value !== null);
+  return engineeringExponent(Math.max(0, ...values.map((value) => Math.abs(value))));
+}
+
+/**
+ * Format a mean/min/max/last value with the decimals that resolve the standard deviation `std` (see statDecimals()), or
+ * with 6 significant digits without one. With an `exponent`, in engineering notation (1.0136e3): the decimals resolve
+ * the same step of the value.
+ */
+export function formatStat(value, std, exponent = 0) {
   if (value === null) {
     return "–";
   }
-  return decimals === null ? Number(value.toPrecision(6)).toString() : value.toFixed(decimals);
+  const scaled = value / 10 ** exponent;
+  const decimals =
+    std === null || !(std > 0) ? null : Math.min(12, Math.max(0, exponent - Math.floor(Math.log10(std))));
+  const text = decimals === null ? Number(scaled.toPrecision(6)).toString() : scaled.toFixed(decimals);
+  return exponent && Number(text) !== 0 ? `${text}e${exponent}` : text;
 }
 
-/** Format a standard deviation with 2 significant digits, small values in exponent notation (1.2e-6). */
+/** Format a standard deviation with 2 significant digits, from 1000 up and from 0.001 down in engineering notation. */
 export function formatStd(std) {
   if (std === null) {
     return "–";
   }
-  if (std !== 0 && std < 1e-3) {
-    return std.toExponential(1).replace(".0e", "e");
+  let exponent = engineeringExponent(std);
+  let mantissa = Number((std / 10 ** exponent).toPrecision(2));
+  if (mantissa >= 1000) {
+    // Rounded up to the next power of ten, e.g. 999.7e-6 → 1e-3
+    mantissa = Number((mantissa / 1000).toPrecision(2));
+    exponent += 3;
   }
-  return Number(std.toPrecision(2)).toString();
+  return exponent ? `${mantissa}e${exponent}` : String(mantissa);
 }
 
 /** Format a point count with narrow no-break spaces as thousands separator: 3 000. */

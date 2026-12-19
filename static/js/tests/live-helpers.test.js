@@ -18,7 +18,7 @@ import {
   tickLabels,
   timeTickLabels,
 } from "../live/plots.js";
-import { computeStats, formatCount, formatStat, formatStd, statDecimals } from "../live/stats.js";
+import { computeStats, formatCount, formatStat, formatStd, statDecimals, statExponent } from "../live/stats.js";
 
 const columns = (buffer) => buffer.range(-Infinity, Infinity);
 
@@ -137,14 +137,36 @@ describe("statistics formatting", () => {
   });
 
   it("formats values, std devs and counts", () => {
-    assert.equal(formatStat(null, 2), "–");
-    assert.equal(formatStat(22.333, 2), "22.33");
+    assert.equal(formatStat(null, 0.071), "–");
+    assert.equal(formatStat(22.333, 0.071), "22.33");
     assert.equal(formatStat(22.3333333, null), "22.3333");
     assert.equal(formatStd(null), "–");
     assert.equal(formatStd(0), "0");
     assert.equal(formatStd(0.0712), "0.071");
     assert.equal(formatStd(1.23e-6), "1.2e-6");
     assert.equal(formatStd(1e-6), "1e-6");
+    // Engineering notation from 1000 up and from 0.001 down, like the plots
+    assert.equal(formatStd(1.4e-5), "14e-6");
+    assert.equal(formatStd(0.00099999), "1e-3");
+    assert.equal(formatStd(1530), "1.5e3");
+    assert.equal(formatStd(999.7), "1e3");
+    assert.equal(formatStd(0.29), "0.29");
+    // The values of a row share the exponent of the largest one; the decimals resolve the same step
+    const pressure = { last: 1013.7, mean: 1013.62, min: 1013.1, max: 1014.0 };
+    assert.equal(statExponent(pressure), 3);
+    assert.equal(formatStat(1013.62, 0.29, 3), "1.0136e3");
+    assert.equal(formatStat(1013.62, null, 3), "1.01362e3");
+    const leakage = { last: 0.000244, mean: 0.00025, min: null, max: 0.00028 };
+    assert.equal(statExponent(leakage), -6);
+    assert.equal(formatStat(0.000244, 1.4e-5, -6), "244e-6");
+    assert.equal(formatStat(0.0002444, 1.2e-8, -6), "244.40e-6");
+    assert.equal(formatStat(0, 0.071, -6), "0");
+    assert.equal(statExponent({ last: 22.4, mean: 22.3, min: 22.1, max: 22.5 }), 0);
+    assert.equal(statExponent({ last: null, mean: null, min: null, max: null }), 0);
+    assert.equal(formatStat(22.333, 0.071, 0), "22.33");
+    assert.equal(formatStat(22.333, 0, 0), "22.333");
+    // A standard deviation larger than the unit of the exponent: no decimals
+    assert.equal(formatStat(383376161637615, 2.8e13, 12), "383e12");
     assert.equal(formatCount(300), "300");
     assert.equal(formatCount(3000), "3 000");
     assert.equal(formatCount(1234567), "1 234 567");
