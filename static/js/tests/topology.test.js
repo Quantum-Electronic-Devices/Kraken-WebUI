@@ -1410,7 +1410,7 @@ describe("topology page", () => {
       "Receiving data2 / 5",
     ]);
     assert.equal(root.querySelectorAll(".topo-node").length, 11);
-    const disabled = root.querySelector(".topo-filters__option input[data-filter=hideDisabled]");
+    const disabled = root.querySelector(".filters__option input[data-filter=hideDisabled]");
     assert.equal(disabled.checked, true);
     disabled.checked = false;
     disabled.dispatchEvent(new Event("change"));
@@ -1493,7 +1493,7 @@ describe("topology page", () => {
   it("hides channels and disabled nodes and keeps the selection", async () => {
     const { root, controller } = await setup();
     await controller.select(TF);
-    const [channels, disabled] = root.querySelectorAll(".topo-filters__option input");
+    const [channels, disabled] = root.querySelectorAll(".filters__option input");
     channels.checked = false;
     channels.dispatchEvent(new Event("change"));
     assert.equal(root.querySelectorAll(".topo-node--channel").length, 0);
@@ -1529,12 +1529,12 @@ describe("topology page", () => {
     nodes = [bench];
     await push();
     assert.equal(krakenTile(), "1 (+1 hidden)");
-    const [, , inactive] = root.querySelectorAll(".topo-filters__option input");
+    const [, , inactive] = root.querySelectorAll(".filters__option input");
     assert.equal(inactive.checked, true);
     // Each option of the "Filters" dropdown is described below its label
     const description = (option) => option.querySelector(".field__hint").textContent;
-    const [channels, disabled] = root.querySelectorAll(".topo-filters__option");
-    assert.equal(inactive.closest("label").querySelector(".topo-filters__label").textContent, "Hide inactive nodes");
+    const [channels, disabled] = root.querySelectorAll(".filters__option");
+    assert.equal(inactive.closest("label").querySelector(".filters__label").textContent, "Hide inactive nodes");
     assert.equal(description(channels), "Show the channels (MQTT topics) sensors publish to");
     assert.match(description(disabled), /^Hide disabled hosts, sensors and channels, and their entries$/);
     assert.match(description(inactive.closest("label")), /^Hide Kraken nodes without an enabled host$/);
@@ -1624,15 +1624,15 @@ describe("topology page", () => {
   it("puts the filters into a Filters dropdown with the number of changed ones on its button", async () => {
     const { root, controller } = await setup();
     document.body.replaceChildren(root);
-    const filters = root.querySelector(".topo-toolbar details.topo-filters");
+    const filters = root.querySelector(".topo-toolbar details.filters");
     const button = filters.querySelector("summary");
-    const count = button.querySelector(".topo-filters__count");
+    const count = button.querySelector(".filters__count");
     assert.equal(filters.open, false);
     assert.equal(button.textContent, "Filters");
     assert.equal(count.hidden, true);
-    assert.equal(root.querySelectorAll(".topo-filters__panel input[type=checkbox]").length, 5);
+    assert.equal(root.querySelectorAll(".filters__panel input[type=checkbox]").length, 5);
     // Sorted by their labels
-    const labels = [...root.querySelectorAll(".topo-filters__label")].map((el) => el.textContent);
+    const labels = [...root.querySelectorAll(".filters__label")].map((el) => el.textContent);
     assert.deepEqual(labels, [...labels].sort());
     assert.deepEqual(labels, [
       "Channels",
@@ -1641,7 +1641,7 @@ describe("topology page", () => {
       "Hide unconfigured",
       "Unconfigured only",
     ]);
-    const input = (name) => root.querySelector(`.topo-filters__option input[data-filter=${name}]`);
+    const input = (name) => root.querySelector(`.filters__option input[data-filter=${name}]`);
     const change = (name, checked) => {
       input(name).checked = checked;
       input(name).dispatchEvent(new Event("change"));
@@ -1694,7 +1694,7 @@ describe("topology page", () => {
   it("keeps the search and the filters in the URL, without the defaults", async () => {
     const { root, location, history } = await setup({}, "?collection=hosts&id=does-not-exist");
     const search = root.querySelector(".search-box__input");
-    const input = (name) => root.querySelector(`.topo-filters__option input[data-filter=${name}]`);
+    const input = (name) => root.querySelector(`.filters__option input[data-filter=${name}]`);
     const change = (name, checked) => {
       input(name).checked = checked;
       input(name).dispatchEvent(new Event("change"));
@@ -1722,10 +1722,7 @@ describe("topology page", () => {
   it("restores the search and the filters of the URL after a reload", async () => {
     const { root, controller } = await setup({}, "?search=dm6&channels=0&hideDisabled=0&unconfiguredOnly=1");
     assert.equal(root.querySelector(".search-box__input").value, "dm6");
-    const checked = [...root.querySelectorAll(".topo-filters__option input")].map((el) => [
-      el.dataset.filter,
-      el.checked,
-    ]);
+    const checked = [...root.querySelectorAll(".filters__option input")].map((el) => [el.dataset.filter, el.checked]);
     assert.deepEqual(Object.fromEntries(checked), {
       channels: false,
       hideDisabled: false,
@@ -1733,7 +1730,7 @@ describe("topology page", () => {
       hideUnconfigured: false,
       unconfiguredOnly: true,
     });
-    assert.equal(root.querySelector(".topo-filters__count").textContent, "4");
+    assert.equal(root.querySelector(".filters__count").textContent, "4");
     assert.equal(controller.state.query, "dm6");
     assert.equal(root.querySelector(".topo-no-match").hidden, false, "no unconfigured device matches dm6");
     // A linked node hidden by the search of the URL is not selected
@@ -1774,7 +1771,7 @@ describe("topology page", () => {
 
   it("shows only the devices without a config, if asked to", async () => {
     const { root, push, setDevices } = await setup();
-    const toggle = root.querySelector(".topo-filters__option input[data-filter=unconfiguredOnly]");
+    const toggle = root.querySelector(".filters__option input[data-filter=unconfiguredOnly]");
     assert.equal(toggle.checked, false);
     assert.match(
       toggle.parentElement.querySelector(".field__hint").textContent,
