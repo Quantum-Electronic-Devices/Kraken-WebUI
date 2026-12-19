@@ -14,7 +14,7 @@
 import { getJSON } from "../lib/api.js";
 import { reportConnection } from "../lib/connection.js";
 import { h, icon, s } from "../lib/dom.js";
-import { formatDateTime, formatRate, formatValue } from "../lib/format.js";
+import { formatDateTime, formatEngineering, formatRate, formatValue } from "../lib/format.js";
 import { filterMenu } from "../lib/filter_menu.js";
 import { replaceQuery } from "../lib/page.js";
 import { sharedSocket } from "../lib/socket.js";
@@ -32,7 +32,7 @@ import {
   tickLabels,
   timeTickLabels,
 } from "../live/plots.js";
-import { computeStats, formatCount, formatStat, formatStd, statDecimals } from "../live/stats.js";
+import { computeStats, formatCount, formatStat, formatStd, statExponent } from "../live/stats.js";
 
 export const WINDOWS = [
   { label: "1 min", seconds: 60 },
@@ -937,7 +937,7 @@ export class LivePage {
           stroke: this.colours.get(topic),
           width: 1.6,
           spanGaps: false,
-          value: (u, v) => formatValue(v, this.unitOf(topic) ?? ""),
+          value: (u, v) => formatEngineering(v, this.unitOf(topic) ?? ""),
         })),
       ],
       axes: [
@@ -954,7 +954,7 @@ export class LivePage {
     this.captionEl.textContent = `Statistics over the ${label} window${this.paused ? " (paused)" : ""}`;
     const rows = this.selected.map((topic) => {
       const stats = computeStats(series.get(topic).values);
-      const decimals = statDecimals(stats.std);
+      const exponent = statExponent(stats);
       const unit = this.unitOf(topic);
       const swatch = h("span", {
         class: "live-swatch live-swatch--on",
@@ -963,11 +963,11 @@ export class LivePage {
       });
       const cells = stats.points
         ? [
-            h("td", {}, formatStat(stats.last, decimals)),
-            h("td", {}, formatStat(stats.mean, decimals)),
+            h("td", {}, formatStat(stats.last, stats.std, exponent)),
+            h("td", {}, formatStat(stats.mean, stats.std, exponent)),
             h("td", {}, formatStd(stats.std)),
-            h("td", {}, formatStat(stats.min, decimals)),
-            h("td", {}, formatStat(stats.max, decimals)),
+            h("td", {}, formatStat(stats.min, stats.std, exponent)),
+            h("td", {}, formatStat(stats.max, stats.std, exponent)),
           ]
         : [h("td", { colspan: "5", class: "live-stats__nodata" }, "no data")];
       return h(

@@ -1,6 +1,6 @@
 /** Pure helpers for the uPlot charts: colours, grouping by unit, data alignment and axis labels. */
 
-import { formatClock } from "../lib/format.js";
+import { formatClock, notationExponent } from "../lib/format.js";
 
 /** The QED palette: red, white, amber, then colours that differ in lightness. Cycled if exhausted. */
 export const PALETTE = [
@@ -84,7 +84,9 @@ export function axisOffset(min, max) {
 
 /** The note shown next to a chart title for an offset axis: "offset 10 V · µV scale". */
 export function offsetNote(info, unit) {
-  const offset = Number(info.offset.toPrecision(12)).toString();
+  const exponent = notationExponent(info.offset);
+  const mantissa = Number((info.offset / 10 ** exponent).toPrecision(12)).toString();
+  const offset = exponent ? `${mantissa}e${exponent}` : mantissa;
   const scale = unit ? `${info.prefix}${unit}` : `×1e${info.exponent}`;
   return `offset ${offset}${unit ? ` ${unit}` : ""} · ${scale} scale`;
 }
@@ -102,14 +104,20 @@ export function incrementDecimals(increment) {
   return decimals;
 }
 
-/** Tick labels for the splits of a value axis, relative to the offset if one is given. */
+/**
+ * Tick labels for the splits of a value axis, relative to the offset if one is given. Without an offset, an axis up to
+ * 1000 and more, or only up to 0.001, has its labels in engineering notation with the same exponent, e.g. "1.5e3".
+ */
 export function tickLabels(splits, info = null) {
-  const scaled = splits.map((v) => (info ? (v - info.offset) / info.factor : v));
+  const exponent = info ? 0 : notationExponent(Math.max(0, ...splits.map((v) => Math.abs(v))));
+  const factor = info ? info.factor : 10 ** exponent;
+  const scaled = splits.map((v) => (info ? v - info.offset : v) / factor);
   const increment = scaled.length > 1 ? Math.abs(scaled[1] - scaled[0]) : 0;
   const decimals = increment > 0 ? incrementDecimals(increment) : null;
   return scaled.map((v) => {
-    const text = decimals === null ? Number(v.toPrecision(6)).toString() : v.toFixed(decimals);
-    return /^-0(\.0*)?$/.test(text) ? text.slice(1) : text;
+    let text = decimals === null ? Number(v.toPrecision(6)).toString() : v.toFixed(decimals);
+    text = /^-0(\.0*)?$/.test(text) ? text.slice(1) : text;
+    return exponent && Number(text) !== 0 ? `${text}e${exponent}` : text;
   });
 }
 

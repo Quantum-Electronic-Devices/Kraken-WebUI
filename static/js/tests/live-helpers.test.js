@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { engineeringExponent, formatEngineering, notationExponent } from "../lib/format.js";
 import { DEFAULT_CAPACITY, RingBuffer } from "../live/buffer.js";
 import { NOT_IN_CONFIG, groupTopics, indexGraph, matchesFilter } from "../live/channels.js";
 import { csvField, csvFilename, toCSV } from "../live/csv.js";
@@ -16,7 +17,7 @@ import {
   tickLabels,
   timeTickLabels,
 } from "../live/plots.js";
-import { computeStats, formatCount, formatStat, formatStd, statDecimals } from "../live/stats.js";
+import { computeStats, formatCount, formatStat, formatStd, statDecimals, statExponent } from "../live/stats.js";
 
 const columns = (buffer) => buffer.range(-Infinity, Infinity);
 
@@ -135,14 +136,36 @@ describe("statistics formatting", () => {
   });
 
   it("formats values, std devs and counts", () => {
-    assert.equal(formatStat(null, 2), "–");
-    assert.equal(formatStat(22.333, 2), "22.33");
+    assert.equal(formatStat(null, 0.071), "–");
+    assert.equal(formatStat(22.333, 0.071), "22.33");
     assert.equal(formatStat(22.3333333, null), "22.3333");
     assert.equal(formatStd(null), "–");
     assert.equal(formatStd(0), "0");
     assert.equal(formatStd(0.0712), "0.071");
     assert.equal(formatStd(1.23e-6), "1.2e-6");
     assert.equal(formatStd(1e-6), "1e-6");
+    // Engineering notation from 1000 up and from 0.001 down, like the plots
+    assert.equal(formatStd(1.4e-5), "14e-6");
+    assert.equal(formatStd(0.00099999), "1e-3");
+    assert.equal(formatStd(1530), "1.5e3");
+    assert.equal(formatStd(999.7), "1e3");
+    assert.equal(formatStd(0.29), "0.29");
+    // The values of a row share the exponent of the largest one; the decimals resolve the same step
+    const pressure = { last: 1013.7, mean: 1013.62, min: 1013.1, max: 1014.0 };
+    assert.equal(statExponent(pressure), 3);
+    assert.equal(formatStat(1013.62, 0.29, 3), "1.0136e3");
+    assert.equal(formatStat(1013.62, null, 3), "1.01362e3");
+    const leakage = { last: 0.000244, mean: 0.00025, min: null, max: 0.00028 };
+    assert.equal(statExponent(leakage), -6);
+    assert.equal(formatStat(0.000244, 1.4e-5, -6), "244e-6");
+    assert.equal(formatStat(0.0002444, 1.2e-8, -6), "244.40e-6");
+    assert.equal(formatStat(0, 0.071, -6), "0");
+    assert.equal(statExponent({ last: 22.4, mean: 22.3, min: 22.1, max: 22.5 }), 0);
+    assert.equal(statExponent({ last: null, mean: null, min: null, max: null }), 0);
+    assert.equal(formatStat(22.333, 0.071, 0), "22.33");
+    assert.equal(formatStat(22.333, 0, 0), "22.333");
+    // A standard deviation larger than the unit of the exponent: no decimals
+    assert.equal(formatStat(383376161637615, 2.8e13, 12), "383e12");
     assert.equal(formatCount(300), "300");
     assert.equal(formatCount(3000), "3 000");
     assert.equal(formatCount(1234567), "1 234 567");
@@ -253,7 +276,7 @@ describe("plot helpers", () => {
     assert.equal(offsetNote(info, ""), "offset 10 · ×1e-6 scale");
     const big = axisOffset(1e6 - 3, 1e6 + 3);
     assert.equal(big.exponent, 0);
-    assert.equal(offsetNote(big, "Hz"), "offset 1000000 Hz · Hz scale");
+    assert.equal(offsetNote(big, "Hz"), "offset 1e6 Hz · Hz scale");
     assert.equal(axisOffset(1 - 1e-15, 1 + 1e-15).exponent, -12);
   });
 
@@ -269,6 +292,51 @@ describe("plot helpers", () => {
     const info = { offset: 10, factor: 1e-6 };
     assert.deepEqual(tickLabels([9.99987, 9.99988, 10], info), ["-130", "-120", "0"]);
     assert.deepEqual(tickLabels([-1e-13, 1], null), ["0", "1"]);
+  });
+
+  it("uses engineering notation from 1000 up and from 0.001 down", () => {
+    assert.equal(engineeringExponent(0), 0);
+    // Not finite: no exponent, and the value shows as "–"
+    assert.equal(engineeringExponent(Infinity), Infinity);
+    assert.equal(engineeringExponent(-Infinity), Infinity);
+    assert.ok(Number.isNaN(engineeringExponent(NaN)));
+    assert.equal(notationExponent(Infinity), 0);
+    assert.equal(notationExponent(-Infinity), 0);
+    assert.equal(notationExponent(NaN), 0);
+    assert.equal(formatEngineering(Infinity, "V"), "–");
+    assert.equal(formatEngineering(-Infinity, "V"), "–");
+    assert.equal(formatEngineering(NaN, "V"), "–");
+    // Negative values: the exponent of their magnitude
+    assert.equal(engineeringExponent(-1500), 3);
+    assert.equal(engineeringExponent(-0.00025), -6);
+    assert.equal(notationExponent(-1500), 3);
+    assert.equal(engineeringExponent(999.9), 0);
+    assert.equal(engineeringExponent(0.0011), 0);
+    assert.equal(engineeringExponent(1000), 3);
+    assert.equal(engineeringExponent(0.001), -3);
+    assert.equal(engineeringExponent(1013.25), 3);
+    assert.equal(engineeringExponent(2.5e-7), -9);
+    assert.equal(engineeringExponent(1e15), 15);
+    assert.equal(engineeringExponent(1e-15), -15);
+    // Every power of ten
+    for (let exponent = -30; exponent <= 30; exponent += 3) {
+      assert.equal(engineeringExponent(10 ** exponent), Math.abs(exponent) < 3 ? 0 : exponent);
+    }
+    // The ticks share the exponent of the largest one; zero stays "0"
+    assert.deepEqual(tickLabels([0, 500, 1000, 1500]), ["0.0", "0.5e3", "1.0e3", "1.5e3"]);
+    assert.deepEqual(tickLabels([-2000, 0, 2000]), ["-2e3", "0", "2e3"]);
+    assert.deepEqual(tickLabels([0.0002, 0.0004, 0.0006]), ["200e-6", "400e-6", "600e-6"]);
+    assert.deepEqual(tickLabels([1012.5, 1013, 1013.5]), ["1.0125e3", "1.0130e3", "1.0135e3"]);
+    assert.deepEqual(tickLabels([20, 40, 60]), ["20", "40", "60"]);
+    assert.deepEqual(tickLabels([1500]), ["1.5e3"]);
+    // The legend
+    assert.equal(formatEngineering(1013.25, "hPa"), "1.01325e3 hPa");
+    assert.equal(formatEngineering(-0.00025, "A"), "-250e-6 A");
+    assert.equal(formatEngineering(999999.9, "Hz"), "1e6 Hz");
+    assert.equal(formatEngineering(22.41, "°C"), "22.41 °C");
+    assert.equal(formatEngineering(0, "V"), "0 V");
+    assert.equal(formatEngineering(null, "V"), "–");
+    assert.equal(formatEngineering(1500), "1.5e3");
   });
 
   it("sizes value axes and formats time ticks", () => {

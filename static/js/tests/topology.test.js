@@ -858,6 +858,13 @@ describe("topology rendering", () => {
     assert.equal(channelValueText(node("channel:lab/humidity"), live), "41.2 %");
     assert.equal(channelValueText(node("channel:lab/old"), live), "1");
     assert.equal(channelValueText(node("channel:lab/dmm"), live), "no data");
+    // Engineering notation from 1000 up and from 0.001 down, like the live plots
+    const big = liveMap([
+      { topic: "lab/temp", value: 384229351241128, unit: "Hz" },
+      { topic: "lab/humidity", value: 0.000244, unit: null },
+    ]);
+    assert.equal(renderChannelValue(node("channel:lab/temp"), big).textContent, "384.229e12 Hz");
+    assert.equal(channelValueText(node("channel:lab/humidity"), big), "244e-6 %");
   });
 
   it("shows the last cached value however old it is, with its age in the tooltip", () => {

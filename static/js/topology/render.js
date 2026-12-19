@@ -2,7 +2,7 @@
 
 import { copyButton } from "../lib/clipboard.js";
 import { alertBox, h, icon, s, stateBadge, warningIcon } from "../lib/dom.js";
-import { formatDateTime, formatValue, hostAddress, isoTime, plural } from "../lib/format.js";
+import { formatDateTime, formatEngineering, hostAddress, isoTime, plural } from "../lib/format.js";
 import { MAX_PLOTTED } from "../live/channels.js";
 import { newConfigUrl } from "../config/unconfigured.js";
 import { COLUMNS, edgePath, sparklinePoints } from "./layout.js";
@@ -138,7 +138,7 @@ export function renderChannelValue(node, live, now = null) {
   return h(
     "span",
     { class: "topo-node__value", title: channelValueTitle(node, live, now) },
-    formatValue(entry.value, entry.unit ?? node.data.unit ?? ""),
+    formatEngineering(entry.value, entry.unit ?? node.data.unit ?? ""),
   );
 }
 
@@ -640,5 +640,5 @@ export function renderLogs(logs, online) {
 /** The latest value of a channel as text for the panel. */
 export function channelValueText(channel, live) {
   const entry = live.get(channel.data.topic);
-  return entry ? formatValue(entry.value, entry.unit ?? channel.data.unit ?? "") : "no data";
+  return entry ? formatEngineering(entry.value, entry.unit ?? channel.data.unit ?? "") : "no data";
 }
