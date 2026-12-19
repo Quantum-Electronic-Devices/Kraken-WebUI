@@ -44,7 +44,10 @@ class LoginView(auth_views.LoginView):
     """
     The login page. Without "keep me signed in" the session ends when the browser is closed, with it the session lasts
     the effective ``session_days`` (see :mod:`service.effective`). A changed session length applies to future logins.
+    A signed-in user is sent on, to the page in ``next`` or else to the topology (``LOGIN_REDIRECT_URL``).
     """
+
+    redirect_authenticated_user = True
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         # "Forgot your password?" only while the web interface can send emails, see web.password_reset
