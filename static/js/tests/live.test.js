@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
 
 import { CONNECTION_EVENT } from "../lib/connection.js";
+import { toCSV } from "../live/csv.js";
 import { FakeLiveSocket, fakeFetch, fakeHistory, fakeLocation, jsonResponse, tick } from "./helpers.js";
 import {
   CHART_HEIGHT,
@@ -100,6 +101,13 @@ const HISTORY = {
   "lab1/humidity": { unit: "%", timestamps: [NOW - 90, NOW - 3], values: [41, null] },
   "lab1/dmm/voltage": { unit: "V", timestamps: [NOW - 4000, NOW - 10], values: [9.99986, 9.99988] },
   "lab2/pressure": { unit: "hPa", timestamps: [NOW - 5], values: [1013] },
+  // A sensor that publishes two readings with the same timestamp to one topic
+  "lab3/wavemeter": {
+    unit: "Hz",
+    timestamps: [NOW - 20, NOW - 20, NOW - 10, NOW - 10],
+    values: [1.5e14, 2.5e14, 1.6e14, 2.6e14],
+    sids: [0, 1, 0, 1],
+  },
 };
 
 function historyRoute(history = HISTORY) {
@@ -110,9 +118,10 @@ function historyRoute(history = HISTORY) {
       .getAll("topic")
       .filter((topic) => history[topic])
       .map((topic) => {
-        const { unit, timestamps, values } = history[topic];
+        const { unit, timestamps, values, sids } = history[topic];
         const keep = timestamps.map((t, i) => i).filter((i) => timestamps[i] > since);
-        return { topic, unit, timestamps: keep.map((i) => timestamps[i]), values: keep.map((i) => values[i]) };
+        const item = { topic, unit, timestamps: keep.map((i) => timestamps[i]), values: keep.map((i) => values[i]) };
+        return sids ? { ...item, sids: keep.map((i) => sids[i]) } : item;
       });
     return jsonResponse(items);
   };
@@ -445,8 +454,8 @@ describe("live page data flow", () => {
     const history = fetchFn.calls.filter((call) => call.url.startsWith("/api/live/history/"));
     assert.equal(history.length, 1);
     assert.doesNotMatch(history[0].url, /since/);
-    assert.deepEqual(page.buffers.get("lab1/temperature").range(-Infinity, Infinity).values, [22.3, 22.5, 22.4]);
-    assert.deepEqual(page.buffers.get("lab1/humidity").range(-Infinity, Infinity).values, [41, null]);
+    assert.deepEqual(page.buffers.get("lab1/temperature").range(0, -Infinity, Infinity).values, [22.3, 22.5, 22.4]);
+    assert.deepEqual(page.buffers.get("lab1/humidity").range(0, -Infinity, Infinity).values, [41, null]);
     assert.equal(page.status, "connecting");
     assert.equal(page.statusEl.textContent, "Connecting…");
   });
@@ -464,7 +473,10 @@ describe("live page data flow", () => {
       { topic: "lab1/humidity", timestamp: NOW + 0.5, value: null, unit: "%" },
       { topic: "lab1/other", timestamp: NOW + 0.5, value: 1, unit: "" },
     ]);
-    assert.deepEqual(page.buffers.get("lab1/temperature").range(-Infinity, Infinity).values, [22.3, 22.5, 22.4, 22.45]);
+    assert.deepEqual(
+      page.buffers.get("lab1/temperature").range(0, -Infinity, Infinity).values,
+      [22.3, 22.5, 22.4, 22.45],
+    );
     assert.equal(page.offset, -0.5);
     source.emit("data", []);
     assert.equal(page.offset, -0.5);
@@ -571,7 +583,7 @@ describe("live page data flow", () => {
     const tickEntry = intervals.find((entry) => entry.ms === TICK_INTERVAL);
     clock.ms = (NOW + MAX_AGE - 50) * 1000;
     tickEntry.fn();
-    assert.deepEqual(page.buffers.get("lab1/temperature").range(-Infinity, Infinity).values, [22.5, 22.4]);
+    assert.deepEqual(page.buffers.get("lab1/temperature").range(0, -Infinity, Infinity).values, [22.5, 22.4]);
   });
 
   it("closes the stream when nothing is selected", async () => {
@@ -935,6 +947,71 @@ describe("live page plots", () => {
   });
 });
 
+describe("live page with several SIDs per topic", () => {
+  it("plots one line per SID and rebuilds the chart for a new SID", async () => {
+    const { page, root, flush, clock } = await setup({ preset: ["lab3/wavemeter"] });
+    assert.deepEqual(page.buffers.get("lab3/wavemeter").sids, [0, 1]);
+    const chart = FakeUPlot.instances.at(-1);
+    assert.deepEqual(
+      chart.opts.series.slice(1).map((series) => [series.label, series.stroke]),
+      [
+        ["lab3/wavemeter · sid 0", "#ff2d21"], // the colour of the topic
+        ["lab3/wavemeter · sid 1", "#ffffff"], // the next free colour
+      ],
+    );
+    assert.equal(chart.opts.series[2].value(chart, 2), "2 Hz");
+    assert.deepEqual(chart.data, [
+      [NOW - 20, NOW - 10],
+      [1.5e14, 1.6e14],
+      [2.5e14, 2.6e14],
+    ]);
+    assert.match(chart.el.getAttribute("aria-label"), /^Plot of lab3\/wavemeter · sid 0, lab3\/wavemeter · sid 1\./);
+    assert.deepEqual(
+      statsRows(root).map((row) => row[0]),
+      ["lab3/wavemeter · sid 0 Hz", "lab3/wavemeter · sid 1 Hz"],
+    );
+    const swatches = [...root.querySelectorAll(".live-stats tbody .live-swatch")].map((el) => el.style.background);
+    assert.deepEqual(swatches, ["rgb(255, 45, 33)", "rgb(255, 255, 255)"]);
+
+    // A burst of the stream with a new SID: the chart is created again with a third line
+    const source = lastSource();
+    clock.ms = (NOW + 1) * 1000;
+    source.emit("data", [
+      { topic: "lab3/wavemeter", timestamp: NOW, value: 1.7e14, unit: "Hz", sid: 0 },
+      { topic: "lab3/wavemeter", timestamp: NOW, value: 2.7e14, unit: "Hz", sid: 1 },
+      { topic: "lab3/wavemeter", timestamp: NOW, value: 3.7e14, unit: "Hz", sid: 2 },
+      { topic: "lab9/other", timestamp: NOW, value: 1, unit: "" }, // not plotted
+    ]);
+    source.emit("data", [{ topic: "lab3/wavemeter", timestamp: NOW + 0.5, value: 1.8e14, unit: "Hz" }]); // no sid: SID 0
+    flush();
+    assert.ok(chart.destroyed);
+    const rebuilt = FakeUPlot.instances.at(-1);
+    assert.deepEqual(
+      rebuilt.opts.series.slice(1).map((series) => series.label),
+      ["lab3/wavemeter · sid 0", "lab3/wavemeter · sid 1", "lab3/wavemeter · sid 2"],
+    );
+    assert.equal(rebuilt.opts.series[2].stroke, "#ffffff"); // a known SID keeps its colour
+    assert.equal(rebuilt.opts.series[3].stroke, "#ffbc40");
+    assert.deepEqual(rebuilt.data.at(-1), [undefined, undefined, 3.7e14, undefined]);
+    assert.equal(rowOf(root, "lab3/wavemeter").querySelector(".live-channel__value").textContent, "180000000000000 Hz");
+    // The backfill starts at the oldest newest point of the SIDs
+    assert.equal(page.buffers.get("lab3/wavemeter").newest, NOW);
+
+    // Deselecting the topic forgets the colours of its SIDs
+    const input = rowOf(root, "lab3/wavemeter").querySelector("input");
+    input.checked = false;
+    input.dispatchEvent(new Event("change"));
+    assert.equal(page.sidColours.has("lab3/wavemeter"), false);
+  });
+
+  it("exports the SID of every row", async () => {
+    const { page } = await setup({ preset: ["lab3/wavemeter"] });
+    const csv = toCSV(page.visibleSeries(page.view()));
+    assert.ok(csv.includes('"lab3/wavemeter",0,150000000000000,"Hz"'));
+    assert.ok(csv.includes('"lab3/wavemeter",1,250000000000000,"Hz"'));
+  });
+});
+
 describe("live page CSV export", () => {
   it("downloads the visible window", async () => {
     const { page, root, timeouts } = await setup({ preset: ["lab1/temperature", "lab9/none"] });
@@ -969,9 +1046,9 @@ describe("live page CSV export", () => {
     assert.equal(document.querySelector("a[download]"), null);
     assert.equal(blobs[0].options.type, "text/csv;charset=utf-8");
     const lines = blobs[0].parts[0].trim().split("\r\n");
-    assert.equal(lines[0], "timestamp,topic,value,unit");
+    assert.equal(lines[0], "timestamp,topic,sid,value,unit");
     assert.equal(lines.length, 4);
-    assert.match(lines[1], /,"lab1\/temperature",22.3,"°C"$/);
+    assert.match(lines[1], /,"lab1\/temperature",0,22.3,"°C"$/);
     timeouts[0].fn();
     assert.deepEqual(revoked, ["blob:1"]);
   });

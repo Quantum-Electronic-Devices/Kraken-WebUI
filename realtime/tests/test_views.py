@@ -100,9 +100,11 @@ class JsonViewTests(ViewTestCase):
         self.assertEqual(data[0]["topic"], "lab/a")
         self.assertEqual(data[0]["timestamps"], [1.0, 2.0])
         self.assertEqual(data[0]["values"], [1.5, None])
+        self.assertEqual(data[0]["sids"], [0, 0])
         self.assertNotIn("value", data[0])
         response = await self.async_client.get(reverse("realtime:history"), {"since": "1.2"})
         self.assertEqual([channel["timestamps"] for channel in response.json()], [[2.0], [1.5]])
+        self.assertEqual([channel["sids"] for channel in response.json()], [[0], [1]])
         response = await self.async_client.get(reverse("realtime:history"), {"since": "yesterday"})
         self.assertEqual(response.status_code, 400)
 

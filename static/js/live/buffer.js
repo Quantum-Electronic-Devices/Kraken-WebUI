@@ -128,3 +128,91 @@ export class RingBuffer {
     return { timestamps, values };
   }
 }
+
+/**
+ * The buffers of one topic: one RingBuffer per SID (the id of the channel of the sensor).
+ *
+ * A sensor may publish several readings with different SIDs and the same timestamp to one topic. A single RingBuffer
+ * keeps one point per timestamp, so these readings are kept apart and plotted as one line per SID. This is a
+ * mitigation: a reading of its own should get a topic of its own.
+ */
+export class TopicBuffer {
+  constructor(capacity = DEFAULT_CAPACITY) {
+    this.capacity = capacity;
+    this.buffers = new Map(); // sid -> RingBuffer
+  }
+
+  /** The RingBuffer of a SID, created on first use. */
+  buffer(sid) {
+    if (!this.buffers.has(sid)) {
+      this.buffers.set(sid, new RingBuffer(this.capacity));
+    }
+    return this.buffers.get(sid);
+  }
+
+  /** The SIDs that had points, in ascending order. */
+  get sids() {
+    return [...this.buffers.keys()].sort((a, b) => a - b);
+  }
+
+  /**
+   * The oldest of the newest timestamps of the SIDs, or null if no SID has points. A backfill since this timestamp
+   * misses no point of any SID.
+   */
+  get newest() {
+    const newest = [...this.buffers.values()].map((buffer) => buffer.newest).filter((t) => t !== null);
+    return newest.length ? Math.min(...newest) : null;
+  }
+
+  /** The newest point {timestamp, value} of any SID, or null if empty. */
+  last() {
+    let last = null;
+    for (const sid of this.sids) {
+      const point = this.buffers.get(sid).last();
+      if (point && (last === null || point.timestamp > last.timestamp)) {
+        last = point;
+      }
+    }
+    return last;
+  }
+
+  /** Append a point of a SID, see RingBuffer.push(). */
+  push(sid, timestamp, value) {
+    return this.buffer(sid).push(timestamp, value);
+  }
+
+  /**
+   * Merge sorted columns (a history response) into the buffers of their SIDs, see RingBuffer.merge(). Without `sids`
+   * every point is taken as SID 0. Returns the number of points added.
+   */
+  merge(timestamps, values, sids = null) {
+    const columns = new Map();
+    timestamps.forEach((timestamp, i) => {
+      const sid = sids?.[i] ?? 0;
+      if (!columns.has(sid)) {
+        columns.set(sid, { timestamps: [], values: [] });
+      }
+      columns.get(sid).timestamps.push(timestamp);
+      columns.get(sid).values.push(values[i]);
+    });
+    let added = 0;
+    for (const [sid, column] of columns) {
+      added += this.buffer(sid).merge(column.timestamps, column.values);
+    }
+    return added;
+  }
+
+  /** Drop the points older than t of all SIDs. Returns the number of dropped points. */
+  dropBefore(t) {
+    let dropped = 0;
+    for (const buffer of this.buffers.values()) {
+      dropped += buffer.dropBefore(t);
+    }
+    return dropped;
+  }
+
+  /** The points of a SID with from <= timestamp <= to as columns {timestamps, values}; empty for an unknown SID. */
+  range(sid, from, to) {
+    return this.buffers.get(sid)?.range(from, to) ?? { timestamps: [], values: [] };
+  }
+}
