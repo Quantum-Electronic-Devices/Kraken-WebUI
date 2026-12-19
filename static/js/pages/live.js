@@ -18,7 +18,7 @@ import { formatDateTime, formatRate, formatValue } from "../lib/format.js";
 import { replaceQuery } from "../lib/page.js";
 import { sharedSocket } from "../lib/socket.js";
 import { DEFAULT_CAPACITY, RingBuffer } from "../live/buffer.js";
-import { MAX_PLOTTED, defaultSelection, groupTopics, indexGraph, matchesFilter } from "../live/channels.js";
+import { MAX_PLOTTED, groupTopics, indexGraph, matchesFilter } from "../live/channels.js";
 import { csvFilename, toCSV } from "../live/csv.js";
 import {
   THEME,
@@ -376,17 +376,9 @@ export class LivePage {
     }
     this.index = indexGraph(graph);
     this.updateMeta(channels ?? []);
-    const preset = readSelectedTopics(this.deps.doc);
     this.rebuildSidebar();
-    const selection = preset.length
-      ? preset
-      : defaultSelection(
-          this.groups,
-          (t) => this.isEnabled(t),
-          (t) => this.hasData(t),
-          (t) => this.unitOf(t),
-        );
-    this.setSelection(selection);
+    // Only the channels of the URL (?topic=): none are picked by default
+    this.setSelection(readSelectedTopics(this.deps.doc));
     this.subscribe("channels", (channels) => this.onChannels(channels));
     const { setIntervalFn, win } = this.deps; // a plain call: setInterval throws "Illegal invocation" as a method of deps
     this.timers.push(setIntervalFn(() => this.tick(), TICK_INTERVAL));
@@ -565,10 +557,6 @@ export class LivePage {
 
   isEnabled(topic) {
     return this.index.get(topic)?.enabled ?? true;
-  }
-
-  hasData(topic) {
-    return (this.meta.get(topic)?.timestamp ?? null) !== null;
   }
 
   unitOf(topic) {

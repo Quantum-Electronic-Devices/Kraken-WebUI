@@ -136,7 +136,17 @@ function setupDom(preset) {
   return root;
 }
 
-async function setup({ preset = [], routes = {}, nowMs = NOW * 1000, status, withSocket = true, search = "" } = {}) {
+/** The channels of the ?topic= parameters of most tests: the page picks none by itself. */
+const PLOTTED = ["lab1/dmm/voltage", "lab1/humidity", "lab1/temperature"];
+
+async function setup({
+  preset = PLOTTED,
+  routes = {},
+  nowMs = NOW * 1000,
+  status,
+  withSocket = true,
+  search = "",
+} = {}) {
   const root = setupDom(preset);
   if (status !== undefined) {
     root.dataset.statusUrl = "/api/live/status/";
@@ -292,9 +302,17 @@ describe("live page sidebar", () => {
     assert.equal(root.querySelector(".live-side__count").textContent, "6 known · 3 plotted");
   });
 
-  it("preselects up to three enabled channels with data and writes the URL", async () => {
+  it("plots no channel without ?topic=", async () => {
+    const { page, urls, root } = await setup({ preset: [] });
+    assert.deepEqual(page.selected, []);
+    assert.equal(urls.at(-1) ?? "/live/", "/live/");
+    assert.equal(root.querySelector(".live-empty").hidden, false);
+    assert.equal(root.querySelector(".live-swatch--on"), null);
+  });
+
+  it("plots the channels of ?topic= and keeps them in the URL", async () => {
     const { page, urls, root } = await setup();
-    assert.deepEqual(page.selected, ["lab1/dmm/voltage", "lab1/humidity", "lab1/temperature"]);
+    assert.deepEqual(page.selected, PLOTTED);
     assert.equal(urls.at(-1), "/live/?topic=lab1%2Fdmm%2Fvoltage&topic=lab1%2Fhumidity&topic=lab1%2Ftemperature");
     const voltage = rowOf(root, "lab1/dmm/voltage");
     assert.equal(voltage.querySelector("input").checked, true);
@@ -552,8 +570,8 @@ describe("live page data flow", () => {
     assert.equal(error.textContent, "Could not load the history: MongoDB is not reachable.");
     const groups = [...root.querySelectorAll(".live-group__label")].map((el) => el.textContent);
     assert.deepEqual(groups, ["Not in config database"]);
-    // Without the graph every channel counts as enabled: the two °C channels share a chart, V goes on its right axis
-    assert.deepEqual(page.selected, ["lab1/pid/setpoint", "lab1/temperature", "lab1/dmm/voltage"]);
+    // The channels of the URL are plotted without the graph, too
+    assert.deepEqual(page.selected, PLOTTED);
   });
 
   it("shows the details of a rejected request", async () => {
@@ -575,7 +593,7 @@ describe("live page data flow", () => {
   });
 
   it("starts with an empty list if the channels cannot be loaded", async () => {
-    const { root, page } = await setup({ routes: { "/api/live/channels/": () => jsonResponse("", 500) } });
+    const { root, page } = await setup({ preset: [], routes: { "/api/live/channels/": () => jsonResponse("", 500) } });
     assert.equal(
       root.querySelectorAll(".live-main .alert--error")[0].textContent,
       "Could not load the channels: Request failed (500)",
