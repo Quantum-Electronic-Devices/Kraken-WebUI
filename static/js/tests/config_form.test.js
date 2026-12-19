@@ -407,6 +407,37 @@ describe("config form: a new field of every widget renders without code changes"
   });
 });
 
+describe("config form: host references", () => {
+  const hostField = field("host", "reference", { reference: "hosts" });
+  const host = (id, label, driver, hostname, port) => ({ id, label, driver, hostname, port });
+  const hosts = [
+    host("h3", "bench 10", "generic_ethernet2", "192.0.2.10", 5025),
+    host("h1", "Bench 2", "generic_gpib", "fd00::2", 1234),
+    host("h2", null, "generic_ethernet2", "dmm.lab", null),
+    host("tf", "Stack", "tinkerforge2", "192.0.2.60", 4223),
+    host("ln", "Node", "labnode"),
+  ];
+  const options = (value) =>
+    [...buildControl(hostField, value, ctx({ references: { hosts } })).el.querySelectorAll("option")].map(
+      (option) => option.textContent,
+    );
+
+  it("sorts the hosts by name with their address, and leaves out the hosts whose sensors are found at runtime", () => {
+    assert.deepEqual(options(null), [
+      "Select …",
+      "Bench 2 · [fd00::2]:1234",
+      "bench 10 · 192.0.2.10:5025",
+      "h2 · dmm.lab",
+    ]);
+  });
+
+  it("keeps a runtime host that the value already names", () => {
+    assert.deepEqual(options("tf").slice(-1), ["Stack · 192.0.2.60:4223"]);
+    // Without a hostname: the name only
+    assert.deepEqual(options("ln").slice(-1), ["Node"]);
+  });
+});
+
 describe("config form: scalar widgets", () => {
   it("chooses the device of a new config, also without a uuid yet", () => {
     const chosen = [];
@@ -501,7 +532,14 @@ describe("config form: scalar widgets", () => {
     assert.equal(control.value, hosts[0].id);
     assert.deepEqual(
       [...control.input.options].map((option) => option.textContent),
-      ["Select …", ...hosts.map((host) => host.label)],
+      // Sorted by name, without the Tinkerforge and LabNode hosts (see "config form: host references")
+      [
+        "Select …",
+        ...["DMM lab 101", "Prologix GPIB"].map((label) => {
+          const doc = hosts.find((item) => item.label === label);
+          return `${label} · ${doc.hostname}:${doc.port}`;
+        }),
+      ],
     );
     select(control.input, "");
     const errors = [];

@@ -195,7 +195,7 @@ describe("config editor: loading", () => {
     assert.match(root.querySelector("[name=host]").textContent, /\(unknown\)/);
     root = page("generic-sensors", GENERIC_ID);
     await mount(root, { fetchFn: fakeFetch(routes()), document });
-    assert.equal(root.querySelector("[name=host]").selectedOptions[0].textContent, "DMM lab 101");
+    assert.equal(root.querySelector("[name=host]").selectedOptions[0].textContent, "DMM lab 101 · 192.168.1.50:5025");
   });
 
   it("shows the errors of an invalid stored document", async () => {
