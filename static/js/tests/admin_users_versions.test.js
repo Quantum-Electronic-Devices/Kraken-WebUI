@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { mount } from "../pages/admin_users.js";
+import { MERGED_TEXT, mount } from "../pages/admin_users.js";
 import { EDITOR_ID, USERS_URL, VIEWER_ID, data } from "./admin_fixtures.js";
 import { jsonResponse, type } from "./helpers.js";
 import { api, changed, deps, detail, editInputs, live, page, row, stream } from "./admin_users_helpers.js";
@@ -51,7 +51,7 @@ describe("admin users page: changes based on a version of the user", () => {
       assert.equal(row(root, VIEWER_ID).querySelector(".admin-email").textContent, "carol@example.com");
     });
 
-    it("takes the changes of a 412 that do not conflict and saves again based on them", async () => {
+    it("takes the changes of a 412 that do not conflict; the admin saves again based on them", async () => {
       const fetchFn = answers(
         "PATCH",
         VIEWER_ID,
@@ -64,6 +64,11 @@ describe("admin users page: changes based on a version of the user", () => {
       await socket.update("users", stream(changed(VIEWER_ID, { is_active: false, revision: "rev-5" })));
       const [, name, email] = editInputs(root, VIEWER_ID);
       type(email, "c@example.com");
+      // The form shows the merged values and waits for the admin
+      assert.equal(await state.edit.form.submit(), MERGED_TEXT);
+      assert.deepEqual(calls(fetchFn, "PATCH"), [[{ email: "c@example.com" }, '"rev-5"']]);
+      assert.equal(name.value, "Carol Cole");
+      assert.equal(email.value, "c@example.com");
       assert.equal(await state.edit.form.submit(), null);
       assert.deepEqual(calls(fetchFn, "PATCH"), [
         [{ email: "c@example.com" }, '"rev-5"'],

@@ -27,8 +27,8 @@
  * until the admin picks a role again, saves it again (based on the new version) or discards it.
  *
  * The other changes are based on a version of the user as well. The edit form saves based on the version it was opened
- * on or last merged; a 412 merges the current user into the form like a change of the stream, and the changes are
- * saved again based on it unless there are conflicts to resolve first. Activating, deactivating and deleting are based
+ * on or last merged; a 412 merges the current user into the form like a change of the stream, and the admin checks the
+ * merged form and saves it again (based on the new version), after resolving its conflicts, if any. Activating, deactivating and deleting are based
  * on the version of the row that was clicked: a 412 shows the current user on the row with the refusal, unless the user
  * was already (de)activated like the admin wanted. A new password is no conflict and is set regardless. Without a
  * known revision, the changes are made regardless.
@@ -68,6 +68,10 @@ const EDIT_LABELS = { username: "the username", name: "the full name", email: "t
 
 /** The `If-Match` header of a change based on `revision`; none without a revision. */
 const ifMatch = (revision) => (revision ? { "If-Match": `"${revision}"` } : {});
+/** The edit form after a 412 without conflicts: the other changes were taken, the admin saves again. */
+export const MERGED_TEXT =
+  "Changed by someone else meanwhile. Their changes were taken; check the form and save again.";
+
 /** The current user of a refusal of a change of the user `id` that was changed by someone else (412), or null. */
 const staleUser = (error, id) =>
   error instanceof ApiError && error.status === 412 && error.details?.id === id ? error.details : null;
@@ -328,12 +332,12 @@ export async function mount(
     } catch (error) {
       const theirs = staleUser(error, user.id);
       if (theirs && edit && edit === state.edit) {
-        // Changed by someone else: merge their version like the stream, then save again unless there are conflicts
+        // Changed by someone else: merge their version like the stream; the admin checks the form and saves again
         replaceUser(theirs);
         mergeEdit(theirs);
         render();
         flush();
-        return edit.conflicts.size ? `Resolve ${plural(edit.conflicts.size, "conflict")} to save` : edit.form.submit();
+        return edit.conflicts.size ? `Resolve ${plural(edit.conflicts.size, "conflict")} to save` : MERGED_TEXT;
       }
       flush();
       if (error instanceof ApiError && error.status === 422) {
