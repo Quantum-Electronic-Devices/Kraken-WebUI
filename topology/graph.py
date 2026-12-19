@@ -365,11 +365,11 @@ def _sensor_node(
     """
     doc_id = str(doc["id"])
     self_enabled = doc.get("enabled", True) is not False
-    default_label = f"UID {doc['uid']}" if doc.get("uid") is not None else doc_id
     node = graph.add_node(
         f"sensor:{subkind}:{doc_id}",
         "sensor",
-        _text(doc.get("label")) or default_label,
+        # Without a label, the id of its document, which finds the sensor in the configuration database
+        _text(doc.get("label")) or doc_id,
         enabled=self_enabled and parent_enabled,
         invalid=_is_invalid(doc),
         data={"subkind": subkind, "self_enabled": self_enabled, "description": doc.get("description"), **data},

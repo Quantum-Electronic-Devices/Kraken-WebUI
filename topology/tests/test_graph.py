@@ -345,7 +345,7 @@ class LabelTests(GraphTestCase):
         self.assertEqual(nodes[f"host:{HOST_V6}"]["label"], "[2001:db8::1]:5025")  # The port can be told from it
         self.assertEqual(nodes[f"host:{HOST_GPIB}"]["label"], HOST_GPIB)
         self.assertEqual(nodes[f"sensor:generic:{SENSOR_DMM}"]["label"], SENSOR_DMM)
-        self.assertEqual(nodes[f"sensor:tinkerforge:{SENSOR_TF}"]["label"], "UID 42")
+        self.assertEqual(nodes[f"sensor:tinkerforge:{SENSOR_TF}"]["label"], SENSOR_TF)
         self.assertEqual(nodes[f"sensor:labnode:{SENSOR_LN}"]["label"], SENSOR_LN)
 
 
