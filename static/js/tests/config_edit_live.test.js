@@ -345,6 +345,21 @@ describe("config editor: live updates", () => {
     });
     assert.match(state.deletedAlert.textContent, /^bob deleted/);
   });
+
+  it("clears an earlier status when the document is deleted", async () => {
+    const { source, state } = await editor({ stream: true });
+    state.status.textContent = "Saved";
+    source.emit("change", {
+      op: "delete",
+      slug: "hosts",
+      id: HOST_ID,
+      document: null,
+      revision: null,
+      user: "bob",
+      time: TIME,
+    });
+    assert.equal(state.status.textContent, "");
+  });
 });
 
 describe("config editor: conditional writes", () => {
