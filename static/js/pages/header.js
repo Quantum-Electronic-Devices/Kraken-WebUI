@@ -9,12 +9,13 @@
  * (e.g. a new secret key or a logout in another tab): the notice then asks the user to sign in again. Pages report the
  * failures of their own requests with lib/connection.js. The socket reconnects at once when the browser goes online and
  * when the tab is shown or focused again. *
- * The role of the user next to the name and the "Admin" item of the navigation (admins only) follow the "profile"
- * stream, so a new role shows at once. An admin page whose user is no longer an admin is reloaded: the server then
- * answers that the page may not be opened. A page that goes elsewhere by itself (`data-leaving` on the body, e.g. the
- * users page after the admin demoted their own account) is not reloaded. A page that offers to change the configuration
- * (`data-can-edit`: the topology, the lists and the editor) is reloaded as well when the user becomes a viewer or is
- * no longer one: it was built for the old role, with or without its buttons and editable fields.
+ * The username, the role of the user next to it and the "Admin" item of the navigation (admins only) follow the
+ * "profile" stream, so a new username (an admin renamed the user) or a new role shows at once. An admin page whose
+ * user is no longer an admin is reloaded: the server then answers that the page may not be opened. A page that goes
+ * elsewhere by itself (`data-leaving` on the body, e.g. the users page after the admin demoted their own account) is
+ * not reloaded. A page that offers to change the configuration (`data-can-edit`: the topology, the lists and the
+ * editor) is reloaded as well when the user becomes a viewer or is no longer one: it was built for the old role, with
+ * or without its buttons and editable fields.
  */
 
 import { loginUrl } from "../lib/api.js";
@@ -72,6 +73,13 @@ export function renderDataDb(el, state, reason = null) {
     error: state !== "connected" && configured && !warning,
     reason,
   });
+}
+
+/** Show the username of `profile` in the header (`userEl`, the link to the profile page). */
+export function renderUsername(userEl, profile) {
+  if (profile?.username) {
+    userEl.textContent = profile.username;
+  }
 }
 
 /**
@@ -141,7 +149,8 @@ export function renderNotice(notice, connection, loc) {
  * which the connection notice is placed. `mqtt`, `configDb` and `dataDb` are the elements of the state of the MQTT
  * broker (default: `el`), of the configuration database and of the sensor data database, if any. For a user who must
  * change the password they are hidden and empty, and shown with the first states the server sends. `role` is the
- * element of the role of the user and `nav` the navigation, see renderRole(). Returns the watcher {notice, connection}.
+ * element of the role of the user and `nav` the navigation, see renderRole(), `user` the element of the username, see
+ * renderUsername(). Returns the watcher {notice, connection}.
  */
 export function mount(
   el,
@@ -152,6 +161,7 @@ export function mount(
     dataDb = null,
     role = null,
     nav = null,
+    user = null,
     doc = globalThis.document,
     win = globalThis.window,
     loc = globalThis.location,
@@ -213,7 +223,12 @@ export function mount(
     });
   }
   if (role) {
-    socket.subscribe("profile", (profile) => renderRole(role, nav, profile, loc));
+    socket.subscribe("profile", (profile) => {
+      if (user) {
+        renderUsername(user, profile);
+      }
+      renderRole(role, nav, profile, loc);
+    });
   }
 
   doc.addEventListener(CONNECTION_EVENT, (event) => {
@@ -250,6 +265,7 @@ export function autoMount(doc = globalThis.document) {
         dataDb: doc.querySelector("[data-status='datadb']"),
         role: doc.querySelector("[data-header-role]"),
         nav: doc.querySelector(".site-nav"),
+        user: doc.querySelector(".site-header__user"),
       })
     : null;
 }

@@ -7,7 +7,7 @@
  * script, the form is posted to the page.
  *
  * The page follows the stream "profile" of the WebSocket: the name and the email address of the user, sent whenever
- * someone, e.g. an admin, saves them. The role shown under "Account" follows it too. The new values are merged three-way (config/merge.js) with the values the page was
+ * someone, e.g. an admin, saves them. The username and the role shown under "Account" follow it too. The new values are merged three-way (config/merge.js) with the values the page was
  * loaded with (the hidden `base_<field>` inputs) and the inputs: fields the user did not touch take the new value,
  * fields only the user changed keep theirs, and fields both changed to different values are conflicts: the user picks
  * "Use theirs" or "Keep mine" for each before saving. The base inputs then hold the new values, so that the server
@@ -82,6 +82,7 @@ export function mount(
   const liveEl = doc.getElementById("live-line");
   const verificationEl = doc.getElementById("email-verification");
   const roleEl = doc.getElementById("profile-role");
+  const usernameEl = doc.getElementById("profile-username");
   // conflicts: field name -> {value: theirs, box}; pending: the last change that arrived while saving
   const state = {
     form,
@@ -261,6 +262,11 @@ export function mount(
       if (data.email_verified && state.linkSent) {
         setStatus(CONFIRMED_STATUS);
       }
+    }
+    if (data.username && usernameEl) {
+      usernameEl.textContent = data.username;
+      // The hidden username of the password managers
+      input("username").value = data.username;
     }
     if (data.role && roleEl) {
       roleEl.className = `tag role-tag--${data.role}`;

@@ -389,6 +389,10 @@
 .admin-edit {
   align-items: flex-start;
 }
+/* Three fields (username, full name, email) and the buttons fit on one line of the table */
+.admin-edit .field {
+  flex-basis: 200px;
+}
 .admin-edit .admin-edit__actions {
   flex: none;
 }

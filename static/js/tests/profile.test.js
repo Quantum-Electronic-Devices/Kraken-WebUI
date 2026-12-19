@@ -28,10 +28,13 @@ function page({
   line = true,
   verified = null,
   role = null,
+  username = null,
   mustChange = false,
 } = {}) {
   document.body.innerHTML = `
-    <form id="profile-form" class="admin-page profile" method="post" data-api-url="${API_URL}">
+    <form id="profile-form" class="admin-page profile" method="post" data-api-url="${API_URL}">${
+      username === null ? "" : `<input type="text" name="username" value="${username}" hidden>`
+    }
       ${Object.entries(base)
         .map(([name, value]) => `<input type="hidden" name="base_${name}" value="${value}">`)
         .join("")}
@@ -51,7 +54,7 @@ function page({
         <div class="admin-fields">${["old_password", "new_password1", "new_password2"]
           .map((name) => field(name, "", errors[name]))
           .join("")}</div></section>
-    </form>${role === null ? "" : `<dl><div><dt>Role</dt><dd><span id="profile-role" class="tag role-tag--${role}">${role}</span></dd></div></dl>`}`;
+    </form>${username === null ? "" : `<dl><div><dt>Username</dt><dd id="profile-username">${username}</dd></div></dl>`}${role === null ? "" : `<dl><div><dt>Role</dt><dd><span id="profile-role" class="tag role-tag--${role}">${role}</span></dd></div></dl>`}`;
   return document.getElementById("profile-form");
 }
 
@@ -149,8 +152,20 @@ describe("profile page", () => {
 
   it("works without the role on the page", async () => {
     const { form, socket } = live();
-    await socket.update("profile", { ...BASE, role: "admin" });
+    await socket.update("profile", { ...BASE, role: "admin", username: "ally" });
     assert.equal(form.ownerDocument.getElementById("profile-role"), null);
+    assert.equal(form.ownerDocument.getElementById("profile-username"), null);
+  });
+
+  it("shows a new username under Account at once, also to the password managers", async () => {
+    const { form, socket, state } = live({ username: "alice" });
+    const username = form.ownerDocument.getElementById("profile-username");
+    await socket.update("profile", { ...BASE, username: "ally" });
+    assert.equal(username.textContent, "ally");
+    assert.equal(form.elements.namedItem("username").value, "ally");
+    assert.equal(state.banner.hidden, true, "not a change of the form");
+    await socket.update("profile", { ...BASE }); // Without a username it is left alone
+    assert.equal(username.textContent, "ally");
   });
 
   it("takes the changes into an untouched form, without a banner", async () => {

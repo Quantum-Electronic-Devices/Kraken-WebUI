@@ -468,7 +468,14 @@ class StreamTests(SocketTestCase):
             {
                 "type": "update",
                 "stream": "profile",
-                "data": {"first_name": "", "last_name": "", "email": "", "email_verified": True, "role": "viewer"},
+                "data": {
+                    "username": "alice",
+                    "first_name": "",
+                    "last_name": "",
+                    "email": "",
+                    "email_verified": True,
+                    "role": "viewer",
+                },
             },
         )
         other = await sync_to_async(get_user_model().objects.create_user)("bob", password="secret")
@@ -484,13 +491,24 @@ class StreamTests(SocketTestCase):
         await self.save_user()
         self.assertEqual(
             (await self.receive(communicator))["data"],
-            {"first_name": "Alice", "last_name": "", "email": "", "email_verified": True, "role": "viewer"},
+            {
+                "username": "alice",
+                "first_name": "Alice",
+                "last_name": "",
+                "email": "",
+                "email_verified": True,
+                "role": "viewer",
+            },
         )
         self.assertEqual(await sync_to_async(snapshots.profile)(other.pk + 1), {})
         # A new role is sent, too: the header shows it
         self.user.is_staff = True
         await self.save_user()
         self.assertEqual((await self.receive(communicator))["data"]["role"], "editor")
+        # And a new username: an admin renamed the user, who stays connected
+        self.user.username = "alicia"
+        await self.save_user()
+        self.assertEqual((await self.receive(communicator))["data"]["username"], "alicia")
 
         @sync_to_async
         def unconfirm():
