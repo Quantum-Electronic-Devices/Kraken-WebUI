@@ -283,6 +283,17 @@ export function statTile(label, value, accent = false) {
   );
 }
 
+/**
+ * Show the number of nodes drawn {drawn, hidden} in the value of a stat tile: "N", with "(+M hidden)" in small muted
+ * text if M nodes are hidden by the filters or the search.
+ */
+export function showCount(valueEl, { drawn, hidden }) {
+  valueEl.replaceChildren(String(drawn));
+  if (hidden) {
+    valueEl.append(" ", h("span", { class: "stat__hidden" }, `(+${hidden} hidden)`));
+  }
+}
+
 /** The sparkline of a channel's buffered history, or a muted note if there is no or too little data. */
 export function renderSparkline(values) {
   const points = sparklinePoints(values);
