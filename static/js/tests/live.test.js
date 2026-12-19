@@ -835,8 +835,8 @@ describe("live page plots", () => {
     assert.equal(first.opts.height, CHART_HEIGHT);
     assert.equal(first.opts.width, 300);
     assert.equal(second.opts.series[1].stroke, "#ffbc40");
-    // Like Grafana: a vertical crosshair only, the values in the tooltip, only the names in the legend below the plot
-    assert.equal(first.opts.cursor.y, false);
+    // Like Grafana: a crosshair with both lines, the values in the tooltip, only the names in the legend below the plot
+    assert.equal(first.opts.cursor.y, undefined);
     assert.deepEqual(first.opts.legend, { show: true, live: false });
     assert.equal(first.opts.plugins.length, 1);
     assert.equal(

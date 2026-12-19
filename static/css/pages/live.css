@@ -331,11 +331,16 @@
 .live .u-select {
   background: rgba(255, 255, 255, 0.06);
 }
-/* The crosshair, like Grafana's: a thin dotted vertical line (the horizontal one is off, cursor.y in live.js) */
+/* The crosshair, like Grafana's: thin dotted vertical and horizontal lines */
 .live .u-hz .u-cursor-x {
   width: 1px;
   border-right: 0;
   background: repeating-linear-gradient(to bottom, var(--muted) 0 2px, transparent 2px 5px);
+}
+.live .u-hz .u-cursor-y {
+  height: 1px;
+  border-bottom: 0;
+  background: repeating-linear-gradient(to right, var(--muted) 0 2px, transparent 2px 5px);
 }
 
 /* The floating tooltip of a chart (live/tooltip.js): the time at the cursor and the value of each line, next to the

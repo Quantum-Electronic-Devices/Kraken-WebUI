@@ -1033,7 +1033,7 @@ export class LivePage {
       ],
       // Like Grafana: a vertical crosshair only, the values in a tooltip next to the pointer, the names of the lines
       // below the plot (a click hides or shows a line)
-      cursor: { y: false, drag: { x: false, y: false } },
+      cursor: { drag: { x: false, y: false } },
       legend: { show: true, live: false },
       plugins: [
         tooltipPlugin({
