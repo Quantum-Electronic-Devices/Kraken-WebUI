@@ -360,3 +360,42 @@
   font-family: Rubik, "Segoe UI", sans-serif;
   color: var(--muted);
 }
+
+/* Phones: each channel of the statistics table is a block, its label on top and its values below, each with its
+   column name (data-label), instead of a table wider than the screen */
+@media (max-width: 600px) {
+  .live-stats {
+    min-width: 0;
+  }
+  .live-stats thead {
+    display: none;
+  }
+  .live-stats tbody tr {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    border-top: 1px solid var(--border-faint);
+  }
+  .live-stats tbody th {
+    grid-column: 1 / -1;
+    min-width: 0;
+    border-top: none;
+  }
+  .live-stats tbody td {
+    padding-left: 16px;
+    text-align: left;
+    border-top: none;
+  }
+  .live-stats tbody td:last-child {
+    padding-right: 12px;
+  }
+  .live-stats tbody td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-family: Rubik, "Segoe UI", sans-serif;
+    color: var(--muted);
+  }
+  .live-stats td.live-stats__nodata,
+  .live-stats td.live-stats__empty {
+    grid-column: 1 / -1;
+  }
+}

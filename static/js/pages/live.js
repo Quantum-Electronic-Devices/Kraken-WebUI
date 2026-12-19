@@ -1009,11 +1009,11 @@ export class LivePage {
       });
       const cells = stats.points
         ? [
-            h("td", {}, formatStat(stats.last, stats.std, exponent)),
-            h("td", {}, formatStat(stats.mean, stats.std, exponent)),
-            h("td", {}, formatStd(stats.std)),
-            h("td", {}, formatStat(stats.min, stats.std, exponent)),
-            h("td", {}, formatStat(stats.max, stats.std, exponent)),
+            h("td", { dataset: { label: "Last" } }, formatStat(stats.last, stats.std, exponent)),
+            h("td", { dataset: { label: "Mean" } }, formatStat(stats.mean, stats.std, exponent)),
+            h("td", { dataset: { label: "Std dev" } }, formatStd(stats.std)),
+            h("td", { dataset: { label: "Min" } }, formatStat(stats.min, stats.std, exponent)),
+            h("td", { dataset: { label: "Max" } }, formatStat(stats.max, stats.std, exponent)),
           ]
         : [h("td", { colspan: "5", class: "live-stats__nodata" }, "no data")];
       return h(
@@ -1027,7 +1027,7 @@ export class LivePage {
           unit ? h("span", { class: "live-stats__unit" }, ` ${unit}`) : null,
         ),
         cells,
-        h("td", {}, formatCount(stats.points)),
+        h("td", { dataset: { label: "Points" } }, formatCount(stats.points)),
       );
     });
     if (!rows.length) {

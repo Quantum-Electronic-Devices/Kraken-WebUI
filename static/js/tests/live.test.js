@@ -812,6 +812,9 @@ describe("live page plots", () => {
       ["false", "true", "false", "false"],
     );
     assert.equal(root.querySelector(".live-stats caption").textContent, "Statistics over the 5 min window");
+    // The column names of the values, shown above each value on phones
+    const labels = [...root.querySelector(".live-stats tbody tr").querySelectorAll("td")].map((td) => td.dataset.label);
+    assert.deepEqual(labels, ["Last", "Mean", "Std dev", "Min", "Max", "Points"]);
     buttons[3].click();
     flush();
     assert.deepEqual(
