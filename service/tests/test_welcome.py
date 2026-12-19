@@ -75,7 +75,7 @@ class WelcomeApiTests(ApiTestCase):
             f"Password: {PASSWORD}\n\n"
             "Sign in here:\n\n"
             f"{LOGIN_URL}\n\n"
-            "Please choose a new password when you sign in for the first time: Kraken asks you for it right away.\n",
+            "Please choose a new password when you sign in for the first time. Kraken will ask you to change it.\n",
         )
         self.assertEqual(logs.output, ["INFO:service.welcome:service: admin sent the welcome email of 'bob'"])
         self.assertNotContains(response, PASSWORD)

@@ -48,10 +48,10 @@ Sign in here:
 """
 # The line of the password, if included, and the paragraph about the first sign-in
 PASSWORD_LINE = "Password: {password}\n"
-CHANGE_INCLUDED = "Please choose a new password when you sign in for the first time: Kraken asks you for it right away."
+CHANGE_INCLUDED = "Please choose a new password when you sign in for the first time. Kraken will ask you to change it."
 CHANGE_NOT_INCLUDED = (
     "The administrator who created the account will tell you the password. Please choose a new one when you sign in "
-    "for the first time: Kraken asks you for it right away."
+    "for the first time. Kraken will ask you to change it."
 )
 
 # The results of the welcome email, see result()
