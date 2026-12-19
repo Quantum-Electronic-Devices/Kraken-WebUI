@@ -74,17 +74,23 @@ export function isUnassigned(nodeId) {
 
 /**
  * The text and tooltip of an assigned node: its label, or the short id if the label is unknown. The tooltip names the
- * host, the address, the state and the id. `online` is true, false or null (unknown).
+ * host, the address, the state and the id. `online` is true, false or null (unknown). `named` is true if the text is
+ * the label, false if it is the short id.
  */
 export function nodeDisplay(nodeId) {
   const id = String(nodeId);
   const node = knownNode(id);
   const short = id.replace(/-/g, "").slice(0, 8);
   if (node === null) {
-    return { text: short, title: id, online: null };
+    return { text: short, title: id, online: null, named: false };
   }
   const lines = [node.label, hostText(node), onlineText(node), id];
-  return { text: node.label || short, title: lines.filter((line) => line).join("\n"), online: node.online ?? null };
+  return {
+    text: node.label || short,
+    title: lines.filter((line) => line).join("\n"),
+    online: node.online ?? null,
+    named: Boolean(node.label),
+  };
 }
 
 /** The ids of the (non-virtual) Kraken nodes of a topology graph (`GET /api/topology/graph/`). */

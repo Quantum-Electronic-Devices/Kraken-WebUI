@@ -211,14 +211,19 @@ function nodeInput(desc, value, opts, ctx) {
   const select = h("select", { id: opts.id, class: "input", name: opts.path });
   let ids = [];
   /**
-   * Fill the options with the nodes of `ctx.nodeIds` and their current names, in the natural order of the names (the
-   * UUID breaks ties).
+   * Fill the options with the nodes of `ctx.nodeIds` and their current names: the named nodes in the natural order of
+   * the names (the UUID breaks ties), then the nodes without a known label (shown by their short id) by UUID.
    */
   const fill = () => {
     const nodes = [...new Set(ctx.nodeIds)]
       .filter((id) => !isUnassigned(id))
       .map((id) => ({ id, display: nodeDisplay(id) }))
-      .sort((a, b) => naturalCompare(a.display.text, b.display.text) || naturalCompare(a.id, b.id));
+      .sort(
+        (a, b) =>
+          Number(b.display.named) - Number(a.display.named) ||
+          (a.display.named ? naturalCompare(a.display.text, b.display.text) : 0) ||
+          naturalCompare(a.id, b.id),
+      );
     ids = nodes.map((node) => node.id);
     const options = nodes.map(({ id, display }) =>
       h("option", { value: id, title: display.title }, `${display.text} · ${id}`),

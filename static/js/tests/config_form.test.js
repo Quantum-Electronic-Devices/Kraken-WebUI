@@ -624,7 +624,7 @@ describe("config form: Kraken node", () => {
     assert.equal(control.read([], ["node_id"]), "11111111-2222-3333-4444-555555555555");
   });
 
-  it("sorts the nodes by the name shown, numbers by value and case-insensitive, ties by the UUID", () => {
+  it("sorts the named nodes by name, numbers by value and case-insensitive, ties by the UUID, then the others", () => {
     const ids = [
       "10000000-0000-0000-0000-00000000000a",
       "20000000-0000-0000-0000-00000000000b",
@@ -632,6 +632,8 @@ describe("config form: Kraken node", () => {
       "40000000-0000-0000-0000-00000000000d",
       "50000000-0000-0000-0000-00000000000e",
       "f0000000-0000-0000-0000-00000000000f",
+      "00000000-0000-0000-0000-0000000000aa",
+      "e0000000-0000-0000-0000-0000000000bb",
     ];
     setKnownNodes([
       { node_id: ids[0], label: "Lab 10" },
@@ -639,17 +641,20 @@ describe("config form: Kraken node", () => {
       { node_id: ids[2], label: "lab 2" },
       { node_id: ids[3], label: "Pi" },
       { node_id: ids[4], label: "Pi" },
+      { node_id: ids[7], online: true }, // published its state, but no label
     ]);
     try {
-      // Graph order, then a published node; the unknown node f… is shown and sorted by its short id
-      const { input } = readOne(desc, null, { nodeIds: [ids[5], ids[4], ids[0], ids[3], ids[2], ids[1]] });
+      // Graph order, then a published node; the nodes without a label (f…, 0…, e…) come last, by UUID
+      const { input } = readOne(desc, null, {
+        nodeIds: [ids[5], ids[7], ids[4], ids[0], ids[6], ids[3], ids[2], ids[1]],
+      });
       assert.deepEqual(
         [...input.options].map((option) => option.textContent.split(" · ")[0]),
-        ["Any node", "bench", "f0000000", "lab 2", "Lab 10", "Pi", "Pi", "Other…"],
+        ["Any node", "bench", "lab 2", "Lab 10", "Pi", "Pi", "00000000", "e0000000", "f0000000", "Other…"],
       );
       assert.deepEqual(
         [...input.options].slice(1, -1).map((option) => option.value),
-        [ids[1], ids[5], ids[2], ids[0], ids[3], ids[4]],
+        [ids[1], ids[2], ids[0], ids[3], ids[4], ids[6], ids[7], ids[5]],
       );
     } finally {
       setKnownNodes([]);

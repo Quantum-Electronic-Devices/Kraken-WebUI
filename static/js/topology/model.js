@@ -60,20 +60,20 @@ export function hostConnections(hosts) {
 /**
  * Replace the discovery groups by runtime edges to the hosts that see the sensors and annotate the nodes.
  *
- * `devices` is the `devices` list of GET /api/live/devices/: [{host_uuid, device_uuid, ...}]. Returns {nodes, edges}. Each node
- * gains `order` (its index, i.e. the API order), `column`, `runtime` (the driver if it is matched at runtime, else
- * null), `noHosts` (no host can discover it), `notFound` (matched at runtime, but no host sees it), `hostCount` (Kraken
- * nodes only), `mqttOnly` (Kraken nodes only known from MQTT), `unseen` (Kraken nodes of the configuration database
- * that did not publish their status), `online` (hosts only: true or false if a Kraken node
- * published whether it is connected, see hostConnections(), else null), `publisherNames` (channels: the label of
- * each publishing sensor, with the sid if it has one) and `channelName` (channels: the name of the channel of the first
- * publisher with its sid, e.g. "get_temperature (0)", while the type of its device is known, else null).
+ * `devices` is the `devices` list of GET /api/live/devices/: [{host_uuid, device_uuid, ...}]. Returns {nodes, edges}.
+ * Each node gains `order` (its index: the API order, but the Kraken nodes sorted by name), `column`, `runtime` (the
+ * driver if it is matched at runtime, else null), `noHosts` (no host can discover it), `notFound` (matched at runtime,
+ * but no host sees it), `hostCount` (Kraken nodes only), `mqttOnly` (Kraken nodes only known from MQTT), `unseen`
+ * (Kraken nodes of the configuration database that did not publish their status), `online` (hosts only: true or false
+ * if a Kraken node published whether it is connected, see hostConnections(), else null), `publisherNames` (channels:
+ * the label of each publishing sensor, with the sid if it has one) and `channelName` (channels: the name of the channel
+ * of the first publisher with its sid, e.g. "get_temperature (0)", while the type of its device is known, else null).
  *
  * `mqttNodeIds` are the ids of the Kraken nodes seen on MQTT (see `knownNodeIds()` of config/nodes.js). Those missing
- * from the graph are added after the other Kraken nodes, as `kraken:<node id>` without hosts, in natural order of the
- * label they are shown by (the published label, else "Kraken <node id>"), then by id. `hosts` is the
- * `hosts` list of GET /api/live/devices/. `deviceTypes` are the `device_types` of the sensor collections by slug (GET
- * /api/config/schema/, see config/channels.js): they name the channels of the devices that are online.
+ * from the graph are added as `kraken:<node id>` without hosts. The Kraken nodes are sorted by the name they are shown
+ * by, see withMqttNodes(); the other nodes keep the API order. `hosts` is the `hosts` list of GET /api/live/devices/.
+ * `deviceTypes` are the `device_types` of the sensor collections by slug (GET /api/config/schema/, see
+ * config/channels.js): they name the channels of the devices that are online.
  */
 export function prepareGraph(graph, devices = [], mqttNodeIds = [], hosts = [], deviceTypes = {}) {
   const connections = hostConnections(hosts);
@@ -133,12 +133,11 @@ export function prepareGraph(graph, devices = [], mqttNodeIds = [], hosts = [], 
     .filter((node) => node.kind !== "discovery")
     .map((node, order) => {
       const group = runtimeGroup.get(node.id);
-      // A Kraken node is shown by the label it published, see config/nodes.js
-      const published = node.kind === "kraken" && node.data?.node_id && !node.data.virtual;
+      const published = isPublishing(node);
       const status = published ? knownNode(node.data.node_id) : null;
       return {
         ...node,
-        label: status?.label || node.label,
+        label: shownLabel(node),
         status,
         order,
         column: COLUMN_OF_KIND[node.kind],
@@ -198,15 +197,46 @@ function unconfiguredDevices(devices, graphNodes) {
   return { nodes: [...byId.values()], edges };
 }
 
-/** The nodes of the graph with a Kraken node for each MQTT node id that is not in the graph, see prepareGraph(). */
+/** Whether a node is a Kraken node that can publish its status, i.e. not the virtual "Any node". */
+function isPublishing(node) {
+  return Boolean(node.kind === "kraken" && node.data?.node_id && !node.data.virtual);
+}
+
+/** The label a Kraken node published (see config/nodes.js), or null if there is none. */
+function publishedLabel(node) {
+  return (isPublishing(node) && knownNode(node.data.node_id)?.label) || null;
+}
+
+/** The label a node is shown by: the label a Kraken node published, else the label of the graph. */
+function shownLabel(node) {
+  return publishedLabel(node) || node.label;
+}
+
+/**
+ * Compare two Kraken nodes by the name they are shown by: "Any node" (virtual) first, then the nodes with a published
+ * label in natural order of it (the id breaks ties), then the others ("Kraken <node id>") by their id.
+ */
+function compareKraken(a, b) {
+  const rank = (node) => (node.data?.virtual ? 0 : publishedLabel(node) ? 1 : 2);
+  return (
+    rank(a) - rank(b) ||
+    (rank(a) === 1 ? naturalCompare(publishedLabel(a), publishedLabel(b)) : 0) ||
+    naturalCompare(a.id, b.id)
+  );
+}
+
+/**
+ * The nodes of the graph with a Kraken node for each MQTT node id that is not in the graph, see prepareGraph(). The
+ * Kraken nodes, of the graph and from MQTT alike, come first and are sorted by the name they are shown by (see
+ * compareKraken()): the graph sorts them by "Kraken <node id>", as it does not know the published labels. The other
+ * nodes keep their order.
+ */
 function withMqttNodes(nodes, mqttNodeIds) {
-  const shownLabel = (id) => knownNode(id)?.label || `Kraken ${id}`;
   const configured = new Set(
     nodes.filter((node) => node.kind === "kraken" && node.data?.node_id).map((node) => node.data.node_id.toLowerCase()),
   );
   const extra = [...new Set(mqttNodeIds.map((id) => id.toLowerCase()))]
     .filter((id) => !configured.has(id))
-    .sort((a, b) => naturalCompare(shownLabel(a), shownLabel(b)) || naturalCompare(a, b))
     .map((id) => ({
       id: `kraken:${id}`,
       kind: "kraken",
@@ -218,8 +248,8 @@ function withMqttNodes(nodes, mqttNodeIds) {
       ref: null,
       mqttOnly: true,
     }));
-  const index = nodes.findLastIndex((node) => node.kind === "kraken") + 1;
-  return [...nodes.slice(0, index), ...extra, ...nodes.slice(index)];
+  const kraken = [...nodes.filter((node) => node.kind === "kraken"), ...extra].sort(compareKraken);
+  return [...kraken, ...nodes.filter((node) => node.kind !== "kraken")];
 }
 
 /** The node kinds counted in the stat tiles of the page. */

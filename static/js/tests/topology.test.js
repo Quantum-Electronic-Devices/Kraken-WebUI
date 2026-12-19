@@ -295,33 +295,95 @@ describe("topology model", () => {
     }
   });
 
-  it("adds the Kraken nodes only seen on MQTT in natural order of the label they are shown by, ties by id", () => {
+  it("sorts the Kraken nodes by the name they are shown by: Any node, the named ones, then the others by id", () => {
     const id = (digit) => `${digit.repeat(8)}-1111-4222-8333-944455556666`;
+    // Configured Kraken nodes (as the graph sorts them, by "Kraken <node id>") and some only seen on MQTT
+    const configured = graph();
+    const anyIndex = configured.nodes.findIndex((node) => node.id === "kraken:any");
+    const kraken = (digit) => ({
+      id: `kraken:${id(digit)}`,
+      kind: "kraken",
+      label: `Kraken ${id(digit)}`,
+      enabled: true,
+      invalid: false,
+      flags: [],
+      data: { node_id: id(digit), virtual: false },
+      ref: null,
+    });
+    configured.nodes.splice(anyIndex + 1, 0, ...["1", "3", "5", "7", "9"].map(kraken));
     setKnownNodes([
-      { node_id: id("a"), label: "Pi 10" },
-      { node_id: id("b"), label: "pi 2" },
-      { node_id: id("c"), label: "Pi 2" },
-      { node_id: id("d"), label: null },
-      { node_id: id("f"), label: "Same" },
-      { node_id: id("9"), label: "Same" },
+      { node_id: id("a"), label: "Pi 10" }, // MQTT only
+      { node_id: id("1"), label: "pi 2" }, // configured
+      { node_id: id("b"), label: "Pi 2" }, // MQTT only
+      { node_id: id("3"), label: "bench" }, // configured
+      { node_id: id("c"), label: null }, // MQTT only, without a label
+      { node_id: id("f"), label: "Same" }, // MQTT only
+      { node_id: id("5"), label: "Same" }, // configured
+      { node_id: id("7"), online: true }, // configured, without a label
     ]);
     try {
-      const ids = ["a", "b", "c", "d", "e", "f", "9"].map(id);
-      const krakens = prepareGraph(graph(), [], ids).nodes.filter((node) => node.mqttOnly);
+      const mqtt = ["a", "b", "c", "d", "f", "0"].map(id);
+      const prepared = prepareGraph(configured, [], mqtt);
+      const krakens = prepared.nodes.filter((node) => node.kind === "kraken");
       assert.deepEqual(
         krakens.map((node) => node.label),
-        ["Kraken " + id("d"), "Kraken " + id("e"), "Pi 2", "pi 2", "Pi 10", "Same", "Same"],
+        [
+          "Any node (unassigned)",
+          "bench",
+          "Pi 2",
+          "pi 2",
+          "Pi 10",
+          "Same",
+          "Same",
+          `Kraken ${id("0")}`,
+          `Kraken ${id("7")}`,
+          `Kraken ${id("9")}`,
+          `Kraken ${NODE}`, // the Kraken node of the fixture
+          `Kraken ${id("c")}`,
+          `Kraken ${id("d")}`,
+        ],
+      );
+      // Ties by id, configured and MQTT-only nodes interleaved
+      assert.deepEqual(
+        krakens.slice(5, 7).map((node) => [node.data.node_id, node.mqttOnly]),
+        [
+          [id("5"), false],
+          [id("f"), true],
+        ],
       );
       assert.deepEqual(
-        krakens.slice(-2).map((node) => node.data.node_id),
-        [id("9"), id("f")],
+        krakens.slice(7).map((node) => node.mqttOnly),
+        [true, false, false, false, true, true],
+      );
+      // The order of the layout follows; the other columns keep the API order, after the Kraken nodes
+      assert.deepEqual(
+        krakens.map((node) => node.order),
+        krakens.map((_, index) => index),
+      );
+      const others = prepareGraph(graph()).nodes.filter((node) => node.kind !== "kraken");
+      assert.deepEqual(
+        prepared.nodes.slice(krakens.length).map((node) => node.id),
+        others.map((node) => node.id),
+      );
+      assert.deepEqual(
+        buildForest(prepared)
+          .slice(0, krakens.length)
+          .map((tree) => tree.id),
+        krakens.map((node) => node.id),
+      );
+      // A node that publishes its label later moves to its place
+      setKnownNodes([{ node_id: id("9"), label: "Lab 3" }]);
+      const later = prepareGraph(configured, [], mqtt).nodes.filter((node) => node.kind === "kraken");
+      assert.deepEqual(
+        later.slice(0, 3).map((node) => node.label),
+        ["Any node (unassigned)", "Lab 3", `Kraken ${id("0")}`],
       );
     } finally {
       setKnownNodes([]);
     }
   });
 
-  it("adds the Kraken nodes only seen on MQTT after the other Kraken nodes", () => {
+  it("adds the Kraken nodes only seen on MQTT, sorted with the other Kraken nodes", () => {
     const MQTT = "0f2c4b6a-1111-4222-8333-944455556666";
     const prepared = prepareGraph(
       graph(),
@@ -331,20 +393,20 @@ describe("topology model", () => {
     const krakens = prepared.nodes.filter((node) => node.kind === "kraken");
     assert.deepEqual(
       krakens.map((node) => node.id),
-      ["kraken:any", KRAKEN, `kraken:${MQTT}`, "kraken:ffffffff-1111-4222-8333-944455556666"],
+      ["kraken:any", `kraken:${MQTT}`, KRAKEN, "kraken:ffffffff-1111-4222-8333-944455556666"],
     );
     assert.deepEqual(
       krakens.map((node) => node.order),
       [0, 1, 2, 3],
     );
     assert.equal(prepared.nodes[4].kind, "host");
-    const mqtt = krakens[2];
+    const mqtt = krakens[1];
     assert.equal(mqtt.mqttOnly, true);
     assert.equal(mqtt.hostCount, 0);
     assert.equal(mqtt.label, `Kraken ${MQTT}`);
     assert.deepEqual(mqtt.data, { node_id: MQTT, virtual: false, description: MQTT_ONLY_TEXT });
     assert.equal(mqtt.ref, null);
-    assert.equal(krakens[1].mqttOnly, false);
+    assert.equal(krakens[2].mqttOnly, false);
     // Drawn and hidden Kraken nodes, without the virtual "Any node"
     assert.deepEqual(nodeCounts(prepared.nodes, prepared.nodes).kraken, { drawn: 3, hidden: 0 });
     assert.deepEqual(nodeCounts(prepared.nodes, filterGraph(prepared, { inactive: false }).nodes).kraken, {
@@ -409,7 +471,7 @@ describe("topology model", () => {
       filterGraph(prepared, options)
         .nodes.filter((node) => node.kind === "kraken")
         .map((node) => node.id);
-    assert.deepEqual(krakens(), ["kraken:any", KRAKEN, `kraken:${MQTT}`]);
+    assert.deepEqual(krakens(), ["kraken:any", `kraken:${MQTT}`, KRAKEN]);
     assert.deepEqual(krakens({ inactive: false }), ["kraken:any", KRAKEN]);
     // A node whose hosts are all disabled is inactive as well, whether the disabled hosts are shown or not
     const disabled = graph();
@@ -421,8 +483,8 @@ describe("topology model", () => {
       filterGraph(hidden, options)
         .nodes.filter((node) => node.kind === "kraken")
         .map((node) => node.id);
-    assert.deepEqual(ids({ disabled: false }), [KRAKEN, `kraken:${MQTT}`]);
-    assert.deepEqual(ids({ disabled: true }), ["kraken:any", KRAKEN, `kraken:${MQTT}`]);
+    assert.deepEqual(ids({ disabled: false }), [`kraken:${MQTT}`, KRAKEN]);
+    assert.deepEqual(ids({ disabled: true }), ["kraken:any", `kraken:${MQTT}`, KRAKEN]);
     assert.deepEqual(ids({ disabled: false, inactive: false }), []);
     assert.deepEqual(ids({ disabled: true, inactive: false }), []);
     // Everything below them goes as well, unless it has another shown parent: lab/dmm is also published by the orphan
