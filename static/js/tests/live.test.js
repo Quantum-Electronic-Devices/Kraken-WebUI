@@ -316,7 +316,7 @@ describe("live page sidebar", () => {
     assert.ok(output.querySelector(".live-channel__value--empty"));
     const pressure = rowOf(root, "lab2/pressure");
     assert.ok(!pressure.classList.contains("is-disabled"));
-    assert.equal(pressure.querySelector(".live-channel__value").textContent, "1013.2 hPa");
+    assert.equal(pressure.querySelector(".live-channel__value").textContent, "1.0132e3 hPa");
     assert.match(pressure.title, /^Rate: 0\.5 msg\/s · Last: \d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/);
     assert.equal(root.querySelector(".live-side__count").textContent, "6 known · 3 plotted");
   });
@@ -467,10 +467,10 @@ describe("live page sidebar", () => {
     let channels = [...CHANNELS.slice(0, 4), channel("lab2/pressure", "hPa", 1000.5, NOW, 3)];
     socket.update("channels", channels);
     flush();
-    assert.equal(rowOf(root, "lab2/pressure").querySelector(".live-channel__value").textContent, "1000.5 hPa");
-    channels = [...channels, channel("lab3/new", "A", 1, NOW)];
+    assert.equal(rowOf(root, "lab2/pressure").querySelector(".live-channel__value").textContent, "1.0005e3 hPa");
+    channels = [...channels, channel("lab3/new", "A", 0.000123, NOW)];
     socket.update("channels", channels);
-    assert.ok(rowOf(root, "lab3/new"));
+    assert.equal(rowOf(root, "lab3/new").querySelector(".live-channel__value").textContent, "123e-6 A");
     assert.equal(root.querySelector(".live-side__count").textContent, "7 known · 3 plotted");
     assert.equal(fetchFn.calls.filter((call) => call.url === "/api/live/channels/").length, 1);
   });
@@ -1047,7 +1047,7 @@ describe("live page with several SIDs per topic", () => {
     assert.equal(rebuilt.opts.series[2].stroke, "#ffffff"); // a known SID keeps its colour
     assert.equal(rebuilt.opts.series[3].stroke, "#ffbc40");
     assert.deepEqual(rebuilt.data.at(-1), [undefined, undefined, 3.7e14, undefined]);
-    assert.equal(rowOf(root, "lab3/wavemeter").querySelector(".live-channel__value").textContent, "180000000000000 Hz");
+    assert.equal(rowOf(root, "lab3/wavemeter").querySelector(".live-channel__value").textContent, "180e12 Hz");
     // The backfill starts at the oldest newest point of the SIDs
     assert.equal(page.buffers.get("lab3/wavemeter").newest, NOW);
 
