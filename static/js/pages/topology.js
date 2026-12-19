@@ -29,8 +29,8 @@ import {
   filterGraph,
   isEmptyGraph,
   liveMap,
-  krakenCounts,
   neighbours,
+  nodeCounts,
   prepareGraph,
   receivingCount,
   searchGraph,
@@ -50,6 +50,7 @@ import {
   renderNode,
   renderPanel,
   renderSparkline,
+  showCount,
   statTile,
 } from "../topology/render.js";
 
@@ -298,23 +299,17 @@ export async function mount(
   };
   prepare();
   let receiving;
-  let krakenCount;
-  /** "N" Kraken nodes drawn, "N (+M)" with M hidden ones, which the tooltip names. */
-  const setKrakenCount = ({ drawn, hidden }) => {
-    krakenCount.textContent = hidden ? `${drawn} (+${hidden})` : String(drawn);
-    krakenCount.title = hidden ? `${drawn} drawn, ${hidden} hidden` : "";
-  };
+  // The values of the tiles of the counted node kinds, set by renderStage(): the nodes drawn and hidden
+  let counts;
   const renderStats = () => {
     receiving = h("div", { class: "stat__value" }, `0 / ${graph.stats.channels}`);
-    // Set by renderStage(): the Kraken nodes drawn and hidden, of the configuration database and only seen on MQTT
-    krakenCount = h("div", { class: "stat__value" });
+    const tiles = { kraken: "Kraken nodes", host: "Hosts", sensor: "Sensors", channel: "Channels" };
+    const tileEls = Object.entries(tiles).map(([kind, label]) => [kind, statTile(label, "")]);
+    counts = Object.fromEntries(tileEls.map(([kind, tile]) => [kind, tile.querySelector(".stat__value")]));
     return h(
       "div",
       { class: "stat-grid topo-stats" },
-      h("div", { class: "stat" }, h("div", { class: "stat__label" }, "Kraken nodes"), krakenCount),
-      statTile("Hosts", String(graph.stats.hosts)),
-      statTile("Sensors", String(graph.stats.sensors)),
-      statTile("Channels", String(graph.stats.channels)),
+      ...tileEls.map(([, tile]) => tile),
       h("div", { class: "stat stat--accent" }, h("div", { class: "stat__label" }, "Receiving data"), receiving),
     );
   };
@@ -526,8 +521,10 @@ export async function mount(
       unconfigured: state.unconfiguredOnly,
       hideUnconfigured: state.hideUnconfigured,
     });
-    setKrakenCount(krakenCounts(state.prepared.nodes, filtered.nodes));
     const { matched, ...visible } = searchGraph(filtered, state.query);
+    for (const [kind, count] of Object.entries(nodeCounts(state.prepared.nodes, visible.nodes))) {
+      showCount(counts[kind], count);
+    }
     noMatch.hidden = visible.nodes.length > 0 || (matched === null && !state.unconfiguredOnly);
     noMatch.textContent =
       matched === null ? "No device without a sensor config was found." : `Nothing matches “${state.query.trim()}”.`;

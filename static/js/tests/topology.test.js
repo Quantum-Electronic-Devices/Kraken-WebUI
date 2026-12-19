@@ -12,8 +12,8 @@ import {
   matchesQuery,
   searchGraph,
   MQTT_ONLY_TEXT,
-  krakenCounts,
   neighbours,
+  nodeCounts,
   prepareGraph,
   receivingCount,
   topicsOf,
@@ -40,6 +40,7 @@ import {
   renderNode,
   renderPanel,
   renderSparkline,
+  showCount,
   statTile,
   onlineState,
 } from "../topology/render.js";
@@ -298,14 +299,60 @@ describe("topology model", () => {
     assert.equal(mqtt.ref, null);
     assert.equal(krakens[1].mqttOnly, false);
     // Drawn and hidden Kraken nodes, without the virtual "Any node"
-    assert.deepEqual(krakenCounts(prepared.nodes, prepared.nodes), { drawn: 3, hidden: 0 });
-    assert.deepEqual(krakenCounts(prepared.nodes, filterGraph(prepared, { inactive: false }).nodes), {
+    assert.deepEqual(nodeCounts(prepared.nodes, prepared.nodes).kraken, { drawn: 3, hidden: 0 });
+    assert.deepEqual(nodeCounts(prepared.nodes, filterGraph(prepared, { inactive: false }).nodes).kraken, {
       drawn: 1,
       hidden: 2,
     });
     // Without other Kraken nodes, they come first
     const bare = { nodes: graph().nodes.filter((node) => node.kind !== "kraken"), edges: [] };
     assert.equal(prepareGraph(bare, [], [MQTT]).nodes[0].id, `kraken:${MQTT}`);
+  });
+
+  it("counts the nodes drawn and hidden by the filters and the search, the devices without a config as sensors", () => {
+    const devices = [...DEVICES, { ...DEVICES[0], device_uuid: "d-new", configured: false }];
+    const prepared = prepareGraph(graph(), devices);
+    const counts = (options, query = "") =>
+      nodeCounts(prepared.nodes, searchGraph(filterGraph(prepared, options), query).nodes);
+    const { stats } = graph();
+    const total = (count) => Object.values(count).map(({ drawn, hidden }) => drawn + hidden);
+    // Everything shown: nothing is hidden; the device without a config counts as a sensor, unlike in the stats
+    const all = counts({ inactive: true, hideUnconfigured: false });
+    assert.deepEqual(all, {
+      kraken: { drawn: 1, hidden: 0 },
+      host: { drawn: stats.hosts, hidden: 0 },
+      sensor: { drawn: stats.sensors + 1, hidden: 0 },
+      channel: { drawn: stats.channels, hidden: 0 },
+    });
+    // The filters of the page by default: the disabled host, sensors and channels are hidden
+    const defaults = { disabled: false, inactive: false, hideUnconfigured: true };
+    assert.deepEqual(counts(defaults), {
+      kraken: { drawn: 1, hidden: 0 },
+      host: { drawn: 3, hidden: 1 },
+      sensor: { drawn: 3, hidden: 4 },
+      channel: { drawn: 3, hidden: 2 },
+    });
+    assert.deepEqual(counts({ ...defaults, channels: false }).channel, { drawn: 0, hidden: 5 });
+    // Only the devices without a config: their host and Kraken node are drawn
+    assert.deepEqual(counts({ unconfigured: true }), {
+      kraken: { drawn: 1, hidden: 0 },
+      host: { drawn: 1, hidden: 3 },
+      sensor: { drawn: 1, hidden: 6 },
+      channel: { drawn: 0, hidden: 5 },
+    });
+    // The search hides the branches without a hit; the nodes around the hits are drawn
+    assert.deepEqual(counts(defaults, "dm6"), {
+      kraken: { drawn: 1, hidden: 0 },
+      host: { drawn: 1, hidden: 3 },
+      sensor: { drawn: 1, hidden: 6 },
+      channel: { drawn: 2, hidden: 3 },
+    });
+    assert.deepEqual(counts(defaults, "no such node").host, { drawn: 0, hidden: 4 });
+    // Drawn + hidden is always the total
+    const expected = [1, stats.hosts, stats.sensors + 1, stats.channels];
+    for (const count of [counts(defaults), counts({ unconfigured: true }), counts(defaults, "dm6")]) {
+      assert.deepEqual(total(count), expected);
+    }
   });
 
   it("hides the inactive Kraken nodes unless asked to show them", () => {
@@ -914,6 +961,14 @@ describe("topology rendering", () => {
     assert.ok(legend.querySelector(".topo-legend__swatch--disabled"));
     assert.equal(statTile("Hosts", "3").className, "stat");
     assert.equal(statTile("Receiving data", "1 / 2", true).className, "stat stat--accent");
+    // The number drawn, with the hidden ones in small muted text
+    const value = statTile("Hosts", "").querySelector(".stat__value");
+    showCount(value, { drawn: 3, hidden: 2 });
+    assert.equal(value.textContent, "3 (+2 hidden)");
+    assert.equal(value.querySelector(".stat__hidden").textContent, "(+2 hidden)");
+    showCount(value, { drawn: 5, hidden: 0 });
+    assert.equal(value.textContent, "5");
+    assert.equal(value.children.length, 0);
   });
 
   it("renders sparklines", () => {
@@ -1331,14 +1386,24 @@ describe("topology page", () => {
     assert.equal(root.querySelector("h1").textContent, "Sensor topology");
     assert.equal(root.querySelector("#topology > p"), null);
     const tiles = [...root.querySelectorAll(".stat")].map((tile) => tile.textContent);
-    assert.deepEqual(tiles, ["Kraken nodes1", "Hosts4", "Sensors6", "Channels5", "Receiving data2 / 5"]);
-    // The disabled entries are hidden by default
+    // The disabled entries are hidden by default: the tiles count the nodes drawn and name the hidden ones
+    assert.deepEqual(tiles, [
+      "Kraken nodes1",
+      "Hosts3 (+1 hidden)",
+      "Sensors3 (+3 hidden)",
+      "Channels3 (+2 hidden)",
+      "Receiving data2 / 5",
+    ]);
     assert.equal(root.querySelectorAll(".topo-node").length, 11);
     const disabled = root.querySelector(".topo-filters__option input[data-filter=disabled]");
     assert.equal(disabled.checked, false);
     disabled.checked = true;
     disabled.dispatchEvent(new Event("change"));
     assert.equal(root.querySelectorAll(".topo-node").length, 18);
+    // Nothing hidden: the tiles show the totals only
+    const values = () => [...root.querySelectorAll(".stat__value")].map((value) => value.textContent);
+    assert.deepEqual(values(), ["1", "4", "6", "5", "2 / 5"]);
+    assert.equal(root.querySelectorAll(".stat__hidden").length, 0);
     assert.equal(root.querySelectorAll(".topo-node--discovery").length, 0);
     assert.equal(root.querySelectorAll(".topo-edges .topo-edge--runtime").length, 1);
     assert.equal(root.querySelectorAll(".topo-edge--live").length, 2);
@@ -1382,14 +1447,19 @@ describe("topology page", () => {
     assert.ok(root.querySelectorAll(".topo-edge--dim").length > 0);
     assert.ok(drawn() < all);
     assert.equal(noMatch.hidden, true);
+    // The tiles count the nodes drawn, the branches without a hit are hidden
+    const values = () => [...root.querySelectorAll(".stat__value")].map((value) => value.textContent);
+    assert.deepEqual(values(), ["1", "1 (+3 hidden)", "1 (+5 hidden)", "2 (+3 hidden)", "2 / 5"]);
     search.value = "no such node";
     search.dispatchEvent(new Event("input"));
     assert.equal(drawn(), 0);
     assert.equal(noMatch.hidden, false);
     assert.equal(noMatch.textContent, "Nothing matches “no such node”.");
+    assert.equal(values()[0], "0 (+1 hidden)");
     search.value = "";
     search.dispatchEvent(new Event("input"));
     assert.equal(drawn(), all);
+    assert.deepEqual(values(), ["1", "3 (+1 hidden)", "3 (+3 hidden)", "3 (+2 hidden)", "2 / 5"]);
     // Ctrl+F goes to the search field first, pressed again to the browser's search
     root.ownerDocument.body.append(root);
     const find = () => {
@@ -1439,13 +1509,11 @@ describe("topology page", () => {
     const { root, controller, push } = await setup({ "/dev": () => jsonResponse({ nodes, devices: DEVICES }) });
     const tile = () => root.querySelector(".stat .stat__value");
     const krakenTile = () => tile().textContent;
-    // Drawn (+hidden), the tooltip explains the hidden ones
-    assert.equal(krakenTile(), "1 (+2)");
-    assert.equal(tile().title, "1 drawn, 2 hidden");
+    // Drawn (+hidden)
+    assert.equal(krakenTile(), "1 (+2 hidden)");
     nodes = [bench];
     await push();
-    assert.equal(krakenTile(), "1 (+1)");
-    assert.equal(tile().title, "1 drawn, 1 hidden");
+    assert.equal(krakenTile(), "1 (+1 hidden)");
     const [, , inactive] = root.querySelectorAll(".topo-filters__option input");
     assert.equal(inactive.checked, true);
     // Each option of the "Filters" dropdown is described below its label
@@ -1461,7 +1529,6 @@ describe("topology page", () => {
     inactive.checked = false;
     inactive.dispatchEvent(new Event("change"));
     assert.equal(krakenTile(), "2");
-    assert.equal(tile().title, "");
     const el = nodeEl(root, `kraken:${MQTT}`);
     assert.equal(el.querySelector(".topo-node__label").textContent, "bench-pi");
     assert.equal(el.querySelector(".topo-node__sub").textContent, "0 hosts · MQTT only");
@@ -2191,6 +2258,14 @@ describe("topology page", () => {
     const graphCalls = () => fetchFn.calls.filter((call) => call.url === "/g").length;
     // A renamed sensor and one more host
     next.nodes.find((node) => node.id === TF).label = "Renamed bricklet";
+    const host = { ...next.nodes.find((node) => node.id === "host:h-null"), id: "host:h-new", label: "New host" };
+    next.nodes.splice(next.nodes.indexOf(next.nodes.find((node) => node.id === "host:h-null")), 0, host);
+    next.edges.push({
+      id: "serves:kraken:any->host:h-new",
+      source: "kraken:any",
+      target: "host:h-new",
+      kind: "serves",
+    });
     next.stats.hosts = 5;
     source.emit("change", { op: "update", slug: "tinkerforge-sensors", id: "s-tf", document: {} });
     source.emit("change", { op: "update", slug: "tinkerforge-sensors", id: "s-tf", document: {} });
@@ -2203,7 +2278,8 @@ describe("topology page", () => {
     assert.equal(graphCalls(), 2);
     assert.match(nodeEl(root, TF).textContent, /Renamed bricklet/);
     assert.equal(root.querySelectorAll(".topo-stats").length, 1);
-    assert.match(root.querySelector(".topo-stats").textContent, /Hosts5/);
+    // The tiles follow the graph: four hosts drawn, the disabled one hidden
+    assert.match(root.querySelector(".topo-stats").textContent, /Hosts4 \(\+1 hidden\)/);
     assert.equal(root.querySelector(".stat--accent .stat__value").textContent, "2 / 5");
     assert.equal(controller.state.selected, TF);
     assert.match(root.querySelector(".topo-panel").textContent, /Renamed bricklet/);
