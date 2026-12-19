@@ -274,6 +274,13 @@
 .live .u-legend th {
   font-weight: 500;
 }
+/* The label (sans-serif) and the value (monospace) of an entry share one baseline: uPlot centres the label in its cell,
+   which lifts or lowers the value by a few pixels depending on the metrics of the two fonts */
+.live .u-legend th,
+.live .u-legend td,
+.live .u-legend th > .u-label {
+  vertical-align: baseline;
+}
 .live .u-legend .u-value {
   font-family: var(--mono);
   color: var(--text);
