@@ -58,7 +58,7 @@ export { RETRY_INTERVAL, isRetryable };
 /** The filters of the graph and their defaults: the options of the "Filters" dropdown, sorted by their labels. */
 export const DEFAULT_FILTERS = Object.freeze({
   channels: true,
-  disabled: false,
+  hideDisabled: true,
   hideInactive: true,
   hideUnconfigured: true,
   unconfiguredOnly: false,
@@ -200,9 +200,9 @@ export async function mount(
       { class: "card topo-filters__panel", role: "group", aria: { label: "Filters" } },
       filterOption("channels", "Channels", "Show the channels (MQTT topics) sensors publish to"),
       filterOption(
-        "disabled",
-        "Disabled",
-        "Show disabled hosts, sensors and channels, and the entries that depend on a disabled one",
+        "hideDisabled",
+        "Hide disabled",
+        "Hide disabled hosts, sensors and channels, and the entries that depend on a disabled one",
       ),
       filterOption(
         "hideInactive",
@@ -549,7 +549,7 @@ export async function mount(
   const renderStage = () => {
     const filtered = filterGraph(state.prepared, {
       channels: state.channels,
-      disabled: state.disabled,
+      disabled: !state.hideDisabled,
       inactive: !state.hideInactive,
       unconfigured: state.unconfiguredOnly,
       hideUnconfigured: state.hideUnconfigured,
