@@ -309,19 +309,19 @@ describe("topology model", () => {
     assert.equal(prepareGraph(bare, [], [MQTT]).nodes[0].id, `kraken:${MQTT}`);
   });
 
-  it("counts the nodes drawn and hidden by the filters and the search, like the stats of the API", () => {
+  it("counts the nodes drawn and hidden by the filters and the search, the devices without a config as sensors", () => {
     const devices = [...DEVICES, { ...DEVICES[0], device_uuid: "d-new", configured: false }];
     const prepared = prepareGraph(graph(), devices);
     const counts = (options, query = "") =>
       nodeCounts(prepared.nodes, searchGraph(filterGraph(prepared, options), query).nodes);
     const { stats } = graph();
     const total = (count) => Object.values(count).map(({ drawn, hidden }) => drawn + hidden);
-    // Everything shown: nothing is hidden; the device without a config is not counted, like in the stats
+    // Everything shown: nothing is hidden; the device without a config counts as a sensor, unlike in the stats
     const all = counts({ inactive: true, hideUnconfigured: false });
     assert.deepEqual(all, {
       kraken: { drawn: 1, hidden: 0 },
       host: { drawn: stats.hosts, hidden: 0 },
-      sensor: { drawn: stats.sensors, hidden: 0 },
+      sensor: { drawn: stats.sensors + 1, hidden: 0 },
       channel: { drawn: stats.channels, hidden: 0 },
     });
     // The filters of the page by default: the disabled host, sensors and channels are hidden
@@ -329,7 +329,7 @@ describe("topology model", () => {
     assert.deepEqual(counts(defaults), {
       kraken: { drawn: 1, hidden: 0 },
       host: { drawn: 3, hidden: 1 },
-      sensor: { drawn: 3, hidden: 3 },
+      sensor: { drawn: 3, hidden: 4 },
       channel: { drawn: 3, hidden: 2 },
     });
     assert.deepEqual(counts({ ...defaults, channels: false }).channel, { drawn: 0, hidden: 5 });
@@ -337,19 +337,19 @@ describe("topology model", () => {
     assert.deepEqual(counts({ unconfigured: true }), {
       kraken: { drawn: 1, hidden: 0 },
       host: { drawn: 1, hidden: 3 },
-      sensor: { drawn: 0, hidden: 6 },
+      sensor: { drawn: 1, hidden: 6 },
       channel: { drawn: 0, hidden: 5 },
     });
     // The search hides the branches without a hit; the nodes around the hits are drawn
     assert.deepEqual(counts(defaults, "dm6"), {
       kraken: { drawn: 1, hidden: 0 },
       host: { drawn: 1, hidden: 3 },
-      sensor: { drawn: 1, hidden: 5 },
+      sensor: { drawn: 1, hidden: 6 },
       channel: { drawn: 2, hidden: 3 },
     });
     assert.deepEqual(counts(defaults, "no such node").host, { drawn: 0, hidden: 4 });
     // Drawn + hidden is always the total
-    const expected = [1, stats.hosts, stats.sensors, stats.channels];
+    const expected = [1, stats.hosts, stats.sensors + 1, stats.channels];
     for (const count of [counts(defaults), counts({ unconfigured: true }), counts(defaults, "dm6")]) {
       assert.deepEqual(total(count), expected);
     }

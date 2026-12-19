@@ -224,15 +224,15 @@ export const COUNTED_KINDS = ["kraken", "host", "sensor", "channel"];
 
 /**
  * The number of nodes of each counted kind drawn and hidden (by the filters or the search): {kraken: {drawn, hidden},
- * host, sensor, channel}. Like the `stats` of the API, the virtual "Any node" and the devices without a sensor config are
- * not counted; the Kraken nodes only seen on MQTT are. `all` and `visible` are the nodes before filterGraph() and after
- * searchGraph(): drawn + hidden is the number of nodes of the kind in `all`.
+ * host, sensor, channel}. The virtual "Any node" is not counted; the Kraken nodes only seen on MQTT and the devices
+ * found without a sensor config (as sensors) are, unlike in the `stats` of the API. `all` and `visible` are the nodes
+ * before filterGraph() and after searchGraph(): drawn + hidden is the number of nodes of the kind in `all`.
  */
 export function nodeCounts(all, visible) {
   const count = (nodes) => {
     const counts = Object.fromEntries(COUNTED_KINDS.map((kind) => [kind, 0]));
     for (const node of nodes) {
-      if (node.kind in counts && node.id !== ANY_NODE_ID && !node.unconfigured) {
+      if (node.kind in counts && node.id !== ANY_NODE_ID) {
         counts[node.kind] += 1;
       }
     }
