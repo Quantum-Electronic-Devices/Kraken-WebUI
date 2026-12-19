@@ -3,11 +3,18 @@ import { describe, it } from "node:test";
 
 import { WELCOME_HINT, WELCOME_NO_ADDRESS, WELCOME_NO_MAIL, createPanel } from "../admin/users.js";
 import { copyButton } from "../lib/clipboard.js";
-import { PASSWORD_ALPHABET, PASSWORD_LENGTH, generatePassword } from "../lib/password.js";
+import {
+  HIDE_PASSWORD,
+  PASSWORD_ALPHABET,
+  PASSWORD_LENGTH,
+  SHOW_PASSWORD,
+  generatePassword,
+  passwordBox,
+} from "../lib/password.js";
 import { mount } from "../pages/admin_users.js";
 import { USERS_URL, data } from "./admin_fixtures.js";
 import { api, deps, page } from "./admin_users_helpers.js";
-import { click, jsonResponse, tick, type } from "./helpers.js";
+import { click, fakeLocation, jsonResponse, tick, type } from "./helpers.js";
 
 /** A stand-in for crypto.getRandomValues that hands out `bytes` in turn, and throws once they are used up. */
 function fakeRandom(bytes) {
@@ -56,6 +63,45 @@ describe("generated passwords", () => {
   });
 });
 
+describe("password box", () => {
+  it("shows and hides the password with the eye button inside the box", () => {
+    const input = document.createElement("input");
+    input.type = "password";
+    const box = passwordBox(input);
+    const { button } = box;
+    assert.equal(box.el.className, "password-box");
+    assert.deepEqual([...box.el.children], [input, button]);
+    assert.ok(input.classList.contains("password-box__input"));
+    // A focusable toggle button with a fixed accessible name; the tooltip tells what a click does
+    assert.equal(button.tagName, "BUTTON");
+    assert.equal(button.type, "button");
+    assert.equal(button.getAttribute("aria-label"), SHOW_PASSWORD);
+    assert.equal(button.getAttribute("aria-pressed"), "false");
+    assert.equal(button.title, SHOW_PASSWORD);
+    assert.ok(button.querySelector("svg.icon--eye"));
+    click(button);
+    assert.equal(input.type, "text");
+    assert.equal(button.getAttribute("aria-label"), SHOW_PASSWORD);
+    assert.equal(button.getAttribute("aria-pressed"), "true");
+    assert.equal(button.title, HIDE_PASSWORD);
+    assert.ok(button.querySelector("svg.icon--eye-off"));
+    assert.equal(button.querySelector("svg.icon--eye"), null);
+    click(button);
+    assert.equal(input.type, "password");
+    assert.equal(button.getAttribute("aria-pressed"), "false");
+    assert.ok(button.querySelector("svg.icon--eye"));
+    box.setVisible(true);
+    assert.equal(input.type, "text");
+    assert.equal(button.getAttribute("aria-pressed"), "true");
+  });
+
+  it("starts pressed for a shown password", () => {
+    const input = document.createElement("input");
+    input.type = "text";
+    assert.equal(passwordBox(input).button.getAttribute("aria-pressed"), "true");
+  });
+});
+
 describe("copy button with a function", () => {
   it("copies the text of the moment", async () => {
     const written = [];
@@ -88,14 +134,18 @@ describe("new user panel", () => {
     click(generate);
     assert.equal(password.value, "Generated-Pass-42");
     assert.equal(password.type, "text");
-    assert.equal(show.textContent, "Hide");
+    assert.equal(show.getAttribute("aria-pressed"), "true");
+    // The eye button is inside the box of the input, copy and generate beside it
+    assert.equal(show.parentElement, password.parentElement);
+    assert.equal(password.parentElement.className, "password-box");
+    assert.deepEqual([...password.parentElement.parentElement.children], [password.parentElement, copy, generate]);
     assert.equal(copy.hidden, false);
     click(copy);
     await tick();
     assert.deepEqual(written, ["Generated-Pass-42"]);
     click(show);
     assert.equal(password.type, "password");
-    assert.equal(show.textContent, "Show");
+    assert.equal(show.getAttribute("aria-pressed"), "false");
     click(show);
     assert.equal(password.type, "text");
     type(password, "");
@@ -105,6 +155,7 @@ describe("new user panel", () => {
     await panel.submit();
     assert.equal(password.value, "");
     assert.equal(password.type, "password");
+    assert.equal(show.getAttribute("aria-pressed"), "false");
     assert.equal(copy.hidden, true);
   });
 
@@ -184,41 +235,131 @@ describe("new user panel", () => {
     assert.equal(includePassword.checked, false);
   });
 
-  it("shows the result of the welcome email", async () => {
+  it("shows that the welcome email is being sent, then its result, until the next submit", async () => {
     const panel = createPanel({ onCreate: async () => null, mailConfigured: true });
-    panel.showWelcome({ sent: true, message: "Sent a welcome email to bob@example.com." });
+    let done = panel.welcomePending("Sending the welcome email to bob@example.com…");
+    const pending = panel.welcomeNote.querySelector(".admin-welcome-pending");
+    assert.equal(pending.getAttribute("role"), "status");
+    assert.equal(pending.textContent, "Sending the welcome email to bob@example.com…");
+    done({ sent: true, message: "Sent a welcome email to bob@example.com." });
+    assert.equal(panel.welcomeNote.querySelector(".admin-welcome-pending"), null);
     assert.equal(
       panel.welcomeNote.querySelector(".admin-created").textContent,
       "Sent a welcome email to bob@example.com.",
     );
-    panel.showWelcome({ sent: false, message: "The welcome email could not be sent." });
+    done = panel.welcomePending("Sending …");
+    done({ sent: false, message: "The welcome email could not be sent." });
     const alert = panel.welcomeNote.querySelector(".alert--warning");
     assert.equal(alert.getAttribute("role"), "alert");
     assert.equal(alert.textContent, "The welcome email could not be sent.");
-    // A new submit clears it
+    // A new submit clears it, and a late result of an earlier email is not shown
+    done = panel.welcomePending("Sending …");
     await panel.submit();
+    assert.equal(panel.welcomeNote.children.length, 0);
+    done({ sent: true, message: "Sent a welcome email to bob@example.com." });
     assert.equal(panel.welcomeNote.children.length, 0);
   });
 });
 
+/** A response that arrives when `answer(response)` is called. */
+function later() {
+  let answer;
+  const promise = new Promise((resolve) => (answer = resolve));
+  return { response: () => promise, answer };
+}
+
 describe("users page with the welcome email", () => {
-  it("tells the panel whether emails can be sent and shows the result of the email", async () => {
+  const WELCOME_URL = `${USERS_URL}${data().created.id}/welcome/`;
+
+  it("shows the user as created at once, then whether the welcome email was sent", async () => {
     const root = page();
     root.dataset.mailConfigured = "true";
-    const welcome = { sent: false, message: "The welcome email could not be sent through the SMTP server." };
-    const answers = [
-      jsonResponse({ ...data().created, welcome_email: welcome }, 201),
-      jsonResponse({ ...data().created, id: "frank-id", username: "frank" }, 201),
-    ];
-    const fetchFn = api({ [`POST ${USERS_URL}`]: () => answers.shift() });
+    const created = { ...data().created, email: "erin@lab.example" };
+    const email = later();
+    const fetchFn = api({ [`POST ${USERS_URL}`]: jsonResponse(created, 201), [`POST ${WELCOME_URL}`]: email.response });
     const state = await mount(root, deps(fetchFn));
-    type(state.panel.inputs.email, "erin@example.com");
-    assert.equal(state.panel.inputs.sendWelcome.checked, true);
+    const { panel } = state;
+    const { username, email: address, password, includePassword } = panel.inputs;
+    username.value = "erin";
+    type(address, "erin@lab.example");
+    password.value = "Erin-pass-4711!";
+    includePassword.checked = true;
+    assert.equal(await panel.submit(), null);
+    // Created, while the email is still on its way
+    assert.equal(panel.status.textContent, "Created erin.");
+    assert.equal(panel.welcomeNote.textContent, "Sending the welcome email to erin@lab.example…");
+    assert.ok(state.users.some((user) => user.username === "erin"));
+    const [create, welcome] = fetchFn.calls.filter((call) => call.method === "POST");
+    assert.deepEqual(create.body, {
+      username: "erin",
+      first_name: "",
+      last_name: "",
+      email: "erin@lab.example",
+      role: "viewer",
+      password: "Erin-pass-4711!",
+    });
+    assert.deepEqual(welcome, {
+      method: "POST",
+      url: WELCOME_URL,
+      body: { include_password: true, password: "Erin-pass-4711!" },
+      ifMatch: undefined,
+    });
+    // Not busy meanwhile: the users that arrive are shown
+    assert.equal(state.busy, 0);
+    email.answer(jsonResponse({ sent: true, message: "Sent a welcome email to erin@lab.example." }));
+    await state.welcome;
+    assert.equal(panel.status.textContent, "Created erin.");
+    assert.equal(panel.welcomeNote.textContent, "Sent a welcome email to erin@lab.example.");
+  });
+
+  it("asks for the email without the password unless it is included, and shows a refusal as a warning", async () => {
+    const root = page();
+    root.dataset.mailConfigured = "true";
+    const fetchFn = api({
+      [`POST ${USERS_URL}`]: jsonResponse({ ...data().created, email: "erin@lab.example" }, 201),
+      [`POST ${WELCOME_URL}`]: jsonResponse({ error: "The welcome email is invalid." }, 422),
+    });
+    const state = await mount(root, deps(fetchFn));
     assert.equal(await state.create({ username: "erin", password: "pw", send_welcome: true }), null);
-    const erin = state.users.find((user) => user.username === "erin");
-    assert.equal("welcome_email" in erin, false);
-    assert.equal(state.panel.welcomeNote.textContent, welcome.message);
-    assert.equal(await state.create({ username: "frank", password: "pw" }), null);
+    await state.welcome;
+    assert.deepEqual(fetchFn.calls.at(-1).body, { include_password: false });
+    const alert = state.panel.welcomeNote.querySelector(".alert--warning");
+    assert.equal(alert.textContent, "The welcome email was not sent: The welcome email is invalid.");
+  });
+
+  it("shows the warning of the server, and leaves a signed-out admin to the login page", async () => {
+    const root = page();
+    root.dataset.mailConfigured = "true";
+    const location = fakeLocation("/admin/users/");
+    const answers = [
+      jsonResponse({ sent: false, message: "The welcome email was not sent: no SMTP server or no sender is set." }),
+      jsonResponse({ error: "Authentication required." }, 401),
+    ];
+    const fetchFn = api({
+      [`POST ${USERS_URL}`]: () => jsonResponse({ ...data().created, email: "erin@lab.example" }, 201),
+      [`POST ${WELCOME_URL}`]: () => answers.shift(),
+    });
+    const state = await mount(root, deps(fetchFn, { location }));
+    await state.create({ username: "erin", password: "pw", send_welcome: true });
+    await state.welcome;
+    assert.equal(
+      state.panel.welcomeNote.querySelector(".alert--warning").textContent,
+      "The welcome email was not sent: no SMTP server or no sender is set.",
+    );
+    await state.create({ username: "erin", password: "pw", send_welcome: true });
+    await state.welcome;
+    assert.equal(location.assigned.length, 1);
+    assert.equal(state.panel.welcomeNote.textContent, "Sending the welcome email to erin@lab.example…");
+  });
+
+  it("sends no welcome email unless asked for", async () => {
+    const root = page();
+    root.dataset.mailConfigured = "true";
+    const fetchFn = api({ [`POST ${USERS_URL}`]: jsonResponse(data().created, 201) });
+    const state = await mount(root, deps(fetchFn));
+    assert.equal(await state.create({ username: "erin", password: "pw", send_welcome: false }), null);
+    assert.equal(state.welcome, undefined);
+    assert.equal(fetchFn.calls.filter((call) => call.method === "POST").length, 1);
     assert.equal(state.panel.welcomeNote.textContent, "");
   });
 

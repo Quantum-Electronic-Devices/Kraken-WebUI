@@ -1,15 +1,16 @@
 """
 The welcome email of a new user, sent when an admin creates the user on the users page (see
-:func:`service.views.users`).
+:func:`service.views.user_welcome`).
 
 The email greets the user, names the username and the link of the login page, and asks the user to choose a new
 password at the first sign-in: an admin set the password, so the user must change it (see
 :mod:`service.password_change`). It contains the password only if the admin asks for it.
 
 Unlike the emails a user asks for (the links of "Forgot your password?" and of a new address), the welcome email is
-sent at once, while the admin waits: the admin is told whether it reached the SMTP server. The user is created in any
-case. The SMTP server is contacted in a thread of its own (:func:`send`), so that other requests do not wait for it.
-The password is never logged.
+sent at once, while the admin waits: the admin is told whether it reached the SMTP server. The page asks for it once
+the user is created (see :func:`service.views.users`), so that creating the user does not wait for the email. The SMTP
+server is contacted in a thread of its own (:func:`send`), so that other requests do not wait for it. The password is
+never logged.
 """
 
 import logging
@@ -24,15 +25,13 @@ from service import effective, mail, verification
 
 logger = logging.getLogger(__name__)
 
-# The fields of POST users/ that ask for the welcome email, see clean_options()
-SEND_FIELD = "send_welcome"
+# The fields of POST users/<uuid>/welcome/, see clean_request()
 INCLUDE_PASSWORD_FIELD = "include_password"
-OPTION_FIELDS = (SEND_FIELD, INCLUDE_PASSWORD_FIELD)
-# The key of the result in the answer, see result()
-RESULT_FIELD = "welcome_email"
+PASSWORD_FIELD = "password"
 
-# The error of a welcome email to a user without an email address
+# The errors of a welcome email to a user without an email address, and with another password than the user's
 NO_ADDRESS = "Enter an email address to send a welcome email."
+WRONG_PASSWORD = "This is not the password of the user."
 
 SUBJECT = "Your Kraken account"
 BODY = """Hello {name},
@@ -63,38 +62,36 @@ TOO_MANY = "{to} got too many emails within the hour"
 FAILED = "The welcome email could not be sent through the SMTP server {server}: {reason}."
 
 
-@dataclass(frozen=True)
-class Options:
-    """What the admin asked for: whether to send the welcome email, and whether it contains the password."""
-
-    send: bool = False
-    include_password: bool = False
-
-
-def clean_options(data: dict[str, Any]) -> tuple[dict[str, Any], Options, dict[str, list[str]]]:
+@sensitive_variables("data")
+def clean_request(data: dict[str, Any]) -> tuple[str | None, dict[str, list[str]]]:
     """
-    Take the options of the welcome email out of the body of ``POST users/``.
+    Read the body of ``POST users/<uuid>/welcome/``.
 
     Parameters
     ----------
     data: dict
-        The body. ``send_welcome`` and ``include_password`` are optional booleans, false if omitted.
+        The body. ``include_password`` is an optional boolean, false if omitted; ``password`` is the password to
+        include, required then and ignored otherwise.
 
     Returns
     -------
     tuple
-        The other fields of the body, the options and the error messages per field.
+        The password to include (None to leave it out) and the error messages per field.
     """
-    errors: dict[str, list[str]] = {}
-    for name in OPTION_FIELDS:
-        if not isinstance(data.get(name, False), bool):
-            errors[name] = ["Must be true or false."]
-    options = Options(data.get(SEND_FIELD) is True, data.get(INCLUDE_PASSWORD_FIELD) is True)
-    return {name: value for name, value in data.items() if name not in OPTION_FIELDS}, options, errors
+    errors = {name: ["Unknown field."] for name in data if name not in (INCLUDE_PASSWORD_FIELD, PASSWORD_FIELD)}
+    include = data.get(INCLUDE_PASSWORD_FIELD, False)
+    if not isinstance(include, bool):
+        errors[INCLUDE_PASSWORD_FIELD] = ["Must be true or false."]
+    password = data.get(PASSWORD_FIELD) if include is True else None
+    if include is True and (not isinstance(password, str) or not password):
+        errors[PASSWORD_FIELD] = ["The password to include is required."]
+    return password, errors
 
 
 def result(sent: bool, message: str) -> dict[str, Any]:
-    """The result of the welcome email in the answer of ``POST users/``: ``{"sent": bool, "message": str}``."""
+    """
+    The result of the welcome email, the answer of ``POST users/<uuid>/welcome/``: ``{"sent": bool, "message": str}``.
+    """
     return {"sent": sent, "message": message}
 
 
@@ -137,7 +134,7 @@ class Welcome:
 
 
 @sensitive_variables("password")
-def prepare(request: HttpRequest, user: Any, password: str, options: Options) -> Welcome | dict[str, Any] | None:
+def prepare(request: HttpRequest, user: Any, password: str | None) -> Welcome | dict[str, Any]:
     """
     Prepare the welcome email of a new user. Reads the settings and counts the email against the limit of the address
     (:func:`service.verification.allow_mail`).
@@ -147,20 +144,15 @@ def prepare(request: HttpRequest, user: Any, password: str, options: Options) ->
     request: HttpRequest
         The request of the admin.
     user: User
-        The new user, with an email address if the email is asked for.
-    password: str
-        The password the admin set.
-    options: Options
-        What the admin asked for.
+        The new user, with an email address.
+    password: str or None
+        The password to include, the current one of the user; None to leave it out.
 
     Returns
     -------
-    Welcome or dict or None
-        The email to send; the result (see :func:`result`) if it cannot be sent, e.g. without an SMTP server; None if
-        the admin did not ask for it.
+    Welcome or dict
+        The email to send, or the result (see :func:`result`) if it cannot be sent, e.g. without an SMTP server.
     """
-    if not options.send:
-        return None
     config = effective.email_settings()
     if mail.is_mail_links_unsafe():
         return result(False, f"The welcome email was not sent. {mail.MAIL_LINKS_UNSAFE}")
@@ -168,7 +160,7 @@ def prepare(request: HttpRequest, user: Any, password: str, options: Options) ->
         return result(False, NOT_SENT.format(reason=NOT_CONFIGURED))
     if not verification.allow_mail(user.email):
         return result(False, NOT_SENT.format(reason=TOO_MANY.format(to=user.email)))
-    text = body(request, user, password if options.include_password else None)
+    text = body(request, user, password)
     return Welcome(user.email, user.get_username(), text, config)
 
 

@@ -478,15 +478,15 @@ input[type="radio"] {
 .admin-create .alert {
   margin: 0;
 }
-/* The initial password with its buttons: copy, show or hide, generate (admin/users.js initialPasswordField) */
+/* The initial password, with the eye button inside its box, and the buttons copy and generate (admin/users.js
+   initialPasswordField) */
 .admin-initial-password__row {
   display: flex;
   align-items: center;
   gap: 6px;
 }
-.admin-initial-password__row .input {
+.admin-initial-password__row .password-box {
   flex: 1;
-  min-width: 0;
 }
 .admin-initial-password__row .copy-button {
   margin-left: 0;
@@ -518,6 +518,9 @@ input[type="radio"] {
 }
 .admin-welcome-note .admin-created {
   margin: 0;
+}
+.admin-welcome-note .admin-welcome-pending {
+  color: var(--muted);
 }
 
 /* ---- Settings changed by another admin while editing (three-way merge, like the configuration editor) ---- */

@@ -4,7 +4,8 @@
  * Role changes are staged: a changed role select is marked and counted, "Save changes" sends one `PATCH` per changed
  * user. Creating a user, changing the username, name and email of a user, setting a password, (de)activating and
  * deleting act immediately. A new user gets a welcome email if the admin asks for it and the server can send emails
- * (`data-mail-configured`); the panel shows whether it was sent. Refusals of the server
+ * (`data-mail-configured`): it is asked for once the user is created (`POST users/<uuid>/welcome/`), so that the panel
+ * shows the user as created at once, then whether the email was sent. Refusals of the server
  * (e.g. demoting the last admin, 409) are shown on the row of the user.
  *
  * The own role can be changed while another active admin is left. Demoting the own account cannot be undone from this
@@ -549,11 +550,11 @@ export async function mount(
 
   async function create(data) {
     setStatus("");
+    // The welcome email is no part of the user: it is sent once the user exists, see sendWelcome
+    const { send_welcome: welcome = false, include_password: includePassword = false, ...fields } = data;
     let user;
-    let welcome;
     try {
-      // The result of the welcome email, if asked for, is not part of the user
-      ({ welcome_email: welcome = null, ...user } = await send(usersUrl, "POST", data));
+      user = await send(usersUrl, "POST", fields);
     } catch (error) {
       if (error instanceof ApiError && error.status === 422) {
         return error.details ?? error.message;
@@ -567,9 +568,31 @@ export async function mount(
     state.users = [...state.users.filter((item) => item.id !== user.id), user];
     sortUsers();
     render();
-    panel.showWelcome(welcome);
+    if (welcome) {
+      state.welcome = sendWelcome(user, includePassword ? fields.password : null);
+    }
     flush();
     return null;
+  }
+
+  /**
+   * Send the welcome email of the new `user`, with `password` if not null: the panel shows that it is being sent,
+   * then the result. The server sends it to the end even if the admin leaves the page meanwhile.
+   */
+  async function sendWelcome(user, password) {
+    const done = panel.welcomePending(`Sending the welcome email to ${user.email}…`);
+    const body = password === null ? { include_password: false } : { include_password: true, password };
+    let result;
+    try {
+      // Not counted as busy: the users that arrive meanwhile need not wait for the email
+      result = await sendJSON(`${userUrl(user.id)}welcome/`, "POST", body, { fetchFn, doc });
+    } catch (error) {
+      const message = failed(error);
+      result = message === null ? null : { sent: false, message: `The welcome email was not sent: ${message}` };
+    }
+    if (result !== null) {
+      done(result);
+    }
   }
 
   const resolve = (name) => {

@@ -6,7 +6,7 @@
 import { copyButton } from "../lib/clipboard.js";
 import { alertBox, h, stateBadge } from "../lib/dom.js";
 import { formatDateTime } from "../lib/format.js";
-import { generatePassword } from "../lib/password.js";
+import { generatePassword, passwordBox } from "../lib/password.js";
 
 export const ROLES = [
   {
@@ -366,9 +366,10 @@ export function editForm(user, { onSubmit, onCancel }) {
 }
 
 /**
- * The initial password of the "New user" panel: the input, a button that copies the password, one that shows or hides
- * it, and "Generate", which fills in a random password (lib/password.js) and shows it. The admin can also type one.
- * Returns the field like `formField` with its `buttons` and `reset()`, which empties and hides the password.
+ * The initial password of the "New user" panel: the input with an eye button inside that shows or hides the password
+ * (lib/password.js passwordBox), a button that copies the password, and "Generate", which fills in a random password
+ * (lib/password.js) and shows it. The admin can also type one. Returns the field like `formField` with its `buttons`
+ * and `reset()`, which empties and hides the password.
  */
 function initialPasswordField({ generate, clipboard, doc }) {
   const id = "new-user-password";
@@ -380,15 +381,10 @@ function initialPasswordField({ generate, clipboard, doc }) {
     autocomplete: "new-password",
     spellcheck: "false",
   });
-  const show = h("button", { type: "button", class: "button button--small admin-password-show" }, "Show");
+  const box = passwordBox(input);
   const copy = copyButton(() => input.value, { label: "Copy password", clipboard, doc });
-  const setVisible = (visible) => {
-    input.type = visible ? "text" : "password";
-    show.textContent = visible ? "Hide" : "Show";
-  };
   // Nothing to copy without a password
   const refresh = () => (copy.hidden = input.value === "");
-  show.addEventListener("click", () => setVisible(input.type === "password"));
   const generateButton = h(
     "button",
     {
@@ -397,7 +393,7 @@ function initialPasswordField({ generate, clipboard, doc }) {
       on: {
         click: () => {
           input.value = generate();
-          setVisible(true);
+          box.setVisible(true);
           refresh();
         },
       },
@@ -412,15 +408,15 @@ function initialPasswordField({ generate, clipboard, doc }) {
     { class: "field admin-initial-password" },
     h("label", { for: id }, "Initial password"),
     h("span", { class: "field__hint" }, `${PASSWORD_HINT}, or generate one`),
-    h("div", { class: "admin-initial-password__row" }, input, copy, show, generateButton),
+    h("div", { class: "admin-initial-password__row" }, box.el, copy, generateButton),
     error,
   );
   const reset = () => {
     input.value = "";
-    setVisible(false);
+    box.setVisible(false);
     refresh();
   };
-  return { el, control: input, error, buttons: { show, copy, generate: generateButton }, reset };
+  return { el, control: input, error, buttons: { show: box.button, copy, generate: generateButton }, reset };
 }
 
 /**
@@ -470,9 +466,11 @@ function welcomeOptions(mailConfigured) {
 
 /**
  * The "New user" side panel. `onCreate(data)` sends the user and returns null on success or the error, either
- * {field: [messages]} or a message string. `mailConfigured` tells whether the welcome email can be sent;
- * `showWelcome(result)` shows its result (`{sent, message}` of the server, null for none) below the panel. `generate`
- * makes the password of "Generate", `clipboard` and `doc` are those of the copy button (lib/clipboard.js).
+ * {field: [messages]} or a message string. `mailConfigured` tells whether the welcome email can be sent; it is sent
+ * after the user was created, while the panel already shows "Created …": `welcomePending(message)` shows that it is
+ * being sent and returns `done(result)`, which shows the result (`{sent, message}` of the server) instead, unless the
+ * panel was submitted again meanwhile. `generate` makes the password of "Generate", `clipboard` and `doc` are those of
+ * the copy button (lib/clipboard.js).
  */
 export function createPanel({ onCreate, mailConfigured = false, generate = generatePassword, clipboard, doc }) {
   const username = h("input", {
@@ -511,18 +509,24 @@ export function createPanel({ onCreate, mailConfigured = false, generate = gener
     send_welcome: { error: welcome.error },
     include_password: { error: welcome.error },
   };
+  // Counts the submits: the result of a welcome email is only shown until the next one
+  let submits = 0;
   const showWelcome = (result) => {
     welcomeNote.replaceChildren(
-      ...(result === null
-        ? []
-        : result.sent
-          ? [h("p", { class: "admin-created", role: "status" }, result.message)]
-          : [alertBox("warning", "warning", result.message, { role: "alert" })]),
+      result.sent
+        ? h("p", { class: "admin-created", role: "status" }, result.message)
+        : alertBox("warning", "warning", result.message, { role: "alert" }),
     );
   };
+  const welcomePending = (message) => {
+    const submit = submits;
+    welcomeNote.replaceChildren(h("p", { class: "admin-created admin-welcome-pending", role: "status" }, message));
+    return (result) => submit === submits && showWelcome(result);
+  };
   const submit = async () => {
+    submits += 1;
     status.textContent = "";
-    showWelcome(null);
+    welcomeNote.replaceChildren();
     const data = {
       username: username.value.trim(),
       ...splitName(name.value),
@@ -584,7 +588,7 @@ export function createPanel({ onCreate, mailConfigured = false, generate = gener
     buttons: passwordField.buttons,
     welcomeHint: welcome.hint,
     welcomeNote,
-    showWelcome,
+    welcomePending,
     submit,
     alert,
     status,

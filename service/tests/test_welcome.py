@@ -1,15 +1,19 @@
-"""Tests of the welcome email of a new user (service.welcome) and of POST users/ with it."""
+"""Tests of the welcome email of a new user (service.welcome) and of POST users/<uuid>/welcome/."""
 
+import asyncio
 import smtplib
+import threading
+import uuid
 from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.core import mail as django_mail
-from django.test import RequestFactory, override_settings
+from django.core.mail.backends.locmem import EmailBackend
+from django.test import AsyncRequestFactory, Client, RequestFactory, override_settings
 from django.urls import clear_script_prefix, reverse, set_script_prefix
 
 from core import ratelimit
-from service import welcome
+from service import views, welcome
 from service.password_change import must_change_password
 from service.tests.base import PASSWORD, ApiTestCase
 from service.tests.helpers import DEFAULT_EMAIL
@@ -26,7 +30,7 @@ LOGIN_URL = "https://kraken.example.com/accounts/login/"
     EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
 )
 class WelcomeApiTests(ApiTestCase):
-    """An admin creates Bob and asks for the welcome email."""
+    """An admin creates Bob, then asks for the welcome email."""
 
     def setUp(self):
         super().setUp()
@@ -34,22 +38,30 @@ class WelcomeApiTests(ApiTestCase):
         ratelimit.reset_all()
         self.addCleanup(ratelimit.reset_all)
         django_mail.outbox.clear()
+        data = {"username": "bob", "password": PASSWORD, "first_name": "Bob", "email": "bob@example.com"}
+        response = self.send("post", USERS_URL, data)
+        self.assertEqual(response.status_code, 201)
+        self.bob = User.objects.get(username="bob")
+        self.url = reverse("service:user-welcome", args=[self.bob.pk])
 
-    def create(self, **extra):
-        """Create Bob and return the response."""
-        data = {"username": "bob", "password": PASSWORD, "first_name": "Bob", "email": "bob@example.com"} | extra
-        return self.send("post", USERS_URL, data)
+    def welcome(self, client=None, **data):
+        """Ask for the welcome email of Bob and return the response."""
+        return self.send("post", self.url, data, client=client)
+
+    def test_create_sends_nothing(self):
+        """Creating the user sends no email; the options of the welcome email are no fields of the user."""
+        self.assertEqual(django_mail.outbox, [])
+        self.assertTrue(must_change_password(self.bob))
+        response = self.send("post", USERS_URL, {"username": "carol", "password": PASSWORD, "send_welcome": True})
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json()["details"], {"send_welcome": ["Unknown or read-only field."]})
 
     def test_with_password(self):
         """The email names the username, the password and the login page; the password is never logged."""
         with self.assertLogs("service", "INFO") as logs:
-            response = self.create(send_welcome=True, include_password=True)
-        self.assertEqual(response.status_code, 201)
-        body = response.json()
-        self.assertEqual(body["welcome_email"], {"sent": True, "message": "Sent a welcome email to bob@example.com."})
-        self.assertEqual(body["username"], "bob")
-        self.assertTrue(body["must_change_password"])
-        self.assertTrue(must_change_password(User.objects.get(username="bob")))
+            response = self.welcome(include_password=True, password=PASSWORD)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"sent": True, "message": "Sent a welcome email to bob@example.com."})
         (sent,) = django_mail.outbox
         self.assertEqual(
             (sent.to, sent.from_email, sent.subject),
@@ -65,97 +77,120 @@ class WelcomeApiTests(ApiTestCase):
             f"{LOGIN_URL}\n\n"
             "Please choose a new password when you sign in for the first time: Kraken asks you for it right away.\n",
         )
-        self.assertEqual(
-            logs.output,
-            [
-                "INFO:service.views:service: admin changed user 'bob': created, email, first_name, password, username",
-                "INFO:service.welcome:service: admin sent the welcome email of 'bob'",
-            ],
-        )
-        self.assertNotIn(PASSWORD, "\n".join(logs.output))
-        self.assertNotContains(response, PASSWORD, status_code=201)
+        self.assertEqual(logs.output, ["INFO:service.welcome:service: admin sent the welcome email of 'bob'"])
+        self.assertNotContains(response, PASSWORD)
 
     def test_without_password(self):
         """Without the password the email tells who gives it; without a first name it greets the username."""
-        response = self.create(send_welcome=True, first_name="")
-        self.assertTrue(response.json()["welcome_email"]["sent"])
-        (sent,) = django_mail.outbox
-        self.assertTrue(sent.body.startswith("Hello bob,\n"))
-        self.assertIn("Username: bob\n\nSign in here:", sent.body)
-        self.assertNotIn("Password:", sent.body)
-        self.assertNotIn(PASSWORD, sent.body)
-        self.assertIn(LOGIN_URL, sent.body)
-        self.assertIn(welcome.CHANGE_NOT_INCLUDED, sent.body)
+        User.objects.filter(pk=self.bob.pk).update(first_name="")
+        for data in ({}, {"include_password": False, "password": "ignored"}):
+            with self.subTest(data=data):
+                django_mail.outbox.clear()
+                response = self.welcome(**data)
+                self.assertTrue(response.json()["sent"])
+                (sent,) = django_mail.outbox
+                self.assertTrue(sent.body.startswith("Hello bob,\n"))
+                self.assertIn("Username: bob\n\nSign in here:", sent.body)
+                self.assertNotIn("Password:", sent.body)
+                self.assertNotIn(PASSWORD, sent.body)
+                self.assertNotIn("ignored", sent.body)
+                self.assertIn(LOGIN_URL, sent.body)
+                self.assertIn(welcome.CHANGE_NOT_INCLUDED, sent.body)
 
-    def test_not_asked_for(self):
-        """Without send_welcome no email is sent and the answer has no result; include_password alone does nothing."""
-        for extra in ({}, {"send_welcome": False, "include_password": True}):
-            with self.subTest(extra=extra):
-                response = self.create(**extra)
-                self.assertEqual(response.status_code, 201)
-                self.assertNotIn("welcome_email", response.json())
-                User.objects.filter(username="bob").delete()
+    def test_wrong_password(self):
+        """Only the current password of the user can be included: the email cannot carry any other text."""
+        for data, details in (
+            ({"include_password": True, "password": "Some-other-text-1"}, {"password": [welcome.WRONG_PASSWORD]}),
+            ({"include_password": True}, {"password": ["The password to include is required."]}),
+            ({"include_password": True, "password": 42}, {"password": ["The password to include is required."]}),
+            ({"include_password": "yes"}, {"include_password": ["Must be true or false."]}),
+            ({"subject": "Hi"}, {"subject": ["Unknown field."]}),
+        ):
+            with self.subTest(data=data):
+                response = self.welcome(**data)
+                self.assertEqual(response.status_code, 422)
+                self.assertEqual(response.json()["details"], details)
+                self.assertNotContains(response, "Some-other-text-1", status_code=422)
+        response = self.send("post", self.url, "{")
+        self.assertEqual(response.status_code, 400)
         self.assertEqual(django_mail.outbox, [])
 
-    def test_invalid(self):
-        """The options must be booleans; the email needs an address. Nothing is created."""
-        response = self.create(send_welcome="yes", include_password=1)
+    def test_no_address(self):
+        """The user needs an email address."""
+        User.objects.filter(pk=self.bob.pk).update(email="")
+        response = self.welcome()
         self.assertEqual(response.status_code, 422)
-        self.assertEqual(
-            response.json()["details"],
-            {"send_welcome": ["Must be true or false."], "include_password": ["Must be true or false."]},
-        )
-        response = self.create(send_welcome=True, email="")
-        self.assertEqual(response.json()["details"], {"send_welcome": [welcome.NO_ADDRESS]})
-        response = self.create(send_welcome=True, email="nope")
-        self.assertEqual(list(response.json()["details"]), ["email"])  # The address is the error, not the email
-        self.assertFalse(User.objects.filter(username="bob").exists())
+        self.assertEqual(response.json()["details"], {"email": [welcome.NO_ADDRESS]})
+
+    def test_unknown_user(self):
+        """404 for an unknown user."""
+        response = self.send("post", reverse("service:user-welcome", args=[uuid.uuid4()]), {})
+        self.assertEqual(response.status_code, 404)
+
+    def test_admins_only(self):
+        """Only admins may send it, with POST only."""
+        for user in (self.viewer, self.editor):
+            with self.subTest(user=user.username):
+                self.client.force_login(user)
+                self.assertEqual(self.welcome().status_code, 403)
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.get(self.url).status_code, 405)
+        self.assertEqual(django_mail.outbox, [])
+
+    def test_csrf(self):
+        """The request needs the CSRF token, like the other endpoints."""
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.admin)
+        self.assertEqual(self.welcome(client=client).status_code, 403)
         self.assertEqual(django_mail.outbox, [])
 
     def test_not_configured(self):
-        """Without an SMTP server the user is created and the answer tells that no email was sent."""
+        """Without an SMTP server the answer tells that no email was sent."""
         with override_settings(KRAKEN_EMAIL=DEFAULT_EMAIL):
-            response = self.create(send_welcome=True)
-        self.assertEqual(response.status_code, 201)
+            response = self.welcome()
+        self.assertEqual(response.status_code, 200)
         self.assertEqual(
-            response.json()["welcome_email"],
+            response.json(),
             {"sent": False, "message": "The welcome email was not sent: no SMTP server or no sender is set."},
         )
-        self.assertTrue(User.objects.filter(username="bob").exists())
         self.assertEqual(django_mail.outbox, [])
 
     def test_unsafe_links(self):
         """No email while its links could point to another server."""
         with override_settings(KRAKEN_BASE_URL=None, ALLOWED_HOSTS=["*"]):
-            response = self.create(send_welcome=True)
-        message = response.json()["welcome_email"]["message"]
+            response = self.welcome()
+        message = response.json()["message"]
         self.assertTrue(message.startswith("The welcome email was not sent. Sending emails is turned off: "), message)
         self.assertEqual(django_mail.outbox, [])
 
     def test_limit_of_the_address(self):
         """The email counts against the limit of the address."""
+        User.objects.filter(pk=self.bob.pk).update(email="Bob@example.com")
         for _ in range(ratelimit.MAILS_PER_ADDRESS.limit):
             ratelimit.MAILS_PER_ADDRESS.hit("bob@example.com")
         with self.assertLogs("service.verification", "WARNING"):
-            response = self.create(send_welcome=True, email="Bob@example.com")
+            response = self.welcome()
         self.assertEqual(
-            response.json()["welcome_email"]["message"],
-            "The welcome email was not sent: Bob@example.com got too many emails within the hour.",
+            response.json(),
+            {
+                "sent": False,
+                "message": "The welcome email was not sent: Bob@example.com got too many emails within the hour.",
+            },
         )
         self.assertEqual(django_mail.outbox, [])
 
     def test_failure(self):
-        """A failure of the SMTP server is reported and logged without the password; the user is created."""
+        """A failure of the SMTP server is reported and logged without the password."""
         error = smtplib.SMTPRecipientsRefused({"bob@example.com": (550, b"No such user")})
         with (
             mock.patch("django.core.mail.backends.locmem.EmailBackend.send_messages", side_effect=error),
             self.assertLogs("service.welcome", "ERROR") as logs,
         ):
-            response = self.create(send_welcome=True, include_password=True)
-        self.assertEqual(response.status_code, 201)
+            response = self.welcome(include_password=True, password=PASSWORD)
+        self.assertEqual(response.status_code, 200)
         reason = "the server refused the recipient bob@example.com"
         message = f"The welcome email could not be sent through the SMTP server smtp.example.com:587: {reason}."
-        self.assertEqual(response.json()["welcome_email"], {"sent": False, "message": message})
+        self.assertEqual(response.json(), {"sent": False, "message": message})
         self.assertEqual(
             logs.output,
             [
@@ -163,7 +198,35 @@ class WelcomeApiTests(ApiTestCase):
                 f"smtp.example.com:587: {reason}."
             ],
         )
-        self.assertTrue(must_change_password(User.objects.get(username="bob")))
+        self.assertNotIn(PASSWORD, "\n".join(logs.output))
+
+    async def test_admin_leaves_early(self):
+        """The email is sent to the end if the admin leaves the page meanwhile: the server cancels the view then."""
+        started, release = threading.Event(), threading.Event()
+        send_messages = EmailBackend.send_messages
+
+        def slow_send(backend, messages):
+            started.set()
+            release.wait()
+            return send_messages(backend, messages)
+
+        request = AsyncRequestFactory().post(self.url, "{}", content_type="application/json")
+        request.auser = self.auser
+        with mock.patch.object(EmailBackend, "send_messages", slow_send), self.assertLogs("service.welcome", "INFO"):
+            view = asyncio.ensure_future(views.user_welcome(request, self.bob.pk))
+            await asyncio.to_thread(started.wait)
+            view.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await view
+            self.assertEqual(django_mail.outbox, [])
+            release.set()
+            await asyncio.gather(*views._unfinished_welcomes)  # pylint: disable=protected-access
+        (sent,) = django_mail.outbox
+        self.assertEqual(sent.to, ["bob@example.com"])
+
+    async def auser(self):
+        """The admin, as request.auser() returns it."""
+        return self.admin
 
 
 class WelcomeBodyTests(ApiTestCase):
