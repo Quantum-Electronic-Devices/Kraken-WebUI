@@ -285,8 +285,8 @@ async function fetchGraph(root, fetchFn) {
   }
 }
 
-/** How long a changed row is highlighted (ms). */
-export const FLASH_TIME = 1500;
+/** How long a changed row is highlighted before it fades back (ms), as long as "Saved" next to a save button. */
+export const FLASH_TIME = 3000;
 /** The delay before the topology graph (sensors column) is reloaded after changes (ms). */
 export const GRAPH_DELAY = 500;
 
