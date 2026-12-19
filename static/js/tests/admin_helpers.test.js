@@ -875,7 +875,7 @@ describe("admin users helpers", () => {
   });
 
   it("joins and splits names", () => {
-    assert.equal(fullName(userBy("pbaus")), "Patrick Baus");
+    assert.equal(fullName(userBy("padmin")), "Pat Admin");
     assert.equal(fullName(userBy("olduser")), "");
     assert.deepEqual(splitName(" Ada  King Lovelace "), { first_name: "Ada", last_name: "King Lovelace" });
     assert.deepEqual(splitName("Ada"), { first_name: "Ada", last_name: "" });
@@ -911,7 +911,7 @@ describe("admin users helpers", () => {
     assert.equal(activeAdmins(users()).length, 1);
     assert.match(
       singleAdminNotice(users(), ADMIN_ID).textContent,
-      /^pbaus is the only admin\. Make another user admin/,
+      /^padmin is the only admin\. Make another user admin/,
     );
     assert.match(singleAdminNotice(users(), 99).textContent, /cannot be demoted, deactivated or deleted/);
     const twoAdmins = users().map((user) => (user.username === "mlab" ? { ...user, role: "admin" } : user));
@@ -925,7 +925,7 @@ describe("admin users helpers", () => {
 
   it("renders the row of the current user", () => {
     const calls = [];
-    const row = userRow(userBy("pbaus"), {
+    const row = userRow(userBy("padmin"), {
       staged: undefined,
       isSelf: true,
       roleLocked: true,
@@ -938,9 +938,9 @@ describe("admin users helpers", () => {
     assert.equal(row.querySelector(".admin-you").textContent, "you");
     assert.equal(row.querySelector("select").disabled, true);
     assert.equal(row.querySelector("select").title, OWN_ROLE_LOCKED);
-    assert.equal(row.querySelector("label").textContent, "Role of pbaus");
-    assert.equal(row.querySelector(".table__sub").textContent, "Patrick Baus");
-    assert.equal(row.querySelector(".admin-email").textContent, "p.baus@example.com");
+    assert.equal(row.querySelector("label").textContent, "Role of padmin");
+    assert.equal(row.querySelector(".table__sub").textContent, "Pat Admin");
+    assert.equal(row.querySelector(".admin-email").textContent, "p.admin@example.com");
     assert.equal(row.querySelector(".table__actions").textContent, "Edit · Change password");
     click(row.querySelector(".admin-action--edit"));
     click(row.querySelector(".admin-action--password"));
@@ -1067,23 +1067,23 @@ describe("admin users helpers", () => {
     let answer = { email: ["Taken."], last_name: ["Long."], username: ["A user named 'lab' already exists."] };
     const sent = [];
     let cancelled = 0;
-    const form = editForm(userBy("pbaus"), {
+    const form = editForm(userBy("padmin"), {
       onSubmit: async (value) => (sent.push(value), answer),
       onCancel: () => cancelled++,
     });
     const { username, name, email } = form.inputs;
-    assert.equal(username.value, "pbaus");
-    assert.equal(name.value, "Patrick Baus");
-    assert.equal(email.value, "p.baus@example.com");
-    assert.equal(form.el.getAttribute("aria-label"), "Username, name and email of pbaus");
+    assert.equal(username.value, "padmin");
+    assert.equal(name.value, "Pat Admin");
+    assert.equal(email.value, "p.admin@example.com");
+    assert.equal(form.el.getAttribute("aria-label"), "Username, name and email of padmin");
     assert.deepEqual(Object.keys(form.fields), ["username", "name", "email"]);
     assert.equal(form.fields.username.el.firstChild.textContent, "Username");
     username.value = " lab ";
-    name.value = " Patrick  Baus ";
+    name.value = " Pat  Admin ";
     email.value = " LAB@example.com ";
     form.el.dispatchEvent(new Event("submit", { cancelable: true }));
     await tick();
-    assert.deepEqual(sent, [{ username: "lab", first_name: "Patrick", last_name: "Baus", email: "LAB@example.com" }]);
+    assert.deepEqual(sent, [{ username: "lab", first_name: "Pat", last_name: "Admin", email: "LAB@example.com" }]);
     const error = (field) => form.el.querySelector(`[data-error-of="${field}"]`);
     assert.equal(error("username").textContent, "A user named 'lab' already exists.");
     assert.equal(username.getAttribute("aria-invalid"), "true");

@@ -107,7 +107,7 @@ describe("admin settings page", () => {
     assert.equal(root.querySelector(".tabbar__actions .admin-save").textContent, "Save changes");
     const live = document.getElementById("live-line");
     assert.equal(live.previousElementSibling.tagName, "H1");
-    assert.match(live.textContent, /^Live · last change \d{4}-\d\d-\d\d \d\d:\d\d by pbaus$/);
+    assert.match(live.textContent, /^Live · last change \d{4}-\d\d-\d\d \d\d:\d\d by padmin$/);
     assert.equal(live.title, LIVE_HINT);
     assert.equal(root.querySelectorAll(".admin-legend .source-tag").length, 3);
     assert.equal(control(root, "mqtt_hosts").disabled, true);
@@ -628,7 +628,7 @@ describe("admin settings page", () => {
       const { root, socket, fetchFn, state, el } = await live({ routes: { [SETTINGS_URL]: () => jsonResponse(body) } });
       const gets = () => fetchFn.calls.filter((call) => call.url === SETTINGS_URL).length;
       // The state at subscribe time, and the change saved by this page
-      await socket.update("settings", { updated_at: state.body.updated_at, updated_by: "pbaus" });
+      await socket.update("settings", { updated_at: state.body.updated_at, updated_by: "padmin" });
       await socket.update("settings", { updated_at: null, updated_by: null });
       assert.equal(gets(), 1);
       body = saved;
@@ -777,7 +777,7 @@ describe("admin settings page", () => {
           if (init?.method === "PATCH") {
             patches.push(JSON.parse(init.body));
             return jsonResponse(
-              saved({ config_db_timeout: 5 }, { updated_at: "2026-12-07T12:00:00+00:00", updated_by: "pbaus" }),
+              saved({ config_db_timeout: 5 }, { updated_at: "2026-12-07T12:00:00+00:00", updated_by: "padmin" }),
             );
           }
           return jsonResponse(body);
@@ -848,7 +848,7 @@ describe("admin settings page", () => {
       const promise = new Promise((done) => (resolve = done));
       return { promise, resolve };
     };
-    const OWN = { updated_at: "2026-12-07T12:00:00+00:00", updated_by: "pbaus" };
+    const OWN = { updated_at: "2026-12-07T12:00:00+00:00", updated_by: "padmin" };
 
     it("follows a change of another admin seen while a save failed (422)", async () => {
       let body = data().settings;

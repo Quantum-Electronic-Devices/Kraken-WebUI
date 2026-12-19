@@ -526,7 +526,7 @@
       "version": "0.1.0"
     },
     "updated_at": "2026-12-02T14:17:59.001075+00:00",
-    "updated_by": "pbaus",
+    "updated_by": "padmin",
     "revision": "2026-12-02T14:17:59.001075+00:00"
   },
   "settings_422": {
@@ -587,10 +587,10 @@
     },
     {
       "id": "5f0c2a9e-7b1d-4c3e-9a8f-1e2d3c4b5a61",
-      "username": "pbaus",
-      "first_name": "Patrick",
-      "last_name": "Baus",
-      "email": "p.baus@example.com",
+      "username": "padmin",
+      "first_name": "Pat",
+      "last_name": "Admin",
+      "email": "p.admin@example.com",
       "role": "admin",
       "is_active": true,
       "last_login": "2026-12-02T14:17:58.861465+00:00",
@@ -927,7 +927,7 @@
       "version": "0.1.0"
     },
     "updated_at": "2026-12-04T10:42:10.684307+00:00",
-    "updated_by": "pbaus",
+    "updated_by": "padmin",
     "revision": "2026-12-04T10:42:10.684307+00:00"
   },
   "host_credentials_422": {
