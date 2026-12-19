@@ -439,9 +439,23 @@ def _update_user(request: HttpRequest, user: Any) -> HttpResponse:
         changed = sorted([*changed, "password"])
     if not changed:
         return JsonResponse(user_dict(user))  # Nothing to save: the last change stays as it is
+    old_username = user.get_username()
+    if (response := _apply_user_changes(request, user, cleaned, changed, password)) is not None:
+        return response
+    _log_user_change(request, user, changed, renamed_from=old_username if "username" in changed else None)
+    return JsonResponse(user_dict(user))
+
+
+@sensitive_variables("password")
+def _apply_user_changes(
+    request: HttpRequest, user: Any, cleaned: dict[str, Any], changed: list[str], password: str | None
+) -> JsonResponse | None:
+    """
+    Set the cleaned values (and the new password) on `user` and save it, see :func:`_save_user`. Returns the error
+    response of an invalid password or of a username taken meanwhile, or None once saved.
+    """
     # Only another address is set by the admin
     new_email = "email" in changed
-    old_username = user.get_username()
     if "role" in cleaned:
         set_role(user, cleaned.pop("role"))
     for name, value in cleaned.items():
@@ -456,8 +470,7 @@ def _update_user(request: HttpRequest, user: Any) -> HttpResponse:
         # The username was taken meanwhile, e.g. by a user created at the same time
         message = f"A user named {user.get_username()!r} already exists."
         return error_response("The user is invalid.", status=422, details={"username": [message]})
-    _log_user_change(request, user, changed, renamed_from=old_username if "username" in changed else None)
-    return JsonResponse(user_dict(user))
+    return None
 
 
 def _save_user(request: HttpRequest, user: Any, new_email: bool, new_password: bool) -> None:
