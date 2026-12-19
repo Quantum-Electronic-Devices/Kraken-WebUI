@@ -449,7 +449,7 @@ describe("channel grouping", () => {
     assert.equal(index.get("lab/o").group, "Sensor 10");
   });
 
-  it("groups topics in graph order, unknown topics last", () => {
+  it("groups topics by label in natural order, unknown topics last", () => {
     const groups = groupTopics(["lab/t", "lab/h", "lab/v", "zzz", "lab/x", "lab/t", "lab/p"], indexGraph(graph));
     assert.deepEqual(groups, [
       { label: "DMM", topics: ["lab/v"] },
@@ -458,6 +458,38 @@ describe("channel grouping", () => {
       { label: NOT_IN_CONFIG, topics: ["lab/x", "zzz"] },
     ]);
     assert.deepEqual(groupTopics([], new Map()), []);
+  });
+
+  it("sorts the groups by label, not in the order of the graph", () => {
+    const sensor = (id, label) => ({ id: `sensor:${id}`, kind: "sensor", label, enabled: true });
+    const channel = (id, topic) => ({ id: `channel:${id}`, kind: "channel", enabled: true, data: { topic } });
+    const unsorted = {
+      // The channels come in the order of their topics, so the groups would follow the first topic of each
+      nodes: [
+        sensor("h", "Humidity bricklet"),
+        sensor("t10", "temperature bricklet 10"),
+        sensor("t2", "Temperature bricklet 2"),
+        sensor("b", "barometer bricklet"),
+        channel("a", "a/humidity"),
+        channel("b", "b/temperature"),
+        channel("c", "c/temperature"),
+        channel("d", "d/pressure"),
+      ],
+      edges: [
+        { source: "sensor:h", target: "channel:a", kind: "publishes" },
+        { source: "sensor:t10", target: "channel:b", kind: "publishes" },
+        { source: "sensor:t2", target: "channel:c", kind: "publishes" },
+        { source: "sensor:b", target: "channel:d", kind: "publishes" },
+      ],
+    };
+    const groups = groupTopics(
+      ["d/pressure", "c/temperature", "b/temperature", "a/humidity", "zzz"],
+      indexGraph(unsorted),
+    );
+    assert.deepEqual(
+      groups.map((group) => group.label),
+      ["barometer bricklet", "Humidity bricklet", "Temperature bricklet 2", "temperature bricklet 10", NOT_IN_CONFIG],
+    );
   });
 
   it("sorts the topics of a group in natural order, ties by the topic", () => {
