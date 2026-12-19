@@ -17,7 +17,7 @@
 import { getJSON } from "../lib/api.js";
 import { reportConnection } from "../lib/connection.js";
 import { h, icon, s } from "../lib/dom.js";
-import { formatDateTime, formatEngineering, formatRate, formatValue } from "../lib/format.js";
+import { formatDateTime, formatRate, formatValue } from "../lib/format.js";
 import { filterMenu } from "../lib/filter_menu.js";
 import { findInSearchField, replaceQuery } from "../lib/page.js";
 import { sharedSocket } from "../lib/socket.js";
@@ -35,7 +35,7 @@ import {
   tickLabels,
   timeTickLabels,
 } from "../live/plots.js";
-import { computeStats, formatCount, formatStat, formatStd, statExponent } from "../live/stats.js";
+import { computeStats, formatCount, formatLegend, formatStat, formatStd, statExponent } from "../live/stats.js";
 
 export const WINDOWS = [
   { label: "1 min", seconds: 60 },
@@ -148,6 +148,7 @@ export class LivePage {
     this.rows = new Map();
     this.groupEls = [];
     this.charts = new Map();
+    this.precision = new Map(); // line key -> {std, exponent} of its statistics row, for the legend of the plots
     this.windowSeconds = readWindow(deps.win.location.search); // kept in the URL, so it survives a reload
     this.filters = readFilters(deps.win.location.search); // likewise
     this.paused = false;
@@ -893,6 +894,8 @@ export class LivePage {
       // A new SID changes the key: the chart is created again with a line for it.
       return { ...group, lines, key: JSON.stringify([group.units, lines.map((line) => [line.key, line.colour])]) };
     });
+    // First, so that the legends of the charts get the precision of the new window
+    this.renderStats(series);
     const keys = new Set(groups.map((group) => group.key));
     for (const [key, entry] of this.charts) {
       if (!keys.has(key)) {
@@ -917,7 +920,6 @@ export class LivePage {
       }
     });
     this.emptyEl.hidden = this.selected.length > 0;
-    this.renderStats(series);
   }
 
   createChart(group, data) {
@@ -985,7 +987,8 @@ export class LivePage {
           stroke: line.colour,
           width: 1.6,
           spanGaps: false,
-          value: (u, v) => formatEngineering(v, line.unit ?? ""),
+          // With the decimals of the statistics row of the line, see renderStats()
+          value: (u, v) => formatLegend(v, line.unit ?? "", this.precision.get(line.key)),
         })),
       ],
       axes: [
@@ -1000,9 +1003,11 @@ export class LivePage {
   renderStats(series) {
     const label = WINDOWS.find((option) => option.seconds === this.windowSeconds).label;
     this.captionEl.textContent = `Statistics over the ${label} window${this.paused ? " (paused)" : ""}`;
-    const rows = series.map(({ label: name, unit, colour, values }) => {
+    this.precision.clear();
+    const rows = series.map(({ key, label: name, unit, colour, values }) => {
       const stats = computeStats(values);
       const exponent = statExponent(stats);
+      this.precision.set(key, { std: stats.std, exponent });
       const swatch = h("span", {
         class: "live-swatch live-swatch--on",
         aria: { hidden: "true" },

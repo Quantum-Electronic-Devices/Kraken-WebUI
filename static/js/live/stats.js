@@ -1,6 +1,6 @@
 /** Statistics of the visible window, shown in the statistics table (also the text alternative of the plots). */
 
-import { notationExponent } from "../lib/format.js";
+import { formatEngineering, notationExponent } from "../lib/format.js";
 
 /**
  * Compute the statistics of a list of values (number or null). Nulls (NaN) count as points but are excluded from
@@ -68,6 +68,19 @@ export function formatStat(value, std, exponent = 0) {
     std === null || !(std > 0) ? null : Math.min(12, Math.max(0, exponent - Math.floor(Math.log10(std))));
   const text = decimals === null ? Number(scaled.toPrecision(6)).toString() : scaled.toFixed(decimals);
   return exponent && Number(text) !== 0 ? `${text}e${exponent}` : text;
+}
+
+/**
+ * Format a value of a line in the legend of a plot like the statistics row of the line (see formatStat()), with the
+ * unit: `precision` is {std, exponent} of the row. Without a standard deviation, with 6 significant digits like
+ * formatEngineering(); null, NaN and infinite values become an en dash.
+ */
+export function formatLegend(value, unit, precision) {
+  if (!(precision?.std > 0) || !Number.isFinite(value)) {
+    return formatEngineering(value, unit);
+  }
+  const text = formatStat(value, precision.std, precision.exponent);
+  return unit ? `${text} ${unit}` : text;
 }
 
 /** Format a standard deviation with 2 significant digits, from 1000 up and from 0.001 down in engineering notation. */
