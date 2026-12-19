@@ -368,6 +368,28 @@ describe("live page sidebar", () => {
     assert.equal([...root.querySelectorAll(".live-channel")].filter((row) => !row.hidden).length, 2);
   });
 
+  it("points Ctrl+F to the filter field first, pressed again to the browser's search", async () => {
+    const { root, page } = await setup();
+    const input = root.querySelector("input[type=search]");
+    const find = () => {
+      const event = new KeyboardEvent("keydown", { key: "f", ctrlKey: true, bubbles: true, cancelable: true });
+      document.body.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    input.value = "humidity";
+    input.blur();
+    assert.equal(find(), true);
+    assert.equal(document.activeElement, input);
+    assert.equal(input.selectionStart, 0);
+    assert.equal(input.selectionEnd, input.value.length);
+    assert.equal(find(), false);
+    // Gone after destroy()
+    input.blur();
+    page.destroy();
+    assert.equal(find(), false);
+    assert.notEqual(document.activeElement, input);
+  });
+
   it("hides the channels of disabled sensors by default, unless they are plotted", async () => {
     const { root, page, urls, listeners } = await setup({ preset: ["lab1/pid/output"] });
     const shown = () =>
