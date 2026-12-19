@@ -148,6 +148,14 @@ class HubTests(SimpleTestCase):
         self.assertEqual([channel.topic for channel in self.hub.channels(["b/#"])], ["b/x"])
         self.assertEqual(self.hub.channels(["a/x"])[0].message_count, 2)
 
+    def test_channels_in_natural_order(self):
+        """Channels are sorted by topic, numbers by their value; topics differing only in case keep a fixed order."""
+        for topic in ("lab/pid10", "lab/pid2", "Lab/pid1", "lab/pid1"):
+            self.hub.publish(make_point(topic))
+        self.assertEqual(
+            [channel.topic for channel in self.hub.channels()], ["Lab/pid1", "lab/pid1", "lab/pid2", "lab/pid10"]
+        )
+
     def test_subscription_filters(self):
         """Subscribers only receive matching topics."""
         everything = self.hub.subscribe(maxsize=10)

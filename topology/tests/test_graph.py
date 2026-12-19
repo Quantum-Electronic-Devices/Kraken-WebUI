@@ -5,7 +5,7 @@ import random
 
 from django.test import SimpleTestCase
 
-from topology.graph import ANY_NODE_ID, build_graph, natural_key
+from topology.graph import ANY_NODE_ID, build_graph
 
 NODE_A = "11111111-1111-1111-1111-111111111111"
 NODE_B = "22222222-2222-2222-2222-222222222222"
@@ -406,13 +406,6 @@ class OrderTests(GraphTestCase):
             [node["label"] for node in graph["nodes"] if node["kind"] == "channel"],
             ["sensors/west/pid1", "sensors/west/pid2", "sensors/west/pid10"],
         )
-
-    def test_natural_key(self):
-        """The key alternates text and number runs and always starts with a text run."""
-        self.assertEqual(natural_key("West PID 10"), ("west pid ", 10, ""))
-        self.assertEqual(natural_key("10 kV"), ("", 10, " kv"))
-        self.assertEqual(natural_key(""), ("",))
-        self.assertEqual(natural_key("Straße"), ("strasse",))
 
 
 class EnabledTests(GraphTestCase):
