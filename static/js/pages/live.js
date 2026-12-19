@@ -7,6 +7,9 @@
  * with `since` = the oldest "newest point" of the buffers, which fills the gap. Redraws are throttled to one per
  * animation frame; while paused the buffers keep filling but the plots and the statistics are frozen.
  *
+ * A sensor may publish several readings with different SIDs and the same timestamp to one topic. Such a topic stays one
+ * channel of the sidebar and the selection, but has a buffer per SID and is plotted as one line per SID.
+ *
  * The state of the MQTT listener and the channel list (latest values and rates of the sidebar) are loaded once and
  * then pushed by the server over the WebSocket of the page (lib/socket.js) whenever they change.
  */
@@ -18,7 +21,7 @@ import { formatDateTime, formatEngineering, formatRate, formatValue } from "../l
 import { filterMenu } from "../lib/filter_menu.js";
 import { replaceQuery } from "../lib/page.js";
 import { sharedSocket } from "../lib/socket.js";
-import { DEFAULT_CAPACITY, RingBuffer } from "../live/buffer.js";
+import { DEFAULT_CAPACITY, TopicBuffer } from "../live/buffer.js";
 import { MAX_PLOTTED, groupTopics, indexGraph, matchesFilter } from "../live/channels.js";
 import { csvFilename, toCSV } from "../live/csv.js";
 import {
@@ -134,8 +137,9 @@ export class LivePage {
     this.index = new Map(); // topic -> {group, enabled} from the topology graph
     this.groups = [];
     this.selected = [];
-    this.colours = new Map();
-    this.buffers = new Map();
+    this.colours = new Map(); // topic -> colour, also of the first SID of the topic
+    this.sidColours = new Map(); // topic -> Map(sid -> colour) of the further SIDs of the topic
+    this.buffers = new Map(); // topic -> TopicBuffer
     this.rows = new Map();
     this.groupEls = [];
     this.charts = new Map();
@@ -505,7 +509,7 @@ export class LivePage {
     for (const item of data ?? []) {
       const buffer = this.buffers.get(item.topic);
       if (buffer) {
-        buffer.merge(item.timestamps, item.values);
+        buffer.merge(item.timestamps, item.values, item.sids);
         const meta = this.ensureMeta(item.topic);
         meta.unit ??= item.unit;
       }
@@ -567,7 +571,7 @@ export class LivePage {
     for (const point of points) {
       const buffer = this.buffers.get(point.topic);
       if (buffer) {
-        buffer.push(point.timestamp, point.value);
+        buffer.push(point.sid ?? 0, point.timestamp, point.value);
         newest = Math.max(newest, point.timestamp);
         const meta = this.ensureMeta(point.topic);
         meta.unit ??= point.unit;
@@ -715,12 +719,13 @@ export class LivePage {
       if (!next.includes(topic)) {
         this.buffers.delete(topic);
         this.colours.delete(topic);
+        this.sidColours.delete(topic);
       }
     }
     for (const topic of next) {
       if (!this.buffers.has(topic)) {
-        this.buffers.set(topic, new RingBuffer(this.deps.capacity));
-        this.colours.set(topic, nextColour([...this.colours.values()]));
+        this.buffers.set(topic, new TopicBuffer(this.deps.capacity));
+        this.colours.set(topic, nextColour([...this.colours.values(), ...this.extraColours()]));
       }
     }
     this.selected = next;
@@ -777,13 +782,47 @@ export class LivePage {
     return { start: end - this.windowSeconds, end };
   }
 
-  /** The visible points of the selected channels: [{topic, unit, timestamps, values}]. */
+  /** The colours of the further SIDs of all topics. */
+  extraColours() {
+    return [...this.sidColours.values()].flatMap((colours) => [...colours.values()]);
+  }
+
+  /**
+   * The plot lines of a topic: one per SID, or one for a topic without points. [{key, topic, sid, label, colour}]
+   * A topic with a single SID has the key and the label of the topic. A topic with several SIDs (a sensor that
+   * publishes several readings to one topic) has lines labelled "<topic> · sid <n>": the first SID has the colour of
+   * the topic, the others get the next free colours.
+   */
+  linesOf(topic) {
+    const sids = this.buffers.get(topic).sids;
+    if (sids.length < 2) {
+      return [{ key: topic, topic, sid: sids[0] ?? null, label: topic, colour: this.colours.get(topic) }];
+    }
+    if (!this.sidColours.has(topic)) {
+      this.sidColours.set(topic, new Map());
+    }
+    const extra = this.sidColours.get(topic);
+    return sids.map((sid, i) => {
+      if (i > 0 && !extra.has(sid)) {
+        extra.set(sid, nextColour([...this.colours.values(), ...this.extraColours()]));
+      }
+      const colour = i ? extra.get(sid) : this.colours.get(topic);
+      return { key: JSON.stringify([topic, sid]), topic, sid, label: `${topic} · sid ${sid}`, colour };
+    });
+  }
+
+  /**
+   * The visible points of the lines of the selected channels: [{key, topic, sid, label, colour, unit, timestamps,
+   * values}].
+   */
   visibleSeries({ start, end }) {
-    return this.selected.map((topic) => ({
-      topic,
-      unit: this.unitOf(topic),
-      ...this.buffers.get(topic).range(start, end),
-    }));
+    return this.selected.flatMap((topic) =>
+      this.linesOf(topic).map((line) => ({
+        ...line,
+        unit: this.unitOf(topic),
+        ...this.buffers.get(topic).range(line.sid, start, end),
+      })),
+    );
   }
 
   exportCSV() {
@@ -842,11 +881,12 @@ export class LivePage {
 
   renderPlots() {
     this.viewRange = this.view();
-    const series = new Map(this.visibleSeries(this.viewRange).map((item) => [item.topic, item]));
-    const groups = groupCharts(this.selected, (topic) => this.unitOf(topic)).map((group) => ({
-      ...group,
-      key: JSON.stringify([group.units, group.topics.map((topic) => [topic, this.colours.get(topic)])]),
-    }));
+    const series = this.visibleSeries(this.viewRange);
+    const groups = groupCharts(this.selected, (topic) => this.unitOf(topic)).map((group) => {
+      const lines = series.filter((line) => group.topics.includes(line.topic));
+      // A new SID changes the key: the chart is created again with a line for it.
+      return { ...group, lines, key: JSON.stringify([group.units, lines.map((line) => [line.key, line.colour])]) };
+    });
     const keys = new Set(groups.map((group) => group.key));
     for (const [key, entry] of this.charts) {
       if (!keys.has(key)) {
@@ -856,7 +896,7 @@ export class LivePage {
       }
     }
     groups.forEach((group, i) => {
-      const data = joinSeries(group.topics.map((topic) => series.get(topic)));
+      const data = joinSeries(group.lines);
       let entry = this.charts.get(group.key);
       if (entry) {
         entry.chart.setData(data);
@@ -865,7 +905,7 @@ export class LivePage {
         this.charts.set(group.key, entry);
       }
       // The chart keeps its axes and legend; an overlay says that nothing of it falls into the window.
-      entry.overlay.hidden = group.topics.some((topic) => series.get(topic).timestamps.length > 0);
+      entry.overlay.hidden = group.lines.some((line) => line.timestamps.length > 0);
       if (this.plotsEl.children[i] !== entry.card) {
         this.plotsEl.insertBefore(entry.card, this.plotsEl.children[i]); // new charts are appended first
       }
@@ -884,7 +924,9 @@ export class LivePage {
     const plot = h("div", {
       class: "live-chart__plot",
       role: "img",
-      aria: { label: `Plot of ${group.topics.join(", ")}. The statistics table below summarises the visible values.` },
+      aria: {
+        label: `Plot of ${group.lines.map((line) => line.label).join(", ")}. The statistics table below summarises the visible values.`,
+      },
     });
     const overlay = h(
       "div",
@@ -931,13 +973,13 @@ export class LivePage {
       ]),
       series: [
         { label: "Time", value: (u, v) => formatTime(v) },
-        ...group.topics.map((topic) => ({
-          label: topic,
-          scale: `y${group.units.indexOf(this.unitOf(topic))}`,
-          stroke: this.colours.get(topic),
+        ...group.lines.map((line) => ({
+          label: line.label,
+          scale: `y${group.units.indexOf(line.unit)}`,
+          stroke: line.colour,
           width: 1.6,
           spanGaps: false,
-          value: (u, v) => formatEngineering(v, this.unitOf(topic) ?? ""),
+          value: (u, v) => formatEngineering(v, line.unit ?? ""),
         })),
       ],
       axes: [
@@ -952,14 +994,13 @@ export class LivePage {
   renderStats(series) {
     const label = WINDOWS.find((option) => option.seconds === this.windowSeconds).label;
     this.captionEl.textContent = `Statistics over the ${label} window${this.paused ? " (paused)" : ""}`;
-    const rows = this.selected.map((topic) => {
-      const stats = computeStats(series.get(topic).values);
+    const rows = series.map(({ label: name, unit, colour, values }) => {
+      const stats = computeStats(values);
       const exponent = statExponent(stats);
-      const unit = this.unitOf(topic);
       const swatch = h("span", {
         class: "live-swatch live-swatch--on",
         aria: { hidden: "true" },
-        style: { background: this.colours.get(topic) },
+        style: { background: colour },
       });
       const cells = stats.points
         ? [
@@ -973,7 +1014,7 @@ export class LivePage {
       return h(
         "tr",
         {},
-        h("th", { scope: "row" }, swatch, topic, unit ? h("span", { class: "live-stats__unit" }, ` ${unit}`) : null),
+        h("th", { scope: "row" }, swatch, name, unit ? h("span", { class: "live-stats__unit" }, ` ${unit}`) : null),
         cells,
         h("td", {}, formatCount(stats.points)),
       );

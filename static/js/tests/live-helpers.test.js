@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { engineeringExponent, formatEngineering, notationExponent } from "../lib/format.js";
-import { DEFAULT_CAPACITY, RingBuffer } from "../live/buffer.js";
+import { DEFAULT_CAPACITY, RingBuffer, TopicBuffer } from "../live/buffer.js";
 import { NOT_IN_CONFIG, groupTopics, indexGraph, matchesFilter } from "../live/channels.js";
 import { csvField, csvFilename, toCSV } from "../live/csv.js";
 import {
@@ -83,6 +83,48 @@ describe("RingBuffer", () => {
     assert.equal(buffer.dropBefore(100), 2);
     assert.equal(buffer.length, 0);
     assert.equal(buffer.newest, null);
+  });
+});
+
+describe("TopicBuffer", () => {
+  it("keeps one buffer per SID, so readings with the same timestamp do not collide", () => {
+    const buffer = new TopicBuffer(10);
+    assert.equal(new TopicBuffer().capacity, DEFAULT_CAPACITY);
+    assert.deepEqual(buffer.sids, []);
+    assert.equal(buffer.newest, null);
+    assert.equal(buffer.last(), null);
+    assert.deepEqual(buffer.range(0, -Infinity, Infinity), { timestamps: [], values: [] });
+    for (const sid of [2, 0, 1]) {
+      assert.equal(buffer.push(sid, 5, sid * 10), true);
+    }
+    assert.equal(buffer.push(1, 5, 99), false);
+    buffer.push(1, 7, 17);
+    assert.deepEqual(buffer.sids, [0, 1, 2]);
+    assert.deepEqual(buffer.range(1, -Infinity, Infinity), { timestamps: [5, 7], values: [10, 17] });
+    assert.deepEqual(buffer.range(2, 6, 8), { timestamps: [], values: [] });
+    assert.equal(buffer.newest, 5); // the oldest newest point: a backfill since then misses no SID
+    assert.deepEqual(buffer.last(), { timestamp: 7, value: 17 }); // the newest point of any SID
+  });
+
+  it("merges history columns by SID, without SIDs as SID 0", () => {
+    const buffer = new TopicBuffer(10);
+    assert.equal(buffer.merge([1, 1, 2, 2], [10, 11, 20, 21], [0, 1, 0, 1]), 4);
+    assert.equal(buffer.merge([3, 4], [30, 40]), 2);
+    assert.deepEqual(buffer.range(0, -Infinity, Infinity), { timestamps: [1, 2, 3, 4], values: [10, 20, 30, 40] });
+    assert.deepEqual(buffer.range(1, -Infinity, Infinity), { timestamps: [1, 2], values: [11, 21] });
+    assert.equal(buffer.newest, 2);
+  });
+
+  it("drops old points of all SIDs; empty SIDs do not count for the newest point", () => {
+    const buffer = new TopicBuffer(10);
+    buffer.merge([1, 2, 1, 5], [1, 2, 1, 5], [0, 0, 1, 1]);
+    assert.equal(buffer.dropBefore(3), 3);
+    assert.deepEqual(buffer.sids, [0, 1]);
+    assert.equal(buffer.newest, 5);
+    assert.deepEqual(buffer.last(), { timestamp: 5, value: 5 });
+    assert.equal(buffer.dropBefore(10), 1);
+    assert.equal(buffer.newest, null);
+    assert.equal(buffer.last(), null);
   });
 });
 
@@ -194,23 +236,25 @@ describe("CSV export", () => {
 
   it("writes rows sorted by timestamp", () => {
     const csv = toCSV([
-      { topic: "a", unit: "V", timestamps: [1, 3], values: [1.5, null] },
-      { topic: "b,c", unit: "°C", timestamps: [2], values: [20] },
+      { topic: "a", sid: 0, unit: "V", timestamps: [1, 3], values: [1.5, null] },
+      { topic: "b,c", sid: null, unit: "°C", timestamps: [2], values: [20] },
+      { topic: "a", sid: 1, unit: "V", timestamps: [1], values: [2.5] },
     ]);
     assert.equal(
       csv,
-      "timestamp,topic,value,unit\r\n" +
-        '"1970-01-01T00:00:01.000Z","a",1.5,"V"\r\n' +
-        '"1970-01-01T00:00:02.000Z","b,c",20,"°C"\r\n' +
-        '"1970-01-01T00:00:03.000Z","a",,"V"\r\n',
+      "timestamp,topic,sid,value,unit\r\n" +
+        '"1970-01-01T00:00:01.000Z","a",0,1.5,"V"\r\n' +
+        '"1970-01-01T00:00:01.000Z","a",1,2.5,"V"\r\n' +
+        '"1970-01-01T00:00:02.000Z","b,c",,20,"°C"\r\n' +
+        '"1970-01-01T00:00:03.000Z","a",0,,"V"\r\n',
     );
-    assert.equal(toCSV([]), "timestamp,topic,value,unit\r\n");
+    assert.equal(toCSV([]), "timestamp,topic,sid,value,unit\r\n");
   });
 
   it("leaves out the rows whose timestamp is beyond the dates of JavaScript", () => {
     assert.equal(
-      toCSV([{ topic: "a", unit: "V", timestamps: [1, 1e300, -1e300], values: [1.5, 2, 3] }]),
-      'timestamp,topic,value,unit\r\n"1970-01-01T00:00:01.000Z","a",1.5,"V"\r\n',
+      toCSV([{ topic: "a", sid: 0, unit: "V", timestamps: [1, 1e300, -1e300], values: [1.5, 2, 3] }]),
+      'timestamp,topic,sid,value,unit\r\n"1970-01-01T00:00:01.000Z","a",0,1.5,"V"\r\n',
     );
   });
 

@@ -23,24 +23,25 @@ export function csvField(value) {
 }
 
 /**
- * Build a CSV document from a list of series {topic, unit, timestamps, values}. The rows are sorted by timestamp
- * (stable, so series order breaks ties). Columns: timestamp (ISO 8601, UTC), topic, value (empty for NaN), unit. The
- * texts are quoted, see csvField().
+ * Build a CSV document from a list of series {topic, sid, unit, timestamps, values}. The rows are sorted by timestamp
+ * (stable, so series order breaks ties). Columns: timestamp (ISO 8601, UTC), topic, sid (the id of the channel of the
+ * sensor, which tells apart the readings of a sensor that publishes several to one topic; empty if unknown), value
+ * (empty for NaN), unit. The texts are quoted, see csvField().
  *
  * A row whose timestamp is beyond the dates of JavaScript is left out: the timestamp is obviously wrong, so its value
  * may be as well. The live page only exports the visible window, so such a row should never get here.
  */
 export function toCSV(series) {
   const rows = [];
-  for (const { topic, unit, timestamps, values } of series) {
-    timestamps.forEach((timestamp, i) => rows.push({ timestamp, topic, unit, value: values[i] }));
+  for (const { topic, sid, unit, timestamps, values } of series) {
+    timestamps.forEach((timestamp, i) => rows.push({ timestamp, topic, sid, unit, value: values[i] }));
   }
   rows.sort((a, b) => a.timestamp - b.timestamp);
-  const lines = ["timestamp,topic,value,unit"];
+  const lines = ["timestamp,topic,sid,value,unit"];
   for (const row of rows) {
     const time = isoTime(row.timestamp);
     if (time !== null) {
-      lines.push([time, row.topic, row.value, row.unit].map(csvField).join(","));
+      lines.push([time, row.topic, row.sid, row.value, row.unit].map(csvField).join(","));
     }
   }
   return `${lines.join("\r\n")}\r\n`;
