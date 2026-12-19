@@ -22,6 +22,7 @@ from collections.abc import AsyncIterator, Iterable
 from dataclasses import dataclass, field
 from typing import Any, TypeGuard
 
+from core.sorting import natural_sorted
 from core.subscription import BufferedSubscription
 from realtime import events
 from realtime.topics import validate_topic_filter
@@ -419,7 +420,7 @@ class LiveDataHub:
 
     def channels(self, topic_filters: Iterable[str] = ()) -> list[Channel]:
         """
-        Return the known channels, sorted by topic.
+        Return the known channels, sorted by topic in natural order (see :func:`core.sorting.natural_key`).
 
         Parameters
         ----------
@@ -434,7 +435,7 @@ class LiveDataHub:
         topic_filters = tuple(topic_filters)
         return [
             channel
-            for topic, channel in sorted(self._channels.items())
+            for topic, channel in natural_sorted(self._channels.items(), key=lambda item: item[0])
             if not topic_filters or any(topic_matches(flt, topic) for flt in topic_filters)
         ]
 

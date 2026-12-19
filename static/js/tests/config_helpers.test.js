@@ -116,7 +116,7 @@ describe("config nodes", () => {
 
   it("shows node ids in a short form", () => {
     setKnownNodes([]);
-    assert.deepEqual(nodeDisplay(NODE_ID), { text: "a4777632", title: NODE_ID, online: null });
+    assert.deepEqual(nodeDisplay(NODE_ID), { text: "a4777632", title: NODE_ID, online: null, named: false });
     assert.equal(knownNode(NODE_ID), null);
   });
 
@@ -128,10 +128,16 @@ describe("config nodes", () => {
       text: "Lab 1",
       title: `Lab 1\nlab1-pi (192.168.1.23)\nOnline\n${NODE_ID.toUpperCase()}`,
       online: true,
+      named: true,
     });
     // A node that only published its online state
     setKnownNodes([{ node_id: NODE_ID, online: false, label: null, hostname: null, address: null, version: null }]);
-    assert.deepEqual(nodeDisplay(NODE_ID), { text: "a4777632", title: `Offline\n${NODE_ID}`, online: false });
+    assert.deepEqual(nodeDisplay(NODE_ID), {
+      text: "a4777632",
+      title: `Offline\n${NODE_ID}`,
+      online: false,
+      named: false,
+    });
     setKnownNodes([{ node_id: NODE_ID }]);
     assert.equal(nodeDisplay(NODE_ID).online, null);
     setKnownNodes(undefined);

@@ -1,10 +1,14 @@
 /** The channel list of the sidebar: channels grouped by the sensor publishing them, from the topology graph. */
 
+import { naturalCompare } from "../lib/sort.js";
+
 export const NOT_IN_CONFIG = "Not in config database";
 
 /**
  * Index the channels of a topology graph (see topology/graph.py): topic -> {group, enabled}. The group is the label
- * of the first sensor with a ``publishes`` edge to the channel. A null graph gives an empty index.
+ * of the first sensor of the channel's ``data.publishers``, in the order of the server like the conflict tooltip of
+ * the topology (by label, then sid), or else of the first sensor with a ``publishes`` edge to the channel. A null
+ * graph gives an empty index.
  */
 export function indexGraph(graph) {
   const index = new Map();
@@ -20,7 +24,7 @@ export function indexGraph(graph) {
   }
   for (const node of graph.nodes) {
     if (node.kind === "channel") {
-      const sensor = publisher.get(node.id);
+      const sensor = nodes.get(node.data.publishers?.[0]?.node) ?? publisher.get(node.id);
       index.set(node.data.topic, {
         group: sensor ? sensor.label : NOT_IN_CONFIG,
         enabled: node.enabled,
@@ -32,18 +36,13 @@ export function indexGraph(graph) {
 }
 
 /**
- * Group topics for the sidebar. Groups keep the order of the graph (sorted by label), "Not in config database"
- * comes last, topics are sorted within a group. Returns [{label, topics: [...]}].
+ * Group topics for the sidebar: the groups in natural order of their labels, "Not in config database" last, the topics
+ * of a group in natural order (case insensitive, numbers by their value). Returns [{label, topics: [...]}].
  */
 export function groupTopics(topics, index) {
-  const groups = new Map();
-  for (const info of index.values()) {
-    if (info.group !== NOT_IN_CONFIG && !groups.has(info.group)) {
-      groups.set(info.group, []);
-    }
-  }
-  groups.set(NOT_IN_CONFIG, []);
-  for (const topic of [...new Set(topics)].sort()) {
+  const labels = new Set([...index.values()].map((info) => info.group).filter((label) => label !== NOT_IN_CONFIG));
+  const groups = new Map([...[...labels].sort(naturalCompare), NOT_IN_CONFIG].map((label) => [label, []]));
+  for (const topic of [...new Set(topics)].sort(naturalCompare)) {
     groups.get(index.get(topic)?.group ?? NOT_IN_CONFIG).push(topic);
   }
   return [...groups].filter(([, list]) => list.length).map(([label, list]) => ({ label, topics: list }));

@@ -34,6 +34,23 @@ class SharedEmailTests(TestCase):
             warnings[0].msg, "Several active users share the email address 'lab@example.com': 'alice', 'carol'."
         )
 
+    def test_natural_order(self):
+        """The addresses and the users are in natural order: numbers by value, case-insensitively, ties by the text."""
+        users = User.objects
+        for name in ("user10", "User2", "user2", "user1"):
+            users.create_user(name, email="lab10@example.com")
+        users.create_user("ann", email="Lab9@example.com")
+        users.create_user("ben", email="lab9@example.com")
+        self.assertEqual(
+            [warning.msg for warning in check_shared_emails(databases=["default"])],
+            [
+                "Several active users share the email address 'lab9@example.com': 'ann', 'ben'.",
+                "Several active users share the email address 'lab10@example.com': "
+                "'user1', 'User2', 'user2', 'user10'.",
+                "Several active users share the email address 'lab@example.com': 'alice', 'carol'.",
+            ],
+        )
+
     def test_unique_emails(self):
         """No warning without shared addresses."""
         User.objects.filter(username="carol").update(email="carol@example.com")

@@ -5,6 +5,7 @@
 
 import { h, icon } from "../lib/dom.js";
 import { plural } from "../lib/format.js";
+import { naturalCompare } from "../lib/sort.js";
 import { formatUid } from "../topology/model.js";
 
 /** The sensor kinds whose devices are found by the hosts, by the slug of their collection. */
@@ -42,7 +43,7 @@ export function unconfiguredDevices({ devices = [], hosts = [] }, subkind) {
     .filter((device) => device.configured === false)
     .map((device) => ({ device, host: byUuid.get(String(device.host_uuid).toLowerCase()) }))
     .filter(({ host }) => host !== undefined && HOST_KINDS[host.driver] === subkind)
-    .sort((a, b) => label(a).localeCompare(label(b)) || uid(a) - uid(b));
+    .sort((a, b) => naturalCompare(label(a), label(b)) || uid(a) - uid(b));
 }
 
 /**

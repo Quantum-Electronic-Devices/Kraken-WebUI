@@ -175,6 +175,10 @@ class ReleaseApiTests(GitAssetsTestCase):
             self.sync_with_release({"assets": [{"name": "logo.svg"}, "garbage", {"id": 1}]})
         with self.assertRaisesRegex(ValueError, "Available: none"):
             self.sync_with_release({"assets": []})
+        # In natural order: numbers by their value, case-insensitively, ties by the name
+        assets = [{"name": name} for name in ("logo-10.svg", "logo-2.svg", "Logo-2.svg", "logo-1.svg")]
+        with self.assertRaisesRegex(ValueError, "Available: logo-1.svg, Logo-2.svg, logo-2.svg, logo-10.svg[.]$"):
+            self.sync_with_release({"assets": assets})
 
     def test_asset_without_url(self):
         """The asset metadata must carry a download URL."""
@@ -240,3 +244,28 @@ class CommandLineTests(GitAssetsTestCase):
         with patch("sys.stderr", io.StringIO()):
             with self.assertRaises(SystemExit):
                 self.run_main("nope")
+
+    def test_natural_order(self):
+        """The sources are listed, synced and named in errors in natural order, ties by the name."""
+        names = ("demo10", "demo2", "Demo2", "demo1")
+        self.write(
+            "[tool.git_assets]\ngithub_token_use_gh_cli_fallback = false\n"
+            + "".join(
+                f'[tool.git_assets.sources.{name}]\nversion_file = "version.txt"\ntarget_dir = "assets"\n'
+                f'asset_name = "{name}.svg"\nrepo = "example/repo"\n'
+                for name in names
+            )
+        )
+        in_order = ["demo1", "Demo2", "demo2", "demo10"]
+        listed = self.run_main("--list").splitlines()
+        self.assertEqual([line.split(":")[0] for line in listed], in_order)
+        with redirect_stdout(io.StringIO()):
+            paths = git_assets.sync_sources(dry_run=True, root=self.root)
+        self.assertEqual([path.stem for path in paths], in_order)
+        with self.assertRaisesRegex(ValueError, "Available: demo1, Demo2, demo2, demo10$"):
+            git_assets.sync_source("nope", dry_run=True, root=self.root)
+        stderr = io.StringIO()
+        with patch("sys.stderr", stderr):
+            with self.assertRaises(SystemExit):
+                self.run_main("x10", "X2", "x2", "x1")
+        self.assertIn("Unknown source(s): x1, X2, x2, x10", stderr.getvalue())

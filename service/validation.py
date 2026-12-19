@@ -10,6 +10,7 @@ from typing import Any
 from django.utils.crypto import constant_time_compare
 
 from core.ratelimit import SERVER_PASSWORD_ATTEMPTS
+from core.sorting import natural_sorted
 from service.effective import FIELDS_BY_NAME, HOST_FIELDS, PASSWORD_DESTINATIONS, HostField, is_locked, resolve
 
 logger = logging.getLogger(__name__)
@@ -133,7 +134,7 @@ def _confirmations(value: Any, errors: dict[str, list[str]]) -> dict[str, Any]:
     if not isinstance(value, dict):
         errors[CONFIRM_PASSWORDS] = ["Must be an object."]
         return {}
-    if unknown := sorted(name for name in value if name not in PASSWORD_DESTINATIONS):
+    if unknown := natural_sorted(name for name in value if name not in PASSWORD_DESTINATIONS):
         errors[CONFIRM_PASSWORDS] = [f"Unknown password: {', '.join(unknown)}."]
     return value
 

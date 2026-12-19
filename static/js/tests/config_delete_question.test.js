@@ -70,13 +70,18 @@ describe("the dialog before deleting", () => {
     assert.deepEqual(hostDeleteEffects(graph([]), "unknown"), { generic: [], discovered: [] });
   });
 
-  it("sorts the sensors by name, numbers by their value", () => {
+  it("sorts the sensors by name, numbers by their value, ties by the name", () => {
     const g = graph([HOST.toLowerCase()]);
     g.nodes.find((node) => node.id === "sensor:generic:a").label = "Lab 10";
     g.nodes.find((node) => node.id === "sensor:generic:b").label = "lab 2";
     assert.deepEqual(
       hostDeleteEffects(g, HOST).generic.map((s) => s.label),
       ["lab 2", "Lab 10"],
+    );
+    g.nodes.find((node) => node.id === "sensor:generic:a").label = "Lab 2";
+    assert.deepEqual(
+      hostDeleteEffects(g, HOST).generic.map((s) => s.label),
+      ["Lab 2", "lab 2"],
     );
   });
 

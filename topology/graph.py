@@ -60,8 +60,9 @@ Node ids and kinds
 ``channel:<topic>``
     One per published MQTT topic, so the frontend can derive the live plot link from the id. ``data``: ``topic``,
     ``unit``, ``sid``, ``interval``, ``sensor`` (uuid), ``description`` of the first publisher and ``publishers``, the
-    list of all publishers (``{"sensor", "node", "sid", "interval", "unit"}``). If more than one sensor (or sid)
-    publishes the topic, the channel is flagged ``conflict``. ``sid`` is None for generic sensors.
+    list of all publishers (``{"sensor", "node", "sid", "interval", "unit"}``) in the natural order of the labels of
+    their sensors and their sids, the node id last. If more than one sensor (or sid) publishes the topic, the channel is
+    flagged ``conflict``. ``sid`` is None for generic sensors.
 
 Effective ``enabled``: a host is enabled if its document is; a generic sensor if it and its host are; a
 tinkerforge/labnode sensor if it is and at least one enabled host can discover it; a discovery group if it has an
@@ -70,9 +71,10 @@ Nodes whose own document is disabled carry the ``disabled`` flag.
 
 Ordering
 --------
-Nodes are sorted by kind (kraken, host, discovery, orphans, sensor, channel), then by lower-cased label, then by id;
-``kraken:any`` always comes first. Edges are sorted by id. The output only depends on the input contents, not on the
-order of the input lists.
+Nodes are sorted by kind (kraken, host, discovery, orphans, sensor, channel), then by label in natural order, then by
+id; ``kraken:any`` always comes first. The natural order compares labels case-insensitively and numbers in them by
+their value, so "West PID 2" comes before "West PID 10" (see :func:`natural_key`). Edges are sorted by id. The
+output only depends on the input contents, not on the order of the input lists.
 
 Stats::
 
@@ -99,6 +101,8 @@ Example: one unassigned tinkerforge host and one generic sensor on it::
 from collections.abc import Iterable
 from typing import Any
 from uuid import UUID
+
+from core.sorting import natural_key
 
 ANY_NODE_ID = "kraken:any"
 ORPHANS_ID = "orphans"
@@ -242,7 +246,12 @@ class _GraphBuilder:
             node["flags"] = sorted(set(node["flags"]))
         nodes = sorted(
             self.nodes.values(),
-            key=lambda node: (node["id"] != ANY_NODE_ID, KIND_ORDER[node["kind"]], node["label"].lower(), node["id"]),
+            key=lambda node: (
+                node["id"] != ANY_NODE_ID,
+                KIND_ORDER[node["kind"]],
+                natural_key(node["label"]),
+                node["id"],
+            ),
         )
         edges = sorted(self.edges.values(), key=lambda edge: edge["id"])
 
@@ -295,6 +304,7 @@ class _Channels:
             {
                 "sensor": sensor["ref"]["id"],
                 "node": sensor["id"],
+                "label": sensor["label"],
                 "sid": sid,
                 "interval": entry.get("interval"),
                 "unit": entry.get("unit"),
@@ -313,7 +323,15 @@ class _Channels:
             The graph to add the channels to.
         """
         for topic, publishers in self.publishers.items():
-            publishers.sort(key=lambda publisher: (publisher["node"], publisher["sid"] or ""))
+            publishers.sort(
+                key=lambda publisher: (
+                    natural_key(publisher["label"]),
+                    publisher["label"],
+                    natural_key(publisher["sid"] or ""),
+                    publisher["sid"] or "",
+                    publisher["node"],
+                )
+            )
             first = publishers[0]
             node = graph.add_node(
                 f"channel:{topic}",

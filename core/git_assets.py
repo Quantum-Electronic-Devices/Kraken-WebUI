@@ -15,6 +15,8 @@ from urllib.error import HTTPError
 from urllib.parse import urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+from core.sorting import natural_sorted
+
 DEFAULT_USER_AGENT = "kraken-webui ci"
 DEFAULT_GITHUB_TOKEN_ENV = "GITHUB_TOKEN"
 # Versions end up in request URLs, so only accept plain tag-like values.
@@ -270,7 +272,7 @@ def _download_repo_asset(source: GitAssetSource, version: str, config: GitAssets
     )
     if asset is None:
         available_assets = ", ".join(
-            sorted(str(item.get("name")) for item in assets if isinstance(item, dict) and item.get("name"))
+            natural_sorted(str(item.get("name")) for item in assets if isinstance(item, dict) and item.get("name"))
         )
         raise ValueError(
             f"Asset {source.asset_name!r} not found in release {tag!r} for {source.repo}. "
@@ -295,7 +297,7 @@ def sync_source(source_name: str, *, dry_run: bool = False, root: str | Path | N
     try:
         source = sources[source_name]
     except KeyError as error:
-        available = ", ".join(sorted(sources))
+        available = ", ".join(natural_sorted(sources))
         raise ValueError(f"Unknown source {source_name!r}. Available: {available}") from error
 
     version = _read_version(source)
@@ -337,7 +339,7 @@ def sync_sources(
 ) -> list[Path]:
     """Sync selected sources, or all when no source names are supplied."""
     _, sources = _read_sources(root)
-    names = source_names if source_names else sorted(sources)
+    names = source_names if source_names else natural_sorted(sources)
     return [sync_source(name, dry_run=dry_run, root=root) for name in names]
 
 
@@ -364,13 +366,13 @@ def main() -> None:
     _, sources = _read_sources(args.root)
 
     if args.list:
-        for name in sorted(sources):
+        for name in natural_sorted(sources):
             source = sources[name]
             print(f"{name}: version={source.version_file} target={source.target_path}")
         return
 
     if args.sources:
-        unknown = sorted(set(args.sources) - set(sources))
+        unknown = natural_sorted(set(args.sources) - set(sources))
         if unknown:
             parser.error(f"Unknown source(s): {', '.join(unknown)}")
 

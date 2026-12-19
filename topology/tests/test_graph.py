@@ -151,8 +151,8 @@ class FullGraphTests(GraphTestCase):
                 "discovery:labnode",
                 "discovery:tinkerforge",
                 "sensor:generic:" + SENSOR_DMM,
-                "sensor:tinkerforge:" + SENSOR_TF,  # "Stack 42" < "Stack 7"
-                "sensor:labnode:" + SENSOR_LN,
+                "sensor:labnode:" + SENSOR_LN,  # "Stack 7" < "Stack 42"
+                "sensor:tinkerforge:" + SENSOR_TF,
                 "channel:sensors/dmm/voltage",
                 "channel:sensors/ln/temp",
                 "channel:sensors/tf/rh",
@@ -349,6 +349,65 @@ class LabelTests(GraphTestCase):
         self.assertEqual(nodes[f"sensor:labnode:{SENSOR_LN}"]["label"], SENSOR_LN)
 
 
+class OrderTests(GraphTestCase):
+    """Nodes of a kind are sorted by label in natural order, then by id."""
+
+    @staticmethod
+    def sensor_labels(labels):
+        """Build a graph of generic sensors with these labels and ids in reverse order, return the sorted labels."""
+        hosts = [host(HOST_GPIB)]
+        sensors = [
+            generic(f"bbbbbbbb-0000-0000-0000-{len(labels) - index:012d}", HOST_GPIB, label=label, topic=f"t/{index}")
+            for index, label in enumerate(labels)
+        ]
+        graph = build_graph(hosts, sensors, [], [])
+        return [node["label"] for node in graph["nodes"] if node["kind"] == "sensor"]
+
+    def test_numbers(self):
+        """Numbers are compared by their value."""
+        labels = [f"West PID {number}" for number in range(14)]
+        self.assertEqual(self.sensor_labels(list(reversed(labels))), labels)
+        self.assertEqual(self.sensor_labels(["DMM 100", "DMM 20", "DMM 3"]), ["DMM 3", "DMM 20", "DMM 100"])
+
+    def test_case(self):
+        """The case does not matter."""
+        self.assertEqual(self.sensor_labels(["b", "A", "a 2", "C", "B 1"]), ["A", "a 2", "b", "B 1", "C"])
+
+    def test_leading_and_trailing_numbers(self):
+        """Numbers at the start or the end of a label, several numbers and a number before text."""
+        self.assertEqual(
+            self.sensor_labels(["10 kV", "2 kV", "kV", "Rack 1 slot 10", "Rack 1 slot 9", "Rack 10", "Rack 1"]),
+            ["2 kV", "10 kV", "kV", "Rack 1", "Rack 1 slot 9", "Rack 1 slot 10", "Rack 10"],
+        )
+
+    def test_equal_labels(self):
+        """Labels that only differ in case or leading zeros fall back to the id."""
+        hosts = [host(HOST_GPIB)]
+        sensors = [
+            generic("bbbbbbbb-0000-0000-0000-000000000003", HOST_GPIB, label="PID 2", topic="t/3"),
+            generic("bbbbbbbb-0000-0000-0000-000000000001", HOST_GPIB, label="pid 02", topic="t/1"),
+            generic("bbbbbbbb-0000-0000-0000-000000000002", HOST_GPIB, label="Pid 2", topic="t/2"),
+        ]
+        graph = build_graph(hosts, sensors, [], [])
+        self.assertEqual(
+            [node["id"] for node in graph["nodes"] if node["kind"] == "sensor"],
+            [f"sensor:generic:bbbbbbbb-0000-0000-0000-00000000000{number}" for number in (1, 2, 3)],
+        )
+
+    def test_channels(self):
+        """Channels are sorted by topic in natural order as well."""
+        hosts = [host(HOST_GPIB)]
+        sensors = [
+            generic(f"bbbbbbbb-0000-0000-0000-{number:012d}", HOST_GPIB, topic=f"sensors/west/pid{number}")
+            for number in (10, 2, 1)
+        ]
+        graph = build_graph(hosts, sensors, [], [])
+        self.assertEqual(
+            [node["label"] for node in graph["nodes"] if node["kind"] == "channel"],
+            ["sensors/west/pid1", "sensors/west/pid2", "sensors/west/pid10"],
+        )
+
+
 class EnabledTests(GraphTestCase):
     """Disabled entries and how they propagate."""
 
@@ -506,6 +565,29 @@ class ConflictTests(GraphTestCase):
         self.assertEqual(shared["flags"], ["conflict"])
         self.assertEqual([publisher["sid"] for publisher in shared["data"]["publishers"]], ["0", "1"])
         self.assertEqual(sum(1 for edge in graph["edges"] if edge["kind"] == "publishes"), 1)
+
+    def test_publishers_in_natural_order(self):
+        """
+        The publishers are in natural order of their sensor labels and sids: numbers by their value, case-insensitively,
+        ties by the label; the first one describes the channel.
+        """
+        topic = "sensors/shared"
+        sensors = {"bbbbbbbb-0000-0000-0000-00000000000a": "PID 10", "bbbbbbbb-0000-0000-0000-00000000000b": "pid 2"}
+        sensors[SENSOR_DMM] = "PID 2"
+        generic_sensors = [generic(doc_id, HOST_GPIB, topic=topic, label=label) for doc_id, label in sensors.items()]
+        tinkerforge = [uid_sensor(SENSOR_TF, 42, {"10": channel(topic), "2": channel(topic)})]
+        shared = self.nodes(build_graph([host(HOST_GPIB)], generic_sensors, tinkerforge, []))[f"channel:{topic}"]
+        self.assertEqual(
+            [(publisher["sensor"], publisher["sid"]) for publisher in shared["data"]["publishers"]],
+            [
+                (SENSOR_DMM, None),
+                ("bbbbbbbb-0000-0000-0000-00000000000b", None),
+                ("bbbbbbbb-0000-0000-0000-00000000000a", None),
+                (SENSOR_TF, "2"),
+                (SENSOR_TF, "10"),
+            ],
+        )
+        self.assertEqual(shared["data"]["sensor"], SENSOR_DMM)
 
 
 class InvalidDocumentTests(GraphTestCase):

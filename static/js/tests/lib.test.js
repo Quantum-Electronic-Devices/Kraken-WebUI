@@ -20,6 +20,7 @@ import {
 } from "../lib/format.js";
 import { findInSearchField, guardUnload, onPageRestore, replaceQuery } from "../lib/page.js";
 import { RETRY_INTERVAL, loadPage } from "../lib/retry.js";
+import { naturalCompare } from "../lib/sort.js";
 import { resetSharedSocket } from "../lib/socket.js";
 import {
   EXPIRED_TEXT,
@@ -368,6 +369,18 @@ describe("format", () => {
     assert.equal(formatRate(null), "–");
     assert.equal(formatRate(undefined), "–");
     assert.equal(formatRate(Number.NaN), "–");
+  });
+});
+
+describe("sort", () => {
+  it("compares texts in natural order: numbers by their value, case insensitive, ties by the text", () => {
+    const texts = ["lab 10", "Lab 2", "lab 2", "Lab 02", "beta", "Alpha"];
+    assert.deepEqual([...texts].sort(naturalCompare), ["Alpha", "beta", "Lab 02", "Lab 2", "lab 2", "lab 10"]);
+    assert.deepEqual([...texts].reverse().sort(naturalCompare), [...texts].sort(naturalCompare));
+    assert.equal(naturalCompare("West PID 9", "west pid 10"), -1);
+    assert.equal(naturalCompare("lab", "Lab"), 1);
+    assert.equal(naturalCompare("Lab", "lab"), -1);
+    assert.equal(naturalCompare("lab", "lab"), 0);
   });
 });
 

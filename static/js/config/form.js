@@ -19,6 +19,7 @@
 
 import { h, warningIcon } from "../lib/dom.js";
 import { hostAddress } from "../lib/format.js";
+import { naturalCompare } from "../lib/sort.js";
 import { CHANNEL_MAP, FUNCTION_FIELD, FUNCTION_LIST, channelLabel, functionText } from "./channels.js";
 import { SCALAR_WIDGETS, editableFields, initialValue, isComposite } from "./descriptors.js";
 import { hintParts } from "./hints.js";
@@ -197,9 +198,7 @@ function referenceOffered(desc, doc, value) {
 function referenceInput(desc, value, opts, ctx) {
   const documents = (ctx.references[desc.reference] ?? [])
     .filter((doc) => referenceOffered(desc, doc, value))
-    .sort((a, b) =>
-      referenceName(a).localeCompare(referenceName(b), undefined, { numeric: true, sensitivity: "base" }),
-    );
+    .sort((a, b) => naturalCompare(referenceName(a), referenceName(b)));
   const entries = [["", desc.nullable ? "— none —" : "Select …", null]];
   for (const doc of documents) {
     entries.push([doc.id, referenceText(desc, doc), doc.id]);
@@ -211,13 +210,24 @@ function referenceInput(desc, value, opts, ctx) {
 function nodeInput(desc, value, opts, ctx) {
   const select = h("select", { id: opts.id, class: "input", name: opts.path });
   let ids = [];
-  /** Fill the options with the nodes of `ctx.nodeIds` and their current names. */
+  /**
+   * Fill the options with the nodes of `ctx.nodeIds` and their current names: the named nodes in the natural order of
+   * the names (the UUID breaks ties), then the nodes without a known label (shown by their short id) by UUID.
+   */
   const fill = () => {
-    ids = [...new Set(ctx.nodeIds)].filter((id) => !isUnassigned(id));
-    const options = ids.map((id) => {
-      const display = nodeDisplay(id);
-      return h("option", { value: id, title: display.title }, `${display.text} · ${id}`);
-    });
+    const nodes = [...new Set(ctx.nodeIds)]
+      .filter((id) => !isUnassigned(id))
+      .map((id) => ({ id, display: nodeDisplay(id) }))
+      .sort(
+        (a, b) =>
+          Number(b.display.named) - Number(a.display.named) ||
+          (a.display.named ? naturalCompare(a.display.text, b.display.text) : 0) ||
+          naturalCompare(a.id, b.id),
+      );
+    ids = nodes.map((node) => node.id);
+    const options = nodes.map(({ id, display }) =>
+      h("option", { value: id, title: display.title }, `${display.text} · ${id}`),
+    );
     select.replaceChildren(h("option", { value: "" }, "Any node"), ...options, h("option", { value: OTHER }, "Other…"));
   };
   fill();

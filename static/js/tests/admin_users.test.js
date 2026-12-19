@@ -331,6 +331,20 @@ describe("admin users page", () => {
     assert.ok(state.panel.el.isConnected);
   });
 
+  it("keeps the users in natural order: numbers by their value, case insensitive, ties by the username", async () => {
+    const root = page();
+    const names = ["user10", "User2", "user2", "user1"];
+    const answers = names.map((username, index) => jsonResponse({ ...data().created, id: 900 + index, username }, 201));
+    const state = await mount(root, deps(api({ [`POST ${USERS_URL}`]: () => answers.shift() })));
+    for (const username of names) {
+      assert.equal(await state.create({ username, role: "viewer", password: "pw" }), null);
+    }
+    assert.deepEqual(
+      [...root.querySelectorAll("tbody tr .table__title")].map((el) => el.textContent),
+      ["alice", "bob", "carol", "dave", "user1", "User2", "user2", "user10"],
+    );
+  });
+
   it("asks for the password before saving the own demotion, and leaves the page once saved", async () => {
     const root = page();
     const location = fakeLocation("/admin/users/");
