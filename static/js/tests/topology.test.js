@@ -2782,8 +2782,8 @@ describe("topology page", () => {
       return { ...page, timers, stage: page.root.querySelector(".topo-stage") };
     };
 
-    it("waits 10 ms onto a node and 1000 ms off the nodes", () => {
-      assert.deepEqual(HOVER_DELAY, { on: 10, off: 1000 });
+    it("waits 10 ms onto a node and 250 ms off the nodes", () => {
+      assert.deepEqual(HOVER_DELAY, { on: 10, off: 250 });
       assert.ok(Object.isFrozen(HOVER_DELAY));
     });
 

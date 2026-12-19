@@ -103,7 +103,7 @@ export function viewParams(state) {
  * The time the pointer has to rest on a node (`on`), or off the nodes (`off`), before the highlighted lineage follows it
  * (ms). Leaving the nodes waits longer, so that crossing the gap between two nodes does not fade the graph back.
  */
-export const HOVER_DELAY = Object.freeze({ on: 10, off: 1000 });
+export const HOVER_DELAY = Object.freeze({ on: 10, off: 250 });
 
 /** The delay before the graph is reloaded after changes of the configuration database (ms). */
 export const RELOAD_DELAY = 500;
