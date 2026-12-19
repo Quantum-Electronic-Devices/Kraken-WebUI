@@ -244,7 +244,10 @@ minutes, also when it is correct, so that the profile cannot be used to guess it
 save that would otherwise succeed (a malformed address, another invalid field or a failed password change costs no
 check), for a new password only once the new password itself and the other fields are valid, so that a typo costs no
 check. Only an admin can change the username
-and the role. Admins also change the name and the email address of any user on the users page of the admin settings.
+and the role, on the users page of the admin settings, where admins also change the name and the email address of any
+user. A new username is checked like the username of a new user: it must not belong to another user (the case counts,
+as when signing in, but other spellings such as full-width letters count as the same name), and the renamed user stays
+signed in.
 An admin can demote their own account there while another active admin is left, after entering their password
 (counted against the same five checks), but never deactivate or delete it.
 

@@ -470,10 +470,15 @@ describe("header status", () => {
     const socket = new FakeLiveSocket();
     let reloads = 0;
     const page = { ...loc, reload: () => reloads++ };
-    mount(dot, { socket, role, nav, doc: h("div"), win: { addEventListener: () => {} }, loc: page });
+    const user = h("a", { class: "site-header__user" }, "alice");
+    mount(dot, { socket, role, nav, user, doc: h("div"), win: { addEventListener: () => {} }, loc: page });
     assert.deepEqual(socket.streams, ["status", "profile"]);
     socket.update("profile", { first_name: "", role: "admin" });
     assert.equal(role.textContent, " · admin");
+    assert.equal(user.textContent, "alice", "without a username it is left alone");
+    // An admin renamed the user
+    socket.update("profile", { username: "ally", role: "admin" });
+    assert.equal(user.textContent, "ally");
     const item = nav.lastChild;
     assert.equal(
       item.outerHTML,
@@ -500,6 +505,12 @@ describe("header status", () => {
     // Without a navigation only the role is shown
     renderRole(role, null, { role: "admin" });
     assert.equal(role.textContent, " · admin");
+    // Without the element of the username only the role
+    const other = new FakeLiveSocket();
+    const alone = h("span", {}, "");
+    mount(el(), { socket: other, role: alone, doc: h("div"), win: { addEventListener: () => {} }, loc: page });
+    other.update("profile", { username: "ally", role: "editor" });
+    assert.equal(alone.textContent, " · editor");
   });
 
   it("reloads a page that offers to change the configuration when the user may no longer, or may now", () => {

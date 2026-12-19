@@ -2,8 +2,8 @@
  * The users and roles page (templates/web/admin_users.html), admins only.
  *
  * Role changes are staged: a changed role select is marked and counted, "Save changes" sends one `PATCH` per changed
- * user. Creating a user, changing the name and email of a user, setting a password, (de)activating and deleting act
- * immediately. Refusals of the server
+ * user. Creating a user, changing the username, name and email of a user, setting a password, (de)activating and
+ * deleting act immediately. Refusals of the server
  * (e.g. demoting the last admin, 409) are shown on the row of the user.
  *
  * The own role can be changed while another active admin is left. Demoting the own account cannot be undone from this
@@ -14,10 +14,11 @@
  *
  * The page follows the stream "users" of the WebSocket: the users saved elsewhere, e.g. by another admin or by a user
  * on the profile page, and the times of their last sign-in. The rows are updated in place; a staged role that equals
- * the new one is dropped. The name and email form of a user that is open while the user changes is merged three-way
- * like the settings page (pages/admin_settings.js): fields the admin did not touch take the new value, fields only the
- * admin changed are kept, and fields both changed are conflicts that block saving until the admin picks "Use theirs"
- * or "Keep mine". The changes of this page's own requests arrive as well; they are applied once the request is done.
+ * the new one is dropped. The username, name and email form of a user that is open while the user changes is merged
+ * three-way like the settings page (pages/admin_settings.js): fields the admin did not touch take the new value, fields
+ * only the admin changed are kept, and fields both changed are conflicts that block saving until the admin picks "Use
+ * theirs" or "Keep mine". The changes of this page's own requests arrive as well; they are applied once the request
+ * is done.
  */
 
 import { ApiError, getJSON, handleAuthError, sendJSON } from "../lib/api.js";
@@ -50,7 +51,7 @@ export const LIVE_HINT =
 /** Who changed a user, for the banner and the conflicts: the stream does not tell. */
 export const SOMEONE = "someone else";
 /** The labels of the fields of the edit form. */
-const EDIT_LABELS = { name: "the full name", email: "the email" };
+const EDIT_LABELS = { username: "the username", name: "the full name", email: "the email" };
 
 /** Load and render the page. Returns the page state (for tests) or null if loading failed. */
 export async function mount(
@@ -128,6 +129,7 @@ export async function mount(
     }
     return null;
   };
+  const sortUsers = () => state.users.sort((a, b) => a.username.localeCompare(b.username));
   const replaceUser = (user) => {
     state.users = state.users.map((item) => (item.id === user.id ? user : item));
   };
@@ -264,17 +266,21 @@ export async function mount(
     tbody.querySelector(".admin-edit input")?.focus();
   }
 
-  /** Change the name and the email address of a user. Returns null on success or the errors for the form. */
+  /**
+   * Change the username, the name and the email address of a user. Returns null on success or the errors for the form.
+   */
   async function saveDetails(user, data) {
     const conflicts = state.edit?.conflicts.size ?? 0;
     if (conflicts) {
       return `Resolve ${plural(conflicts, "conflict")} to save`;
     }
     startAction(user);
+    let saved;
     try {
       // The user as it is now: it may have changed since the form was opened
       const current = state.users.find((item) => item.id === user.id);
-      replaceUser(await send(userUrl(user.id), "PATCH", changedDetails(current, data)));
+      saved = await send(userUrl(user.id), "PATCH", changedDetails(current, data));
+      replaceUser(saved);
     } catch (error) {
       flush();
       if (error instanceof ApiError && error.status === 422) {
@@ -283,8 +289,14 @@ export async function mount(
       return failed(error) ?? {};
     }
     state.editFor = null;
+    if (saved.username !== user.username) {
+      // The list is ordered by username, like the server sends it
+      sortUsers();
+    }
     render();
-    setStatus(`${user.username} saved`);
+    setStatus(
+      saved.username === user.username ? `${user.username} saved` : `${user.username} renamed to ${saved.username}`,
+    );
     flush();
     return null;
   }
@@ -435,9 +447,8 @@ export async function mount(
       }
       return failed(error) ?? {};
     }
-    state.users = [...state.users.filter((item) => item.id !== user.id), user].sort((a, b) =>
-      a.username.localeCompare(b.username),
-    );
+    state.users = [...state.users.filter((item) => item.id !== user.id), user];
+    sortUsers();
     render();
     flush();
     return null;
@@ -481,7 +492,7 @@ export async function mount(
       return;
     }
     const { inputs, fields } = edit.form;
-    const mine = { name: inputs.name.value, email: inputs.email.value };
+    const mine = Object.fromEntries(Object.entries(inputs).map(([name, input]) => [name, input.value]));
     const result = threeWay(edit.base, theirs, mine);
     edit.base = theirs;
     for (const name of result.take) {
@@ -504,7 +515,7 @@ export async function mount(
     }
     refreshEdit();
   };
-  /** Show the new name and email in the edit form instead of the edits. */
+  /** Show the new username, name and email in the edit form instead of the edits. */
   const discard = () => {
     const edit = state.edit;
     for (const name of [...edit.conflicts.keys()]) {

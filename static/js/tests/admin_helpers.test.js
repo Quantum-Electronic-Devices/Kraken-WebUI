@@ -899,6 +899,12 @@ describe("admin users helpers", () => {
     assert.deepEqual(changedDetails(user, {}), {});
     assert.deepEqual(changedDetails(user, { last_name: "Berg" }), { first_name: "", last_name: "Berg" });
     assert.deepEqual(changedDetails(user, { first_name: "Mary" }), { first_name: "Mary", last_name: "" });
+    // A new username, the same one is no change
+    const named = { ...user, username: "mary" };
+    assert.deepEqual(changedDetails(named, { username: "mary" }), {});
+    assert.deepEqual(changedDetails(named, { username: "maryann", email: "mary@example.com" }), {
+      username: "maryann",
+    });
   });
 
   it("warns when only one admin is left", () => {
@@ -1057,24 +1063,30 @@ describe("admin users helpers", () => {
     assert.equal(other.error.hidden, true);
   });
 
-  it("renders the form to change the name and email address", async () => {
-    let answer = { email: ["Taken."], last_name: ["Long."] };
+  it("renders the form to change the username, name and email address", async () => {
+    let answer = { email: ["Taken."], last_name: ["Long."], username: ["A user named 'lab' already exists."] };
     const sent = [];
     let cancelled = 0;
     const form = editForm(userBy("pbaus"), {
       onSubmit: async (value) => (sent.push(value), answer),
       onCancel: () => cancelled++,
     });
-    const { name, email } = form.inputs;
+    const { username, name, email } = form.inputs;
+    assert.equal(username.value, "pbaus");
     assert.equal(name.value, "Patrick Baus");
     assert.equal(email.value, "p.baus@example.com");
-    assert.equal(form.el.getAttribute("aria-label"), "Name and email of pbaus");
+    assert.equal(form.el.getAttribute("aria-label"), "Username, name and email of pbaus");
+    assert.deepEqual(Object.keys(form.fields), ["username", "name", "email"]);
+    assert.equal(form.fields.username.el.firstChild.textContent, "Username");
+    username.value = " lab ";
     name.value = " Patrick  Baus ";
     email.value = " LAB@example.com ";
     form.el.dispatchEvent(new Event("submit", { cancelable: true }));
     await tick();
-    assert.deepEqual(sent, [{ first_name: "Patrick", last_name: "Baus", email: "LAB@example.com" }]);
+    assert.deepEqual(sent, [{ username: "lab", first_name: "Patrick", last_name: "Baus", email: "LAB@example.com" }]);
     const error = (field) => form.el.querySelector(`[data-error-of="${field}"]`);
+    assert.equal(error("username").textContent, "A user named 'lab' already exists.");
+    assert.equal(username.getAttribute("aria-invalid"), "true");
     assert.equal(error("email").textContent, "Taken.");
     assert.equal(error("name").textContent, "Long.");
     assert.equal(email.getAttribute("aria-invalid"), "true");

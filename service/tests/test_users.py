@@ -164,10 +164,19 @@ class CreateTests(UserApiTestCase):
         self.assertFalse(User.objects.filter(username="grace-hopper").exists())
 
     def test_duplicate(self):
-        """A username can only be used once."""
-        response = self.send("post", USERS_URL, {"username": "editor", "password": PASSWORD})
-        self.assertEqual(response.status_code, 409)
-        self.assertIn("already exists", response.json()["error"])
+        """A username can only be used once, also in another spelling (full-width letters); the case counts."""
+        for username in ("editor", "\uff45ditor"):
+            response = self.send("post", USERS_URL, {"username": username, "password": PASSWORD})
+            self.assertEqual(response.status_code, 409)
+            self.assertEqual(response.json()["error"], "A user named 'editor' already exists.")
+        response = self.send("post", USERS_URL, {"username": "Editor", "password": PASSWORD})
+        self.assertEqual(response.status_code, 201)
+
+    def test_username_spelling(self):
+        """A username is stored as the login form reads it (NFKC), so that it can be used to sign in."""
+        response = self.send("post", USERS_URL, {"username": " \uff43arol ", "password": PASSWORD})
+        self.assertEqual(response.json()["username"], "carol")
+        self.assertTrue(Client().login(username="carol", password=PASSWORD))
 
     def test_duplicate_race(self):
         """A user created concurrently is detected by the unique index."""
@@ -281,8 +290,8 @@ class UpdateTests(UserApiTestCase):
         self.assertEqual(self.client.get(USERS_URL).status_code, 200)
 
     def test_invalid(self):
-        """The username cannot be changed; invalid values are rejected; unknown users are 404."""
-        response = self.send("patch", user_url(self.editor), {"username": "new", "role": 1})
+        """Invalid values are rejected; unknown users are 404."""
+        response = self.send("patch", user_url(self.editor), {"username": "bad name!", "role": 1})
         self.assertEqual(response.status_code, 422)
         self.assertEqual(set(response.json()["details"]), {"username", "role"})
         self.assertEqual(self.send("patch", user_url(9999), {}).status_code, 404)
@@ -329,6 +338,85 @@ class UpdateTests(UserApiTestCase):
         """Another admin can be demoted while an active admin remains."""
         other = User.objects.create_user("other", password=PASSWORD, is_staff=True, is_superuser=True)
         self.assertEqual(self.send("patch", user_url(other), {"role": "editor"}).status_code, 200)
+
+
+class RenameTests(UserApiTestCase):
+    """An admin changes the username of a user, checked like the username of a new user."""
+
+    def test_rename(self):
+        """The new username is saved, logged with the old one and recorded as a change of the users."""
+        with self.assertLogs("service", level="INFO") as logs:
+            response = self.send("patch", user_url(self.viewer), {"username": " vic ", "first_name": "Vic"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["username"], "vic")
+        self.viewer.refresh_from_db()
+        self.assertEqual(self.viewer.username, "vic")
+        self.assertEqual(
+            [line.split(":", 2)[2] for line in logs.output],
+            [
+                "service: admin changed user 'viewer': first_name, username",
+                "service: admin renamed user 'viewer' to 'vic'",
+            ],
+        )
+        self.assertEqual(last_change()["updated_by"], "admin")
+        self.assertTrue(Client().login(username="vic", password=PASSWORD))
+        self.assertFalse(Client().login(username="viewer", password=PASSWORD))
+
+    def test_unchanged(self):
+        """The own username, also in another spelling or with spaces around it, is no change."""
+        for username in ("viewer", " viewer ", "\uff56iewer"):
+            with self.assertNoLogs("service", level="INFO"):
+                response = self.send("patch", user_url(self.viewer), {"username": username})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()["username"], "viewer")
+        self.assertEqual(last_change(), {"updated_at": None, "updated_by": None})
+
+    def test_invalid(self):
+        """A new username is validated like the username of a new user."""
+        for username in ("", "  ", "bad name!", "x" * 151, None, 1):
+            response = self.send("patch", user_url(self.viewer), {"username": username})
+            self.assertEqual(response.status_code, 422, username)
+            self.assertEqual(list(response.json()["details"]), ["username"])
+        self.assertEqual(self.send("patch", user_url(self.viewer), {"username": "x" * 150}).status_code, 200)
+
+    def test_taken(self):
+        """The username of another user is rejected on the field, also in another spelling; another case is not."""
+        for username in ("editor", "\uff45ditor"):
+            response = self.send("patch", user_url(self.viewer), {"username": username, "first_name": "V"})
+            self.assertEqual(response.status_code, 422)
+            self.assertEqual(response.json()["details"], {"username": ["A user named 'editor' already exists."]})
+        self.viewer.refresh_from_db()
+        self.assertEqual((self.viewer.username, self.viewer.first_name), ("viewer", ""))
+        self.assertEqual(self.send("patch", user_url(self.viewer), {"username": "Editor"}).status_code, 200)
+
+    def test_taken_race(self):
+        """A username taken by a user saved at the same time is detected by the unique index."""
+        with mock.patch.object(views, "username_in_use", return_value=None), self.assertNoLogs("service", "INFO"):
+            response = self.send("patch", user_url(self.viewer), {"username": "editor"})
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json()["details"], {"username": ["A user named 'editor' already exists."]})
+        self.viewer.refresh_from_db()
+        self.assertEqual(self.viewer.username, "viewer")
+        self.assertEqual(last_change(), {"updated_at": None, "updated_by": None})
+
+    def test_renamed_user_stays_signed_in(self):
+        """A renamed user keeps their session; the page shows the new username."""
+        client = Client()
+        client.force_login(self.viewer)
+        self.assertEqual(self.send("patch", user_url(self.viewer), {"username": "vic"}).status_code, 200)
+        response = client.get(reverse("profile"))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, '<dd class="mono" id="profile-username">vic</dd>', html=True)
+
+    def test_own_username(self):
+        """An admin may rename their own account and stays signed in as an admin."""
+        with self.assertLogs("service", level="INFO") as logs:
+            response = self.send("patch", user_url(self.admin), {"username": "root"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(logs.output[-1].split(":", 2)[2], "service: admin renamed user 'admin' to 'root'")
+        self.assertEqual(self.client.get(USERS_URL).status_code, 200)
+        self.assertEqual(self.send("patch", user_url(self.viewer), {"first_name": "V"}).status_code, 200)
+        self.assertEqual(last_change()["updated_by"], "root")
 
 
 class OwnDemotionTests(UserApiTestCase):

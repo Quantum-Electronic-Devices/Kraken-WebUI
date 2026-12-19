@@ -58,6 +58,7 @@ from service.users import (
     guard_admin_change,
     record_change,
     user_dict,
+    username_in_use,
 )
 from service.validation import InvalidValuesError, LockedFieldsError, clean_values
 
@@ -323,8 +324,11 @@ async def test_email(request: HttpRequest) -> HttpResponseBase:
     return JsonResponse(result)
 
 
-def _log_user_change(request: HttpRequest, user: Any, changes: list[str]) -> None:
-    logger.info("service: %s changed user %r: %s", request.user.get_username(), user.get_username(), ", ".join(changes))
+def _log_user_change(request: HttpRequest, user: Any, changes: list[str], renamed_from: str | None = None) -> None:
+    name = renamed_from or user.get_username()
+    logger.info("service: %s changed user %r: %s", request.user.get_username(), name, ", ".join(changes))
+    if renamed_from is not None:
+        logger.info("service: %s renamed user %r to %r", request.user.get_username(), name, user.get_username())
     if user.pk == request.user.pk and "role" in changes:
         logger.info("service: %s demoted their own account to %s", user.get_username(), role_of(user))
 
@@ -350,8 +354,8 @@ def _create_user(request: HttpRequest) -> HttpResponse:
         errors["email"] = [message]
     if errors:
         return error_response("The user is invalid.", status=422, details=errors)
-    if User.objects.filter(username=cleaned["username"]).exists():
-        return error_response(f"A user named {cleaned['username']!r} already exists.", status=409)
+    if (message := username_in_use(cleaned["username"])) is not None:
+        return error_response(message, status=409)
     password = cleaned.pop("password")
     role = cleaned.pop("role", "viewer")
     user = User(**cleaned)
@@ -379,8 +383,9 @@ def users(request: HttpRequest) -> HttpResponse:
 
     ``GET`` returns a list of users, see :func:`service.users.user_dict`. ``POST`` with ``{"username": ...,
     "password": ..., "role": "viewer" | "editor" | "admin", "first_name": ..., "last_name": ..., "email": ...,
-    "is_active": ...}`` creates a user (201). The password must pass the password validators (422). A duplicate
-    username is rejected with 409, an email address of another user (ignoring the case) with 422.
+    "is_active": ...}`` creates a user (201). The username is read like the login form reads it (NFKC, e.g. full-width
+    letters, see :func:`service.users.clean_user_data`). The password must pass the password validators (422). A
+    duplicate username is rejected with 409, an email address of another user (ignoring the case) with 422.
     """
     if request.method == "POST":
         return _create_user(request)
@@ -420,6 +425,8 @@ def _update_user(request: HttpRequest, user: Any) -> HttpResponse:
     cleaned, errors = clean_user_data({k: v for k, v in data.items() if k != "current_password"}, UPDATE_FIELDS)
     if "email" in cleaned and (message := email_in_use(cleaned["email"], exclude=user)) is not None:
         errors["email"] = [message]
+    if "username" in cleaned and (message := username_in_use(cleaned["username"], exclude=user)) is not None:
+        errors["username"] = [message]
     if errors:
         return error_response("The user is invalid.", status=422, details=errors)
     if (response := _refusal(request, user, cleaned, data.get("current_password"))) is not None:
@@ -434,6 +441,7 @@ def _update_user(request: HttpRequest, user: Any) -> HttpResponse:
         return JsonResponse(user_dict(user))  # Nothing to save: the last change stays as it is
     # Only another address is set by the admin
     new_email = "email" in changed
+    old_username = user.get_username()
     if "role" in cleaned:
         set_role(user, cleaned.pop("role"))
     for name, value in cleaned.items():
@@ -442,8 +450,13 @@ def _update_user(request: HttpRequest, user: Any) -> HttpResponse:
         if (response := _password_errors(password, user)) is not None:
             return response
         user.set_password(password)
-    _save_user(request, user, new_email=new_email, new_password=password is not None)
-    _log_user_change(request, user, changed)
+    try:
+        _save_user(request, user, new_email=new_email, new_password=password is not None)
+    except IntegrityError:
+        # The username was taken meanwhile, e.g. by a user created at the same time
+        message = f"A user named {user.get_username()!r} already exists."
+        return error_response("The user is invalid.", status=422, details={"username": [message]})
+    _log_user_change(request, user, changed, renamed_from=old_username if "username" in changed else None)
     return JsonResponse(user_dict(user))
 
 
@@ -467,8 +480,11 @@ def user_detail(request: HttpRequest, user_id: int) -> HttpResponse:
     """
     Change or delete a user account.
 
-    ``PATCH`` with any of ``role``, ``is_active``, ``first_name``, ``last_name``, ``email`` and ``password`` returns
-    the changed user; an email address of another user (ignoring the case) is rejected with 422. ``DELETE`` returns
+    ``PATCH`` with any of ``username``, ``role``, ``is_active``, ``first_name``, ``last_name``, ``email`` and
+    ``password`` returns the changed user. A new username is checked like one of a new user (see :func:`users`); the
+    username of another user is rejected with 422, like an email address of another user (ignoring the case). A
+    renamed user stays signed in: the session and everything else that follows a user refer to it by its id, not by its
+    username. ``DELETE`` returns
     204. An admin cannot deactivate or delete their own account, and the last active admin can never be demoted,
     deactivated or deleted (409). An admin may demote their own account while another active admin is left, with the
     current password in ``current_password`` (422 if it is missing or wrong, see
@@ -478,7 +494,9 @@ def user_detail(request: HttpRequest, user_id: int) -> HttpResponse:
     # One change at a time, each reading the users anew: two admins demoting each other at the same time must not
     # leave the web interface without an admin
     with admin_change():
-        actor = User.objects.filter(username=request.user.get_username(), is_superuser=True, is_active=True)
+        # By the id: the username may have been changed meanwhile
+        signed_in: Any = request.user  # Signed in, see admin_required
+        actor = User.objects.filter(pk=signed_in.pk, is_superuser=True, is_active=True)
         if not actor.exists():
             return error_response(ADMIN_REQUIRED_MESSAGE, status=403)  # Demoted meanwhile
         user = User.objects.filter(pk=user_id).first()

@@ -54,7 +54,8 @@ export function splitName(text) {
 }
 
 /**
- * The fields of the edit form (`data`: {first_name, last_name, email}) that differ from `user`, for the `PATCH`. A full
+ * The fields of the edit form (`data`: {username, first_name, last_name, email}) that differ from `user`, for the
+ * `PATCH`. A full
  * name can be split in several ways ("Mary Ann" + "Smith" or "Mary" + "Ann Smith"), so the first and last name are
  * only sent if the full name changed. Fields that are not given are not changed.
  */
@@ -66,6 +67,9 @@ export function changedDetails(user, data) {
   }
   if ("email" in data && data.email !== user.email) {
     changes.email = data.email;
+  }
+  if ("username" in data && data.username !== user.username) {
+    changes.username = data.username;
   }
   return changes;
 }
@@ -273,17 +277,25 @@ export function passwordForm(user, { onSubmit, onCancel }) {
   return { el: form, input, error, submit };
 }
 
-/** The values of the edit form of a user: {name, email}. */
+/** The values of the edit form of a user: {username, name, email}. */
 export function editValues(user) {
-  return { name: fullName(user), email: user.email };
+  return { username: user.username, name: fullName(user), email: user.email };
 }
 
 /**
- * The inline form to change the full name and the email address of a user. `onSubmit(data)` sends the changes and
- * returns null on success or the error, either {field: [messages]} or a message string. Returns the form with its
- * `inputs` and `fields` ({name, email}) and its save `button`.
+ * The inline form to change the username, the full name and the email address of a user. `onSubmit(data)` sends the
+ * changes and returns null on success or the error, either {field: [messages]} or a message string. Returns the form
+ * with its `inputs` and `fields` ({username, name, email}) and its save `button`.
  */
 export function editForm(user, { onSubmit, onCancel }) {
+  const username = h("input", {
+    class: "input",
+    type: "text",
+    name: "username",
+    value: user.username,
+    autocomplete: "off",
+    spellcheck: "false",
+  });
   const name = h("input", {
     class: "input",
     type: "text",
@@ -300,14 +312,19 @@ export function editForm(user, { onSubmit, onCancel }) {
     spellcheck: "false",
   });
   const fields = {
+    username: formField("username", "Username", username, "used to sign in"),
     name: formField("name", "Full name", name, "first and last name"),
     email: formField("email", "Email", email, "optional, can be used to sign in"),
   };
   const alert = h("span", { class: "field__error admin-edit__error", role: "alert", hidden: true });
   const button = h("button", { type: "submit", class: "button button--primary button--small" }, "Save");
-  const targets = { first_name: fields.name, last_name: fields.name, email: fields.email };
+  const targets = { username: fields.username, first_name: fields.name, last_name: fields.name, email: fields.email };
   const submit = async () => {
-    const errors = await onSubmit({ ...splitName(name.value), email: email.value.trim() });
+    const errors = await onSubmit({
+      username: username.value.trim(),
+      ...splitName(name.value),
+      email: email.value.trim(),
+    });
     showFieldErrors(targets, alert, errors ?? {});
     return errors;
   };
@@ -316,7 +333,7 @@ export function editForm(user, { onSubmit, onCancel }) {
     {
       class: "admin-password admin-edit",
       novalidate: true,
-      aria: { label: `Name and email of ${user.username}` },
+      aria: { label: `Username, name and email of ${user.username}` },
       on: {
         submit: (event) => {
           event.preventDefault();
@@ -324,6 +341,7 @@ export function editForm(user, { onSubmit, onCancel }) {
         },
       },
     },
+    fields.username.el,
     fields.name.el,
     fields.email.el,
     // Invisible copies of a label and a hint keep the buttons level with the inputs, also below an error
@@ -341,7 +359,7 @@ export function editForm(user, { onSubmit, onCancel }) {
     ),
     alert,
   );
-  return { el: form, inputs: { name, email }, fields, button, alert, submit };
+  return { el: form, inputs: { username, name, email }, fields, button, alert, submit };
 }
 
 /**

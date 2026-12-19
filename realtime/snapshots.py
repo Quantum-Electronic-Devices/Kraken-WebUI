@@ -69,16 +69,16 @@ def profile(user_pk: Any) -> dict[str, Any]:
     Returns
     -------
     dict
-        ``{"first_name": str, "last_name": str, "email": str, "email_verified": bool, "role": str}`` of the user, the
-        fields of the profile page (:class:`web.forms.ProfileForm`), whether the address is confirmed (see
-        :mod:`service.verification`) and the role (see :mod:`service.roles`), which the header shows. Empty if there is
-        no such user (anymore).
+        ``{"username": str, "first_name": str, "last_name": str, "email": str, "email_verified": bool, "role": str}``
+        of the user: the username and the role (see :mod:`service.roles`), which the header and the profile page show
+        and an admin can change, the fields of the profile page (:class:`web.forms.ProfileForm`) and whether the address
+        is confirmed (see :mod:`service.verification`). Empty if there is no such user (anymore).
     """
     user = get_user_model().objects.filter(pk=user_pk).select_related("kraken_profile").first()
     if user is None:
         return {}
     account = user_dict(user)
-    return {key: account[key] for key in ("first_name", "last_name", "email", "email_verified", "role")}
+    return {key: account[key] for key in ("username", "first_name", "last_name", "email", "email_verified", "role")}
 
 
 def users(user_pk: Any = None) -> dict[str, Any]:  # pylint: disable=unused-argument

@@ -23,7 +23,7 @@ from service.verification import is_verified
 
 USER_FIELDS = ("username", "password", "role", "first_name", "last_name", "email", "is_active")
 CREATE_FIELDS = frozenset(USER_FIELDS)
-UPDATE_FIELDS = frozenset(USER_FIELDS) - {"username"}
+UPDATE_FIELDS = frozenset(USER_FIELDS)
 
 
 def user_dict(user: AbstractUser) -> dict[str, Any]:
@@ -103,11 +103,36 @@ def _name(value: Any) -> str:
 def _username(value: Any) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ValidationError("A username is required.")
-    value = value.strip()
+    # Read like the login form reads the input (NFKC, e.g. full-width letters), as Django's create_user() does: a
+    # username in another spelling could not be used to sign in, and would look like the account it is a spelling of
+    value = get_user_model().normalize_username(value.strip())
     if len(value) > 150:
         raise ValidationError("At most 150 characters are allowed.")
     get_user_model().username_validator(value)
     return value
+
+
+def username_in_use(username: str, exclude: AbstractUser | None = None) -> str | None:
+    """
+    Check that no other user has a username. Usernames are case-sensitive, like the sign-in (see
+    :mod:`service.backends`); other spellings are normalized by the cleaning of the username before.
+
+    Parameters
+    ----------
+    username: str
+        The cleaned username.
+    exclude: User or None, default=None
+        The user being changed, who may keep their own username.
+
+    Returns
+    -------
+    str or None
+        The error message if another user has this username, else None.
+    """
+    users = get_user_model().objects.filter(username=username)
+    if exclude is not None:
+        users = users.exclude(pk=exclude.pk)
+    return f"A user named {username!r} already exists." if users.exists() else None
 
 
 def _email(value: Any) -> str:
@@ -184,7 +209,8 @@ CLEANERS = {
 
 def clean_user_data(data: dict[str, Any], allowed: frozenset[str]) -> tuple[dict[str, Any], dict[str, list[str]]]:
     """
-    Validate the fields of a user sent by the settings page.
+    Validate the fields of a user sent by the users page, for a new user and for a change alike. Surrounding whitespace
+    is removed; a username is also normalized like the login form reads it (NFKC), see :func:`username_in_use`.
 
     Parameters
     ----------
