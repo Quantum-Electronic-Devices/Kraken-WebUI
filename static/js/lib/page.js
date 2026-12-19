@@ -46,3 +46,20 @@ export function guardUnload(win, hasChanges) {
   win?.addEventListener("beforeunload", handler);
   return handler;
 }
+
+/**
+ * Keep the view state of a page in its query string, so that it survives a reload and can be shared as a link:
+ * replace the parameters in `changes` without a new history entry. A value is a string, a list of strings (the
+ * parameter repeated), or null to remove the parameter, e.g. if it has its default value. Other parameters are kept.
+ */
+export function replaceQuery(changes, { location, history }) {
+  const params = new URLSearchParams(location.search);
+  for (const [name, value] of Object.entries(changes)) {
+    params.delete(name);
+    for (const item of value === null ? [] : [value].flat()) {
+      params.append(name, item);
+    }
+  }
+  const query = params.toString();
+  history.replaceState(null, "", `${location.pathname}${query ? `?${query}` : ""}`);
+}
