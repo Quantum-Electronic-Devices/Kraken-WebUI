@@ -726,25 +726,15 @@ describe("live page plots", () => {
     assert.deepEqual(first.opts.scales.x.range(), [NOW - DEFAULT_WINDOW, NOW]);
   });
 
-  it("formats axes, legend values and the offset note", async () => {
+  it("formats axes and legend values, the ticks always with the values themselves", async () => {
     const { root } = await setup({ preset: ["lab1/temperature", "lab1/dmm/voltage"] });
     const chart = FakeUPlot.instances[0];
     const note = root.querySelector(".live-chart__note");
     const [xAxis, left, right] = chart.opts.axes;
     assert.equal(xAxis.values(chart, [0, 60]).length, 2);
     assert.deepEqual(left.values(chart, [0, 0.5, 1]), ["0.0", "0.5", "1.0"]);
-    assert.equal(note.textContent, "auto-scale");
-    assert.deepEqual(right.values(chart, [9.99987, 9.99988]), ["-130", "-120"]);
-    assert.equal(note.textContent, "right: offset 10 V · µV scale");
-    right.values(chart, [9.99987, 9.99988]);
-    chart.scales.y0 = { min: 9.999865, max: 9.999871 };
-    left.values(chart, [9.99987]);
-    assert.equal(note.textContent, "offset 10 °C · µ°C scale · right: offset 10 V · µV scale");
-    chart.scales.y1 = { min: 0, max: 1 };
-    right.values(chart, [0, 1]);
-    assert.equal(note.textContent, "offset 10 °C · µ°C scale");
-    chart.scales.y0 = { min: 0, max: 1 };
-    left.values(chart, [0, 1]);
+    // No offset for a tiny range: the ticks show the values, the note stays
+    assert.deepEqual(right.values(chart, [9.99987, 9.99988]), ["9.99987", "9.99988"]);
     assert.equal(note.textContent, "auto-scale");
     assert.equal(left.size(chart, ["-130"]), 44);
     assert.equal(chart.opts.series[0].value(chart, NOW), formatTime(NOW));
@@ -757,9 +747,6 @@ describe("live page plots", () => {
     assert.equal(root.querySelector(".live-chart__title").textContent, "no unit");
     const chart = FakeUPlot.instances[0];
     assert.equal(chart.opts.series[1].value(chart, 3), "3");
-    chart.scales.y0 = { min: 9.999865, max: 9.999871 };
-    chart.opts.axes[1].values(chart, [9.99987]);
-    assert.equal(root.querySelector(".live-chart__note").textContent, "offset 10 · ×1e-6 scale");
     lastSource().emit("data", [{ topic: "lab9/none", timestamp: NOW, value: 3, unit: null }]);
     flush();
     assert.equal(rowOf(root, "lab9/none").querySelector(".live-channel__value").textContent, "3");

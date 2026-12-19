@@ -7,13 +7,11 @@ import { NOT_IN_CONFIG, groupTopics, indexGraph, matchesFilter } from "../live/c
 import { csvField, csvFilename, toCSV } from "../live/csv.js";
 import {
   PALETTE,
-  axisOffset,
   axisSize,
   groupCharts,
   incrementDecimals,
   joinSeries,
   nextColour,
-  offsetNote,
   tickLabels,
   timeTickLabels,
 } from "../live/plots.js";
@@ -327,24 +325,6 @@ describe("plot helpers", () => {
     assert.deepEqual(joinSeries([]), [[]]);
   });
 
-  it("detects axes that need an offset", () => {
-    assert.equal(axisOffset(null, 1), null);
-    assert.equal(axisOffset(0, Infinity), null);
-    assert.equal(axisOffset(1, 1), null);
-    assert.equal(axisOffset(22.0, 22.6), null);
-    assert.equal(axisOffset(-1e-6, 1e-6), null);
-    const info = axisOffset(9.999865, 9.999871);
-    assert.ok(Math.abs(info.offset - 10) < 1e-12);
-    assert.equal(info.exponent, -6);
-    assert.equal(info.prefix, "µ");
-    assert.equal(offsetNote(info, "V"), "offset 10 V · µV scale");
-    assert.equal(offsetNote(info, ""), "offset 10 · ×1e-6 scale");
-    const big = axisOffset(1e6 - 3, 1e6 + 3);
-    assert.equal(big.exponent, 0);
-    assert.equal(offsetNote(big, "Hz"), "offset 1e6 Hz · Hz scale");
-    assert.equal(axisOffset(1 - 1e-15, 1 + 1e-15).exponent, -12);
-  });
-
   it("formats tick labels", () => {
     assert.equal(incrementDecimals(1), 0);
     assert.equal(incrementDecimals(0.25), 2);
@@ -354,9 +334,9 @@ describe("plot helpers", () => {
     assert.deepEqual(tickLabels([-0.1, 0, 0.1]), ["-0.1", "0.0", "0.1"]);
     assert.deepEqual(tickLabels([1.23456789]), ["1.23457"]);
     assert.deepEqual(tickLabels([5, 5]), ["5", "5"]);
-    const info = { offset: 10, factor: 1e-6 };
-    assert.deepEqual(tickLabels([9.99987, 9.99988, 10], info), ["-130", "-120", "0"]);
-    assert.deepEqual(tickLabels([-1e-13, 1], null), ["0", "1"]);
+    // A tiny range shows the values themselves, with the decimals its steps need
+    assert.deepEqual(tickLabels([9.999865, 9.99987, 9.999875]), ["9.999865", "9.999870", "9.999875"]);
+    assert.deepEqual(tickLabels([-1e-13, 1]), ["0", "1"]);
   });
 
   it("uses engineering notation from 1000 up and from 0.001 down", () => {

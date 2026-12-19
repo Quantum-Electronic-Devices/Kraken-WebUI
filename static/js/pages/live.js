@@ -24,17 +24,7 @@ import { sharedSocket } from "../lib/socket.js";
 import { DEFAULT_CAPACITY, TopicBuffer } from "../live/buffer.js";
 import { MAX_PLOTTED, groupTopics, indexGraph, matchesFilter } from "../live/channels.js";
 import { csvFilename, toCSV } from "../live/csv.js";
-import {
-  THEME,
-  axisOffset,
-  axisSize,
-  groupCharts,
-  joinSeries,
-  nextColour,
-  offsetNote,
-  tickLabels,
-  timeTickLabels,
-} from "../live/plots.js";
+import { THEME, axisSize, groupCharts, joinSeries, nextColour, tickLabels, timeTickLabels } from "../live/plots.js";
 import { computeStats, formatCount, formatLegend, formatStat, formatStd, statExponent } from "../live/stats.js";
 
 export const WINDOWS = [
@@ -948,29 +938,19 @@ export class LivePage {
       h("div", { class: "live-chart__body" }, plot, overlay),
     );
     this.plotsEl.append(card);
-    const chart = new this.deps.uPlot(this.chartOptions(group, note), data, plot);
+    const chart = new this.deps.uPlot(this.chartOptions(group), data, plot);
     return { card, chart, overlay };
   }
 
-  chartOptions(group, note) {
-    const notes = group.units.map(() => "");
+  chartOptions(group) {
     const axisStyle = { stroke: THEME.axis, font: THEME.font, ticks: { stroke: THEME.tick, width: 1, size: 4 } };
-    const valueAxis = (unit, i) => ({
+    const valueAxis = (_unit, i) => ({
       ...axisStyle,
       scale: `y${i}`,
       side: i ? 1 : 3,
       grid: { show: i === 0, stroke: THEME.grid, width: 1 },
       size: (u, values) => axisSize(values),
-      values: (u, splits) => {
-        const scale = u.scales[`y${i}`];
-        const info = axisOffset(scale.min, scale.max);
-        const text = info ? `${i ? "right: " : ""}${offsetNote(info, unit ?? "")}` : "";
-        if (text !== notes[i]) {
-          notes[i] = text;
-          note.textContent = notes.filter(Boolean).join(" · ") || "auto-scale";
-        }
-        return tickLabels(splits, info);
-      },
+      values: (u, splits) => tickLabels(splits),
     });
     return {
       width: this.plotWidth(),

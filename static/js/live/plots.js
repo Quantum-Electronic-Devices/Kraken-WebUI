@@ -60,37 +60,6 @@ export function joinSeries(series) {
   return [xs, ...ys];
 }
 
-const PREFIXES = { "-12": "p", "-9": "n", "-6": "µ", "-3": "m", 0: "" };
-
-/**
- * Offset display for an axis whose range is tiny compared to its magnitude (a 10 V reference varying by µV): the
- * ticks show the deviation from a round offset in a scaled unit. Returns {offset, factor, exponent, prefix} or null.
- */
-export function axisOffset(min, max) {
-  if (!Number.isFinite(min) || !Number.isFinite(max) || !(max > min)) {
-    return null;
-  }
-  const span = max - min;
-  const mid = (min + max) / 2;
-  if (span / Math.abs(mid) >= 1e-4) {
-    return null;
-  }
-  const step = 10 ** Math.ceil(Math.log10(span * 100));
-  const offset = Math.round(mid / step) * step;
-  const deviation = Math.max(Math.abs(min - offset), Math.abs(max - offset));
-  const exponent = Math.min(0, Math.max(-12, Math.floor(Math.log10(deviation) / 3) * 3));
-  return { offset, factor: 10 ** exponent, exponent, prefix: PREFIXES[exponent] };
-}
-
-/** The note shown next to a chart title for an offset axis: "offset 10 V · µV scale". */
-export function offsetNote(info, unit) {
-  const exponent = notationExponent(info.offset);
-  const mantissa = Number((info.offset / 10 ** exponent).toPrecision(12)).toString();
-  const offset = exponent ? `${mantissa}e${exponent}` : mantissa;
-  const scale = unit ? `${info.prefix}${unit}` : `×1e${info.exponent}`;
-  return `offset ${offset}${unit ? ` ${unit}` : ""} · ${scale} scale`;
-}
-
 /** The number of decimals needed to show multiples of the increment exactly (0 to 12). */
 export function incrementDecimals(increment) {
   let decimals = 0;
@@ -105,13 +74,12 @@ export function incrementDecimals(increment) {
 }
 
 /**
- * Tick labels for the splits of a value axis, relative to the offset if one is given. Without an offset, an axis up to
- * 1000 and more, or only up to 0.001, has its labels in engineering notation with the same exponent, e.g. "1.5e3".
+ * Tick labels for the splits of a value axis: the values themselves. An axis up to 1000 and more, or only up to 0.001,
+ * has its labels in engineering notation with the same exponent, e.g. "1.5e3".
  */
-export function tickLabels(splits, info = null) {
-  const exponent = info ? 0 : notationExponent(Math.max(0, ...splits.map((v) => Math.abs(v))));
-  const factor = info ? info.factor : 10 ** exponent;
-  const scaled = splits.map((v) => (info ? v - info.offset : v) / factor);
+export function tickLabels(splits) {
+  const exponent = notationExponent(Math.max(0, ...splits.map((v) => Math.abs(v))));
+  const scaled = splits.map((v) => v / 10 ** exponent);
   const increment = scaled.length > 1 ? Math.abs(scaled[1] - scaled[0]) : 0;
   const decimals = increment > 0 ? incrementDecimals(increment) : null;
   return scaled.map((v) => {
