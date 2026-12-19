@@ -478,7 +478,7 @@ input[type="radio"] {
 .admin-create .alert {
   margin: 0;
 }
-/* The initial password, with the eye button inside its box, and the buttons copy and generate (admin/users.js
+/* The initial password, with the buttons copy and eye inside its box, and the button generate (admin/users.js
    initialPasswordField) */
 .admin-initial-password__row {
   display: flex;
@@ -488,10 +488,22 @@ input[type="radio"] {
 .admin-initial-password__row .password-box {
   flex: 1;
 }
-.admin-initial-password__row .copy-button {
-  margin-left: 0;
+/* The copy button left of the eye; the input always keeps room for both, so its text does not move */
+.password-box--copy .password-box__input {
+  padding-right: 72px;
 }
-.admin-initial-password__row .copy-button[hidden] {
+.password-box__copy {
+  position: absolute;
+  top: 1px;
+  right: 37px;
+  bottom: 1px;
+  width: 34px;
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.password-box__copy[hidden] {
   display: none;
 }
 /* The welcome email of the new user: the password option and the hint below the first box */

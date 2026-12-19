@@ -366,8 +366,8 @@ export function editForm(user, { onSubmit, onCancel }) {
 }
 
 /**
- * The initial password of the "New user" panel: the input with an eye button inside that shows or hides the password
- * (lib/password.js passwordBox), a button that copies the password, and "Generate", which fills in a random password
+ * The initial password of the "New user" panel: the input with a button that copies the password and an eye button that
+ * shows or hides it inside its box (lib/password.js passwordBox), and "Generate", which fills in a random password
  * (lib/password.js) without showing it. The admin can also type one. Returns the field like `formField` with its `buttons`
  * and `reset()`, which empties and hides the password.
  */
@@ -383,6 +383,10 @@ function initialPasswordField({ generate, clipboard, doc }) {
   });
   const box = passwordBox(input);
   const copy = copyButton(() => input.value, { label: "Copy password", clipboard, doc });
+  // Inside the box, left of the eye: it takes no room in the row, so the panel keeps its size when it shows up
+  copy.classList.add("password-box__copy");
+  box.el.classList.add("password-box--copy");
+  box.button.before(copy);
   // Nothing to copy without a password
   const refresh = () => (copy.hidden = input.value === "");
   const generateButton = h(
@@ -408,7 +412,7 @@ function initialPasswordField({ generate, clipboard, doc }) {
     { class: "field admin-initial-password" },
     h("label", { for: id }, "Initial password"),
     h("span", { class: "field__hint" }, `${PASSWORD_HINT}, or generate one`),
-    h("div", { class: "admin-initial-password__row" }, box.el, copy, generateButton),
+    h("div", { class: "admin-initial-password__row" }, box.el, generateButton),
     error,
   );
   const reset = () => {

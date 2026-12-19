@@ -136,10 +136,12 @@ describe("new user panel", () => {
     // Generating does not show the password
     assert.equal(password.type, "password");
     assert.equal(show.getAttribute("aria-pressed"), "false");
-    // The eye button is inside the box of the input, copy and generate beside it
-    assert.equal(show.parentElement, password.parentElement);
-    assert.equal(password.parentElement.className, "password-box");
-    assert.deepEqual([...password.parentElement.parentElement.children], [password.parentElement, copy, generate]);
+    // Copy and the eye button are inside the box of the input, generate beside it: the row does not change when the
+    // copy button shows up
+    const box = password.parentElement;
+    assert.ok(box.classList.contains("password-box"));
+    assert.deepEqual([...box.children], [password, copy, show]);
+    assert.deepEqual([...box.parentElement.children], [box, generate]);
     assert.equal(copy.hidden, false);
     click(copy);
     await tick();
