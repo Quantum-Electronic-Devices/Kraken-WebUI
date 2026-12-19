@@ -24,7 +24,7 @@ import { findInSearchField, replaceQuery } from "../lib/page.js";
 import { sharedSocket } from "../lib/socket.js";
 import { ZERO_UUID, knownNodeIds, setKnownNodes } from "../config/nodes.js";
 import { LIVE_HINT, debounce, openConfigStream } from "../config/stream.js";
-import { layoutForest } from "../topology/layout.js";
+import { layoutForest, treeParents } from "../topology/layout.js";
 import {
   buildForest,
   filterGraph,
@@ -43,6 +43,7 @@ import {
   isLiveEdge,
   LOG_LEVELS,
   onlineState,
+  raiseLiveEdges,
   renderChannelValue,
   renderColumnLabels,
   renderEdges,
@@ -164,6 +165,7 @@ export async function mount(
     ...readView(query), // the search text (query) and the filters
     nodes: new Map(),
     edges: [],
+    svg: null, // the edges layer
     unwatchLogs: null,
   };
 
@@ -362,6 +364,7 @@ export async function mount(
     for (const { edge, el } of state.edges) {
       el.classList.toggle("topo-edge--live", isLiveEdge(edge, state.byId, state.live));
     }
+    raiseLiveEdges(state.svg); // an edge that became live is moved up too
     for (const el of panel.querySelectorAll("[data-value]")) {
       const channel = state.byId.get(`channel:${el.dataset.value}`);
       el.textContent = channelValueText(channel, state.live);
@@ -530,11 +533,18 @@ export async function mount(
     noMatch.hidden = visible.nodes.length > 0 || (matched === null && !state.unconfiguredOnly);
     noMatch.textContent =
       matched === null ? "No device without a sensor config was found." : `Nothing matches “${state.query.trim()}”.`;
-    const layout = layoutForest(buildForest(visible));
+    const forest = buildForest(visible);
+    const layout = layoutForest(forest);
     stage.style.width = `${layout.width}px`;
     stage.style.height = `${layout.height}px`;
-    const svg = renderEdges(visible.edges, layout.positions, layout, { byId: state.byId, live: state.live });
+    const svg = renderEdges(visible.edges, layout.positions, layout, {
+      byId: state.byId,
+      live: state.live,
+      parents: treeParents(forest),
+    });
+    state.svg = svg;
     state.edges = visible.edges.map((edge, index) => ({ edge, el: svg.children[index] }));
+    raiseLiveEdges(svg); // after indexing: this reorders the paths
     state.nodes = new Map(
       visible.nodes.map((node) => [
         node.id,

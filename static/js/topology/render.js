@@ -5,7 +5,7 @@ import { alertBox, h, icon, s, stateBadge, warningIcon } from "../lib/dom.js";
 import { formatDateTime, formatEngineering, hostAddress, isoTime, plural } from "../lib/format.js";
 import { MAX_PLOTTED } from "../live/channels.js";
 import { newConfigUrl } from "../config/unconfigured.js";
-import { COLUMNS, edgePath, sparklinePoints } from "./layout.js";
+import { COLUMNS, edgePath, edgeTrunks, sparklinePoints } from "./layout.js";
 import { isUnassigned, knownNode, nodeDisplay, onlineText } from "../config/nodes.js";
 import { ANY_NODE_ID, RUNTIME_DRIVERS, UNCONFIGURED_TEXT, formatUid } from "./model.js";
 
@@ -233,16 +233,32 @@ export function isLiveEdge(edge, byId, live) {
   return edge.kind === "publishes" && target.enabled && live.has(target.data.topic);
 }
 
-/** The SVG layer with one cubic curve per edge. */
-export function renderEdges(edges, positions, size, { byId, live }) {
-  const paths = edges.map((edge) =>
+/**
+ * The SVG layer with one orthogonal path per edge, in the order of `edges`. Call raiseLiveEdges() once the paths are
+ * indexed. `parents` maps each node to its parent in the layout forest (see treeParents()): the other edges
+ * (a sensor seen by a second host, a channel with a second publisher) get trunks of their own, a bit to the right (see
+ * edgeTrunks()), and the class topo-edge--cross.
+ */
+export function renderEdges(edges, positions, size, { byId, live, parents = {} }) {
+  const trunks = edgeTrunks(edges, positions, parents);
+  const paths = edges.map((edge, index) =>
     s("path", {
-      class: ["topo-edge", `topo-edge--${edge.kind}`, isLiveEdge(edge, byId, live) && "topo-edge--live"],
-      d: edgePath(positions[edge.source], positions[edge.target]),
+      class: [
+        "topo-edge",
+        `topo-edge--${edge.kind}`,
+        isLiveEdge(edge, byId, live) && "topo-edge--live",
+        trunks[index].cross && "topo-edge--cross",
+      ],
+      d: edgePath(positions[edge.source], positions[edge.target], { trunk: trunks[index].trunk }),
       dataset: { source: edge.source, target: edge.target },
     }),
   );
   return s("svg", { class: "topo-edges", width: size.width, height: size.height, aria: { hidden: "true" } }, paths);
+}
+
+/** Move the live edges to the end of the SVG layer, so that their colour is not covered on a shared trunk. */
+export function raiseLiveEdges(svg) {
+  svg.append(...svg.querySelectorAll(".topo-edge--live"));
 }
 
 /** The column captions above the graph. */

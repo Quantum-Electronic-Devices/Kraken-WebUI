@@ -47,6 +47,10 @@
 .topo-edge--live {
   stroke: var(--accent);
 }
+/* An edge outside the layout tree (a second host or publisher) runs on its own trunk */
+.topo-edge--cross {
+  stroke-dasharray: 4 3;
+}
 .topo-edge--dim {
   opacity: 0.18;
 }
