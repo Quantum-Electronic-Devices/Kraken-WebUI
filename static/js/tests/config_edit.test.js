@@ -888,49 +888,105 @@ describe("config editor: deleting", () => {
       }),
     );
     const questions = [];
-    let answer = false;
+    let answer = null;
     const state = await mount(root, {
       fetchFn,
       location,
       document,
-      confirm: (question) => questions.push(question) && answer,
+      confirmDelete: async (content) => questions.push(content) && answer,
     });
     assert.equal(await state.remove(), false);
-    // The host's sensors stop: named from the topology graph
+    // The host's sensors stop: named from the topology graph, to delete as well
     assert.deepEqual(questions, [
-      'Delete "DMM lab 101"? This cannot be undone.\n\n' +
-        "1 generic sensor uses this host and stops until it gets another one: DMM lab 101 voltage.",
+      {
+        title: 'Delete "DMM lab 101"?',
+        text: "This cannot be undone.",
+        groups: [
+          {
+            text: "1 generic sensor uses this host and stops until it gets another one. Delete as well:",
+            options: [{ value: `generic-sensors/${GENERIC_ID}`, label: "DMM lab 101 voltage" }],
+          },
+        ],
+      },
     ]);
     assert.equal(
       fetchFn.calls.some((call) => call.init.method === "DELETE"),
       false,
     );
-    answer = true;
+    answer = [];
     click(root.querySelector(".config-delete"));
     await new Promise((resolve) => setTimeout(resolve, 0));
-    assert.equal(fetchFn.calls.filter((call) => call.init.method === "DELETE").length, 1);
+    assert.deepEqual(
+      fetchFn.calls.filter((call) => call.init.method === "DELETE").map((call) => call.url),
+      [url],
+    );
     // In place of the page of the deleted host: "back" does not lead to a document that is gone
     assert.deepEqual(location.replaced, ["/config/hosts/"]);
     assert.deepEqual(location.assigned, []);
   });
 
-  it("asks without the sensors if the graph cannot be loaded, and for other documents", async () => {
+  it("deletes the checked sensors first, and keeps the host if one cannot be deleted", async () => {
+    const sensorUrl = `/api/config/generic-sensors/${GENERIC_ID}/`;
+    let sensorStatus = 500;
+    const fetchFn = fakeFetch(
+      routes({
+        [url]: (requestUrl, init) =>
+          jsonResponse(
+            init.method === "DELETE" ? undefined : documentsOf("hosts")[0],
+            init.method === "DELETE" ? 204 : 200,
+          ),
+        [sensorUrl]: () => jsonResponse(sensorStatus === 204 ? undefined : { error: "Broken" }, sensorStatus),
+      }),
+    );
+    const deletes = () => fetchFn.calls.filter((call) => call.init.method === "DELETE").map((call) => call.url);
+    const location = fakeLocation("/config/x/");
+    const confirmDelete = async (content) => content.groups[0].options.map((option) => option.value);
+    const state = await mount(page("hosts", HOST_ID), { fetchFn, location, document, confirmDelete });
+    assert.equal(await state.remove(), false);
+    assert.deepEqual(deletes(), [sensorUrl]);
+    assert.equal(state.alert.textContent, "The host was not deleted: Broken");
+    // Deleted meanwhile: the host is deleted all the same
+    sensorStatus = 404;
+    assert.equal(await state.remove(), true);
+    assert.deepEqual(deletes(), [sensorUrl, sensorUrl, url]);
+    sensorStatus = 401;
+    const login = fakeLocation("/config/x/");
+    const other = await mount(page("hosts", HOST_ID), { fetchFn, location: login, document, confirmDelete });
+    assert.equal(await other.remove(), false);
+    assert.match(login.assigned[0], /^\/accounts\/login\//);
+    sensorStatus = 204;
+    const done = fakeLocation("/config/x/");
+    const last = await mount(page("hosts", HOST_ID), { fetchFn, location: done, document, confirmDelete });
+    assert.equal(await last.remove(), true);
+    assert.deepEqual(done.replaced, ["/config/hosts/"]);
+  });
+
+  it("asks without the sensors if the graph cannot be loaded", async () => {
     const questions = [];
-    const confirm = (question) => questions.push(question) && false;
+    const confirmDelete = async (content) => questions.push(content.groups.length) && null;
     const down = () => jsonResponse({ error: "Down" }, 503);
     const fetchFn = fakeFetch(routes({ [url]: documentsOf("hosts")[0], "/api/topology/graph/": down }));
-    let state = await mount(page("hosts", HOST_ID), { fetchFn, document, confirm });
+    let state = await mount(page("hosts", HOST_ID), { fetchFn, document, confirmDelete });
     await state.remove();
     state = await mount(page("hosts", HOST_ID, { graph: false }), {
       fetchFn: fakeFetch(routes({ [url]: documentsOf("hosts")[0] })),
       document,
-      confirm,
+      confirmDelete,
     });
     await state.remove();
-    assert.deepEqual(questions, [
-      'Delete "DMM lab 101"? This cannot be undone.',
-      'Delete "DMM lab 101"? This cannot be undone.',
-    ]);
+    assert.deepEqual(questions, [0, 0]);
+  });
+
+  it("asks with its own dialog by default", async () => {
+    const fetchFn = fakeFetch(routes({ [url]: documentsOf("hosts")[0] }));
+    const state = await mount(page("hosts", HOST_ID), { fetchFn, document });
+    const removed = state.remove();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const dialog = document.querySelector("dialog.confirm-dialog");
+    assert.equal(dialog.querySelector("h2").textContent, 'Delete "DMM lab 101"?');
+    dialog.querySelector(".confirm-dialog__actions .button:not(.button--danger)").click();
+    assert.equal(await removed, false);
+    assert.equal(document.querySelector("dialog.confirm-dialog"), null);
   });
 
   it("shows delete errors and redirects on 401", async () => {
@@ -945,7 +1001,7 @@ describe("config editor: deleting", () => {
             : jsonResponse(documentsOf("hosts")[0]),
       }),
     );
-    const state = await mount(root, { fetchFn, location, document, confirm: () => true });
+    const state = await mount(root, { fetchFn, location, document, confirmDelete: async () => [] });
     assert.equal(await state.remove(), false);
     assert.equal(state.alert.textContent, "Error 404");
     status = 401;
@@ -1102,7 +1158,12 @@ describe("config editor: unsaved changes", () => {
     await state.save();
     assert.equal(state.hasChanges(), false);
     root = page("hosts", HOST_ID);
-    state = await mount(root, { fetchFn, location: fakeLocation("/config/x/"), document, confirm: () => true });
+    state = await mount(root, {
+      fetchFn,
+      location: fakeLocation("/config/x/"),
+      document,
+      confirmDelete: async () => [],
+    });
     type(root.querySelector("[name=hostname]"), "10.0.0.2");
     assert.equal(state.hasChanges(), true);
     assert.equal(await state.remove(), true);
