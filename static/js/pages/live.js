@@ -19,7 +19,7 @@ import { reportConnection } from "../lib/connection.js";
 import { h, icon, s } from "../lib/dom.js";
 import { formatDateTime, formatEngineering, formatRate, formatValue } from "../lib/format.js";
 import { filterMenu } from "../lib/filter_menu.js";
-import { replaceQuery } from "../lib/page.js";
+import { findInSearchField, replaceQuery } from "../lib/page.js";
 import { sharedSocket } from "../lib/socket.js";
 import { DEFAULT_CAPACITY, TopicBuffer } from "../live/buffer.js";
 import { MAX_PLOTTED, groupTopics, indexGraph, matchesFilter } from "../live/channels.js";
@@ -420,6 +420,7 @@ export class LivePage {
     this.timers.push(setIntervalFn(() => this.tick(), TICK_INTERVAL));
     win.addEventListener("resize", this.onResize);
     this.deps.doc.addEventListener("keydown", this.onKeydown);
+    this.subscriptions.push(findInSearchField(this.filterInput, this.deps.doc));
   }
 
   /** GET JSON. Errors are shown in the alert (401 shows the "session expired" notice) and give null. */
