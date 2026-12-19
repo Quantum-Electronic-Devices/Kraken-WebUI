@@ -124,6 +124,11 @@
   font-size: 0.6875rem;
   font-variant-numeric: tabular-nums;
 }
+/* A group with a plotted channel, also while it is folded */
+.live-group__count--plotted {
+  color: var(--accent);
+  font-weight: 600;
+}
 /* Hover styled like the configuration rows (a tint and a border), in grey. */
 .live-channel {
   display: flex;

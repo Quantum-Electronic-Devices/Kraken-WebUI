@@ -459,6 +459,26 @@ describe("live page sidebar", () => {
     assert.equal(count("Humidity bricklet"), "1");
   });
 
+  it("marks the count of a group with a plotted channel", async () => {
+    const { root } = await setup({ search: "?hideDisabled=0" });
+    const plotted = (label) =>
+      groupOf(root, label).querySelector(".live-group__count").classList.contains("live-group__count--plotted");
+    assert.equal(plotted("Humidity bricklet"), true);
+    assert.equal(plotted("PID controller 1"), false);
+    groupOf(root, "Humidity bricklet").querySelector(".live-group__toggle").click();
+    assert.equal(plotted("Humidity bricklet"), true, "also while the group is folded");
+    for (const topic of ["lab1/humidity", "lab1/temperature"]) {
+      const checkbox = rowOf(root, topic).querySelector("input");
+      checkbox.checked = false;
+      checkbox.dispatchEvent(new Event("change"));
+    }
+    assert.equal(plotted("Humidity bricklet"), false);
+    const output = rowOf(root, "lab1/pid/output").querySelector("input");
+    output.checked = true;
+    output.dispatchEvent(new Event("change"));
+    assert.equal(plotted("PID controller 1"), true);
+  });
+
   it("points Ctrl+F to the filter field first, pressed again to the browser's search", async () => {
     const { root, page } = await setup();
     const input = root.querySelector("input[type=search]");

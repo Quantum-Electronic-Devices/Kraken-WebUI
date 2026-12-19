@@ -709,10 +709,17 @@ export class LivePage {
     this.updateGroupCounts();
   }
 
-  /** Show how many channels of each group are shown, so that a folded group still tells. */
+  /**
+   * Show how many channels of each group are shown, so that a folded group still tells. The number is red, if a channel
+   * of the group is plotted.
+   */
   updateGroupCounts() {
     for (const { group, count } of this.groupEls) {
       count.textContent = String(group.topics.filter((topic) => !this.rows.get(topic).label.hidden).length);
+      count.classList.toggle(
+        "live-group__count--plotted",
+        group.topics.some((topic) => this.colours.has(topic)),
+      );
     }
   }
 
@@ -783,6 +790,7 @@ export class LivePage {
     this.showAlert(this.overflowAlert, "");
     this.exportButton.disabled = !next.length;
     this.updateCount();
+    this.updateGroupCounts();
     this.updateRate();
     this.openStream();
     this.backfill();
