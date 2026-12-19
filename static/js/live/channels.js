@@ -6,7 +6,9 @@ export const NOT_IN_CONFIG = "Not in config database";
 
 /**
  * Index the channels of a topology graph (see topology/graph.py): topic -> {group, enabled}. The group is the label
- * of the first sensor with a ``publishes`` edge to the channel. A null graph gives an empty index.
+ * of the first sensor of the channel's ``data.publishers``, in the order of the server like the conflict tooltip of
+ * the topology (by label, then sid), or else of the first sensor with a ``publishes`` edge to the channel. A null
+ * graph gives an empty index.
  */
 export function indexGraph(graph) {
   const index = new Map();
@@ -22,7 +24,7 @@ export function indexGraph(graph) {
   }
   for (const node of graph.nodes) {
     if (node.kind === "channel") {
-      const sensor = publisher.get(node.id);
+      const sensor = nodes.get(node.data.publishers?.[0]?.node) ?? publisher.get(node.id);
       index.set(node.data.topic, {
         group: sensor ? sensor.label : NOT_IN_CONFIG,
         enabled: node.enabled,

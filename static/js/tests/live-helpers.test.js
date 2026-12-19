@@ -424,6 +424,31 @@ describe("channel grouping", () => {
     assert.equal(indexGraph(null).size, 0);
   });
 
+  it("files a conflicting topic under the first publisher of the server, not of the edges", () => {
+    const publishers = (...ids) => ids.map((id) => ({ sensor: id, node: `sensor:${id}`, sid: null }));
+    const conflict = {
+      nodes: [
+        { id: "sensor:z", kind: "sensor", label: "Sensor 10", enabled: true },
+        { id: "sensor:y", kind: "sensor", label: "sensor 2", enabled: true },
+        { id: "channel:c", kind: "channel", enabled: true, data: { topic: "lab/c", publishers: publishers("y", "z") } },
+        { id: "channel:e", kind: "channel", enabled: true, data: { topic: "lab/e", publishers: [] } },
+        { id: "channel:o", kind: "channel", enabled: true, data: { topic: "lab/o", publishers: publishers("gone") } },
+      ],
+      // The edges follow their ids (uuids), here the other publisher first
+      edges: [
+        { source: "sensor:z", target: "channel:c", kind: "publishes" },
+        { source: "sensor:y", target: "channel:c", kind: "publishes" },
+        { source: "sensor:z", target: "channel:e", kind: "publishes" },
+        { source: "sensor:z", target: "channel:o", kind: "publishes" },
+      ],
+    };
+    const index = indexGraph(conflict);
+    assert.equal(index.get("lab/c").group, "sensor 2");
+    // Without a known first publisher, the first edge
+    assert.equal(index.get("lab/e").group, "Sensor 10");
+    assert.equal(index.get("lab/o").group, "Sensor 10");
+  });
+
   it("groups topics in graph order, unknown topics last", () => {
     const groups = groupTopics(["lab/t", "lab/h", "lab/v", "zzz", "lab/x", "lab/t", "lab/p"], indexGraph(graph));
     assert.deepEqual(groups, [

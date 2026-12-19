@@ -13,6 +13,7 @@ import {
   markControl,
   withoutDataDb,
 } from "../config/form.js";
+import { setKnownNodes } from "../config/nodes.js";
 import { FIELD_TOOLTIPS, FUNCTION_CALL_TOOLTIPS, fieldTitle, fieldTooltip } from "../config/present.js";
 import { NODE_ID, collectionOf, data, documentsOf, fakeCollection, field, schema } from "./config_fixtures.js";
 import { click, type } from "./helpers.js";
@@ -621,6 +622,38 @@ describe("config form: Kraken node", () => {
     control.focus();
     type(other, " 11111111-2222-3333-4444-555555555555 ");
     assert.equal(control.read([], ["node_id"]), "11111111-2222-3333-4444-555555555555");
+  });
+
+  it("sorts the nodes by the name shown, numbers by value and case-insensitive, ties by the UUID", () => {
+    const ids = [
+      "10000000-0000-0000-0000-00000000000a",
+      "20000000-0000-0000-0000-00000000000b",
+      "30000000-0000-0000-0000-00000000000c",
+      "40000000-0000-0000-0000-00000000000d",
+      "50000000-0000-0000-0000-00000000000e",
+      "f0000000-0000-0000-0000-00000000000f",
+    ];
+    setKnownNodes([
+      { node_id: ids[0], label: "Lab 10" },
+      { node_id: ids[1], label: "bench" },
+      { node_id: ids[2], label: "lab 2" },
+      { node_id: ids[3], label: "Pi" },
+      { node_id: ids[4], label: "Pi" },
+    ]);
+    try {
+      // Graph order, then a published node; the unknown node f… is shown and sorted by its short id
+      const { input } = readOne(desc, null, { nodeIds: [ids[5], ids[4], ids[0], ids[3], ids[2], ids[1]] });
+      assert.deepEqual(
+        [...input.options].map((option) => option.textContent.split(" · ")[0]),
+        ["Any node", "bench", "f0000000", "lab 2", "Lab 10", "Pi", "Pi", "Other…"],
+      );
+      assert.deepEqual(
+        [...input.options].slice(1, -1).map((option) => option.value),
+        [ids[1], ids[5], ids[2], ids[0], ids[3], ids[4]],
+      );
+    } finally {
+      setKnownNodes([]);
+    }
   });
 
   it("updates the nodes to choose from, keeping the chosen node", () => {

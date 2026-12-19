@@ -162,7 +162,8 @@ async function loadReferences(collection, root, fetchFn) {
 
 /**
  * The Kraken nodes to choose from: the nodes of the hosts in the graph (`graphIds`) and the nodes that published their
- * status, e.g. a new node that serves no host yet.
+ * status, e.g. a new node that serves no host yet. The node dropdown sorts them by name, see nodeInput() of
+ * config/form.js.
  */
 function nodeChoices(graphIds) {
   const seen = new Set(graphIds.map((id) => id.toLowerCase()));

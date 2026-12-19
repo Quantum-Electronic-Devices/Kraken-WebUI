@@ -210,13 +210,19 @@ function referenceInput(desc, value, opts, ctx) {
 function nodeInput(desc, value, opts, ctx) {
   const select = h("select", { id: opts.id, class: "input", name: opts.path });
   let ids = [];
-  /** Fill the options with the nodes of `ctx.nodeIds` and their current names. */
+  /**
+   * Fill the options with the nodes of `ctx.nodeIds` and their current names, in the natural order of the names (the
+   * UUID breaks ties).
+   */
   const fill = () => {
-    ids = [...new Set(ctx.nodeIds)].filter((id) => !isUnassigned(id));
-    const options = ids.map((id) => {
-      const display = nodeDisplay(id);
-      return h("option", { value: id, title: display.title }, `${display.text} · ${id}`);
-    });
+    const nodes = [...new Set(ctx.nodeIds)]
+      .filter((id) => !isUnassigned(id))
+      .map((id) => ({ id, display: nodeDisplay(id) }))
+      .sort((a, b) => naturalCompare(a.display.text, b.display.text) || naturalCompare(a.id, b.id));
+    ids = nodes.map((node) => node.id);
+    const options = nodes.map(({ id, display }) =>
+      h("option", { value: id, title: display.title }, `${display.text} · ${id}`),
+    );
     select.replaceChildren(h("option", { value: "" }, "Any node"), ...options, h("option", { value: OTHER }, "Other…"));
   };
   fill();
