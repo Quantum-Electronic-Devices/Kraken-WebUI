@@ -394,6 +394,37 @@ class UpdateTests(UserApiTestCase):
             self.assertNotEqual(response.json()["revision"], revision, change)
             revision = response.json()["revision"]
 
+    def test_revision_every_field(self):
+        """
+        Every change an admin makes, not only the role, is refused with 412 if it is based on an older revision; a new
+        password alone is no conflict and does not change the revision.
+        """
+        stale = self.client.get(USERS_URL).json()[1]["revision"]  # editor
+        response = self.send("patch", user_url(self.editor), {"email": "erin@example.com"}, HTTP_IF_MATCH=stale)
+        self.assertEqual(response.status_code, 200)
+        current = response.json()
+        changes = (
+            {"email": "dave@example.com"},
+            {"first_name": "Carol", "last_name": "Smith"},
+            {"username": "bob"},
+            {"is_active": False},
+            {"role": "viewer"},
+        )
+        for change in changes:
+            response = self.send("patch", user_url(self.editor), change, HTTP_IF_MATCH=f'"{stale}"')
+            self.assertEqual(response.status_code, 412, change)
+            self.assertEqual(response.json()["details"], current, change)
+        self.editor.refresh_from_db()
+        self.assertEqual(
+            (self.editor.email, self.editor.get_username(), self.editor.is_active, self.editor.is_staff),
+            ("erin@example.com", "editor", True, True),
+        )
+        response = self.send(
+            "patch", user_url(self.editor), {"password": "Alice-Secret-77"}, HTTP_IF_MATCH=current["revision"]
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["revision"], current["revision"])
+
     def test_demote_other_admin(self):
         """Another admin can be demoted while an active admin remains."""
         other = User.objects.create_user("other", password=PASSWORD, is_staff=True, is_superuser=True)
@@ -624,6 +655,29 @@ class DeleteTests(UserApiTestCase):
         self.assertEqual(response.status_code, 204)
         self.assertFalse(User.objects.filter(pk=self.editor.pk).exists())
         self.assertIn("service: admin changed user 'editor': deleted", logs.output[0])
+
+    def test_revision(self):
+        """
+        A delete based on an older revision of the user (If-Match) is refused with 412 and the current user, before the
+        guard rails; with the current revision (or without the header) the user is deleted.
+        """
+        stale = self.client.get(USERS_URL).json()[1]["revision"]  # editor
+        response = self.send("patch", user_url(self.editor), {"username": "carol"})
+        current = response.json()
+        with self.assertNoLogs("service", level="INFO"):
+            response = self.send("delete", user_url(self.editor), HTTP_IF_MATCH=f'"{stale}"')
+        self.assertEqual(response.status_code, 412)
+        self.assertEqual(response.json()["error"], "The user was changed by someone else.")
+        self.assertEqual(response.json()["details"], current)
+        self.assertTrue(User.objects.filter(pk=self.editor.pk).exists())
+        # Stale and refused by the guard rails: the stale revision is reported
+        own = self.client.get(USERS_URL).json()[0]["revision"]  # admin
+        self.send("patch", user_url(self.admin), {"first_name": "Alice"})
+        self.assertEqual(self.send("delete", user_url(self.admin), HTTP_IF_MATCH=own).status_code, 412)
+        response = self.send("delete", user_url(self.editor), HTTP_IF_MATCH=f'W/"{current["revision"]}"')
+        self.assertEqual(response.status_code, 204)
+        self.assertFalse(User.objects.filter(pk=self.editor.pk).exists())
+        self.assertEqual(self.send("delete", user_url(self.viewer), HTTP_IF_MATCH="").status_code, 204)
 
     def test_delete_self(self):
         """An admin cannot delete themselves."""

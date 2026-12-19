@@ -25,6 +25,13 @@
  * not changed, the role is saved again based on the new version; if it was changed to the staged one, nothing is left
  * to save; otherwise the staged role is a conflict: it stays staged and the banner tells that the user was changed,
  * until the admin picks a role again, saves it again (based on the new version) or discards it.
+ *
+ * The other changes are based on a version of the user as well. The edit form saves based on the version it was opened
+ * on or last merged; a 412 merges the current user into the form like a change of the stream, and the changes are
+ * saved again based on it unless there are conflicts to resolve first. Activating, deactivating and deleting are based
+ * on the version of the row that was clicked: a 412 shows the current user on the row with the refusal, unless the user
+ * was already (de)activated like the admin wanted. A new password is no conflict and is set regardless. Without a
+ * known revision, the changes are made regardless.
  */
 
 import { ApiError, getJSON, handleAuthError, sendJSON } from "../lib/api.js";
@@ -58,6 +65,12 @@ export const LIVE_HINT =
 export const SOMEONE = "someone else";
 /** The labels of the fields of the edit form. */
 const EDIT_LABELS = { username: "the username", name: "the full name", email: "the email" };
+
+/** The `If-Match` header of a change based on `revision`; none without a revision. */
+const ifMatch = (revision) => (revision ? { "If-Match": `"${revision}"` } : {});
+/** The current user of a refusal of a change of the user `id` that was changed by someone else (412), or null. */
+const staleUser = (error, id) =>
+  error instanceof ApiError && error.status === 412 && error.details?.id === id ? error.details : null;
 
 /** Load and render the page. Returns the page state (for tests) or null if loading failed. */
 export async function mount(
@@ -158,7 +171,8 @@ export async function mount(
     if (state.edit?.id !== user.id) {
       const form = editForm(user, { onSubmit: (data) => saveDetails(user, data), onCancel: () => openEdit(null) });
       const box = h("div", { class: "admin-edit__theirs" });
-      state.edit = { id: user.id, form, box, base: editValues(user), conflicts: new Map() };
+      // revision: the version of the user the edits are based on
+      state.edit = { id: user.id, form, box, base: editValues(user), revision: user.revision, conflicts: new Map() };
       form.el.addEventListener("input", refreshEdit);
     }
     return state.edit;
@@ -305,12 +319,22 @@ export async function mount(
     }
     startAction(user);
     let saved;
+    const edit = state.edit;
     try {
       // The user as it is now: it may have changed since the form was opened
       const current = state.users.find((item) => item.id === user.id);
-      saved = await send(userUrl(user.id), "PATCH", changedDetails(current, data));
+      saved = await send(userUrl(user.id), "PATCH", changedDetails(current, data), ifMatch(edit?.revision));
       replaceUser(saved);
     } catch (error) {
+      const theirs = staleUser(error, user.id);
+      if (theirs && edit && edit === state.edit) {
+        // Changed by someone else: merge their version like the stream, then save again unless there are conflicts
+        replaceUser(theirs);
+        mergeEdit(theirs);
+        render();
+        flush();
+        return edit.conflicts.size ? `Resolve ${plural(edit.conflicts.size, "conflict")} to save` : edit.form.submit();
+      }
       flush();
       if (error instanceof ApiError && error.status === 422) {
         return error.details ?? error.message;
@@ -352,13 +376,22 @@ export async function mount(
 
   async function setActive(user, active) {
     startAction(user);
+    const done = `${user.username} ${active ? "reactivated" : "deactivated"}`;
     try {
-      replaceUser(await send(userUrl(user.id), "PATCH", { is_active: active }));
-      setStatus(`${user.username} ${active ? "reactivated" : "deactivated"}`);
+      replaceUser(await send(userUrl(user.id), "PATCH", { is_active: active }, ifMatch(user.revision)));
+      setStatus(done);
     } catch (error) {
-      const message = failed(error);
-      if (message !== null) {
-        state.errors.set(user.id, message);
+      const theirs = staleUser(error, user.id);
+      if (theirs) {
+        replaceUser(theirs);
+      }
+      if (theirs?.is_active === active) {
+        setStatus(done); // Someone else (de)activated the user already: nothing left to do
+      } else {
+        const message = failed(error);
+        if (message !== null) {
+          state.errors.set(user.id, message);
+        }
       }
     }
     render();
@@ -372,12 +405,16 @@ export async function mount(
     startAction(user);
     let removed = false;
     try {
-      await send(userUrl(user.id), "DELETE");
+      await send(userUrl(user.id), "DELETE", undefined, ifMatch(user.revision));
       state.users = state.users.filter((item) => item.id !== user.id);
       unstage(user.id);
       setStatus(`${user.username} deleted`);
       removed = true;
     } catch (error) {
+      const theirs = staleUser(error, user.id);
+      if (theirs) {
+        replaceUser(theirs); // Changed meanwhile: the admin decides again on the current user
+      }
       const message = failed(error);
       if (message !== null) {
         state.errors.set(user.id, message);
@@ -405,7 +442,7 @@ export async function mount(
     for (;;) {
       const base = state.bases.get(id);
       try {
-        return await send(userUrl(id), "PATCH", body, { "If-Match": `"${base.revision}"` });
+        return await send(userUrl(id), "PATCH", body, ifMatch(base.revision));
       } catch (error) {
         const current = error instanceof ApiError && error.status === 412 ? error.details : null;
         if (current?.role !== base.role) {
@@ -554,6 +591,8 @@ export async function mount(
   const mergeEdit = (user) => {
     const edit = state.edit;
     const theirs = editValues(user);
+    // The edits are based on this version now, also if only other fields (e.g. the role) were changed
+    edit.revision = user.revision;
     if (sameValue(edit.base, theirs)) {
       return;
     }
