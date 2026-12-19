@@ -211,6 +211,14 @@ docker compose exec kraken-webui python manage.py createsuperuser
 Further users can be created by an admin on the users page of the admin settings, the same way or with
 `python manage.py shell`.
 
+**An existing database must be recreated.** The user accounts are keyed by UUIDs (see
+[User accounts](#user-accounts)). This changed the schema of the SQLite database, and the migrations were replaced by a
+single initial migration per app. As this is still a test setup, there is no migration from a database created before:
+delete it (the file `DJANGO_DATABASE_PATH`, e.g. the `kraken-webui-data` volume of the Docker image) and start again.
+The container creates the new database at its next start; then create the admin again with `createsuperuser`. The
+database also holds the sessions and the settings saved on the admin settings page, so everybody signs in again and
+these settings must be entered again.
+
 ### Signing in
 
 Users sign in with their username or their email address in the same field. The input is looked up as a username
@@ -234,6 +242,11 @@ the proxy, otherwise all clients share the address of the proxy, and so a single
 everybody.
 
 ### User accounts
+
+Each user is identified by a random UUID that never changes, not by the username: the JSON API
+(`/api/service/users/<uuid>/`), the live updates, the sessions and the links that are mailed use the UUID. The username
+is only the name to sign in with and the label that is shown. The "changed by" of the configuration names the user by
+the current username when it is shown, and a user deleted since as "a deleted user".
 
 Every user has a profile page at `/accounts/profile/` (the username in the site header links to it) to change their
 first and last name, their email address and their password. A new password needs the current one and must pass the

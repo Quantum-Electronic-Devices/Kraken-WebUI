@@ -6,7 +6,7 @@ import { formatDateTime } from "../lib/format.js";
 import { LOST_REASON } from "../lib/live_line.js";
 import { PASSWORD_EMPTY, PASSWORD_TEXT, PASSWORD_TITLE, passwordDialog } from "../lib/password_dialog.js";
 import { changedValues } from "../admin/fields.js";
-import { SETTINGS_URL, TEST_OK, TEST_URL, data } from "./admin_fixtures.js";
+import { ADMIN_ID, SETTINGS_URL, TEST_OK, TEST_URL, data } from "./admin_fixtures.js";
 
 const TEST_EMAIL_URL = "/api/service/settings/test-email/";
 
@@ -61,7 +61,7 @@ function page(line = null) {
     settingsPageUrl: "/admin/settings/",
     usersPageUrl: "/admin/users/",
     userCount: "4",
-    currentUserId: "1",
+    currentUserId: ADMIN_ID,
   });
   document.body.append(root);
   return root;

@@ -119,6 +119,8 @@ AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
 ]
+# The users are keyed by a UUID; the username is only the name to sign in with, see service.models.User.
+AUTH_USER_MODEL = "service.User"
 # Users sign in with their username or their email address, see service.backends.
 AUTHENTICATION_BACKENDS = ["service.backends.UsernameOrEmailBackend"]
 LOGIN_URL = "login"

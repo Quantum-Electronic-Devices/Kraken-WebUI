@@ -2,12 +2,12 @@
 
 from unittest import mock
 
-from django.contrib.auth.models import User  # pylint: disable=imported-auth-user  # The default user model
 from django.core import checks
 from django.db import OperationalError
 from django.test import TestCase
 
 from service.checks import check_shared_emails
+from service.models import User
 
 
 class SharedEmailTests(TestCase):

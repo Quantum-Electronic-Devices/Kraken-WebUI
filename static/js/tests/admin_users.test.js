@@ -5,11 +5,8 @@ import { LIVE_HINT, autoMount, mount } from "../pages/admin_users.js";
 import { formatDateTime } from "../lib/format.js";
 import { LOST_REASON } from "../lib/live_line.js";
 import { PASSWORD_EMPTY } from "../lib/password_dialog.js";
-import { ADMIN_ID, EDITOR_ID, USERS_URL, data } from "./admin_fixtures.js";
+import { ADMIN_ID, EDITOR_ID, OLD_ID, STUDENT_ID, USERS_URL, data } from "./admin_fixtures.js";
 import { FakeLiveSocket, click, fakeLocation, jsonResponse, tick } from "./helpers.js";
-
-const STUDENT_ID = 3;
-const OLD_ID = 4;
 
 /** The server-rendered mount element, with the "Live" line if `line`. */
 /** The data of the stream "users": the users and their last change. */
@@ -33,7 +30,7 @@ function page(line = false) {
     usersPageUrl: "/admin/users/",
     homeUrl: "/",
     userCount: "4",
-    currentUserId: String(ADMIN_ID),
+    currentUserId: ADMIN_ID,
   });
   document.body.append(root);
   return root;
@@ -550,17 +547,24 @@ describe("admin users page", () => {
     });
 
     it("updates the rows in place: changed, new and deleted users, and the staged roles", async () => {
+      const ZOE_ID = "9d1e2f3a-4b5c-4d6e-8f7a-8b9c0d1e2f39";
       const { root, state, socket } = await live();
       choose(root, STUDENT_ID, "editor");
       choose(root, OLD_ID, "admin");
       const users = changed(STUDENT_ID, { role: "editor", email: "s1@example.com" }).filter(
         (user) => user.id !== EDITOR_ID,
       );
-      users.push({ ...users[0], id: 9, username: "zoe", role: "viewer", email: "" });
+      users.push({
+        ...users[0],
+        id: ZOE_ID,
+        username: "zoe",
+        role: "viewer",
+        email: "",
+      });
       await socket.update("users", stream(users));
       assert.equal(row(root, EDITOR_ID), null);
       assert.equal(row(root, STUDENT_ID).querySelector(".admin-email").textContent, "s1@example.com");
-      assert.ok(row(root, 9));
+      assert.ok(row(root, ZOE_ID));
       assert.equal(state.tabs.el.querySelector(".count").textContent, "4");
       // The staged role that equals the new one is dropped, the other one is kept
       assert.deepEqual([...state.staged], [[OLD_ID, "admin"]]);

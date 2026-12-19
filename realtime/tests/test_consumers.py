@@ -5,6 +5,7 @@ import functools
 import inspect
 import json
 import math
+import uuid
 from datetime import timedelta
 from importlib import import_module
 from unittest import mock
@@ -12,7 +13,6 @@ from unittest import mock
 from asgiref.sync import sync_to_async
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.contrib.auth.models import User  # pylint: disable=imported-auth-user  # For the type hints
 from django.contrib.auth.signals import user_logged_out
 from django.contrib.sessions.models import Session
 from django.test import AsyncClient, SimpleTestCase, TestCase, override_settings
@@ -32,6 +32,7 @@ from realtime.tests.test_hub import make_point
 from realtime.tests.test_presence import NO_LOGS, NODE, info, log_entry, logs
 from realtime.topics import MAX_TOPIC_FILTERS
 from service import password_change, verification
+from service.models import User
 from service.users import record_change
 
 ORIGIN = (b"origin", b"http://localhost:8000")
@@ -158,7 +159,7 @@ class AuthTests(SocketTestCase):
         )
         self.communicators.append(communicator)
         self.assertTrue(await communicator.connect())
-        self.assertEqual(await self.receive(communicator), {"type": "hello", "user": self.user.pk})
+        self.assertEqual(await self.receive(communicator), {"type": "hello", "user": str(self.user.pk)})
 
     async def test_below_sub_path(self):
         """
@@ -177,7 +178,7 @@ class AuthTests(SocketTestCase):
                     communicator = WebsocketCommunicator(application, path, [ORIGIN, cookie], root_path)
                     self.communicators.append(communicator)
                     self.assertTrue(await communicator.connect())
-                    self.assertEqual(await self.receive(communicator), {"type": "hello", "user": self.user.pk})
+                    self.assertEqual(await self.receive(communicator), {"type": "hello", "user": str(self.user.pk)})
 
     async def test_origin(self):
         """Handshakes from other origins, or without an origin, are refused before the consumer sees them."""
@@ -500,7 +501,7 @@ class StreamTests(SocketTestCase):
                 "role": "viewer",
             },
         )
-        self.assertEqual(await sync_to_async(snapshots.profile)(other.pk + 1), {})
+        self.assertEqual(await sync_to_async(snapshots.profile)(uuid.uuid4()), {})  # No such user
         # A new role is sent, too: the header shows it
         self.user.is_staff = True
         await self.save_user()
@@ -646,12 +647,13 @@ class EventStreamTests(SocketTestCase):
         )
         self.ensure_watcher_started.assert_called_once_with()
         hub.publish(status_event(True))
-        hub.publish(change_event("delete", "hosts", "a", None, "alice"))
+        hub.publish(change_event("delete", "hosts", "a", None, "alice", writer=str(self.user.pk)))
         hub.publish(reset_event())
         hub.publish(status_event(False, "down"))
         message = await self.receive(communicator)
         self.assertEqual(message["event"], "change")
         self.assertEqual((message["data"]["op"], message["data"]["user"]), ("delete", "alice"))
+        self.assertNotIn(str(self.user.pk), json.dumps(message), "the id of the writer is not sent")
         self.assertEqual((await self.receive(communicator))["event"], "reset")
         self.assertEqual((await self.receive(communicator))["data"], {"live": False, "reason": "down"})
         await self.subscribe(communicator, "config-changes", kind="unsubscribe")

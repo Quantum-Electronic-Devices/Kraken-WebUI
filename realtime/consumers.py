@@ -375,7 +375,7 @@ class LiveConsumer(AsyncWebsocketConsumer):  # pylint: disable=too-many-instance
         events.add_listener(self.on_change)
         with _connections_lock:
             _connections.add(self)
-        await self.send(text_data=json.dumps({"type": "hello", "user": user.pk}))
+        await self.send(text_data=json.dumps({"type": "hello", "user": str(user.pk)}))
         ensure_listener_started()
         ensure_monitor_started()
         await watch_config_database(self._loop)

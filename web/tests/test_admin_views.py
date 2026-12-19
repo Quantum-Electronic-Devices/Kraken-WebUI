@@ -3,11 +3,10 @@
 from datetime import UTC, datetime
 
 from django.contrib.auth import get_user_model
-from django.contrib.auth.models import User  # pylint: disable=imported-auth-user  # For the type hints
 from django.test import TestCase
 from django.urls import reverse
 
-from service.models import ServiceSettings
+from service.models import ServiceSettings, User
 from service.tests.helpers import isolate_settings
 from web import admin_views
 

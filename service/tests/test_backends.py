@@ -6,10 +6,10 @@ from asgiref.sync import async_to_sync
 from django.contrib.auth import authenticate
 from django.contrib.auth.base_user import AbstractBaseUser
 from django.contrib.auth.hashers import make_password
-from django.contrib.auth.models import User  # pylint: disable=imported-auth-user  # The default user model
 from django.test import TestCase
 
 from service.backends import UsernameOrEmailBackend
+from service.models import User
 
 PASSWORD = "Correct-Horse-42!"
 

@@ -85,7 +85,8 @@ class VerificationTests(TestCase):
         link = re.search(r"https://kraken\.example\.com/accounts/confirm-email/([^/\s]+)/\n", str(sent.body))
         assert link is not None
         self.assertEqual(
-            signing.loads(link.group(1), salt=verification.SALT), {"user": self.user.pk, "email": "alice@example.com"}
+            signing.loads(link.group(1), salt=verification.SALT),
+            {"user": str(self.user.pk), "email": "alice@example.com"},
         )
         self.assertIn("Open this link within 24 hours and press Confirm:\n", sent.body)  # Opening it confirms nothing
         self.assertTrue(verification.send_confirmation(request, self.user))

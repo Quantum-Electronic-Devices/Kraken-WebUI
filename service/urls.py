@@ -11,5 +11,5 @@ urlpatterns = [
     path("settings/test/", views.test_connection, name="test"),
     path("settings/test-email/", views.test_email, name="test-email"),
     path("users/", views.users, name="users"),
-    path("users/<int:user_id>/", views.user_detail, name="user"),
+    path("users/<uuid:user_id>/", views.user_detail, name="user"),
 ]

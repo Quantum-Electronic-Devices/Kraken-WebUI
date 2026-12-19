@@ -188,7 +188,7 @@ export function userRow(user, { staged, isSelf, roleLocked = false, onRole, onEd
       ];
   return h(
     "tr",
-    { class: user.is_active ? null : "is-disabled", dataset: { userId: String(user.id) } },
+    { class: user.is_active ? null : "is-disabled", dataset: { userId: user.id } },
     h(
       "td",
       {},
@@ -232,11 +232,7 @@ export function userRow(user, { staged, isSelf, roleLocked = false, onRole, onEd
 
 /** A full-width row below a user row, e.g. an error or the password form. */
 export function detailRow(user, ...content) {
-  return h(
-    "tr",
-    { class: "admin-detail", dataset: { detailOf: String(user.id) } },
-    h("td", { colspan: "6" }, ...content),
-  );
+  return h("tr", { class: "admin-detail", dataset: { detailOf: user.id } }, h("td", { colspan: "6" }, ...content));
 }
 
 /**

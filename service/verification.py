@@ -58,7 +58,7 @@ def set_verified(user: Any, verified: bool) -> None:
 
 def make_token(user: Any) -> str:
     """Return the token of the confirmation link of the current address of the user."""
-    return signing.dumps({"user": user.pk, "email": user.email.lower()}, salt=SALT, compress=True)
+    return signing.dumps({"user": str(user.pk), "email": user.email.lower()}, salt=SALT, compress=True)
 
 
 def user_of(token: str) -> Any:

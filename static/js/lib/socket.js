@@ -52,7 +52,7 @@ export class LiveSocket {
   ) {
     this.url = url;
     this.deps = { WebSocketClass, setTimeoutFn, clearTimeoutFn };
-    this.user = user; // the primary key of the user the page was rendered for, as a string; null: any
+    this.user = user; // the id (UUID) of the user the page was rendered for; null: any
     this.onUserChange = onUserChange;
     this.handlers = new Map(); // stream -> Set of onUpdate
     this.listeners = new Map(); // event stream -> {onEvent, params}
@@ -170,7 +170,7 @@ export class LiveSocket {
       return;
     }
     if (message?.type === "hello") {
-      if (this.user !== null && String(message.user) !== this.user) {
+      if (this.user !== null && message.user !== this.user) {
         this.close(); // nothing of the other user may be shown
         this.onUserChange();
       }
