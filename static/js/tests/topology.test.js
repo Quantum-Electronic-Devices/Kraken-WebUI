@@ -1536,8 +1536,8 @@ describe("topology page", () => {
     const [channels, disabled] = root.querySelectorAll(".topo-filters__option");
     assert.equal(inactive.closest("label").querySelector(".topo-filters__label").textContent, "Hide inactive nodes");
     assert.equal(description(channels), "Show the channels (MQTT topics) sensors publish to");
-    assert.match(description(disabled), /^Hide disabled hosts, sensors and channels/);
-    assert.match(description(inactive.closest("label")), /^Hide the Kraken nodes without an enabled host/);
+    assert.match(description(disabled), /^Hide disabled hosts, sensors and channels, and their entries$/);
+    assert.match(description(inactive.closest("label")), /^Hide Kraken nodes without an enabled host$/);
     assert.equal(controller.state.hideInactive, true);
     assert.equal(nodeEl(root, `kraken:${MQTT}`), null);
     assert.ok(nodeEl(root, KRAKEN));
@@ -1778,7 +1778,7 @@ describe("topology page", () => {
     assert.equal(toggle.checked, false);
     assert.match(
       toggle.parentElement.querySelector(".field__hint").textContent,
-      /^Show only the devices the hosts found without a sensor config/,
+      /^Show only discovered devices without a config$/,
     );
     const shown = () => [...root.querySelectorAll(".topo-node")].map((el) => el.dataset.id);
     const noMatch = root.querySelector(".topo-no-match");
