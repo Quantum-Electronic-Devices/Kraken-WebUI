@@ -407,6 +407,30 @@ describe("config form: a new field of every widget renders without code changes"
   });
 });
 
+describe("config form: host references", () => {
+  const hostField = field("host", "reference", { reference: "hosts" });
+  const host = (id, label, driver) => ({ id, label, driver });
+  const hosts = [
+    host("h3", "bench 10", "generic_ethernet2"),
+    host("h1", "Bench 2", "generic_gpib"),
+    host("h2", null, "generic_ethernet2"),
+    host("tf", "Stack", "tinkerforge2"),
+    host("ln", "Node", "labnode"),
+  ];
+  const options = (value) =>
+    [...buildControl(hostField, value, ctx({ references: { hosts } })).el.querySelectorAll("option")].map(
+      (option) => option.textContent,
+    );
+
+  it("sorts the hosts by name and leaves out the hosts whose sensors are found at runtime", () => {
+    assert.deepEqual(options(null), ["Select …", "Bench 2", "bench 10", "h2"]);
+  });
+
+  it("keeps a runtime host that the value already names", () => {
+    assert.deepEqual(options("tf"), ["Select …", "Bench 2", "bench 10", "h2", "Stack"]);
+  });
+});
+
 describe("config form: scalar widgets", () => {
   it("chooses the device of a new config, also without a uuid yet", () => {
     const chosen = [];
@@ -501,7 +525,8 @@ describe("config form: scalar widgets", () => {
     assert.equal(control.value, hosts[0].id);
     assert.deepEqual(
       [...control.input.options].map((option) => option.textContent),
-      ["Select …", ...hosts.map((host) => host.label)],
+      // Sorted by name, without the Tinkerforge and LabNode hosts (see "config form: host references")
+      ["Select …", "DMM lab 101", "Prologix GPIB"],
     );
     select(control.input, "");
     const errors = [];

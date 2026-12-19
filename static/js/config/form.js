@@ -21,6 +21,7 @@ import { h, warningIcon } from "../lib/dom.js";
 import { CHANNEL_MAP, FUNCTION_FIELD, FUNCTION_LIST, channelLabel, functionText } from "./channels.js";
 import { SCALAR_WIDGETS, editableFields, initialValue, isComposite } from "./descriptors.js";
 import { hintParts } from "./hints.js";
+import { RUNTIME_HOST_DRIVERS } from "./sensors.js";
 import { UNASSIGNED_WARNING, isUnassigned, nodeDisplay } from "./nodes.js";
 import {
   FIRST_FIELDS,
@@ -171,11 +172,26 @@ function choiceInput(desc, value, opts) {
   return selectInput(desc, value, opts, entries);
 }
 
+/** The name of a document in a reference dropdown: its label, else its id. */
+const referenceName = (doc) => doc.label || doc.id;
+
+/**
+ * Whether a document can be chosen in a reference dropdown. Hosts whose sensors are found at runtime (Tinkerforge,
+ * LabNode) take no sensor config with a host, so they are not offered, unless the value already names one.
+ */
+function referenceOffered(desc, doc, value) {
+  return desc.reference !== "hosts" || !RUNTIME_HOST_DRIVERS.has(doc.driver) || doc.id === value;
+}
+
 function referenceInput(desc, value, opts, ctx) {
-  const documents = ctx.references[desc.reference] ?? [];
+  const documents = (ctx.references[desc.reference] ?? [])
+    .filter((doc) => referenceOffered(desc, doc, value))
+    .sort((a, b) =>
+      referenceName(a).localeCompare(referenceName(b), undefined, { numeric: true, sensitivity: "base" }),
+    );
   const entries = [["", desc.nullable ? "— none —" : "Select …", null]];
   for (const doc of documents) {
-    entries.push([doc.id, doc.label || doc.id, doc.id]);
+    entries.push([doc.id, referenceName(doc), doc.id]);
   }
   return selectInput(desc, value, opts, entries);
 }
