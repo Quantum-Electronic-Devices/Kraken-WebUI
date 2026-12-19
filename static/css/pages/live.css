@@ -47,6 +47,12 @@
   width: 14px;
   height: 14px;
 }
+/* The "Filters" dropdown below the filter field opens to the right of its button, within the sidebar */
+.live-side .filters__panel {
+  left: 0;
+  right: auto;
+  width: 100%;
+}
 .live-filter__input {
   flex: 1 1 auto;
   min-width: 0;

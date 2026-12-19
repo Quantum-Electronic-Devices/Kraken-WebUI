@@ -17,8 +17,9 @@ import { getJSON, loginRedirect } from "../lib/api.js";
 import { connectionState, reportConnection } from "../lib/connection.js";
 import { clear, closeButton, errorAlert, h, icon } from "../lib/dom.js";
 import { RETRY_INTERVAL, isRetryable, unavailableMessage } from "../lib/retry.js";
-import { formatDateTime, plural } from "../lib/format.js";
+import { formatDateTime } from "../lib/format.js";
 import { findLiveLine, readLast, readStatus, showLive } from "../lib/live_line.js";
+import { filterMenu } from "../lib/filter_menu.js";
 import { findInSearchField, replaceQuery } from "../lib/page.js";
 import { sharedSocket } from "../lib/socket.js";
 import { ZERO_UUID, knownNodeIds, setKnownNodes } from "../config/nodes.js";
@@ -169,59 +170,43 @@ export async function mount(
   const search = h("input", { class: "search-box__input", type: "search", placeholder: "Search label, topic, UID…" });
   search.value = state.query;
   // The filters are options of the "Filters" dropdown, the number of those that differ from the default on its button
-  const filterOption = (name, label, description) => {
-    const input = h("input", { type: "checkbox", checked: state[name], dataset: { filter: name } });
-    return h(
-      "label",
-      { class: "topo-filters__option" },
-      input,
-      h(
-        "span",
-        {},
-        h("span", { class: "topo-filters__label" }, label),
-        h("span", { class: "field__hint" }, description),
-      ),
-    );
-  };
-  const filterCount = h("span", { class: "count count--current topo-filters__count", hidden: true });
-  const filtersButton = h(
-    "summary",
-    { class: "topo-toggle topo-filters__button" },
-    "Filters",
-    filterCount,
-    icon("chevron-down"),
+  const keepView = () => replaceQuery(viewParams(state), { location, history });
+  const filters = filterMenu(
+    root.ownerDocument,
+    [
+      { name: "channels", label: "Channels", description: "Show the channels (MQTT topics) sensors publish to" },
+      {
+        name: "hideDisabled",
+        label: "Hide disabled",
+        description: "Hide disabled hosts, sensors and channels, and their entries",
+      },
+      { name: "hideInactive", label: "Hide inactive nodes", description: "Hide Kraken nodes without an enabled host" },
+      { name: "hideUnconfigured", label: "Hide unconfigured", description: "Hide devices without a sensor config" },
+      {
+        name: "unconfiguredOnly",
+        label: "Unconfigured only",
+        description: "Show only discovered devices without a config",
+      },
+    ],
+    DEFAULT_FILTERS,
+    state,
+    (name, checked) => {
+      state[name] = checked;
+      const other = EXCLUSIVE_FILTERS[name];
+      if (other && checked) {
+        state[other] = false;
+        filters.setChecked(other, false);
+      }
+      filters.showCount(state);
+      keepView();
+      renderStage();
+    },
   );
-  const filters = h(
-    "details",
-    { class: "topo-filters" },
-    filtersButton,
-    h(
-      "div",
-      { class: "card topo-filters__panel", role: "group", aria: { label: "Filters" } },
-      filterOption("channels", "Channels", "Show the channels (MQTT topics) sensors publish to"),
-      filterOption("hideDisabled", "Hide disabled", "Hide disabled hosts, sensors and channels, and their entries"),
-      filterOption("hideInactive", "Hide inactive nodes", "Hide Kraken nodes without an enabled host"),
-      filterOption("hideUnconfigured", "Hide unconfigured", "Hide devices without a sensor config"),
-      filterOption("unconfiguredOnly", "Unconfigured only", "Show only discovered devices without a config"),
-    ),
-  );
-  const showFilterCount = () => {
-    const changed = Object.keys(DEFAULT_FILTERS).filter((name) => state[name] !== DEFAULT_FILTERS[name]).length;
-    filterCount.textContent = changed ? String(changed) : "";
-    filterCount.hidden = changed === 0;
-    filtersButton.title = changed ? `${plural(changed, "filter")} changed` : "";
-  };
-  showFilterCount();
-  const closeFilters = (event) => {
-    if (filters.open && !filters.contains(event.target)) {
-      filters.open = false;
-    }
-  };
   const toolbar = h(
     "div",
     { class: "topo-toolbar" },
     h("label", { class: "search-box" }, icon("search"), h("span", { class: "visually-hidden" }, "Search"), search),
-    filters,
+    filters.element,
   );
   const body = h("div", { class: "topo-body" });
   // The "Live" line of the configuration under the title, rendered by the server with the current state
@@ -412,16 +397,12 @@ export async function mount(
     panel.replaceChildren();
   };
   const onKeydown = (event) => {
-    if (event.key === "Escape" && filters.open) {
-      // Escape closes the dropdown first, then deselects the node
-      filters.open = false;
-      filtersButton.focus();
-    } else if (event.key === "Escape" && state.selected !== null) {
+    // Escape closes the dropdown first, then deselects the node
+    if (event.key === "Escape" && !filters.close() && state.selected !== null) {
       deselect();
     }
   };
   root.ownerDocument.addEventListener("keydown", onKeydown);
-  root.ownerDocument.addEventListener("click", closeFilters);
 
   /** Show the logs of the Kraken node in the logs section. They are rendered again only if they changed, so that open tracebacks stay open. */
   const showLogsData = (node, section, logs) => {
@@ -606,7 +587,7 @@ export async function mount(
     watchLogs(null);
     stream?.close();
     root.ownerDocument.removeEventListener("keydown", onKeydown);
-    root.ownerDocument.removeEventListener("click", closeFilters);
+    filters.stop();
   };
 
   /** Apply the devices, Kraken nodes and hosts {devices, nodes, hosts}; the graph is drawn again only if they changed. */
@@ -648,26 +629,11 @@ export async function mount(
 
   // Ctrl+F goes to the search field first, pressed again to the browser's search
   subscriptions.push(findInSearchField(search, root.ownerDocument));
-  const keepView = () => replaceQuery(viewParams(state), { location, history });
   search.addEventListener("input", () => {
     state.query = search.value;
     keepView();
     renderStage();
   });
-  for (const input of toolbar.querySelectorAll("input[type='checkbox']")) {
-    input.addEventListener("change", () => {
-      const name = input.dataset.filter;
-      state[name] = input.checked;
-      const other = EXCLUSIVE_FILTERS[name];
-      if (other && input.checked) {
-        state[other] = false;
-        toolbar.querySelector(`input[data-filter='${other}']`).checked = false;
-      }
-      showFilterCount();
-      keepView();
-      renderStage();
-    });
-  }
 
   renderStage();
   // "Show in graph" links from the configuration pages: ?collection=<slug>&id=<document id> selects that node, unless

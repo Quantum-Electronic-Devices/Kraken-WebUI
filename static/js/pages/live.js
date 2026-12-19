@@ -15,6 +15,7 @@ import { getJSON } from "../lib/api.js";
 import { reportConnection } from "../lib/connection.js";
 import { h, icon, s } from "../lib/dom.js";
 import { formatDateTime, formatRate, formatValue } from "../lib/format.js";
+import { filterMenu } from "../lib/filter_menu.js";
 import { replaceQuery } from "../lib/page.js";
 import { sharedSocket } from "../lib/socket.js";
 import { DEFAULT_CAPACITY, RingBuffer } from "../live/buffer.js";
@@ -72,6 +73,20 @@ export function readWindow(search) {
   return WINDOWS.find((option) => String(option.seconds) === value)?.seconds ?? DEFAULT_WINDOW;
 }
 
+/** The filters of the channel list and their defaults: the options of its "Filters" dropdown. */
+export const DEFAULT_FILTERS = Object.freeze({ hideDisabled: true });
+
+/** The filters of the query string `search` (?<filter>=1 or 0); missing and invalid values give the defaults. */
+export function readFilters(search) {
+  const params = new URLSearchParams(search);
+  return Object.fromEntries(
+    Object.entries(DEFAULT_FILTERS).map(([name, fallback]) => {
+      const value = params.get(name);
+      return [name, value === "1" ? true : value === "0" ? false : fallback];
+    }),
+  );
+}
+
 /** The query string ?topic=a&topic=b[&since=t] (without "?"). */
 export function topicQuery(topics, since = null) {
   const params = new URLSearchParams();
@@ -125,6 +140,7 @@ export class LivePage {
     this.groupEls = [];
     this.charts = new Map();
     this.windowSeconds = readWindow(deps.win.location.search); // kept in the URL, so it survives a reload
+    this.filters = readFilters(deps.win.location.search); // likewise
     this.paused = false;
     this.frozenEnd = null;
     this.offset = 0; // server clock minus browser clock in seconds, from the newest streamed point
@@ -140,6 +156,7 @@ export class LivePage {
     this.brokerState = null; // the state of the MQTT listener while it is not connected, else null
     this.timers = [];
     this.subscriptions = [];
+    this.onKeydown = (event) => event.key === "Escape" && this.filterMenu.close();
     this.onResize = () => {
       this.pendingResize = true;
       this.schedule();
@@ -157,6 +174,19 @@ export class LivePage {
       placeholder: "Filter topics…",
       on: { input: () => this.applyFilter() },
     });
+    this.filterMenu = filterMenu(
+      this.deps.doc,
+      [
+        {
+          name: "hideDisabled",
+          label: "Hide disabled",
+          description: "Hide disabled sensors",
+        },
+      ],
+      DEFAULT_FILTERS,
+      this.filters,
+      (name, checked) => this.setFilter(name, checked),
+    );
     this.groupsEl = h("div", { class: "live-groups" });
     const aside = h(
       "aside",
@@ -169,6 +199,7 @@ export class LivePage {
         h("span", { class: "visually-hidden" }, "Filter channels"),
         this.filterInput,
       ),
+      this.filterMenu.element,
       this.groupsEl,
       h(
         "p",
@@ -379,10 +410,12 @@ export class LivePage {
     this.rebuildSidebar();
     // Only the channels of the URL (?topic=): none are picked by default
     this.setSelection(readSelectedTopics(this.deps.doc));
+    this.applyFilter(); // the plotted channels are shown even if a filter hides them
     this.subscribe("channels", (channels) => this.onChannels(channels));
     const { setIntervalFn, win } = this.deps; // a plain call: setInterval throws "Illegal invocation" as a method of deps
     this.timers.push(setIntervalFn(() => this.tick(), TICK_INTERVAL));
     win.addEventListener("resize", this.onResize);
+    this.deps.doc.addEventListener("keydown", this.onKeydown);
   }
 
   /** GET JSON. Errors are shown in the alert (401 shows the "session expired" notice) and give null. */
@@ -632,12 +665,14 @@ export class LivePage {
     }
   }
 
+  /** Show the channels that match the filter text and the filters; a plotted channel is never hidden by a filter. */
   applyFilter() {
     const text = this.filterInput.value;
+    const hidden = (topic) => this.filters.hideDisabled && !this.isEnabled(topic) && !this.selected.includes(topic);
     for (const { el, group } of this.groupEls) {
       let visible = 0;
       for (const topic of group.topics) {
-        const show = matchesFilter(topic, group.label, text);
+        const show = matchesFilter(topic, group.label, text) && !hidden(topic);
         this.rows.get(topic).label.hidden = !show;
         visible += show ? 1 : 0;
       }
@@ -704,6 +739,13 @@ export class LivePage {
   }
 
   // ---- Controls ----
+
+  setFilter(name, checked) {
+    this.filters[name] = checked;
+    this.filterMenu.showCount(this.filters);
+    replaceQuery({ [name]: checked === DEFAULT_FILTERS[name] ? null : String(Number(checked)) }, this.deps.win);
+    this.applyFilter();
+  }
 
   setWindow(seconds) {
     this.windowSeconds = seconds;
@@ -956,6 +998,8 @@ export class LivePage {
     }
     this.charts.clear();
     this.deps.win.removeEventListener("resize", this.onResize);
+    this.filterMenu.stop();
+    this.deps.doc.removeEventListener("keydown", this.onKeydown);
   }
 }
 

@@ -5,6 +5,7 @@ import { CONNECTION_EVENT } from "../lib/connection.js";
 import { FakeLiveSocket, fakeFetch, fakeHistory, fakeLocation, jsonResponse, tick } from "./helpers.js";
 import {
   CHART_HEIGHT,
+  DEFAULT_FILTERS,
   DEFAULT_WINDOW,
   MAX_AGE,
   NO_DATA_TEXT,
@@ -13,6 +14,7 @@ import {
   formatTime,
   loadUPlot,
   mount,
+  readFilters,
   readSelectedTopics,
   readWindow,
   topicQuery,
@@ -350,7 +352,7 @@ describe("live page sidebar", () => {
   });
 
   it("filters the channels and hides empty groups", async () => {
-    const { root } = await setup();
+    const { root } = await setup({ search: "?hideDisabled=0" });
     const input = root.querySelector("input[type=search]");
     assert.equal(root.querySelector(".live-filter .icon--search").getAttribute("aria-hidden"), "true");
     input.value = "pid";
@@ -364,6 +366,55 @@ describe("live page sidebar", () => {
     input.value = "humidity bricklet";
     input.dispatchEvent(new Event("input"));
     assert.equal([...root.querySelectorAll(".live-channel")].filter((row) => !row.hidden).length, 2);
+  });
+
+  it("hides the channels of disabled sensors by default, unless they are plotted", async () => {
+    const { root, page, urls, listeners } = await setup({ preset: ["lab1/pid/output"] });
+    const shown = () =>
+      [...root.querySelectorAll(".live-channel")]
+        .filter((row) => !row.hidden)
+        .map((row) => row.querySelector(".live-channel__topic").textContent);
+    const menu = root.querySelector(".live-side .live-filter + details.filters");
+    const button = menu.querySelector("summary");
+    const toggle = menu.querySelector(".filters__option input[data-filter=hideDisabled]");
+    assert.equal(button.textContent, "Filters");
+    assert.equal(menu.querySelector(".filters__label").textContent, "Hide disabled");
+    assert.match(menu.querySelector(".field__hint").textContent, /^Hide disabled sensors$/);
+    assert.equal(toggle.checked, true);
+    assert.equal(menu.querySelector(".filters__count").hidden, true);
+    // The plotted channel of the disabled sensor is shown, the other one is not
+    assert.ok(shown().includes("lab1/pid/output"));
+    assert.ok(!shown().includes("lab1/pid/setpoint"));
+    toggle.checked = false;
+    toggle.dispatchEvent(new Event("change"));
+    assert.ok(shown().includes("lab1/pid/setpoint"));
+    assert.equal(menu.querySelector(".filters__count").textContent, "1");
+    assert.equal(urls.at(-1), "/live/?topic=lab1%2Fpid%2Foutput&hideDisabled=0");
+    toggle.checked = true;
+    toggle.dispatchEvent(new Event("change"));
+    assert.ok(!shown().includes("lab1/pid/setpoint"));
+    assert.equal(urls.at(-1), "/live/?topic=lab1%2Fpid%2Foutput");
+    // Escape closes the dropdown; the plots are untouched
+    menu.open = true;
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    assert.equal(menu.open, false);
+    assert.equal(document.activeElement, button);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    assert.deepEqual(page.selected, ["lab1/pid/output"]);
+    // Stopped: Escape and clicks outside no longer reach it
+    page.destroy();
+    menu.open = true;
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    document.body.dispatchEvent(new Event("click", { bubbles: true }));
+    assert.equal(menu.open, true);
+    assert.equal(listeners.resize, undefined);
+  });
+
+  it("reads the filters of the URL, else the defaults", () => {
+    assert.deepEqual(readFilters(""), DEFAULT_FILTERS);
+    assert.deepEqual(readFilters("?hideDisabled=0"), { hideDisabled: false });
+    assert.deepEqual(readFilters("?hideDisabled=1"), { hideDisabled: true });
+    assert.deepEqual(readFilters("?hideDisabled=x"), { hideDisabled: true });
   });
 
   it("follows the pushed channels and adds new topics", async () => {
