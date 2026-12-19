@@ -1,5 +1,7 @@
 """User management of the admin settings: serialization, validation and the guard rails that keep an admin."""
 
+import hashlib
+import json
 import threading
 import unicodedata
 from collections.abc import Iterator
@@ -24,6 +26,32 @@ from service.verification import is_verified
 USER_FIELDS = ("username", "password", "role", "first_name", "last_name", "email", "is_active")
 CREATE_FIELDS = frozenset(USER_FIELDS)
 UPDATE_FIELDS = frozenset(USER_FIELDS)
+# The fields of a user that the revision covers, see :func:`user_revision`
+REVISION_FIELDS = ("role", "username", "is_active", "first_name", "last_name", "email")
+
+
+def user_revision(user: AbstractUser) -> str:
+    """
+    Return the revision of a user: a hash of the fields an admin changes on the users page (role, username, active
+    flag, name and email address). A change based on another revision (``If-Match``, see
+    :func:`service.views.user_detail`) is refused, so that two admins changing the same user at the same time do not
+    overwrite each other unnoticed.
+
+    The sign-in times, the password and the confirmation of the email address are not covered: they do not conflict
+    with the changes of an admin.
+
+    Parameters
+    ----------
+    user: User
+        The user.
+
+    Returns
+    -------
+    str
+        The revision, 20 hexadecimal digits.
+    """
+    values = [role_of(user), *(getattr(user, name) for name in REVISION_FIELDS[1:])]
+    return hashlib.sha256(json.dumps(values).encode()).hexdigest()[:20]
 
 
 def user_dict(user: AbstractUser) -> dict[str, Any]:
@@ -42,7 +70,7 @@ def user_dict(user: AbstractUser) -> dict[str, Any]:
         label of the user), ``first_name``, ``last_name``, ``email``, ``email_verified`` (whether the user confirmed
         the address, see :mod:`service.verification`), ``must_change_password`` (whether the user must still change
         the password an admin set, see :mod:`service.password_change`), ``role``, ``is_active``, ``last_login`` and
-        ``date_joined`` (ISO 8601 or None).
+        ``date_joined`` (ISO 8601 or None) and ``revision`` (see :func:`user_revision`).
     """
     return {
         "id": str(user.pk),
@@ -56,6 +84,7 @@ def user_dict(user: AbstractUser) -> dict[str, Any]:
         "is_active": user.is_active,
         "last_login": user.last_login.isoformat() if user.last_login else None,
         "date_joined": user.date_joined.isoformat(),
+        "revision": user_revision(user),
     }
 
 

@@ -59,6 +59,7 @@ from service.users import (
     guard_admin_change,
     record_change,
     user_dict,
+    user_revision,
     username_in_use,
 )
 from service.validation import InvalidValuesError, LockedFieldsError, clean_values
@@ -395,6 +396,8 @@ def users(request: HttpRequest) -> HttpResponse:
     )
 
 
+# The error of a change based on an older revision of the user (If-Match), see user_detail()
+USER_CHANGED = "The user was changed by someone else."
 # The error of a demotion of the own account without the current password
 OWN_ROLE_PASSWORD_REQUIRED = "Enter your current password to change your own role."
 
@@ -402,10 +405,13 @@ OWN_ROLE_PASSWORD_REQUIRED = "Enter your current password to change your own rol
 @sensitive_variables("current_password")
 def _refusal(request: HttpRequest, user: Any, cleaned: dict[str, Any], current_password: Any) -> JsonResponse | None:
     """
-    Check the guard rails of a change of `user` (409, see :func:`service.users.guard_admin_change`) and the current
-    password of an admin demoting their own account (422). Returns the error response, or None if the change may be
-    made.
+    Check that `user` was not changed since the revision in ``If-Match`` (412, see :func:`user_detail`), the guard rails
+    of a change of `user` (409, see :func:`service.users.guard_admin_change`) and the current password of an admin
+    demoting their own account (422). Returns the error response, or None if the change may be made.
     """
+    revision = parse_revision(request.headers.get("If-Match", ""))
+    if revision and revision != user_revision(user):
+        return error_response(USER_CHANGED, status=412, details=user_dict(user))
     reason = guard_admin_change(request.user, user, role=cleaned.get("role"), is_active=cleaned.get("is_active"))
     if reason is not None:
         return error_response(reason, status=409)
@@ -504,6 +510,11 @@ def user_detail(request: HttpRequest, user_id: uuid.UUID) -> HttpResponse:
     current password in ``current_password`` (422 if it is missing or wrong, see
     :func:`service.users.check_current_password`). The changes are made one at a time, see
     :func:`service.users.admin_change`; an admin who was demoted meanwhile gets 403.
+
+    The header ``If-Match: "<revision>"`` (the ``revision`` of the user, see :func:`service.users.user_revision`; the
+    quotes are optional, a weak tag counts like the strong one) makes the ``PATCH`` conditional: if the user was
+    changed since, e.g. by another admin at the same moment, nothing is changed and the answer is ``412`` with the
+    current user in ``details``. Without the header the change is made regardless.
     """
     # One change at a time, each reading the users anew: two admins demoting each other at the same time must not
     # leave the web interface without an admin

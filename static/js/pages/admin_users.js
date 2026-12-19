@@ -19,6 +19,12 @@
  * only the admin changed are kept, and fields both changed are conflicts that block saving until the admin picks "Use
  * theirs" or "Keep mine". The changes of this page's own requests arrive as well; they are applied once the request
  * is done.
+ *
+ * A staged role is saved based on the `revision` of the user it was staged on (`If-Match`). If the user was changed
+ * since, e.g. by another admin at the same moment, the server refuses it with 412 and the current user. If the role was
+ * not changed, the role is saved again based on the new version; if it was changed to the staged one, nothing is left
+ * to save; otherwise the staged role is a conflict: it stays staged and the banner tells that the user was changed,
+ * until the admin picks a role again, saves it again (based on the new version) or discards it.
  */
 
 import { ApiError, getJSON, handleAuthError, sendJSON } from "../lib/api.js";
@@ -97,6 +103,9 @@ export async function mount(
     last: null,
     // The errors of the password of the last save of the own role, shown in the dialog
     passwordErrors: null,
+    // id -> {role, revision} of the user a staged role was staged on; the ids of the staged roles in conflict
+    bases: new Map(),
+    roleConflicts: new Set(),
   };
   const liveEl = root.ownerDocument.getElementById("live-line");
   // The last change the server rendered the line with
@@ -118,7 +127,11 @@ export async function mount(
   const tbody = h("tbody", {});
   const noticeSlot = h("div", { class: "admin-notice-slot" });
   const mergeNote = mergeBanner("admin", {
-    onReview: () => state.edit.form.inputs[state.edit.conflicts.keys().next().value].focus(),
+    onReview: () => {
+      const name = state.edit?.conflicts.keys().next().value;
+      const id = state.roleConflicts.values().next().value;
+      (name ? state.edit.form.inputs[name] : tbody.querySelector(`[id="role-${id}"]`)).focus();
+    },
     onDiscard: () => discard(),
   });
   const banner = mergeNote.el;
@@ -160,19 +173,33 @@ export async function mount(
     }
     return state.password;
   };
+  /** The conflicts of the edit form and of the staged roles. */
+  const conflictCount = () => (state.edit?.conflicts.size ?? 0) + state.roleConflicts.size;
   /** Save of the edit form is disabled while conflicts are unresolved. */
   function refreshEdit() {
     const edit = state.edit;
     if (edit) {
       edit.form.button.disabled = edit.conflicts.size > 0;
     }
-    mergeNote.setConflicts(edit?.conflicts.size ?? 0);
+    mergeNote.setConflicts(conflictCount());
+  }
+  /** Forget the staged role of a user; the banner goes with the last conflict. */
+  const unstage = (id) => {
+    state.staged.delete(id);
+    state.bases.delete(id);
+    resolveRole(id);
+  };
+  /** The staged role of a user is no conflict anymore. */
+  function resolveRole(id) {
+    if (state.roleConflicts.delete(id)) {
+      banner.hidden ||= conflictCount() === 0;
+    }
   }
 
   const render = () => {
     if (state.edit && state.edit.id !== state.editFor) {
       state.edit = null;
-      banner.hidden = true;
+      banner.hidden ||= state.roleConflicts.size === 0;
     }
     if (state.password && state.password.id !== state.passwordFor) {
       state.password = null;
@@ -221,10 +248,10 @@ export async function mount(
     refreshEdit();
   };
   /** Send a request of this page. The changes that arrive meanwhile are applied with `flush()` once it is done. */
-  const send = async (url, method, body = undefined) => {
+  const send = async (url, method, body = undefined, headers = {}) => {
     state.busy += 1;
     try {
-      return await sendJSON(url, method, body, { fetchFn, doc });
+      return await sendJSON(url, method, body, { fetchFn, doc, headers });
     } finally {
       state.busy -= 1;
     }
@@ -244,9 +271,11 @@ export async function mount(
 
   function stage(user, role) {
     if (role === user.role) {
-      state.staged.delete(user.id);
+      unstage(user.id);
     } else {
       state.staged.set(user.id, role);
+      state.bases.set(user.id, { role: user.role, revision: user.revision });
+      resolveRole(user.id);
     }
     state.errors.delete(user.id);
     render();
@@ -345,7 +374,7 @@ export async function mount(
     try {
       await send(userUrl(user.id), "DELETE");
       state.users = state.users.filter((item) => item.id !== user.id);
-      state.staged.delete(user.id);
+      unstage(user.id);
       setStatus(`${user.username} deleted`);
       removed = true;
     } catch (error) {
@@ -369,6 +398,39 @@ export async function mount(
   };
 
   /**
+   * Send a staged role based on the version of the user it was staged on, see the module docstring. A 412 of a user
+   * whose role was not changed sends it again based on the new version; other errors are thrown.
+   */
+  async function sendRole(id, body) {
+    for (;;) {
+      const base = state.bases.get(id);
+      try {
+        return await send(userUrl(id), "PATCH", body, { "If-Match": `"${base.revision}"` });
+      } catch (error) {
+        const current = error instanceof ApiError && error.status === 412 ? error.details : null;
+        if (current?.role !== base.role) {
+          throw error;
+        }
+        replaceUser(current);
+        state.bases.set(id, { role: current.role, revision: current.revision });
+      }
+    }
+  }
+
+  /** The user of a staged role was changed by someone else, also the role (412 with the current user). */
+  function staleRole(user, role) {
+    replaceUser(user);
+    if (user.role === role) {
+      unstage(user.id); // Nothing left to save
+      return;
+    }
+    state.bases.set(user.id, { role: user.role, revision: user.revision });
+    state.roleConflicts.add(user.id);
+    const title = `${user.username} was changed at ${clockTime(now().toISOString())} while you were editing.`;
+    mergeNote.show(title, SOMEONE, { conflicts: conflictCount() });
+  }
+
+  /**
    * Save the staged roles, one `PATCH` per user. The own role needs the current `password`: without it, the dialog
    * asks for it and nothing is saved yet. Returns the number of roles saved.
    */
@@ -388,8 +450,8 @@ export async function mount(
       const self = id === currentUserId;
       setLeaving(self);
       try {
-        replaceUser(await send(userUrl(id), "PATCH", self ? { role, current_password: password } : { role }));
-        state.staged.delete(id);
+        replaceUser(await sendRole(id, self ? { role, current_password: password } : { role }));
+        unstage(id);
         state.errors.delete(id);
         saved += 1;
         if (self) {
@@ -400,6 +462,10 @@ export async function mount(
         }
       } catch (error) {
         setLeaving(false);
+        if (error instanceof ApiError && error.status === 412 && error.details?.id === id) {
+          staleRole(error.details, role);
+          continue;
+        }
         if (self && error instanceof ApiError && error.status === 422 && error.details?.current_password) {
           state.passwordErrors = error.details.current_password; // Shown in the dialog
           continue;
@@ -515,23 +581,32 @@ export async function mount(
     }
     refreshEdit();
   };
-  /** Show the new username, name and email in the edit form instead of the edits. */
+  /** Show the new username, name and email in the edit form instead of the edits, and the roles of the conflicts. */
   const discard = () => {
     const edit = state.edit;
-    for (const name of [...edit.conflicts.keys()]) {
-      resolve(name);
+    if (edit) {
+      for (const name of [...edit.conflicts.keys()]) {
+        resolve(name);
+      }
+      for (const [name, input] of Object.entries(edit.form.inputs)) {
+        input.value = edit.base[name];
+      }
     }
-    for (const [name, input] of Object.entries(edit.form.inputs)) {
-      input.value = edit.base[name];
+    const roles = [...state.roleConflicts];
+    for (const id of roles) {
+      unstage(id);
     }
     banner.hidden = true;
+    if (roles.length) {
+      render();
+    }
   };
 
   /** Show the users saved elsewhere, see the module docstring. */
   function merge(next) {
     const ids = new Set(next.map((user) => user.id));
     for (const user of state.users.filter((item) => !ids.has(item.id))) {
-      state.staged.delete(user.id);
+      unstage(user.id);
       state.errors.delete(user.id);
       if (state.editFor === user.id || state.passwordFor === user.id) {
         setStatus(`${user.username} was deleted meanwhile`);
@@ -542,11 +617,11 @@ export async function mount(
     state.users = next;
     for (const [id, role] of [...state.staged]) {
       if (next.find((user) => user.id === id).role === role) {
-        state.staged.delete(id);
+        unstage(id);
       }
     }
     if (!canChangeOwnRole(next, currentUserId)) {
-      state.staged.delete(currentUserId); // The other admins were demoted meanwhile: the own role is locked again
+      unstage(currentUserId); // The other admins were demoted meanwhile: the own role is locked again
     }
     const edited = next.find((user) => user.id === state.edit?.id);
     if (edited) {

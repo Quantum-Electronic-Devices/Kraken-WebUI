@@ -57,6 +57,7 @@ class ListTests(UserApiTestCase):
                 "is_active",
                 "last_login",
                 "date_joined",
+                "revision",
             },
         )
         self.assertNotContains(response, "pbkdf2")
@@ -341,6 +342,57 @@ class UpdateTests(UserApiTestCase):
         self.assertEqual(
             self.send("patch", user_url(self.admin), {"role": "admin", "is_active": True}).status_code, 200
         )
+
+    def test_revision(self):
+        """
+        Two admins changing the role of the same user: the second change, based on the revision before the first one
+        (If-Match), is refused with 412 and the current user; nothing is changed.
+        """
+        revision = self.client.get(USERS_URL).json()[2]["revision"]  # viewer
+        # The first admin
+        response = self.send("patch", user_url(self.viewer), {"role": "editor"}, HTTP_IF_MATCH=f'"{revision}"')
+        self.assertEqual(response.status_code, 200)
+        first = response.json()
+        self.assertNotEqual(first["revision"], revision)
+        # The second admin, based on the same revision
+        with self.assertNoLogs("service", level="INFO"):
+            response = self.send("patch", user_url(self.viewer), {"role": "admin"}, HTTP_IF_MATCH=f'"{revision}"')
+        self.assertEqual(response.status_code, 412)
+        self.assertEqual(response.json()["error"], "The user was changed by someone else.")
+        self.assertEqual(response.json()["details"], first)
+        self.viewer.refresh_from_db()
+        self.assertEqual((self.viewer.is_staff, self.viewer.is_superuser), (True, False))
+        # Based on the current revision, the quotes are optional; a weak tag counts like the strong one
+        response = self.send("patch", user_url(self.viewer), {"role": "admin"}, HTTP_IF_MATCH=first["revision"])
+        self.assertEqual(response.status_code, 200)
+        current = response.json()["revision"]
+        response = self.send("patch", user_url(self.viewer), {"first_name": "V"}, HTTP_IF_MATCH=f'W/"{current}"')
+        self.assertEqual(response.status_code, 200)
+        # Without the header the change is made regardless
+        response = self.send("patch", user_url(self.viewer), {"role": "viewer"})
+        self.assertEqual(response.json()["role"], "viewer")
+        # Invalid values are reported first
+        response = self.send("patch", user_url(self.viewer), {"role": "boss"}, HTTP_IF_MATCH=revision)
+        self.assertEqual(response.status_code, 422)
+
+    def test_revision_fields(self):
+        """The revision follows the fields an admin changes, not the sign-in or the password."""
+        revision = self.client.get(USERS_URL).json()[1]["revision"]  # editor
+        self.editor.set_password("Another-Secret-77")
+        self.editor.last_login = self.admin.last_login
+        self.editor.save()
+        self.assertEqual(self.client.get(USERS_URL).json()[1]["revision"], revision)
+        changes = (
+            {"email": "e@example.com"},
+            {"last_name": "E"},
+            {"is_active": False},
+            {"role": "viewer"},
+            {"username": "edgar"},
+        )
+        for change in changes:
+            response = self.send("patch", user_url(self.editor), change)
+            self.assertNotEqual(response.json()["revision"], revision, change)
+            revision = response.json()["revision"]
 
     def test_demote_other_admin(self):
         """Another admin can be demoted while an active admin remains."""
