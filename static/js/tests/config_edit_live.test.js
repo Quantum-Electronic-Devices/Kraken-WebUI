@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 
-import { OUTSIDE, bannerSummary, displayValue, mount } from "../pages/config_edit.js";
+import { DELETED_USER, OUTSIDE, bannerSummary, displayValue, mount } from "../pages/config_edit.js";
 import { clockTime } from "../config/stream.js";
 import { NO_CHANGES } from "../config/merge.js";
 import { HOST_ID, data, schema } from "./config_fixtures.js";
@@ -324,6 +324,22 @@ describe("config editor: live updates", () => {
     source.emit("change", change(host({ _revision: "r2", label: "X" })));
     assert.equal(input(root, "label").value, "DMM lab 101");
     assert.equal(await state.save(), null);
+  });
+
+  it("starts a sentence about a user deleted since with a capital", async () => {
+    const { source, state } = await editor();
+    source.emit("change", { ...change(host({ _revision: "r2", label: "X" })), user: DELETED_USER });
+    assert.equal(state.status.textContent, `Updated by ${DELETED_USER} at ${AT}`);
+    source.emit("change", {
+      op: "delete",
+      slug: "hosts",
+      id: HOST_ID,
+      document: null,
+      revision: null,
+      user: DELETED_USER,
+      time: TIME,
+    });
+    assert.match(state.deletedAlert.textContent, new RegExp(`^A deleted user deleted this sensor host at ${AT}\\.`));
   });
 
   it("uses the browser clock by default", async () => {

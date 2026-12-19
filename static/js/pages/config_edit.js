@@ -138,6 +138,8 @@ export function summaryBox(box, title, entries, note = null) {
 export const OUTSIDE = "someone outside the web UI";
 /** The name of whoever changed the document if it is unknown (412 or reload without user). */
 export const SOMEONE = "someone";
+/** The name the server sends for a user of the web UI who changed the document and was deleted since. */
+export const DELETED_USER = "a deleted user";
 
 // The texts of the merge, shared with the service settings (config/merge.js)
 export { bannerSummary, displayValue };
@@ -514,7 +516,7 @@ export async function mount(
 
   const showBanner = (name, at, counts) =>
     mergeNote.show(
-      `${sentenceSubject(name, [OUTSIDE, SOMEONE])} changed this ${thing} at ${at} while you were editing.`,
+      `${sentenceSubject(name, [OUTSIDE, SOMEONE, DELETED_USER])} changed this ${thing} at ${at} while you were editing.`,
       name,
       counts,
     );
@@ -574,7 +576,7 @@ export async function mount(
       h(
         "span",
         {},
-        `${sentenceSubject(name, [OUTSIDE, SOMEONE])} deleted this ${thing} at ${clockTime(time, new Date(now()))}. It can no longer be saved; copy your changes from the JSON panel if you need them.`,
+        `${sentenceSubject(name, [OUTSIDE, SOMEONE, DELETED_USER])} deleted this ${thing} at ${clockTime(time, new Date(now()))}. It can no longer be saved; copy your changes from the JSON panel if you need them.`,
       ),
     );
     if (deleteButton) {

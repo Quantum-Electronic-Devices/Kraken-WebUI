@@ -38,7 +38,15 @@ from bson import Timestamp
 from core.subscription import cancel_task
 from service import effective, mongo_uri
 
-from .changes import ChangeHub, change_event, get_change_hub, lookup_writer, reset_event, status_event
+from .changes import (
+    ChangeHub,
+    awriter_label,
+    change_event,
+    get_change_hub,
+    lookup_writer,
+    reset_event,
+    status_event,
+)
 from .repository import ConfigRepository, client_options, from_bson
 from .schema import COLLECTIONS
 
@@ -293,7 +301,7 @@ class ChangeStreamWatcher:
         self.hub.set_local_publishing(None)
         await self.source.close()
 
-    def handle_change(self, change: Mapping[str, Any]) -> None:
+    async def handle_change(self, change: Mapping[str, Any]) -> None:
         """
         Publish a change stream event to the hub, if it concerns a collection of the configuration.
 
@@ -319,8 +327,11 @@ class ChangeStreamWatcher:
                 return
             document = ConfigRepository.read_document(slug, full_document)
         revision = document["_revision"] if document is not None else None
-        user = lookup_writer(slug, doc_id, revision)
-        self.hub.publish(change_event(OPERATIONS[operation], slug, doc_id, document, user, time=change_time(change)))
+        writer = lookup_writer(slug, doc_id, revision)
+        user = await awriter_label(writer)
+        self.hub.publish(
+            change_event(OPERATIONS[operation], slug, doc_id, document, user, writer=writer, time=change_time(change))
+        )
 
     async def _watch(self, missed: bool) -> None:
         """
@@ -343,7 +354,7 @@ class ChangeStreamWatcher:
                 self.hub.publish(reset_event())
             logger.info("Watching the configuration database for changes%s.", " (resumed)" if resumed else "")
             async for change in stream:
-                self.handle_change(change)
+                await self.handle_change(change)
                 self.resume_token = stream.resume_token
         finally:
             await stream.close()

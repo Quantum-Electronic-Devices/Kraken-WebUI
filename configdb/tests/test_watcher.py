@@ -7,7 +7,8 @@ from uuid import uuid4
 
 import pymongo.errors
 from bson import Binary, Timestamp
-from django.test import SimpleTestCase, override_settings
+from django.contrib.auth import get_user_model
+from django.test import SimpleTestCase, TestCase, override_settings
 
 from configdb import watcher as watcher_module
 from configdb.changes import (
@@ -156,18 +157,33 @@ class WatcherTestCase(SimpleTestCase):
         return [(event.name, event.data) for event in self.subscription.drain()]
 
 
-class EventTests(WatcherTestCase):
+class EventTests(WatcherTestCase, TestCase):
     """The change stream events are converted to change events."""
 
+    @staticmethod
+    async def renamed_and_deleted_writers():
+        """The ids of two users: alice, renamed to alicia since, and bob, deleted since."""
+        alice = await get_user_model().objects.acreate_user("alice")
+        bob = await get_user_model().objects.acreate_user("bob")
+        writers = str(alice.pk), str(bob.pk)
+        alice.username = "alicia"
+        await alice.asave()
+        await bob.adelete()
+        return writers
+
     async def test_changes(self):
-        """Inserts, updates, replacements and deletions; other collections and operations are ignored."""
+        """
+        Inserts, updates, replacements and deletions; other collections and operations are ignored. The events name the
+        writers by their current username, a writer deleted since as such.
+        """
+        writers = await self.renamed_and_deleted_writers()
         host = stored_host()
         updated = stored_host(id=host["_id"].as_uuid(), port=2)
         other = stored_host()
         doc_id = str(host["_id"].as_uuid())
         expected_update = ConfigRepository.read_document("hosts", updated)
-        remember_writer("hosts", doc_id, expected_update["_revision"], "alice")
-        remember_writer("hosts", doc_id, None, "bob")
+        remember_writer("hosts", doc_id, expected_update["_revision"], writers[0])
+        remember_writer("hosts", doc_id, None, writers[1])
         stream = FakeStream(
             (change("insert", host, wallTime=WALL_TIME), {"t": 1}),
             (change("insert", other, coll="Other"), {"t": 2}),
@@ -178,7 +194,8 @@ class EventTests(WatcherTestCase):
             (change("delete", doc_id=host["_id"].as_uuid()), {"t": 7}),
             resume_token={"t": 0},
         )
-        watcher = await self.run_watcher(FakeSource(stream), lambda _: stream.resume_token == {"t": 7})
+        # The watcher has handled the last change once it took its resume token (the label is looked up in between)
+        watcher = await self.run_watcher(FakeSource(stream), lambda watcher: watcher.resume_token == {"t": 7})
         self.assertTrue(stream.closed)
         self.assertEqual(watcher.resume_token, {"t": 7})
         events = self.events()
@@ -199,11 +216,12 @@ class EventTests(WatcherTestCase):
             },
         )
         self.assertEqual(update["document"], expected_update)
-        self.assertEqual(update["user"], "alice")
+        self.assertEqual(update["user"], "alicia")
         self.assertEqual(update["time"], "2025-12-04T10:32:07.000Z")
         self.assertEqual(replace["document"], expected_update)
         self.assertEqual((delete["id"], delete["document"], delete["revision"]), (doc_id, None, None))
-        self.assertEqual(delete["user"], "bob")
+        self.assertEqual(delete["user"], "a deleted user")
+        self.assertEqual((self.hub.last_change or {}).get("writer"), writers[1])
 
     async def test_dropped_collections(self):
         """Dropping or renaming a collection of the configuration or the database resets the clients."""
@@ -456,14 +474,14 @@ class WatcherLifecycleTests(SimpleTestCase):
             },
         )
 
-    def test_uuid_ids(self):
+    async def test_uuid_ids(self):
         """Ids read as UUIDs (standard UUID representation) and as binaries give the same id."""
         uuid = uuid4()
         hub = ChangeHub()
         with hub.subscribe() as subscription:
             watcher = ChangeStreamWatcher(hub, FakeSource())
-            watcher.handle_change(change("delete", doc_id=uuid))
-            watcher.handle_change(change("delete", doc_id=Binary.from_uuid(uuid)))
+            await watcher.handle_change(change("delete", doc_id=uuid))
+            await watcher.handle_change(change("delete", doc_id=Binary.from_uuid(uuid)))
             self.assertEqual({event.data["id"] for event in subscription.drain()}, {str(uuid)})
 
     async def test_stop_without_start(self):
