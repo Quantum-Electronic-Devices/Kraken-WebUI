@@ -14,6 +14,9 @@
  *
  * A Kraken node of the configuration database that never published its status is shown as offline (`unseen`).
  *
+ * A running Kraken node also counts the hosts it reports to serve (`nodes/<node_id>/hosts/<host_uuid>/info`), not the
+ * hosts the configuration database assigns to it: a node serves the unassigned hosts as well, see reportedHostCounts().
+ *
  * The devices a host found without a sensor config (`configured: false`, e.g. a Tinkerforge bricklet or a LabNode that
  * still needs one) are added as sensors (`unconfigured`), linked to the hosts that see them, see unconfiguredDevices().
  */
@@ -58,16 +61,33 @@ export function hostConnections(hosts) {
 }
 
 /**
+ * The number of distinct hosts each running Kraken node reports to serve, by node id (lower-cased). `hosts` is the
+ * `hosts` list of GET /api/live/devices/: [{node_id, host_uuid, online, ...}]. It only holds the hosts of the running
+ * nodes, see realtime/presence.py. A host counts whether its transport is connected (`online`) or not: the node serves
+ * it either way, and the host shows its own state.
+ */
+export function reportedHostCounts(hosts) {
+  const served = new Map();
+  for (const host of hosts) {
+    const id = host.node_id.toLowerCase();
+    served.set(id, (served.get(id) ?? new Set()).add(host.host_uuid.toLowerCase()));
+  }
+  return new Map([...served].map(([id, uuids]) => [id, uuids.size]));
+}
+
+/**
  * Replace the discovery groups by runtime edges to the hosts that see the sensors and annotate the nodes.
  *
  * `devices` is the `devices` list of GET /api/live/devices/: [{host_uuid, device_uuid, ...}]. Returns {nodes, edges}.
  * Each node gains `order` (its index: the API order, but the Kraken nodes sorted by name), `column`, `runtime` (the
  * driver if it is matched at runtime, else null), `noHosts` (no host can discover it), `notFound` (matched at runtime,
- * but no host sees it), `hostCount` (Kraken nodes only), `mqttOnly` (Kraken nodes only known from MQTT), `unseen`
- * (Kraken nodes of the configuration database that did not publish their status), `online` (hosts only: true or false
- * if a Kraken node published whether it is connected, see hostConnections(), else null), `publisherNames` (channels:
- * the label of each publishing sensor, with the sid if it has one) and `channelName` (channels: the name of the channel
- * of the first publisher with its sid, e.g. "get_temperature (0)", while the type of its device is known, else null).
+ * but no host sees it), `hostCount` (Kraken nodes only: the hosts the configuration assigns to it), `reportedHosts` (the
+ * number of hosts a running Kraken node reports to serve, see reportedHostCounts(); null unless the node is online),
+ * `mqttOnly` (Kraken nodes only known from MQTT), `unseen` (Kraken nodes of the configuration database that did not
+ * publish their status), `online` (hosts only: true or false if a Kraken node published whether it is connected, see
+ * hostConnections(), else null), `publisherNames` (channels: the label of each publishing sensor, with the sid if it
+ * has one) and `channelName` (channels: the name of the channel of the first publisher with its sid, e.g.
+ * "get_temperature (0)", while the type of its device is known, else null).
  *
  * `mqttNodeIds` are the ids of the Kraken nodes seen on MQTT (see `knownNodeIds()` of config/nodes.js). Those missing
  * from the graph are added as `kraken:<node id>` without hosts. The Kraken nodes are sorted by the name they are shown
@@ -77,6 +97,7 @@ export function hostConnections(hosts) {
  */
 export function prepareGraph(graph, devices = [], mqttNodeIds = [], hosts = [], deviceTypes = {}) {
   const connections = hostConnections(hosts);
+  const reported = reportedHostCounts(hosts);
   // A device is published by the id of its sensor config, not by its UID, which can be changed in the device.
   const seen = new Set(devices.map((device) => deviceKey(`host:${device.host_uuid}`, device.device_uuid)));
   const keys = new Map(graph.nodes.map((node) => [node.id, node.ref?.id]));
@@ -145,6 +166,7 @@ export function prepareGraph(graph, devices = [], mqttNodeIds = [], hosts = [], 
         noHosts: group ? group.flags.includes("no_hosts") : false,
         notFound: group ? !edges.some((edge) => edge.target === node.id && edge.kind === "runtime") : false,
         hostCount: node.kind === "kraken" ? (served.get(node.id) ?? 0) : null,
+        reportedHosts: status?.online === true ? (reported.get(node.data.node_id.toLowerCase()) ?? 0) : null,
         mqttOnly: Boolean(node.mqttOnly),
         unseen: Boolean(published && status === null),
         online: node.kind === "host" ? (connections.get(node.id.toLowerCase()) ?? null) : null,
