@@ -71,7 +71,7 @@ export function formatStat(value, std, exponent = 0) {
 }
 
 /**
- * Format a value of a line in the legend of a plot like the statistics row of the line (see formatStat()), with the
+ * Format a value of a line in the tooltip of a plot like the statistics row of the line (see formatStat()), with the
  * unit: `precision` is {std, exponent} of the row. Without a standard deviation, with 6 significant digits like
  * formatEngineering(); null, NaN and infinite values become an en dash.
  */

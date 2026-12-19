@@ -305,7 +305,8 @@
   display: none;
 }
 
-/* uPlot defaults are for light pages: dark legend, selection and cursor. No dashes (dashed means "linked at runtime"). */
+/* uPlot defaults are for light pages: dark legend, selection and cursor. The legend only names the lines (the values
+   are in the tooltip); a click on a name hides or shows the line. */
 .live .uplot {
   font-family: inherit;
   width: 100%;
@@ -319,17 +320,6 @@
 .live .u-legend th {
   font-weight: 500;
 }
-/* The label (sans-serif) and the value (monospace) of an entry share one baseline: uPlot centres the label in its cell,
-   which lifts or lowers the value by a few pixels depending on the metrics of the two fonts */
-.live .u-legend th,
-.live .u-legend td,
-.live .u-legend th > .u-label {
-  vertical-align: baseline;
-}
-.live .u-legend .u-value {
-  font-family: var(--mono);
-  color: var(--text);
-}
 /* The same symbol as .live-swatch--on: a 12 x 3 px line in the series colour. uPlot sets the colour as an inline border. */
 .live .u-legend .u-marker {
   width: 12px;
@@ -341,11 +331,71 @@
 .live .u-select {
   background: rgba(255, 255, 255, 0.06);
 }
+/* The crosshair, like Grafana's: thin dotted vertical and horizontal lines */
 .live .u-hz .u-cursor-x {
-  border-right: 1px solid var(--border-grey);
+  width: 1px;
+  border-right: 0;
+  background: repeating-linear-gradient(to bottom, var(--muted) 0 2px, transparent 2px 5px);
 }
 .live .u-hz .u-cursor-y {
-  border-bottom: 1px solid var(--border-grey);
+  height: 1px;
+  border-bottom: 0;
+  background: repeating-linear-gradient(to right, var(--muted) 0 2px, transparent 2px 5px);
+}
+
+/* The floating tooltip of a chart (live/tooltip.js): the time at the cursor and the value of each line, next to the
+   pointer within the chart. The row of the line nearest to the pointer is highlighted. */
+.live-tooltip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 10;
+  box-sizing: border-box;
+  /* As wide as its content, whatever its position; on a phone about as wide as the chart (the labels are cut) */
+  width: max-content;
+  min-width: 180px;
+  max-width: min(360px, 100vw - 96px);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: var(--panel);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--faint);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.live-tooltip[hidden],
+.live-tooltip__row[hidden] {
+  display: none;
+}
+.live-tooltip__time {
+  margin-bottom: 2px;
+  font-family: var(--mono);
+  color: var(--text-soft);
+}
+.live-tooltip__row {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+.live-tooltip__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.live-tooltip__value {
+  font-family: var(--mono);
+  text-align: right;
+  color: var(--muted);
+}
+.live-tooltip__row--nearest,
+.live-tooltip__row--nearest .live-tooltip__value {
+  color: var(--text);
+  font-weight: 600;
 }
 
 /* ---- Statistics ---- */
