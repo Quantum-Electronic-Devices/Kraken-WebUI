@@ -418,7 +418,7 @@ class CacheTests(TestCase):
             self.assertEqual(effective.ui_values(), {})
 
     def test_last_change(self):
-        """When and by whom the settings were last changed is cached with the values."""
+        """When the settings were last changed is cached with the values; the user by its id, see below."""
         self.assertEqual(effective.last_change(), {"updated_at": None, "updated_by": None})
         user = get_user_model().objects.create_user("bob")
         instance = ServiceSettings.load()
@@ -429,11 +429,38 @@ class CacheTests(TestCase):
         self.assertEqual(effective.last_change(), {"updated_at": "2026-12-07T09:30:00+00:00", "updated_by": "bob"})
         instance.mqtt_hosts = "broker"
         instance.save()
-        with self.assertNumQueries(0):
+        # Only the name is read: the row is not
+        with self.assertNumQueries(1):
             self.assertEqual(effective.last_change()["updated_by"], "bob")
         with mock.patch.object(effective, "_load", return_value=None):
             effective.invalidate()
             self.assertEqual(effective.last_change(), {"updated_at": None, "updated_by": None})
+
+    def test_last_change_follows_renames(self):
+        """A user renamed or deleted after the settings were cached is shown with the new name, or not at all."""
+        user = get_user_model().objects.create_user("bob")
+        instance = ServiceSettings.load()
+        instance.updated_at = datetime(2026, 12, 7, 9, 30, tzinfo=UTC)
+        instance.updated_by = user
+        instance.save()
+        self.assertEqual(effective.last_change()["updated_by"], "bob")
+        user.username = "robert"
+        user.save()
+        self.assertEqual(effective.last_change()["updated_by"], "robert")
+        user.delete()
+        self.assertEqual(effective.last_change(), {"updated_at": "2026-12-07T09:30:00+00:00", "updated_by": None})
+
+    def test_last_change_without_user_table(self):
+        """If the name cannot be read, the change is shown without it."""
+        user = get_user_model().objects.create_user("bob")
+        instance = ServiceSettings.load()
+        instance.updated_at = datetime(2026, 12, 7, 9, 30, tzinfo=UTC)
+        instance.updated_by = user
+        instance.save()
+        with mock.patch.object(effective, "_username_of", side_effect=OperationalError("no such table")):
+            with self.assertLogs("service.effective", level="DEBUG") as logs:
+                self.assertIsNone(effective.last_change()["updated_by"])
+        self.assertIn("no such table", logs.output[0])
 
     def test_read_from_database(self):
         """An empty cache is filled from the stored row."""
@@ -499,6 +526,22 @@ class EventLoopTests(SimpleTestCase):
     async def test_query_in_thread(self):
         """A real query works from the event loop, too."""
         self.assertEqual(effective.ui_values(), {})
+
+    async def test_name_read_in_thread(self):
+        """The name of the user who last changed the settings is read in a helper thread on the event loop."""
+        threads = []
+
+        def username_of(user_id):
+            threads.append(threading.current_thread())
+            return f"user {user_id}"
+
+        stored: tuple[dict, dict] = ({}, {"updated_at": None, "updated_by": 7})
+        with (
+            mock.patch.object(effective, "_stored", return_value=stored),
+            mock.patch.object(effective, "_username_of", side_effect=username_of),
+        ):
+            self.assertEqual(effective.last_change(), {"updated_at": None, "updated_by": "user 7"})
+        self.assertIsNot(threads[0], threading.current_thread())
 
 
 class ValidationTests(TestCase):

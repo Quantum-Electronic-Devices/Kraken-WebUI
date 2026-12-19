@@ -79,6 +79,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
+from django.contrib.auth import get_user_model
 from django.db import DatabaseError, connections
 
 from config.env import env, is_set, optional_text
@@ -436,7 +437,48 @@ def _query() -> tuple[dict[str, Any], dict[str, Any]] | None:
     except DatabaseError as exc:
         logger.debug("Cannot read the service settings, using the environment and defaults: %s", exc)
         return None
-    return ({} if instance is None else values_of(instance)), change_of(instance)
+    return ({} if instance is None else values_of(instance)), _cached_change(instance)
+
+
+def _cached_change(instance: "ServiceSettings | None") -> dict[str, Any]:
+    """
+    The last change as it is cached: ``{"updated_at": str or None, "updated_by": the id of the user or None}``. The
+    user is kept by its id, not its name, so that :func:`last_change` shows the current name of a user renamed since.
+    """
+    updated_at = instance.updated_at if instance is not None else None
+    return {
+        "updated_at": updated_at.isoformat() if updated_at is not None else None,
+        "updated_by": instance.updated_by_id if instance is not None else None,
+    }
+
+
+def _username_of(user_id: Any) -> str | None:
+    """The current username of the user with the id ``user_id``, None if there is no such user (anymore)."""
+    return get_user_model().objects.filter(pk=user_id).values_list("username", flat=True).first()
+
+
+def _username_in_thread(user_id: Any) -> str | None:
+    """Run :func:`_username_of` in this (helper) thread and close the database connection of the thread afterwards."""
+    try:
+        return _username_of(user_id)
+    finally:
+        connections.close_all()
+
+
+def _current_username(user_id: Any) -> str | None:
+    """:func:`_username_of`, in a helper thread if called from an event loop, where the ORM must not be used."""
+    if user_id is None:
+        return None
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        try:
+            return _username_of(user_id)
+        except DatabaseError as exc:
+            logger.debug("Cannot read the user who last changed the settings: %s", exc)
+            return None
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="service-settings") as executor:
+        return executor.submit(_username_in_thread, user_id).result()
 
 
 def _query_in_thread() -> tuple[dict[str, Any], dict[str, Any]] | None:
@@ -473,7 +515,9 @@ def ui_values() -> dict[str, Any]:
 
 def last_change() -> dict[str, Any]:
     """
-    Return when and by whom the settings were last changed on the settings page, see :func:`change_of`.
+    Return when and by whom the settings were last changed on the settings page, see :func:`change_of`. The time is
+    cached with the values; the name is read on every call, so that a user renamed since is shown with the new name,
+    and a user deleted since as None.
 
     Returns
     -------
@@ -482,7 +526,9 @@ def last_change() -> dict[str, Any]:
         result is not cached either.
     """
     stored = _stored()
-    return stored[1] if stored is not None else change_of(None)
+    if stored is None:
+        return change_of(None)
+    return {"updated_at": stored[1]["updated_at"], "updated_by": _current_username(stored[1]["updated_by"])}
 
 
 def _stored() -> tuple[dict[str, Any], dict[str, Any]] | None:
@@ -511,7 +557,7 @@ def store(instance: "ServiceSettings") -> None:
     """
     global _cache  # pylint: disable=global-statement
     with _cache_lock:
-        _cache = values_of(instance), change_of(instance)
+        _cache = values_of(instance), _cached_change(instance)
 
 
 def invalidate() -> None:
