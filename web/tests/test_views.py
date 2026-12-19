@@ -271,6 +271,7 @@ class LoginTests(TestCase):
             [f"WARNING:web.views:web: sign-in attempt for 'alice' ({self.alice_key}) from 127.0.0.1 delayed by 0.8 s"],
         )
         # Showing the login page is no sign-in attempt: it does not wait
+        self.client.logout()
         self.assertEqual(self.client.get(url).status_code, 200)
         self.assertEqual(self.slept, [0.75])
 
@@ -384,6 +385,17 @@ class LoginTests(TestCase):
         # One field for the username or the email address, still named "username" for password managers
         self.assertContains(response, "Username or email")
         self.assertContains(response, 'name="username" autocomplete="username"')
+
+    def test_signed_in_users_are_sent_on(self):
+        """A signed-in user who opens the login page is sent to the topology, or to the page in next."""
+        self.client.force_login(get_user_model().objects.get(username="alice"))
+        url = reverse("login")
+        self.assertRedirects(self.client.get(url), reverse("web:topology"), fetch_redirect_response=False)
+        response = self.client.get(url, {"next": reverse("web:live")})
+        self.assertRedirects(response, reverse("web:live"), fetch_redirect_response=False)
+        # Another site in next is ignored
+        response = self.client.get(url, {"next": "https://evil.example/"})
+        self.assertRedirects(response, reverse("web:topology"), fetch_redirect_response=False)
 
     def test_wrong_password(self):
         """Wrong credentials show the error banner."""
