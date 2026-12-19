@@ -34,6 +34,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 from config.env import is_set
 from configdb.repository import parse_revision
 from core.api import ADMIN_REQUIRED_MESSAGE, admin_required, async_admin_required, error_response, parse_json_body
+from core.sorting import natural_sorted
 from core.version import app_version
 from realtime import events
 from service import effective, mail, verification
@@ -383,7 +384,8 @@ def users(request: HttpRequest) -> HttpResponse:
     """
     List the user accounts or create a new one.
 
-    ``GET`` returns a list of users, see :func:`service.users.user_dict`. ``POST`` with ``{"username": ...,
+    ``GET`` returns a list of users in the natural order of their usernames ("user2" before "User10"), see
+    :func:`service.users.user_dict`. ``POST`` with ``{"username": ...,
     "password": ..., "role": "viewer" | "editor" | "admin", "first_name": ..., "last_name": ..., "email": ...,
     "is_active": ...}`` creates a user (201). The username is read like the login form reads it (NFKC, e.g. full-width
     letters, see :func:`service.users.clean_user_data`). The password must pass the password validators (422). A
@@ -391,9 +393,8 @@ def users(request: HttpRequest) -> HttpResponse:
     """
     if request.method == "POST":
         return _create_user(request)
-    return JsonResponse(
-        [user_dict(user) for user in User.objects.select_related("kraken_profile").order_by("username")], safe=False
-    )
+    accounts = natural_sorted(User.objects.select_related("kraken_profile"), key=lambda user: user.get_username())
+    return JsonResponse([user_dict(user) for user in accounts], safe=False)
 
 
 # The error of a change based on an older revision of the user (If-Match), see user_detail()

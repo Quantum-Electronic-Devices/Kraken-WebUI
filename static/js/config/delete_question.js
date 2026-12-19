@@ -6,6 +6,7 @@
  * other host of the driver is left. The sensors come from the topology graph (topology/graph.py).
  */
 import { plural } from "../lib/format.js";
+import { naturalCompare } from "../lib/sort.js";
 
 const NONE = Object.freeze({ generic: [], discovered: [] });
 
@@ -44,7 +45,7 @@ export function hostDeleteEffects(graph, hostId, devices = []) {
     targets(group.id, "contains").filter((node) => group.data?.hosts === 1 || onlyHere(node)),
   );
   // By name, numbers by their value: "Lab 2" before "Lab 10"
-  const byLabel = (a, b) => a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: "base" });
+  const byLabel = (a, b) => naturalCompare(a.label, b.label);
   return { generic: generic.map(sensor).sort(byLabel), discovered: discovered.map(sensor).sort(byLabel) };
 }
 

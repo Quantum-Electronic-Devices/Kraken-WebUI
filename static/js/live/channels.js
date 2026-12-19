@@ -1,5 +1,7 @@
 /** The channel list of the sidebar: channels grouped by the sensor publishing them, from the topology graph. */
 
+import { naturalCompare } from "../lib/sort.js";
+
 export const NOT_IN_CONFIG = "Not in config database";
 
 /**
@@ -43,8 +45,7 @@ export function groupTopics(topics, index) {
     }
   }
   groups.set(NOT_IN_CONFIG, []);
-  const natural = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
-  for (const topic of [...new Set(topics)].sort(natural)) {
+  for (const topic of [...new Set(topics)].sort(naturalCompare)) {
     groups.get(index.get(topic)?.group ?? NOT_IN_CONFIG).push(topic);
   }
   return [...groups].filter(([, list]) => list.length).map(([label, list]) => ({ label, topics: list }));

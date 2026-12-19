@@ -346,6 +346,16 @@ describe("config list page", () => {
       { label: null, v: "1" },
     ];
     assert.equal(sortDocuments(unlabeled, columns, { key: "v", descending: false }, {}).length, 2);
+    // Cells that only differ in case are ties, in natural order of the labels, ties by the label
+    const cased = [
+      { label: "pid 10", v: "On" },
+      { label: "PID 2", v: "on" },
+      { label: "pid 2", v: "ON" },
+      { label: "pid 1", v: "off" },
+    ];
+    const casedOrder = (descending) => sortDocuments(cased, columns, { key: "v", descending }, {}).map((d) => d.label);
+    assert.deepEqual(casedOrder(false), ["pid 1", "PID 2", "pid 2", "pid 10"]);
+    assert.deepEqual(casedOrder(true), ["PID 2", "pid 2", "pid 10", "pid 1"]);
   });
 
   it("shows an empty collection and documents without label", async () => {
@@ -519,6 +529,19 @@ describe("config list page", () => {
     assert.deepEqual(
       found.map(({ device: item }) => item.uid),
       [null, 3, 1, 2],
+    );
+    // The hosts in natural order: numbers by their value, case insensitive, ties by the label
+    const labs = {
+      hosts: ["Lab 10", "lab 2", "Lab 2"].map((label, index) => ({
+        host_uuid: `l${index}`,
+        label,
+        driver: "tinkerforge",
+      })),
+      devices: [device("l0", 1), device("l1", 2), device("l2", 3)],
+    };
+    assert.deepEqual(
+      unconfiguredDevices(labs, "tinkerforge").map(({ host }) => host.label),
+      ["Lab 2", "lab 2", "Lab 10"],
     );
     assert.deepEqual(unconfiguredDevices({}, "tinkerforge"), []);
     assert.equal(unconfiguredNote([], "tinkerforge", { configUrl: "/config/", canEdit: true }), null);

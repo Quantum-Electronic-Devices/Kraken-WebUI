@@ -566,6 +566,29 @@ class ConflictTests(GraphTestCase):
         self.assertEqual([publisher["sid"] for publisher in shared["data"]["publishers"]], ["0", "1"])
         self.assertEqual(sum(1 for edge in graph["edges"] if edge["kind"] == "publishes"), 1)
 
+    def test_publishers_in_natural_order(self):
+        """
+        The publishers are in natural order of their sensor labels and sids: numbers by their value, case-insensitively,
+        ties by the label; the first one describes the channel.
+        """
+        topic = "sensors/shared"
+        sensors = {"bbbbbbbb-0000-0000-0000-00000000000a": "PID 10", "bbbbbbbb-0000-0000-0000-00000000000b": "pid 2"}
+        sensors[SENSOR_DMM] = "PID 2"
+        generic_sensors = [generic(doc_id, HOST_GPIB, topic=topic, label=label) for doc_id, label in sensors.items()]
+        tinkerforge = [uid_sensor(SENSOR_TF, 42, {"10": channel(topic), "2": channel(topic)})]
+        shared = self.nodes(build_graph([host(HOST_GPIB)], generic_sensors, tinkerforge, []))[f"channel:{topic}"]
+        self.assertEqual(
+            [(publisher["sensor"], publisher["sid"]) for publisher in shared["data"]["publishers"]],
+            [
+                (SENSOR_DMM, None),
+                ("bbbbbbbb-0000-0000-0000-00000000000b", None),
+                ("bbbbbbbb-0000-0000-0000-00000000000a", None),
+                (SENSOR_TF, "2"),
+                (SENSOR_TF, "10"),
+            ],
+        )
+        self.assertEqual(shared["data"]["sensor"], SENSOR_DMM)
+
 
 class InvalidDocumentTests(GraphTestCase):
     """Documents that failed validation are shown and flagged."""

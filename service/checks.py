@@ -14,6 +14,8 @@ from django.contrib.auth import get_user_model
 from django.core.checks import CheckMessage, Tags, Warning, register  # pylint: disable=redefined-builtin
 from django.db import DatabaseError, router
 
+from core.sorting import natural_sorted
+
 
 @register(Tags.database)
 def check_shared_emails(app_configs: Any = None, databases: Any = None, **kwargs: Any) -> list[CheckMessage]:
@@ -32,7 +34,8 @@ def check_shared_emails(app_configs: Any = None, databases: Any = None, **kwargs
     Returns
     -------
     list of Warning
-        One warning (``service.W001``) per shared address.
+        One warning (``service.W001``) per shared address, naming the users. The addresses and the users are in natural
+        order (see :func:`core.sorting.natural_sorted`).
     """
     del app_configs, kwargs
     model = get_user_model()
@@ -44,13 +47,12 @@ def check_shared_emails(app_configs: Any = None, databases: Any = None, **kwargs
             model._default_manager.using(alias)  # pylint: disable=protected-access
             .filter(is_active=True)
             .exclude(email="")
-            .order_by("username")
             .values_list("username", "email")
         )
     except DatabaseError:  # Not migrated yet
         return []
     owners: dict[str, list[str]] = defaultdict(list)
-    for username, email in users:
+    for username, email in natural_sorted(users, key=lambda user: user[0]):
         owners[email.lower()].append(username)
     return [
         Warning(
@@ -59,6 +61,6 @@ def check_shared_emails(app_configs: Any = None, databases: Any = None, **kwargs
             obj=model,
             id="service.W001",
         )
-        for email, names in sorted(owners.items())
+        for email, names in natural_sorted(owners.items(), key=lambda item: item[0])
         if len(names) > 1
     ]

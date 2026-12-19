@@ -412,6 +412,7 @@ describe("config form: host references", () => {
   const host = (id, label, driver, hostname, port) => ({ id, label, driver, hostname, port });
   const hosts = [
     host("h3", "bench 10", "generic_ethernet2", "192.0.2.10", 5025),
+    host("h4", "bench 2", "generic_ethernet2", "192.0.2.2", 5025),
     host("h1", "Bench 2", "generic_gpib", "fd00::2", 1234),
     host("h2", null, "generic_ethernet2", "dmm.lab", null),
     host("tf", "Stack", "tinkerforge2", "192.0.2.60", 4223),
@@ -423,9 +424,11 @@ describe("config form: host references", () => {
     );
 
   it("sorts the hosts by name with their address, and leaves out the hosts whose sensors are found at runtime", () => {
+    // In natural order: numbers by their value, case insensitive, ties by the name
     assert.deepEqual(options(null), [
       "Select …",
       "Bench 2 · [fd00::2]:1234",
+      "bench 2 · 192.0.2.2:5025",
       "bench 10 · 192.0.2.10:5025",
       "h2 · dmm.lab",
     ]);

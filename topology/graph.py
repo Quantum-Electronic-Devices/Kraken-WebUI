@@ -60,8 +60,9 @@ Node ids and kinds
 ``channel:<topic>``
     One per published MQTT topic, so the frontend can derive the live plot link from the id. ``data``: ``topic``,
     ``unit``, ``sid``, ``interval``, ``sensor`` (uuid), ``description`` of the first publisher and ``publishers``, the
-    list of all publishers (``{"sensor", "node", "sid", "interval", "unit"}``). If more than one sensor (or sid)
-    publishes the topic, the channel is flagged ``conflict``. ``sid`` is None for generic sensors.
+    list of all publishers (``{"sensor", "node", "sid", "interval", "unit"}``) in the natural order of the labels of
+    their sensors and their sids, the node id last. If more than one sensor (or sid) publishes the topic, the channel is
+    flagged ``conflict``. ``sid`` is None for generic sensors.
 
 Effective ``enabled``: a host is enabled if its document is; a generic sensor if it and its host are; a
 tinkerforge/labnode sensor if it is and at least one enabled host can discover it; a discovery group if it has an
@@ -303,6 +304,7 @@ class _Channels:
             {
                 "sensor": sensor["ref"]["id"],
                 "node": sensor["id"],
+                "label": sensor["label"],
                 "sid": sid,
                 "interval": entry.get("interval"),
                 "unit": entry.get("unit"),
@@ -321,7 +323,15 @@ class _Channels:
             The graph to add the channels to.
         """
         for topic, publishers in self.publishers.items():
-            publishers.sort(key=lambda publisher: (publisher["node"], publisher["sid"] or ""))
+            publishers.sort(
+                key=lambda publisher: (
+                    natural_key(publisher["label"]),
+                    publisher["label"],
+                    natural_key(publisher["sid"] or ""),
+                    publisher["sid"] or "",
+                    publisher["node"],
+                )
+            )
             first = publishers[0]
             node = graph.add_node(
                 f"channel:{topic}",

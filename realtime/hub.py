@@ -22,7 +22,7 @@ from collections.abc import AsyncIterator, Iterable
 from dataclasses import dataclass, field
 from typing import Any, TypeGuard
 
-from core.sorting import natural_key
+from core.sorting import natural_sorted
 from core.subscription import BufferedSubscription
 from realtime import events
 from realtime.topics import validate_topic_filter
@@ -435,7 +435,7 @@ class LiveDataHub:
         topic_filters = tuple(topic_filters)
         return [
             channel
-            for topic, channel in sorted(self._channels.items(), key=lambda item: (natural_key(item[0]), item[0]))
+            for topic, channel in natural_sorted(self._channels.items(), key=lambda item: item[0])
             if not topic_filters or any(topic_matches(flt, topic) for flt in topic_filters)
         ]
 

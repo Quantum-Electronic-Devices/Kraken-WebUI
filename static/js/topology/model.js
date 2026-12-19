@@ -21,6 +21,7 @@
 import { channelLabel, deviceTypeOf } from "../config/channels.js";
 import { knownNode } from "../config/nodes.js";
 import { base58 } from "../lib/format.js";
+import { naturalCompare } from "../lib/sort.js";
 
 /** The column of each node kind: Kraken nodes, hosts, sensors, channels. */
 export const COLUMN_OF_KIND = { kraken: 0, host: 1, orphans: 1, sensor: 2, channel: 3 };
@@ -69,7 +70,8 @@ export function hostConnections(hosts) {
  * publisher with its sid, e.g. "get_temperature (0)", while the type of its device is known, else null).
  *
  * `mqttNodeIds` are the ids of the Kraken nodes seen on MQTT (see `knownNodeIds()` of config/nodes.js). Those missing
- * from the graph are added after the other Kraken nodes, sorted by id, as `kraken:<node id>` without hosts. `hosts` is the
+ * from the graph are added after the other Kraken nodes, as `kraken:<node id>` without hosts, in natural order of the
+ * label they are shown by (the published label, else "Kraken <node id>"), then by id. `hosts` is the
  * `hosts` list of GET /api/live/devices/. `deviceTypes` are the `device_types` of the sensor collections by slug (GET
  * /api/config/schema/, see config/channels.js): they name the channels of the devices that are online.
  */
@@ -198,12 +200,13 @@ function unconfiguredDevices(devices, graphNodes) {
 
 /** The nodes of the graph with a Kraken node for each MQTT node id that is not in the graph, see prepareGraph(). */
 function withMqttNodes(nodes, mqttNodeIds) {
+  const shownLabel = (id) => knownNode(id)?.label || `Kraken ${id}`;
   const configured = new Set(
     nodes.filter((node) => node.kind === "kraken" && node.data?.node_id).map((node) => node.data.node_id.toLowerCase()),
   );
   const extra = [...new Set(mqttNodeIds.map((id) => id.toLowerCase()))]
     .filter((id) => !configured.has(id))
-    .sort()
+    .sort((a, b) => naturalCompare(shownLabel(a), shownLabel(b)) || naturalCompare(a, b))
     .map((id) => ({
       id: `kraken:${id}`,
       kind: "kraken",
@@ -426,7 +429,7 @@ export function topicsOf(nodeId, { nodes, edges }) {
       }
     }
   }
-  return topics.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
+  return topics.sort(naturalCompare);
 }
 
 /** The nodes directly connected to a node: {parents, children}, in API order. */

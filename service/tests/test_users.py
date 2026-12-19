@@ -66,6 +66,15 @@ class ListTests(UserApiTestCase):
         self.assertIsNotNone(admin["last_login"])  # force_login sets it
         self.assertIsNone(next(user for user in users if user["username"] == "viewer")["last_login"])
 
+    def test_natural_order(self):
+        """The users are in natural order: numbers by their value, case-insensitively, ties by the username."""
+        for name in ("user10", "User2", "user2", "user1"):
+            User.objects.create_user(name)
+        users = self.client.get(USERS_URL).json()
+        self.assertEqual(
+            [user["username"] for user in users], ["admin", "editor", "user1", "User2", "user2", "user10", "viewer"]
+        )
+
 
 class CreateTests(UserApiTestCase):
     """Creating users."""

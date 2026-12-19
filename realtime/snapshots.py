@@ -9,6 +9,7 @@ from typing import Any
 from django.contrib.auth import get_user_model
 
 from configdb import status as config_status
+from core.sorting import natural_sorted
 from realtime.hub import get_hub
 from realtime.mqtt import get_listener_status, get_presence
 from realtime.presence import LOG_KINDS
@@ -91,11 +92,13 @@ def users(user_pk: Any = None) -> dict[str, Any]:  # pylint: disable=unused-argu
     Returns
     -------
     dict
-        ``{"users": [...], "updated_at": str or None, "updated_by": str or None}``: the user accounts ordered by
-        username, as ``GET /api/service/users/`` returns them (see :func:`service.users.user_dict`), and when and by
-        whom they were last changed (see :func:`service.users.last_change`).
+        ``{"users": [...], "updated_at": str or None, "updated_by": str or None}``: the user accounts in the natural
+        order of their usernames (see :func:`core.sorting.natural_sorted`), as ``GET /api/service/users/`` returns them
+        (see :func:`service.users.user_dict`), and when and by whom they were last changed (see
+        :func:`service.users.last_change`).
     """
-    accounts = [user_dict(user) for user in get_user_model().objects.order_by("username")]
+    ordered = natural_sorted(get_user_model().objects.all(), key=lambda user: user.get_username())
+    accounts = [user_dict(user) for user in ordered]
     return {"users": accounts} | users_last_change()
 
 

@@ -41,6 +41,7 @@ import { capitalize, plural } from "../lib/format.js";
 import { followConnection, lastChange, newerChange, readLast, showLive } from "../lib/live_line.js";
 import { guardUnload } from "../lib/page.js";
 import { passwordDialog } from "../lib/password_dialog.js";
+import { naturalCompare } from "../lib/sort.js";
 import { sharedSocket } from "../lib/socket.js";
 import { sameValue, threeWay } from "../config/merge.js";
 import { conflictBox, markUpdated, mergeBanner, statusSetter } from "../config/merge_ui.js";
@@ -165,7 +166,7 @@ export async function mount(
     }
     return null;
   };
-  const sortUsers = () => state.users.sort((a, b) => a.username.localeCompare(b.username));
+  const sortUsers = () => state.users.sort((a, b) => naturalCompare(a.username, b.username));
   const replaceUser = (user) => {
     state.users = state.users.map((item) => (item.id === user.id ? user : item));
   };

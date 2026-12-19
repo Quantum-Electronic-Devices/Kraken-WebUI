@@ -11,6 +11,7 @@ import { ApiError, getJSON } from "../lib/api.js";
 import { alertBox, h, icon, updateChildren, warningIcon } from "../lib/dom.js";
 import { plural } from "../lib/format.js";
 import { findInSearchField, onPageRestore } from "../lib/page.js";
+import { naturalCompare, naturalKeyCompare } from "../lib/sort.js";
 import { sharedSocket } from "../lib/socket.js";
 import { loadPage } from "../lib/retry.js";
 import { findCollection, referencedSlugs } from "../config/descriptors.js";
@@ -109,8 +110,6 @@ export function listQuery(sort, search = "") {
   return parts.length ? `?${parts.join("&")}` : "";
 }
 
-const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
-
 /** The text a cell shows, which the column is sorted by: "–" (no value) counts as empty. */
 function cellText(value) {
   const text = (typeof value === "object" && value !== null ? value.textContent : String(value ?? "")).trim();
@@ -126,14 +125,14 @@ export function sortDocuments(documents, columns, sort, ctx) {
   const key = column
     ? (doc) => cellText(column.sortValue ? column.sortValue(doc) : column.cell(doc, ctx))
     : (doc) => String(doc.label ?? "");
-  const byLabel = (a, b) => collator.compare(String(a.doc.label ?? ""), String(b.doc.label ?? ""));
+  const byLabel = (a, b) => naturalCompare(String(a.doc.label ?? ""), String(b.doc.label ?? ""));
   return documents
     .map((doc) => ({ doc, text: key(doc) }))
     .sort((a, b) => {
       if (!a.text || !b.text) {
         return Number(!a.text) - Number(!b.text) || byLabel(a, b);
       }
-      return (sort.descending ? -1 : 1) * collator.compare(a.text, b.text) || byLabel(a, b);
+      return (sort.descending ? -1 : 1) * naturalKeyCompare(a.text, b.text) || byLabel(a, b);
     })
     .map((item) => item.doc);
 }

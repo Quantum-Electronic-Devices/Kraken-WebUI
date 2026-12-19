@@ -105,6 +105,8 @@ class PasswordAgainTests(ApiTestCase):
         for value, message in (
             ([], "Must be an object."),
             ({"mqtt_password": "pw", "nope": "x", "mqtt_topics": "x"}, "Unknown password: mqtt_topics, nope."),
+            # In natural order: numbers by their value, case-insensitively, ties by the name
+            ({"pw10": "x", "PW2": "x", "pw2": "x", "pw1": "x"}, "Unknown password: pw1, PW2, pw2, pw10."),
         ):
             with self.assertRaises(InvalidValuesError) as context:
                 clean_values({"mqtt_topics": "a/#", "confirm_passwords": value})

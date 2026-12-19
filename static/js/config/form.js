@@ -19,6 +19,7 @@
 
 import { h, warningIcon } from "../lib/dom.js";
 import { hostAddress } from "../lib/format.js";
+import { naturalCompare } from "../lib/sort.js";
 import { CHANNEL_MAP, FUNCTION_FIELD, FUNCTION_LIST, channelLabel, functionText } from "./channels.js";
 import { SCALAR_WIDGETS, editableFields, initialValue, isComposite } from "./descriptors.js";
 import { hintParts } from "./hints.js";
@@ -197,9 +198,7 @@ function referenceOffered(desc, doc, value) {
 function referenceInput(desc, value, opts, ctx) {
   const documents = (ctx.references[desc.reference] ?? [])
     .filter((doc) => referenceOffered(desc, doc, value))
-    .sort((a, b) =>
-      referenceName(a).localeCompare(referenceName(b), undefined, { numeric: true, sensitivity: "base" }),
-    );
+    .sort((a, b) => naturalCompare(referenceName(a), referenceName(b)));
   const entries = [["", desc.nullable ? "— none —" : "Select …", null]];
   for (const doc of documents) {
     entries.push([doc.id, referenceText(desc, doc), doc.id]);

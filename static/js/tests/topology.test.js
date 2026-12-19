@@ -295,6 +295,32 @@ describe("topology model", () => {
     }
   });
 
+  it("adds the Kraken nodes only seen on MQTT in natural order of the label they are shown by, ties by id", () => {
+    const id = (digit) => `${digit.repeat(8)}-1111-4222-8333-944455556666`;
+    setKnownNodes([
+      { node_id: id("a"), label: "Pi 10" },
+      { node_id: id("b"), label: "pi 2" },
+      { node_id: id("c"), label: "Pi 2" },
+      { node_id: id("d"), label: null },
+      { node_id: id("f"), label: "Same" },
+      { node_id: id("9"), label: "Same" },
+    ]);
+    try {
+      const ids = ["a", "b", "c", "d", "e", "f", "9"].map(id);
+      const krakens = prepareGraph(graph(), [], ids).nodes.filter((node) => node.mqttOnly);
+      assert.deepEqual(
+        krakens.map((node) => node.label),
+        ["Kraken " + id("d"), "Kraken " + id("e"), "Pi 2", "pi 2", "Pi 10", "Same", "Same"],
+      );
+      assert.deepEqual(
+        krakens.slice(-2).map((node) => node.data.node_id),
+        [id("9"), id("f")],
+      );
+    } finally {
+      setKnownNodes([]);
+    }
+  });
+
   it("adds the Kraken nodes only seen on MQTT after the other Kraken nodes", () => {
     const MQTT = "0f2c4b6a-1111-4222-8333-944455556666";
     const prepared = prepareGraph(
@@ -487,15 +513,16 @@ describe("topology model", () => {
     assert.deepEqual(topicsOf("channel:lab/dmm", prepared), ["lab/dmm"]);
     assert.deepEqual(topicsOf(KRAKEN, prepared), ["lab/dmm", "lab/humidity", "lab/temp"]);
     assert.deepEqual(topicsOf("host:h-null", prepared), []);
-    // Numbers by their value, the case does not matter
+    // Numbers by their value, the case does not matter; ties by the topic
+    const topics = ["pid10", "PID3", "pid2", "PID2"];
     const many = {
       nodes: [
         { id: "sensor:s", kind: "sensor" },
-        ...["pid10", "PID3", "pid2"].map((topic) => ({ id: `channel:${topic}`, kind: "channel", data: { topic } })),
+        ...topics.map((topic) => ({ id: `channel:${topic}`, kind: "channel", data: { topic } })),
       ],
-      edges: ["pid10", "PID3", "pid2"].map((topic) => ({ source: "sensor:s", target: `channel:${topic}` })),
+      edges: topics.map((topic) => ({ source: "sensor:s", target: `channel:${topic}` })),
     };
-    assert.deepEqual(topicsOf("sensor:s", many), ["pid2", "PID3", "pid10"]);
+    assert.deepEqual(topicsOf("sensor:s", many), ["PID2", "pid2", "PID3", "pid10"]);
     const { parents, children } = neighbours("channel:lab/dmm", prepared);
     assert.deepEqual(
       parents.map((node) => node.id),
