@@ -14,7 +14,7 @@
 import { getJSON } from "../lib/api.js";
 import { reportConnection } from "../lib/connection.js";
 import { h, icon, s } from "../lib/dom.js";
-import { formatDateTime, formatRate, formatValue } from "../lib/format.js";
+import { formatDateTime, formatEngineering, formatRate, formatValue } from "../lib/format.js";
 import { filterMenu } from "../lib/filter_menu.js";
 import { replaceQuery } from "../lib/page.js";
 import { sharedSocket } from "../lib/socket.js";
@@ -25,7 +25,6 @@ import {
   THEME,
   axisOffset,
   axisSize,
-  formatPlotValue,
   groupCharts,
   joinSeries,
   nextColour,
@@ -938,7 +937,7 @@ export class LivePage {
           stroke: this.colours.get(topic),
           width: 1.6,
           spanGaps: false,
-          value: (u, v) => formatPlotValue(v, this.unitOf(topic) ?? ""),
+          value: (u, v) => formatEngineering(v, this.unitOf(topic) ?? ""),
         })),
       ],
       axes: [

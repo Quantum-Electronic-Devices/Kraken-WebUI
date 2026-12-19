@@ -1,14 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { engineeringExponent, formatEngineering } from "../lib/format.js";
 import { DEFAULT_CAPACITY, RingBuffer } from "../live/buffer.js";
 import { NOT_IN_CONFIG, groupTopics, indexGraph, matchesFilter } from "../live/channels.js";
 import { csvField, csvFilename, toCSV } from "../live/csv.js";
 import {
   PALETTE,
   axisOffset,
-  engineeringExponent,
-  formatPlotValue,
   axisSize,
   groupCharts,
   incrementDecimals,
@@ -318,13 +317,13 @@ describe("plot helpers", () => {
     assert.deepEqual(tickLabels([20, 40, 60]), ["20", "40", "60"]);
     assert.deepEqual(tickLabels([1500]), ["1.5e3"]);
     // The legend
-    assert.equal(formatPlotValue(1013.25, "hPa"), "1.01325e3 hPa");
-    assert.equal(formatPlotValue(-0.00025, "A"), "-250e-6 A");
-    assert.equal(formatPlotValue(999999.9, "Hz"), "1e6 Hz");
-    assert.equal(formatPlotValue(22.41, "°C"), "22.41 °C");
-    assert.equal(formatPlotValue(0, "V"), "0 V");
-    assert.equal(formatPlotValue(null, "V"), "–");
-    assert.equal(formatPlotValue(1500), "1.5e3");
+    assert.equal(formatEngineering(1013.25, "hPa"), "1.01325e3 hPa");
+    assert.equal(formatEngineering(-0.00025, "A"), "-250e-6 A");
+    assert.equal(formatEngineering(999999.9, "Hz"), "1e6 Hz");
+    assert.equal(formatEngineering(22.41, "°C"), "22.41 °C");
+    assert.equal(formatEngineering(0, "V"), "0 V");
+    assert.equal(formatEngineering(null, "V"), "–");
+    assert.equal(formatEngineering(1500), "1.5e3");
   });
 
   it("sizes value axes and formats time ticks", () => {

@@ -1,6 +1,6 @@
 /** Pure helpers for the uPlot charts: colours, grouping by unit, data alignment and axis labels. */
 
-import { formatClock, formatValue } from "../lib/format.js";
+import { engineeringExponent, formatClock } from "../lib/format.js";
 
 /** The QED palette: red, white, amber, then colours that differ in lightness. Cycled if exhausted. */
 export const PALETTE = [
@@ -102,35 +102,6 @@ export function incrementDecimals(increment) {
     decimals += 1;
   }
   return decimals;
-}
-
-/**
- * The exponent (a multiple of 3) of the engineering notation of numbers up to `magnitude`, e.g. 3 for 1500 (1.5e3):
- * used from 1000 up and from 0.001 down, else 0.
- */
-export function engineeringExponent(magnitude) {
-  if (!(magnitude > 0) || (magnitude > 1e-3 && magnitude < 1e3) || !Number.isFinite(magnitude)) {
-    return 0;
-  }
-  // The decimal exponent of toExponential() is exact, unlike Math.log10() for some powers of ten
-  const decimal = Number(magnitude.toExponential().split("e")[1]);
-  return Math.floor(decimal / 3) * 3;
-}
-
-/** A value of a plot (the legend): in engineering notation from 1000 up and from 0.001 down, e.g. "1.5e3 V". */
-export function formatPlotValue(value, unit = "") {
-  const exponent = typeof value === "number" ? engineeringExponent(Math.abs(value)) : 0;
-  if (exponent === 0) {
-    return formatValue(value, unit);
-  }
-  let mantissa = Number((value / 10 ** exponent).toPrecision(6));
-  let shift = exponent;
-  if (Math.abs(mantissa) >= 1000) {
-    // Rounded up to the next power of ten, e.g. 999.9999e3 → 1e6
-    mantissa = Number((mantissa / 1000).toPrecision(6));
-    shift += 3;
-  }
-  return formatValue(`${mantissa}e${shift}`, unit);
 }
 
 /**

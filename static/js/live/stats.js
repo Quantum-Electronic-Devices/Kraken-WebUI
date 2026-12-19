@@ -1,6 +1,6 @@
 /** Statistics of the visible window, shown in the statistics table (also the text alternative of the plots). */
 
-import { engineeringExponent } from "./plots.js";
+import { engineeringExponent } from "../lib/format.js";
 
 /**
  * Compute the statistics of a list of values (number or null). Nulls (NaN) count as points but are excluded from
@@ -47,7 +47,7 @@ export function statDecimals(std) {
 
 /**
  * The exponent of the engineering notation of the values of a row (last, mean, min, max): that of the largest one, see
- * engineeringExponent() of live/plots.js, so that all of them are shown alike.
+ * engineeringExponent() of lib/format.js, so that all of them are shown alike.
  */
 export function statExponent(stats) {
   const values = [stats.last, stats.mean, stats.min, stats.max].filter((value) => value !== null);
