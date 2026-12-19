@@ -84,7 +84,7 @@ describe("live line", () => {
 
   it("describes the last change of a response", () => {
     assert.equal(lastChange({ updated_at: null, updated_by: null }), null);
-    assert.deepEqual(lastChange({ updated_at: AT, updated_by: "padmin" }), { at: AT, user: "padmin", outside: false });
+    assert.deepEqual(lastChange({ updated_at: AT, updated_by: "alice" }), { at: AT, user: "alice", outside: false });
     assert.deepEqual(lastChange({ updated_at: AT }), { at: AT, user: null, outside: false });
   });
 

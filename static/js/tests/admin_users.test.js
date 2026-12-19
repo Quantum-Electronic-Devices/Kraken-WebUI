@@ -93,11 +93,11 @@ describe("admin users page", () => {
     assert.equal(root.querySelectorAll(".admin-role").length, 3);
     assert.deepEqual(
       [...root.querySelectorAll("tbody tr .table__title")].map((el) => el.textContent),
-      ["mlab", "olduser", "padmin", "student1"],
+      ["bob", "dave", "alice", "carol"],
     );
     assert.deepEqual(
       [...root.querySelectorAll("tbody tr .admin-email")].map((el) => el.textContent),
-      ["lab@example.com", "–", "p.admin@example.com", "–"],
+      ["bob@example.com", "–", "alice@example.com", "–"],
     );
     assert.equal(
       [...root.querySelectorAll("thead th")].map((el) => el.textContent).join("|"),
@@ -106,7 +106,7 @@ describe("admin users page", () => {
     assert.equal(row(root, ADMIN_ID).querySelector(".admin-you").textContent, "you");
     assert.equal(select(root, ADMIN_ID).disabled, true);
     assert.equal(row(root, OLD_ID).className, "is-disabled");
-    assert.match(root.querySelector(".admin-notice").textContent, /padmin is the only admin/);
+    assert.match(root.querySelector(".admin-notice").textContent, /alice is the only admin/);
     assert.equal(root.querySelector(".tabs__tab[aria-current=page]").textContent, "Users and roles 4");
     assert.equal(state.saveButton.disabled, true);
     assert.equal(state.unsaved.textContent, "");
@@ -115,7 +115,7 @@ describe("admin users page", () => {
 
   it("stages role changes and saves them per user", async () => {
     const root = page();
-    const fetchFn = api({ [`PATCH ${USERS_URL}${EDITOR_ID}/`]: conflict("Cannot demote 'mlab'.") });
+    const fetchFn = api({ [`PATCH ${USERS_URL}${EDITOR_ID}/`]: conflict("Cannot demote 'bob'.") });
     const state = await mount(root, deps(fetchFn));
     choose(root, VIEWER_ID, "editor");
     assert.match(select(root, VIEWER_ID).className, /admin-select--changed/);
@@ -144,7 +144,7 @@ describe("admin users page", () => {
     assert.equal(select(root, VIEWER_ID).value, "editor");
     assert.doesNotMatch(select(root, VIEWER_ID).className, /changed/);
     assert.match(select(root, EDITOR_ID).className, /changed/);
-    assert.equal(detail(root, EDITOR_ID).textContent, "Cannot demote 'mlab'.");
+    assert.equal(detail(root, EDITOR_ID).textContent, "Cannot demote 'bob'.");
     // Changing the role again clears the error of the row
     choose(root, EDITOR_ID, "editor");
     assert.equal(detail(root, EDITOR_ID), null);
@@ -160,14 +160,14 @@ describe("admin users page", () => {
     await tick();
     assert.equal(row(root, EDITOR_ID).className, "is-disabled");
     assert.equal(row(root, EDITOR_ID).querySelector(".admin-action--active").textContent, "Reactivate");
-    assert.equal(state.status.textContent, "mlab deactivated");
+    assert.equal(state.status.textContent, "bob deactivated");
     assert.equal(select(root, VIEWER_ID).value, "admin");
     await state.setActive(
       data().users.find((user) => user.id === OLD_ID),
       true,
     );
     assert.equal(row(root, OLD_ID).className, "");
-    assert.equal(state.status.textContent, "olduser reactivated");
+    assert.equal(state.status.textContent, "dave reactivated");
   });
 
   it("shows refusals of immediate actions on the row", async () => {
@@ -202,12 +202,12 @@ describe("admin users page", () => {
     const state = await mount(root, deps(fetchFn, { confirm: (text) => (questions.push(text), answer) }));
     choose(root, VIEWER_ID, "editor");
     click(row(root, VIEWER_ID).querySelector(".admin-action--delete"));
-    assert.deepEqual(questions, ["Delete the user student1? This cannot be undone."]);
+    assert.deepEqual(questions, ["Delete the user carol? This cannot be undone."]);
     assert.equal(fetchFn.calls.length, 1);
     answer = true;
     assert.equal(await state.remove(state.users[3]), true);
     assert.equal(row(root, VIEWER_ID), null);
-    assert.equal(state.status.textContent, "student1 deleted");
+    assert.equal(state.status.textContent, "carol deleted");
     assert.equal(state.unsaved.textContent, "");
     assert.equal(root.querySelector(".tabs__tab[aria-current=page] .count").textContent, "3");
   });
@@ -239,7 +239,7 @@ describe("admin users page", () => {
     next = jsonResponse(editor);
     assert.deepEqual(await state.setPassword(editor, "a-long-new-password"), []);
     assert.equal(detail(root, EDITOR_ID), null);
-    assert.equal(state.status.textContent, "Password of mlab changed");
+    assert.equal(state.status.textContent, "Password of bob changed");
     assert.deepEqual(fetchFn.calls.at(-1).body, { password: "a-long-new-password" });
     // The own password and cancelling
     click(row(root, ADMIN_ID).querySelector(".admin-action--password"));
@@ -262,19 +262,19 @@ describe("admin users page", () => {
     const form = detail(root, VIEWER_ID).querySelector("form.admin-edit");
     const [username, name, email] = form.querySelectorAll("input");
     assert.equal(document.activeElement, username);
-    assert.equal(username.value, "student1");
-    assert.equal(name.value, "Student One");
-    email.value = "LAB@example.com";
+    assert.equal(username.value, "carol");
+    assert.equal(name.value, "Carol Clark");
+    email.value = "BOB@example.com";
     form.dispatchEvent(new Event("submit", { cancelable: true }));
     await tick();
     await tick();
     assert.equal(
       form.querySelector('[data-error-of="email"]').textContent,
-      "The email address is already used by 'mlab'.",
+      "The email address is already used by 'bob'.",
     );
     assert.equal(email.getAttribute("aria-invalid"), "true");
     // Only the changed field is sent: the name is not split again
-    assert.deepEqual(fetchFn.calls.at(-1).body, { email: "LAB@example.com" });
+    assert.deepEqual(fetchFn.calls.at(-1).body, { email: "BOB@example.com" });
     const student = state.users[3];
     next = jsonResponse({ error: "The user is invalid." }, 422);
     assert.equal(await state.saveDetails(student, {}), "The user is invalid.");
@@ -283,11 +283,11 @@ describe("admin users page", () => {
     next = jsonResponse({ error: "Authentication required." }, 401);
     assert.deepEqual(await state.saveDetails(student, {}), {});
     assert.equal(location.assigned.length, 1);
-    next = jsonResponse({ ...student, email: "student1@example.com" });
-    assert.equal(await state.saveDetails(student, { email: "student1@example.com" }), null);
+    next = jsonResponse({ ...student, email: "carol@example.com" });
+    assert.equal(await state.saveDetails(student, { email: "carol@example.com" }), null);
     assert.equal(detail(root, VIEWER_ID), null);
-    assert.equal(row(root, VIEWER_ID).querySelector(".admin-email").textContent, "student1@example.com");
-    assert.equal(state.status.textContent, "student1 saved");
+    assert.equal(row(root, VIEWER_ID).querySelector(".admin-email").textContent, "carol@example.com");
+    assert.equal(state.status.textContent, "carol saved");
     // Opening the password form closes the edit form, cancelling closes it
     state.openEdit(student);
     state.openPassword(student);
@@ -300,7 +300,7 @@ describe("admin users page", () => {
   it("renames users inline, and shows a taken username on its field", async () => {
     const root = page();
     let next = jsonResponse(
-      { error: "The user is invalid.", details: { username: ["A user named 'mlab' already exists."] } },
+      { error: "The user is invalid.", details: { username: ["A user named 'bob' already exists."] } },
       422,
     );
     const fetchFn = api({
@@ -311,35 +311,41 @@ describe("admin users page", () => {
     click(row(root, VIEWER_ID).querySelector(".admin-action--edit"));
     let form = detail(root, VIEWER_ID).querySelector("form.admin-edit");
     let [username] = form.querySelectorAll("input");
-    username.value = " mlab ";
+    username.value = " bob ";
     form.dispatchEvent(new Event("submit", { cancelable: true }));
     await tick();
     await tick();
-    assert.deepEqual(fetchFn.calls.at(-1).body, { username: "mlab" });
-    assert.equal(form.querySelector('[data-error-of="username"]').textContent, "A user named 'mlab' already exists.");
+    assert.deepEqual(fetchFn.calls.at(-1).body, { username: "bob" });
+    assert.equal(form.querySelector('[data-error-of="username"]').textContent, "A user named 'bob' already exists.");
     assert.equal(username.getAttribute("aria-invalid"), "true");
     assert.ok(detail(root, VIEWER_ID), "the form stays open");
     // Another name is saved: the row shows it, in the order of the usernames
     next = null;
-    username.value = "astudent";
+    username.value = "frank";
     form.dispatchEvent(new Event("submit", { cancelable: true }));
     await tick();
     await tick();
-    assert.deepEqual(fetchFn.calls.at(-1).body, { username: "astudent" });
+    assert.deepEqual(fetchFn.calls.at(-1).body, { username: "frank" });
     assert.equal(detail(root, VIEWER_ID), null);
-    assert.equal(state.status.textContent, "student1 renamed to astudent");
+    assert.equal(state.status.textContent, "carol renamed to frank");
     assert.deepEqual(
       [...root.querySelectorAll("tbody tr .table__title")].map((el) => el.textContent),
-      ["astudent", "mlab", "olduser", "padmin"],
+      ["alice", "bob", "dave", "frank"],
     );
     // The form opens with the new name; the unchanged name is not sent
     click(row(root, VIEWER_ID).querySelector(".admin-action--edit"));
     form = detail(root, VIEWER_ID).querySelector("form.admin-edit");
     [username] = form.querySelectorAll("input");
-    assert.equal(username.value, "astudent");
-    assert.equal(await state.saveDetails(state.users[0], { username: "astudent", email: "" }), null);
+    assert.equal(username.value, "frank");
+    assert.equal(
+      await state.saveDetails(
+        state.users.find((user) => user.username === "frank"),
+        { username: "frank", email: "" },
+      ),
+      null,
+    );
     assert.deepEqual(fetchFn.calls.at(-1).body, {});
-    assert.equal(state.status.textContent, "astudent saved");
+    assert.equal(state.status.textContent, "frank saved");
   });
 
   it("creates users", async () => {
@@ -357,9 +363,9 @@ describe("admin users page", () => {
     const fetchFn = api({ [`POST ${USERS_URL}`]: () => answers.shift() });
     const location = fakeLocation("/admin/users/");
     const state = await mount(root, deps(fetchFn, { location }));
-    const user = { username: "newbie", first_name: "New", last_name: "Bie", role: "editor", password: "pw" };
+    const user = { username: "erin", first_name: "Erin", last_name: "Evans", role: "editor", password: "pw" };
     assert.deepEqual(await state.create(user), invalid.body.details);
-    assert.deepEqual(await state.create(user), { username: ["A user named 'mlab' already exists."] });
+    assert.deepEqual(await state.create(user), { username: ["A user named 'bob' already exists."] });
     assert.equal(await state.create(user), "Invalid.");
     assert.equal(await state.create(user), "Server error");
     assert.deepEqual(await state.create(user), {});
@@ -368,7 +374,7 @@ describe("admin users page", () => {
     assert.deepEqual(fetchFn.calls.at(-1).body, user);
     assert.deepEqual(
       [...root.querySelectorAll("tbody tr .table__title")].map((el) => el.textContent),
-      ["mlab", "newbie", "olduser", "padmin", "student1"],
+      ["alice", "bob", "carol", "dave", "erin"],
     );
     assert.equal(root.querySelector(".tabs__tab[aria-current=page] .count").textContent, "5");
     assert.ok(state.panel.el.isConnected);
@@ -377,7 +383,7 @@ describe("admin users page", () => {
   it("asks for the password before saving the own demotion, and leaves the page once saved", async () => {
     const root = page();
     const location = fakeLocation("/admin/users/");
-    // mlab is an admin too: the own role can be changed
+    // bob is an admin too: the own role can be changed
     const users = data().users.map((user) => (user.id === EDITOR_ID ? { ...user, role: "admin" } : user));
     const wrong = {
       error: "The password is not correct.",
@@ -420,7 +426,7 @@ describe("admin users page", () => {
     assert.equal(state.unsaved.textContent, "1 unsaved change");
     assert.equal(document.body.dataset.leaving, undefined);
     // Another refusal closes the dialog and is shown on the row; the role stays staged
-    own = () => conflict("Cannot demote 'padmin': it is the last active administrator.");
+    own = () => conflict("Cannot demote 'alice': it is the last active administrator.");
     dialog.input.value = "secret";
     assert.equal(await dialog.confirm(new Event("submit")), 0);
     assert.equal(dialog.el.hasAttribute("open"), false);
@@ -512,7 +518,7 @@ describe("admin users page", () => {
       assert.equal(state.unsaved.textContent, "");
       assert.equal(select(root, ADMIN_ID).disabled, true);
       assert.equal(select(root, ADMIN_ID).value, "admin");
-      assert.match(root.querySelector(".admin-notice").textContent, /padmin is the only admin/);
+      assert.match(root.querySelector(".admin-notice").textContent, /alice is the only admin/);
     });
 
     it("follows the stream and shows the connection on the live line", async () => {
@@ -576,7 +582,7 @@ describe("admin users page", () => {
       state.openEdit(state.users.find((user) => user.id === VIEWER_ID));
       await socket.update("users", stream(data().users.filter((user) => user.id !== VIEWER_ID)));
       assert.equal(root.querySelector(".admin-edit"), null);
-      assert.equal(state.status.textContent, "student1 was deleted meanwhile");
+      assert.equal(state.status.textContent, "carol was deleted meanwhile");
       state.openPassword(state.users.find((user) => user.id === EDITOR_ID));
       state.errors.set(OLD_ID, "Refused");
       await socket.update(
@@ -584,7 +590,7 @@ describe("admin users page", () => {
         stream(data().users.filter((user) => ![VIEWER_ID, EDITOR_ID, OLD_ID].includes(user.id))),
       );
       assert.equal(root.querySelector(".admin-password"), null);
-      assert.equal(state.status.textContent, "mlab was deleted meanwhile");
+      assert.equal(state.status.textContent, "bob was deleted meanwhile");
       assert.equal(state.errors.size, 0);
     });
 
@@ -599,7 +605,7 @@ describe("admin users page", () => {
       assert.equal(document.activeElement, name);
       assert.deepEqual([name.selectionStart, name.selectionEnd], [2, 4]);
       await socket.update("users", stream(changed(VIEWER_ID, { last_name: "Two", email: "s1@example.com" })));
-      assert.equal(name.value, "Student Two");
+      assert.equal(name.value, "Carol Two");
       assert.equal(email.value, "s1@example.com");
       assert.ok(name.closest(".field").classList.contains("admin-updated"));
       assert.equal(name.closest(".field").querySelectorAll(".admin-updated-tag").length, 1);
@@ -622,9 +628,9 @@ describe("admin users page", () => {
       const { root, state, socket, fetchFn } = await live();
       state.openEdit(state.users.find((user) => user.id === VIEWER_ID));
       const [username, name, email] = editInputs(root, VIEWER_ID);
-      type(name, "Stu One");
+      type(name, "Caro Clark");
       type(email, "stu@example.com");
-      await socket.update("users", stream(changed(VIEWER_ID, { first_name: "Studentin", email: "x@example.com" })));
+      await socket.update("users", stream(changed(VIEWER_ID, { first_name: "Carolin", email: "x@example.com" })));
       // The detail row is built again with every change: the form and the boxes move into the new one
       const form = {
         querySelector: (q) => detail(root, VIEWER_ID).querySelector(q),
@@ -635,12 +641,12 @@ describe("admin users page", () => {
         [...boxes].map((box) => box.querySelector(".admin-theirs__who").textContent),
         ["Someone else set the full name", "Someone else set the email"],
       );
-      assert.equal(boxes[0].querySelector(".admin-theirs__value").textContent, "Studentin One");
+      assert.equal(boxes[0].querySelector(".admin-theirs__value").textContent, "Carolin Clark");
       assert.equal(boxes[1].querySelector(".admin-theirs__value").textContent, "x@example.com");
       assert.ok(name.closest(".field").classList.contains("admin-conflict"));
       assert.equal(form.querySelector("button[type=submit]").disabled, true);
       assert.equal(state.banner.hidden, false);
-      assert.match(state.banner.textContent, /student1 was changed at 13:05:00 while you were editing\./);
+      assert.match(state.banner.textContent, /carol was changed at 13:05:00 while you were editing\./);
       assert.match(state.banner.textContent, /2 fields you changed were also changed by someone else/);
       const calls = fetchFn.calls.length;
       assert.equal(await state.saveDetails(state.users[3], {}), "Resolve 2 conflicts to save");
@@ -648,14 +654,14 @@ describe("admin users page", () => {
       state.banner.querySelector(".admin-review").click();
       assert.equal(document.activeElement, name);
       // The same change again: the conflicts stay
-      await socket.update("users", stream(changed(VIEWER_ID, { first_name: "Studentin", email: "x@example.com" })));
+      await socket.update("users", stream(changed(VIEWER_ID, { first_name: "Carolin", email: "x@example.com" })));
       assert.equal(form.querySelectorAll(".admin-theirs").length, 2);
       // Changed again: the box shows the newer value
-      await socket.update("users", stream(changed(VIEWER_ID, { first_name: "Stud", email: "x@example.com" })));
+      await socket.update("users", stream(changed(VIEWER_ID, { first_name: "Caroli", email: "x@example.com" })));
       assert.equal(form.querySelectorAll(".admin-theirs").length, 2);
-      assert.equal(form.querySelector(".admin-theirs__value").textContent, "Stud One");
+      assert.equal(form.querySelector(".admin-theirs__value").textContent, "Caroli Clark");
       form.querySelector(".admin-use-theirs").click();
-      assert.equal(name.value, "Stud One");
+      assert.equal(name.value, "Caroli Clark");
       assert.equal(state.banner.hidden, false);
       form.querySelector(".admin-keep-mine").click();
       assert.equal(email.value, "stu@example.com");
@@ -674,7 +680,7 @@ describe("admin users page", () => {
       assert.equal(row(root, VIEWER_ID).querySelector(".table__title").textContent, "stud");
       // Both changed it: a conflict, which blocks saving
       type(username, "mine");
-      type(name, "Stu One");
+      type(name, "Caro Clark");
       await socket.update("users", stream(changed(VIEWER_ID, { username: "theirs" })));
       const box = detail(root, VIEWER_ID).querySelector(".admin-theirs");
       assert.equal(box.querySelector(".admin-theirs__who").textContent, "Someone else set the username");
@@ -684,7 +690,7 @@ describe("admin users page", () => {
       assert.match(state.banner.textContent, /theirs was changed at 13:05:00 while you were editing\./);
       box.querySelector(".admin-use-theirs").click();
       assert.equal(username.value, "theirs");
-      assert.equal(name.value, "Stu One", "the other edits are kept");
+      assert.equal(name.value, "Caro Clark", "the other edits are kept");
       assert.equal(detail(root, VIEWER_ID).querySelector("button[type=submit]").disabled, false);
       // Discard shows the new username again
       type(username, "again");
@@ -697,16 +703,16 @@ describe("admin users page", () => {
       const { root, state, socket } = await live();
       state.openEdit(state.users.find((user) => user.id === VIEWER_ID));
       const [username, name, email] = editInputs(root, VIEWER_ID);
-      type(name, "Stu One");
-      await socket.update("users", stream(changed(VIEWER_ID, { first_name: "Studentin" })));
+      type(name, "Caro Clark");
+      await socket.update("users", stream(changed(VIEWER_ID, { first_name: "Carolin" })));
       assert.equal(state.edit.conflicts.size, 1);
-      await socket.update("users", stream(changed(VIEWER_ID, { first_name: "Stu" })));
+      await socket.update("users", stream(changed(VIEWER_ID, { first_name: "Caro" })));
       assert.equal(state.edit.conflicts.size, 0);
       assert.match(state.banner.textContent, /Your changes are kept/);
       // Only mine changed, theirs elsewhere: kept, with the banner
       type(email, "stu@example.com");
-      await socket.update("users", stream(changed(VIEWER_ID, { first_name: "Stu", last_name: "Two" })));
-      assert.equal(name.value, "Stu Two");
+      await socket.update("users", stream(changed(VIEWER_ID, { first_name: "Caro", last_name: "Two" })));
+      assert.equal(name.value, "Caro Two");
       assert.match(state.banner.textContent, /Your changes are kept/);
       state.banner.querySelector(".admin-dismiss").click();
       assert.equal(state.banner.hidden, true);
@@ -736,16 +742,16 @@ describe("admin users page", () => {
       const { root, state, socket } = await live({ fetchFn });
       const student = state.users.find((user) => user.id === VIEWER_ID);
       state.openEdit(student);
-      const saving = state.saveDetails(student, { first_name: "Stu", last_name: "One", email: "" });
+      const saving = state.saveDetails(student, { first_name: "Caro", last_name: "Clark", email: "" });
       // The own change, and a later one of someone else
-      await socket.update("users", stream(changed(VIEWER_ID, { first_name: "Stu", email: "" })));
-      await socket.update("users", stream(changed(VIEWER_ID, { first_name: "Stu", email: "", role: "editor" })));
+      await socket.update("users", stream(changed(VIEWER_ID, { first_name: "Caro", email: "" })));
+      await socket.update("users", stream(changed(VIEWER_ID, { first_name: "Caro", email: "", role: "editor" })));
       assert.equal(state.pending[3].role, "editor");
       release();
       assert.equal(await saving, null);
       assert.equal(state.pending, null);
       assert.equal(state.users[3].role, "editor");
-      assert.equal(state.status.textContent, "student1 saved");
+      assert.equal(state.status.textContent, "carol saved");
       assert.equal(root.querySelector(".admin-edit"), null);
       // A failed request applies them too
       let failing;

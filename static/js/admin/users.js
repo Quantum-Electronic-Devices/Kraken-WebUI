@@ -42,7 +42,7 @@ export function roleCards() {
   );
 }
 
-/** "Pat Admin" */
+/** "Alice Adams" */
 export function fullName(user) {
   return [user.first_name, user.last_name].filter(Boolean).join(" ");
 }
