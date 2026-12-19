@@ -46,7 +46,7 @@ function api(answers = {}) {
   const fn = async (url, init = {}) => {
     const method = init.method ?? "GET";
     const body = init.body ? JSON.parse(init.body) : undefined;
-    calls.push({ method, url, body });
+    calls.push({ method, url, body, ifMatch: init.headers?.["If-Match"] });
     const answer = answers[`${method} ${url}`];
     if (answer !== undefined) {
       return typeof answer === "function" ? answer(body) : answer;
@@ -767,6 +767,108 @@ describe("admin users page", () => {
       row(root, EDITOR_ID).querySelector(".admin-action--edit").focus();
       await socket.update("users", stream(changed(VIEWER_ID, { first_name: "Latest" })));
       assert.notEqual(document.activeElement?.closest?.("tr"), row(root, EDITOR_ID));
+    });
+
+    describe("two admins changing the same role", () => {
+      const carol = () => data().users.find((user) => user.id === VIEWER_ID);
+      const changedResponse = (changes) =>
+        jsonResponse({ error: "The user was changed by someone else.", details: { ...carol(), ...changes } }, 412);
+      /** The answers to the PATCH requests of carol, one after the other. */
+      const answers = (...responses) => api({ [`PATCH ${USERS_URL}${VIEWER_ID}/`]: () => responses.shift() });
+      const patches = (fetchFn) => fetchFn.calls.filter((call) => call.method === "PATCH");
+
+      it("saves the role again based on the new version if the role was not changed", async () => {
+        const saved = { ...carol(), first_name: "Caz", role: "editor", revision: "rev-3" };
+        const fetchFn = answers(changedResponse({ first_name: "Caz", revision: "rev-2" }), jsonResponse(saved));
+        const { root, state } = await live({ fetchFn });
+        choose(root, VIEWER_ID, "editor");
+        assert.equal(await state.save(), 1);
+        assert.deepEqual(
+          patches(fetchFn).map((call) => [call.body, call.ifMatch]),
+          [
+            [{ role: "editor" }, '"rev-carol-1"'],
+            [{ role: "editor" }, '"rev-2"'],
+          ],
+        );
+        assert.equal(state.status.textContent, "1 role saved");
+        assert.equal(state.banner.hidden, true);
+        assert.equal(row(root, VIEWER_ID).querySelector(".table__sub").textContent, "Caz Clark");
+      });
+
+      it("shows the banner if the role was changed too, and saves mine on the next save", async () => {
+        const answer = answers(
+          changedResponse({ role: "admin", revision: "rev-2" }),
+          jsonResponse({ ...carol(), role: "editor", revision: "rev-3" }),
+        );
+        const { root, state, socket } = await live({
+          fetchFn: async (url, init) => {
+            // dave was changed to the role staged here: nothing is left to save
+            if (url === `${USERS_URL}${OLD_ID}/` && init.method === "PATCH") {
+              return jsonResponse({ error: "Changed.", details: { ...data().users[1], role: "editor" } }, 412);
+            }
+            return answer(url, init);
+          },
+        });
+        choose(root, VIEWER_ID, "editor");
+        choose(root, OLD_ID, "editor");
+        assert.equal(await state.save(), 0);
+        assert.equal(state.status.textContent, "");
+        assert.equal(state.banner.hidden, false);
+        assert.match(state.banner.textContent, /carol was changed at 13:05:00 while you were editing\./);
+        assert.match(state.banner.textContent, /1 field you changed was also changed by someone else/);
+        assert.equal(state.banner.querySelector(".admin-dismiss").hidden, true);
+        // Mine stays staged, on top of theirs
+        assert.equal(state.unsaved.textContent, "1 unsaved change");
+        assert.equal(select(root, VIEWER_ID).value, "editor");
+        assert.equal(select(root, VIEWER_ID).title, "Changed from Admin, not saved yet");
+        assert.equal(select(root, OLD_ID).value, "editor");
+        assert.doesNotMatch(select(root, OLD_ID).className, /changed/);
+        // "Review conflicts" goes to the role
+        state.banner.querySelector(".admin-review").click();
+        assert.equal(document.activeElement, select(root, VIEWER_ID));
+        // Opening and closing the edit form of another user keeps the banner
+        state.openEdit(state.users.find((user) => user.id === EDITOR_ID));
+        state.openEdit(null);
+        assert.equal(state.banner.hidden, false);
+        // Another change of the stream keeps it, too
+        await socket.update("users", stream(state.users.map((user) => ({ ...user, last_name: "x" }))));
+        assert.equal(state.banner.hidden, false);
+        // Saving again sends mine based on their version
+        assert.equal(await state.save(), 1);
+        assert.equal(patches(answer).at(-1).ifMatch, '"rev-2"');
+        assert.equal(state.banner.hidden, true);
+        assert.equal(state.unsaved.textContent, "");
+      });
+
+      it("drops mine with discard, and resolves by picking a role again", async () => {
+        const fetchFn = answers(
+          changedResponse({ role: "admin", revision: "rev-2" }),
+          changedResponse({ role: "viewer", revision: "rev-3" }),
+          jsonResponse({ error: "Precondition failed." }, 412),
+        );
+        const { root, state } = await live({ fetchFn });
+        choose(root, VIEWER_ID, "editor");
+        await state.save();
+        state.banner.querySelector(".admin-discard").click();
+        assert.equal(state.banner.hidden, true);
+        assert.equal(state.unsaved.textContent, "");
+        assert.equal(select(root, VIEWER_ID).value, "admin");
+        // Picking a role again resolves the conflict
+        choose(root, VIEWER_ID, "editor");
+        assert.equal(patches(fetchFn).length, 1);
+        await state.save();
+        assert.equal(patches(fetchFn).at(-1).ifMatch, '"rev-2"');
+        assert.equal(state.banner.hidden, false);
+        // Picking theirs unstages it
+        choose(root, VIEWER_ID, "viewer");
+        assert.equal(state.banner.hidden, true);
+        assert.equal(state.unsaved.textContent, "");
+        // A 412 without the user is shown on the row
+        choose(root, VIEWER_ID, "editor");
+        assert.equal(await state.save(), 0);
+        assert.equal(detail(root, VIEWER_ID).textContent, "Precondition failed.");
+        assert.equal(state.banner.hidden, true);
+      });
     });
 
     it("keeps an open password form and tells an emptied value, with the time of the browser", async () => {
