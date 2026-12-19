@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { engineeringExponent, formatEngineering } from "../lib/format.js";
+import { engineeringExponent, formatEngineering, notationExponent } from "../lib/format.js";
 import { DEFAULT_CAPACITY, RingBuffer } from "../live/buffer.js";
 import { NOT_IN_CONFIG, groupTopics, indexGraph, matchesFilter } from "../live/channels.js";
 import { csvField, csvFilename, toCSV } from "../live/csv.js";
@@ -296,7 +296,20 @@ describe("plot helpers", () => {
 
   it("uses engineering notation from 1000 up and from 0.001 down", () => {
     assert.equal(engineeringExponent(0), 0);
-    assert.equal(engineeringExponent(Infinity), 0);
+    // Not finite: no exponent, and the value shows as "–"
+    assert.equal(engineeringExponent(Infinity), Infinity);
+    assert.equal(engineeringExponent(-Infinity), Infinity);
+    assert.ok(Number.isNaN(engineeringExponent(NaN)));
+    assert.equal(notationExponent(Infinity), 0);
+    assert.equal(notationExponent(-Infinity), 0);
+    assert.equal(notationExponent(NaN), 0);
+    assert.equal(formatEngineering(Infinity, "V"), "–");
+    assert.equal(formatEngineering(-Infinity, "V"), "–");
+    assert.equal(formatEngineering(NaN, "V"), "–");
+    // Negative values: the exponent of their magnitude
+    assert.equal(engineeringExponent(-1500), 3);
+    assert.equal(engineeringExponent(-0.00025), -6);
+    assert.equal(notationExponent(-1500), 3);
     assert.equal(engineeringExponent(999.9), 0);
     assert.equal(engineeringExponent(0.0011), 0);
     assert.equal(engineeringExponent(1000), 3);

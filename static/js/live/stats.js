@@ -1,6 +1,6 @@
 /** Statistics of the visible window, shown in the statistics table (also the text alternative of the plots). */
 
-import { engineeringExponent } from "../lib/format.js";
+import { notationExponent } from "../lib/format.js";
 
 /**
  * Compute the statistics of a list of values (number or null). Nulls (NaN) count as points but are excluded from
@@ -47,11 +47,11 @@ export function statDecimals(std) {
 
 /**
  * The exponent of the engineering notation of the values of a row (last, mean, min, max): that of the largest one, see
- * engineeringExponent() of lib/format.js, so that all of them are shown alike.
+ * notationExponent() of lib/format.js, so that all of them are shown alike.
  */
 export function statExponent(stats) {
   const values = [stats.last, stats.mean, stats.min, stats.max].filter((value) => value !== null);
-  return engineeringExponent(Math.max(0, ...values.map((value) => Math.abs(value))));
+  return notationExponent(Math.max(0, ...values.map((value) => Math.abs(value))));
 }
 
 /**
@@ -75,7 +75,7 @@ export function formatStd(std) {
   if (std === null) {
     return "–";
   }
-  let exponent = engineeringExponent(std);
+  let exponent = notationExponent(std);
   let mantissa = Number((std / 10 ** exponent).toPrecision(2));
   if (mantissa >= 1000) {
     // Rounded up to the next power of ten, e.g. 999.7e-6 → 1e-3

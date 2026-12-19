@@ -39,11 +39,15 @@ export function formatValue(value, unit = "", digits = 6) {
 }
 
 /**
- * The exponent (a multiple of 3) of the engineering notation of numbers up to `magnitude`, e.g. 3 for 1500 (1.5e3):
- * used from 1000 up and from 0.001 down, else 0.
+ * The exponent (a multiple of 3) of the engineering notation of numbers up to the magnitude of `value`, e.g. 3 for
+ * 1500 or -1500 (1.5e3): used from 1000 up and from 0.001 down, else 0. Infinity for an infinite value, NaN for NaN.
  */
-export function engineeringExponent(magnitude) {
-  if (!(magnitude > 0) || (magnitude > 1e-3 && magnitude < 1e3) || !Number.isFinite(magnitude)) {
+export function engineeringExponent(value) {
+  const magnitude = Math.abs(value);
+  if (Number.isNaN(magnitude) || magnitude === Infinity) {
+    return magnitude;
+  }
+  if (magnitude === 0 || (magnitude > 1e-3 && magnitude < 1e3)) {
     return 0;
   }
   // The decimal exponent of toExponential() is exact, unlike Math.log10() for some powers of ten
@@ -51,9 +55,16 @@ export function engineeringExponent(magnitude) {
   return Math.floor(decimal / 3) * 3;
 }
 
+/** The exponent to show a number up to the magnitude of `value` with: that of engineeringExponent(), 0 if infinite. */
+export function notationExponent(value) {
+  const exponent = engineeringExponent(value);
+  return Number.isFinite(exponent) ? exponent : 0;
+}
+
 /** A value in engineering notation from 1000 up and from 0.001 down, e.g. "1.5e3 V". */
 export function formatEngineering(value, unit = "") {
-  const exponent = typeof value === "number" ? engineeringExponent(Math.abs(value)) : 0;
+  // Not a number, or NaN and infinite values, which formatValue() shows as "–"
+  const exponent = typeof value === "number" ? notationExponent(value) : 0;
   if (exponent === 0) {
     return formatValue(value, unit);
   }
