@@ -17,7 +17,7 @@
 import { getJSON } from "../lib/api.js";
 import { reportConnection } from "../lib/connection.js";
 import { h, icon, s } from "../lib/dom.js";
-import { formatDateTime, formatRate, formatValue } from "../lib/format.js";
+import { formatDateTime, formatEngineering, formatRate } from "../lib/format.js";
 import { filterMenu } from "../lib/filter_menu.js";
 import { findInSearchField, replaceQuery } from "../lib/page.js";
 import { sharedSocket } from "../lib/socket.js";
@@ -657,7 +657,7 @@ export class LivePage {
     const point = this.latest(topic);
     const colour = this.colours.get(topic) ?? "";
     row.checkbox.checked = this.colours.has(topic);
-    row.value.textContent = point ? formatValue(point.value, this.unitOf(topic) ?? "") : "no data";
+    row.value.textContent = point ? formatEngineering(point.value, this.unitOf(topic) ?? "") : "no data";
     row.value.classList.toggle("live-channel__value--empty", !point);
     row.label.title = `Rate: ${formatRate(this.meta.get(topic)?.rate)} · Last: ${formatTime(point?.timestamp)}`;
     if (row.swatch) {
