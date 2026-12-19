@@ -26,7 +26,15 @@ import {
   onlineText,
   setKnownNodes,
 } from "../config/nodes.js";
-import { fieldTitle, isTinkerforgeUid, listLabels, liveHint, mapLabels, uidBase58 } from "../config/present.js";
+import {
+  fieldTitle,
+  fieldsetSub,
+  isTinkerforgeUid,
+  listLabels,
+  liveHint,
+  mapLabels,
+  uidBase58,
+} from "../config/present.js";
 import { collectionUrl } from "../config/urls.js";
 import { HOST_ID, NODE_ID, collectionOf, data, documentsOf, fakeCollection, field, schema } from "./config_fixtures.js";
 import { fakeFetch, jsonResponse } from "./helpers.js";
@@ -240,6 +248,13 @@ describe("config presentation", () => {
     });
     assert.equal(listLabels(tf.find((item) => item.name === "on_connect")).item, "function call");
     assert.equal(listLabels({ ...field("tags", "list"), items: field(null, "text", { title: "" }) }).item, "item");
+  });
+
+  it("names the model of a nested fieldset like the lists, unless the field has a description", () => {
+    const generic = collectionOf("generic-sensors").form.fields;
+    assert.equal(fieldsetSub(generic.find((item) => item.name === "on_read")), "on_read · function call");
+    assert.equal(fieldsetSub({ ...field("x", "fieldset"), model: "FunctionCall", description: "Help" }), "Help");
+    assert.equal(fieldsetSub(field("x", "fieldset")), null);
   });
 
   it("shows Tinkerforge UIDs in base58", () => {

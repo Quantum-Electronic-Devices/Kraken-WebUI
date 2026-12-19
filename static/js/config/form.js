@@ -31,6 +31,7 @@ import {
   WIDE_FIELDS,
   fieldTitle,
   fieldTooltip,
+  fieldsetSub,
   fillTooltip,
   listLabels,
   fieldUnit,
@@ -698,7 +699,7 @@ export function keepDataDb(theirs, current) {
 
 function fieldsetControl(desc, value, ctx) {
   const grid = h("div", { class: "form-grid" });
-  const head = legend(fieldTitle(desc), desc.description, fieldTooltip(desc));
+  const head = legend(fieldTitle(desc), fieldsetSub(desc), fieldTooltip(desc));
   const el = h("fieldset", { class: "fieldset config-group form-grid__wide" }, head, grid);
   // The database section of a channel is greyed out and left out of the document while the database is unavailable.
   // It is also left out while it is unchanged, so its row is kept as it is (its label may be empty): only an edited

@@ -6,7 +6,7 @@ from uuid import UUID
 
 import kraken_config_models
 from django.test import SimpleTestCase
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from configdb.schema import (
     COLLECTIONS,
@@ -197,6 +197,35 @@ class DescribeModelTests(SimpleTestCase):
         self.assertEqual((host["widget"], host["reference"]), ("reference", "hosts"))
         on_read = field(descriptor, "on_read")
         self.assertEqual((on_read["title"], on_read["widget"], on_read["required"]), ("On Read", "fieldset", True))
+        # The docstring of the nested model is not the help text of the field; the form names the model instead
+        self.assertEqual((on_read["description"], on_read["model"]), (None, "FunctionCall"))
+        self.assertIsNone(field(descriptor, "on_connect")["items"]["description"])
+
+    def test_nested_model_description(self):
+        """A field of a nested model has its own description only, also if optional, and names the model."""
+
+        class Inner(BaseModel):
+            """A docstring for developers."""
+
+            value: int = 0
+
+        class Outer(BaseModel):
+            """The outer model."""
+
+            plain: Inner
+            described: Inner = Field(description="Help for the users")
+            optional: Inner | None = None
+
+        descriptor = describe_model(Outer)
+        self.assertEqual(
+            [
+                (field(descriptor, name)["description"], field(descriptor, name)["model"])
+                for name in ("plain", "described")
+            ],
+            [(None, "Inner"), ("Help for the users", "Inner")],
+        )
+        optional = field(descriptor, "optional")
+        self.assertEqual((optional["description"], optional["model"], optional["nullable"]), (None, "Inner", True))
 
     def test_all_models(self):
         """Every collection can be described."""
