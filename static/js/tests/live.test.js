@@ -52,6 +52,32 @@ class FakeUPlot {
   }
 }
 
+/**
+ * The text of the tooltip of a chart with the cursor on a point where line `series` (1-based) has `value` and the other
+ * lines none: the tooltip plugin of the chart on a minimal double of uPlot.
+ */
+function tooltipOf(chart, series, value) {
+  const over = document.createElement("div");
+  const data = chart.opts.series.map((_, i) => [i === 0 ? NOW : i === series ? value : null]);
+  const u = {
+    over,
+    root: over,
+    data,
+    series: chart.opts.series.map((options) => ({ ...options, show: true })),
+    cursor: { idx: 0, idxs: data.map(() => 0), left: 5, top: 5 },
+    valToPos: (v) => v,
+    setCursor() {},
+  };
+  const { hooks } = chart.opts.plugins[0];
+  hooks.init(u);
+  hooks.setCursor(u);
+  return {
+    time: over.querySelector(".live-tooltip__time").textContent,
+    labels: [...over.querySelectorAll(".live-tooltip__label")].map((el) => el.textContent),
+    value: over.querySelectorAll(".live-tooltip__value")[series - 1].textContent,
+  };
+}
+
 const GRAPH = {
   nodes: [
     { id: "sensor:dmm", kind: "sensor", label: "HP 3458A DMM", enabled: true },
@@ -809,6 +835,14 @@ describe("live page plots", () => {
     assert.equal(first.opts.height, CHART_HEIGHT);
     assert.equal(first.opts.width, 300);
     assert.equal(second.opts.series[1].stroke, "#ffbc40");
+    // Like Grafana: a vertical crosshair only, the values in the tooltip, only the names in the legend below the plot
+    assert.equal(first.opts.cursor.y, false);
+    assert.deepEqual(first.opts.legend, { show: true, live: false });
+    assert.equal(first.opts.plugins.length, 1);
+    assert.equal(
+      first.opts.series.some((series) => "value" in series),
+      false,
+    );
     const titles = [...root.querySelectorAll(".live-chart__title")].map((el) => el.textContent);
     assert.deepEqual(titles, ["°C (left axis) & % (right axis)", "V"]);
     assert.equal(first.el.getAttribute("role"), "img");
@@ -820,7 +854,7 @@ describe("live page plots", () => {
     assert.deepEqual(first.opts.scales.x.range(), [NOW - DEFAULT_WINDOW, NOW]);
   });
 
-  it("formats axes and legend values, the ticks always with the values themselves", async () => {
+  it("formats axes and tooltip values, the ticks always with the values themselves", async () => {
     const { root } = await setup({ preset: ["lab1/temperature", "lab1/dmm/voltage"] });
     const chart = FakeUPlot.instances[0];
     const note = root.querySelector(".live-chart__note");
@@ -831,16 +865,18 @@ describe("live page plots", () => {
     assert.deepEqual(right.values(chart, [9.99987, 9.99988]), ["9.99987", "9.99988"]);
     assert.equal(note.textContent, "auto-scale");
     assert.equal(left.size(chart, ["-130"]), 44);
-    assert.equal(chart.opts.series[0].value(chart, NOW), formatTime(NOW));
-    assert.equal(chart.opts.series[1].value(chart, 22.4), "22.4 °C");
-    assert.equal(chart.opts.series[1].value(chart, null), "–");
+    assert.equal(tooltipOf(chart, 1, 22.4).time, formatTime(NOW));
+    assert.deepEqual(tooltipOf(chart, 1, 22.4).labels, ["lab1/temperature", "lab1/dmm/voltage"]);
+    assert.equal(tooltipOf(chart, 2, 9.99987).value, "9.99987 V"); // each value with its own unit
+    assert.equal(tooltipOf(chart, 1, 22.4).value, "22.4 °C");
+    assert.equal(tooltipOf(chart, 1, null).value, "–");
   });
 
   it("labels charts of channels without unit", async () => {
     const { root, flush } = await setup({ preset: ["lab9/none"] });
     assert.equal(root.querySelector(".live-chart__title").textContent, "no unit");
     const chart = FakeUPlot.instances[0];
-    assert.equal(chart.opts.series[1].value(chart, 3), "3");
+    assert.equal(tooltipOf(chart, 1, 3).value, "3");
     lastSource().emit("data", [{ topic: "lab9/none", timestamp: NOW, value: 3, unit: null }]);
     flush();
     assert.equal(rowOf(root, "lab9/none").querySelector(".live-channel__value").textContent, "3");
@@ -1020,25 +1056,25 @@ describe("live page plots", () => {
     assert.equal(swatch.style.background, "rgb(255, 45, 33)");
   });
 
-  it("shows the legend values with the precision of the statistics row", async () => {
+  it("shows the tooltip values with the precision of the statistics row", async () => {
     const { root, flush, clock, intervals } = await setup({ preset: ["lab1/temperature", "lab2/pressure"] });
     const chart = FakeUPlot.instances[0]; // °C on the left axis, hPa on the right one
-    const legend = (index, value) => chart.opts.series[index].value(chart, value);
+    const tooltip = (index, value) => tooltipOf(chart, index, value).value;
     const temperature = 1;
     const pressure = 2;
     // Std dev 0.1: one decimal, like the statistics row; the newest point shows the text of the "Last" cell
-    assert.equal(legend(temperature, 22.4117), "22.4 °C");
-    assert.equal(legend(temperature, 22.4), `${statsRows(root)[0][1]} °C`);
-    assert.equal(legend(temperature, null), "–");
-    assert.equal(legend(temperature, undefined), "–");
-    assert.equal(legend(temperature, NaN), "–");
+    assert.equal(tooltip(temperature, 22.4117), "22.4 °C");
+    assert.equal(tooltip(temperature, 22.4), `${statsRows(root)[0][1]} °C`);
+    assert.equal(tooltip(temperature, null), "–");
+    assert.equal(tooltip(temperature, undefined), "–");
+    assert.equal(tooltip(temperature, NaN), "–");
     // A single point has no std dev: 6 significant digits, in engineering notation from 1000 up
-    assert.equal(legend(pressure, 1013.2468), "1.01325e3 hPa");
+    assert.equal(tooltip(pressure, 1013.2468), "1.01325e3 hPa");
     // The 1 min window holds 22.5 and 22.4: std dev 0.071, two decimals
     root.querySelector(".button-group button").click();
     flush();
     assert.equal(FakeUPlot.instances.length, 1); // the same chart reads the new precision
-    assert.equal(legend(temperature, 22.4117), "22.41 °C");
+    assert.equal(tooltip(temperature, 22.4117), "22.41 °C");
     // A minute later the window holds two new points only: std dev 0.0071, three decimals
     clock.ms = (NOW + 60) * 1000;
     lastSource().emit("data", [
@@ -1047,9 +1083,9 @@ describe("live page plots", () => {
     ]);
     intervals.find((entry) => entry.ms === TICK_INTERVAL).fn();
     flush();
-    assert.equal(legend(temperature, 22.4117), "22.412 °C");
+    assert.equal(tooltip(temperature, 22.4117), "22.412 °C");
     assert.equal(statsRows(root)[0][1], "22.420");
-    assert.equal(legend(temperature, 22.42), "22.420 °C");
+    assert.equal(tooltip(temperature, 22.42), "22.420 °C");
   });
 
   it("shows an overlay and 'no data' for a time window without points", async () => {
@@ -1106,8 +1142,8 @@ describe("live page with several SIDs per topic", () => {
       ],
     );
     // In engineering notation with the precision of the statistics row of the SID (std dev 7.1e12)
-    assert.equal(chart.opts.series[2].value(chart, 2.5512e14), "255e12 Hz");
-    assert.equal(chart.opts.series[1].value(chart, 1.6e14), `${statsRows(root)[0][1]} Hz`);
+    assert.equal(tooltipOf(chart, 2, 2.5512e14).value, "255e12 Hz");
+    assert.equal(tooltipOf(chart, 1, 1.6e14).value, `${statsRows(root)[0][1]} Hz`);
     assert.deepEqual(chart.data, [
       [NOW - 20, NOW - 10],
       [1.5e14, 1.6e14],

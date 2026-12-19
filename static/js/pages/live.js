@@ -26,6 +26,7 @@ import { MAX_PLOTTED, groupTopics, indexGraph, matchesFilter } from "../live/cha
 import { csvFilename, toCSV } from "../live/csv.js";
 import { THEME, axisSize, groupCharts, joinSeries, nextColour, tickLabels, timeTickLabels } from "../live/plots.js";
 import { computeStats, formatCount, formatLegend, formatStat, formatStd, statExponent } from "../live/stats.js";
+import { tooltipPlugin } from "../live/tooltip.js";
 
 export const WINDOWS = [
   { label: "1 min", seconds: 60 },
@@ -145,7 +146,7 @@ export class LivePage {
      */
     this.foldedWhileFiltering = null;
     this.charts = new Map();
-    this.precision = new Map(); // line key -> {std, exponent} of its statistics row, for the legend of the plots
+    this.precision = new Map(); // line key -> {std, exponent} of its statistics row, for the tooltips of the plots
     this.windowSeconds = readWindow(deps.win.location.search); // kept in the URL, so it survives a reload
     this.filters = readFilters(deps.win.location.search); // likewise
     this.paused = false;
@@ -941,7 +942,7 @@ export class LivePage {
       // A new SID changes the key: the chart is created again with a line for it.
       return { ...group, lines, key: JSON.stringify([group.units, lines.map((line) => [line.key, line.colour])]) };
     });
-    // First, so that the legends of the charts get the precision of the new window
+    // First, so that the tooltips of the charts get the precision of the new window
     this.renderStats(series);
     const keys = new Set(groups.map((group) => group.key));
     for (const [key, entry] of this.charts) {
@@ -1017,23 +1018,34 @@ export class LivePage {
         ...group.units.map((unit, i) => [`y${i}`, { auto: true }]),
       ]),
       series: [
-        { label: "Time", value: (u, v) => formatTime(v) },
+        { label: "Time" },
         ...group.lines.map((line) => ({
           label: line.label,
           scale: `y${group.units.indexOf(line.unit)}`,
           stroke: line.colour,
           width: 1.6,
           spanGaps: false,
-          // With the decimals of the statistics row of the line, see renderStats()
-          value: (u, v) => formatLegend(v, line.unit ?? "", this.precision.get(line.key)),
         })),
       ],
       axes: [
         { ...axisStyle, grid: { stroke: THEME.grid, width: 1 }, values: (u, splits) => timeTickLabels(splits) },
         ...group.units.map(valueAxis),
       ],
-      cursor: { drag: { x: false, y: false } },
-      legend: { show: true },
+      // Like Grafana: a vertical crosshair only, the values in a tooltip next to the pointer, the names of the lines
+      // below the plot (a click hides or shows a line)
+      cursor: { y: false, drag: { x: false, y: false } },
+      legend: { show: true, live: false },
+      plugins: [
+        tooltipPlugin({
+          time: formatTime,
+          lines: group.lines.map((line) => ({
+            label: line.label,
+            colour: line.colour,
+            // With the decimals of the statistics row of the line, see renderStats()
+            format: (value) => formatLegend(value, line.unit ?? "", this.precision.get(line.key)),
+          })),
+        }),
+      ],
     };
   }
 
