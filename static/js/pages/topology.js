@@ -24,7 +24,7 @@ import { findInSearchField, replaceQuery } from "../lib/page.js";
 import { sharedSocket } from "../lib/socket.js";
 import { ZERO_UUID, knownNodeIds, setKnownNodes } from "../config/nodes.js";
 import { LIVE_HINT, debounce, openConfigStream } from "../config/stream.js";
-import { layoutForest } from "../topology/layout.js";
+import { layoutForest, treeParents } from "../topology/layout.js";
 import {
   buildForest,
   filterGraph,
@@ -43,6 +43,7 @@ import {
   isLiveEdge,
   LOG_LEVELS,
   onlineState,
+  raiseLiveEdges,
   renderChannelValue,
   renderColumnLabels,
   renderEdges,
@@ -97,6 +98,9 @@ export function viewParams(state) {
   return params;
 }
 
+/** The media query of narrow screens (the breakpoint of the toolbar in topology.css), with a top-aligned layout. */
+export const NARROW_QUERY = "(max-width: 760px)";
+
 /** The delay before the graph is reloaded after changes of the configuration database (ms). */
 export const RELOAD_DELAY = 500;
 
@@ -127,6 +131,8 @@ function emptyState(urls) {
  * text and the filters. Their changes replace the query string with `history` (see replaceQuery), so they survive a
  * reload.
  * `now` (ms) is the clock of the value tooltips ("Last value 3 h ago").
+ * `matchMedia` (default: the browser's) tells narrow screens (NARROW_QUERY): there a parent is level with its first child
+ * instead of centred on its children. The graph is drawn again when the width crosses the breakpoint.
  * If the config database or the server is unavailable, the error is shown and the graph is loaded again every
  * RETRY_INTERVAL ms, as long as `root` is in the document.
  * Changes of the configuration database (over `socket`) reload the graph, debounced by RELOAD_DELAY ms.
@@ -146,6 +152,7 @@ export async function mount(
     history = globalThis.history,
     query = location.search,
     now = () => Date.now(),
+    matchMedia = globalThis.matchMedia?.bind(globalThis),
   } = {},
 ) {
   const urls = { ...root.dataset };
@@ -164,6 +171,7 @@ export async function mount(
     ...readView(query), // the search text (query) and the filters
     nodes: new Map(),
     edges: [],
+    svg: null, // the edges layer
     unwatchLogs: null,
   };
 
@@ -362,6 +370,7 @@ export async function mount(
     for (const { edge, el } of state.edges) {
       el.classList.toggle("topo-edge--live", isLiveEdge(edge, state.byId, state.live));
     }
+    raiseLiveEdges(state.svg); // an edge that became live is moved up too
     for (const el of panel.querySelectorAll("[data-value]")) {
       const channel = state.byId.get(`channel:${el.dataset.value}`);
       el.textContent = channelValueText(channel, state.live);
@@ -403,6 +412,16 @@ export async function mount(
     }
   };
   root.ownerDocument.addEventListener("keydown", onKeydown);
+
+  // The layout follows the width of the screen (see renderStage()): drawn again once when it crosses NARROW_QUERY,
+  // keeping the selection, the search, the filters and the live values. A focused node keeps the focus.
+  const narrow = matchMedia?.(NARROW_QUERY) ?? null;
+  const onNarrow = () => {
+    const focused = [...state.nodes].find(([, el]) => el === root.ownerDocument.activeElement)?.[0];
+    renderStage();
+    state.nodes.get(focused)?.focus();
+  };
+  narrow?.addEventListener("change", onNarrow);
 
   /** Show the logs of the Kraken node in the logs section. They are rendered again only if they changed, so that open tracebacks stay open. */
   const showLogsData = (node, section, logs) => {
@@ -530,11 +549,19 @@ export async function mount(
     noMatch.hidden = visible.nodes.length > 0 || (matched === null && !state.unconfiguredOnly);
     noMatch.textContent =
       matched === null ? "No device without a sensor config was found." : `Nothing matches “${state.query.trim()}”.`;
-    const layout = layoutForest(buildForest(visible));
+    const forest = buildForest(visible);
+    // On narrow screens a parent is level with its first child: the graph is read from the top, and the trunks run down
+    const layout = layoutForest(forest, { align: narrow?.matches ? "top" : "centre" });
     stage.style.width = `${layout.width}px`;
     stage.style.height = `${layout.height}px`;
-    const svg = renderEdges(visible.edges, layout.positions, layout, { byId: state.byId, live: state.live });
+    const svg = renderEdges(visible.edges, layout.positions, layout, {
+      byId: state.byId,
+      live: state.live,
+      parents: treeParents(forest),
+    });
+    state.svg = svg;
     state.edges = visible.edges.map((edge, index) => ({ edge, el: svg.children[index] }));
+    raiseLiveEdges(svg); // after indexing: this reorders the paths
     state.nodes = new Map(
       visible.nodes.map((node) => [
         node.id,
@@ -587,6 +614,7 @@ export async function mount(
     watchLogs(null);
     stream?.close();
     root.ownerDocument.removeEventListener("keydown", onKeydown);
+    narrow?.removeEventListener("change", onNarrow);
     filters.stop();
   };
 

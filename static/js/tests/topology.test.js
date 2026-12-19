@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { COLUMNS, edgePath, layoutForest, sparklinePoints } from "../topology/layout.js";
+import {
+  COLUMNS,
+  CROSS_OFFSET,
+  EDGE_RADIUS,
+  edgePath,
+  edgeTrunks,
+  layoutForest,
+  sparklinePoints,
+  treeParents,
+  trunkX,
+} from "../topology/layout.js";
 import {
   buildForest,
   filterGraph,
@@ -34,6 +44,7 @@ import {
   renderChannelValue,
   renderColumnLabels,
   renderEdges,
+  raiseLiveEdges,
   renderLegend,
   renderLogs,
   LOG_LEVELS,
@@ -52,6 +63,7 @@ import {
   graphErrorMessage,
   isRetryable,
   mount,
+  NARROW_QUERY,
   readView,
   viewParams,
 } from "../pages/topology.js";
@@ -677,6 +689,26 @@ describe("topology layout", () => {
     assert.equal(width, COLUMNS[3].x + COLUMNS[3].width + 24);
     assert.equal(height, positions.c2.y + 40 + 24);
     assert.deepEqual(columns, [0, 1, 2, 3]);
+    assert.deepEqual(layoutForest([tree], { align: "centre" }).positions, positions);
+  });
+
+  it("puts parents level with their first child when aligned to the top", () => {
+    const tree = {
+      id: "k",
+      column: 0,
+      children: [{ id: "h", column: 1, children: [{ id: "s", column: 2, children: [leaf("c1", 3), leaf("c2", 3)] }] }],
+    };
+    const { positions, height } = layoutForest([tree], { align: "top" });
+    const centre = (pos) => pos.y + pos.height / 2;
+    // The trunks only run down: every parent is level with its first child, the subtree moves down to fit the parents
+    assert.equal(centre(positions.s), centre(positions.c1));
+    assert.equal(centre(positions.h), centre(positions.s));
+    assert.equal(centre(positions.k), centre(positions.h));
+    assert.deepEqual(
+      ["k", "h", "s", "c1", "c2"].map((id) => positions[id].y),
+      [44, 44, 48, 56, 116],
+    );
+    assert.equal(height, 116 + 40 + 24);
   });
 
   it("moves a subtree down instead of overlapping, and stacks root trees", () => {
@@ -705,12 +737,127 @@ describe("topology layout", () => {
     assert.equal(width, COLUMNS[3].x + COLUMNS[3].width + 24);
     const empty = layoutForest([], { top: 10, gap: 5, padding: 0 });
     assert.deepEqual(empty, { positions: {}, width: 0, height: 5, columns: [] });
+    // Aligned to the top, h is level with s1 and s2 comes right below the channel of s1
+    const top = layoutForest(
+      [{ id: "h", column: 1, children: [{ id: "s1", column: 2, children: [leaf("c", 3)] }, leaf("s2", 2)] }],
+      { align: "top" },
+    ).positions;
+    assert.deepEqual(
+      ["h", "s1", "c", "s2"].map((id) => top[id].y),
+      [44, 48, 56, 124],
+    );
   });
 
-  it("draws cubic edges from the right to the left side", () => {
+  it("draws orthogonal edges with rounded corners from the right to the left side", () => {
+    const a = { x: 0, y: 0, width: 100, height: 40 };
+    // Down, to the trunk halfway by default
     assert.equal(
-      edgePath({ x: 0, y: 0, width: 100, height: 40 }, { x: 200, y: 100, width: 10, height: 20 }),
-      "M100 20 C 150 20, 150 110, 200 110",
+      edgePath(a, { x: 200, y: 100, width: 10, height: 20 }),
+      "M100 20 H144 Q150 20 150 26 V104 Q150 110 156 110 H200",
+    );
+    // Up, on a given trunk, with a given radius
+    assert.equal(
+      edgePath(a, { x: 200, y: -100, width: 10, height: 20 }, { trunk: 120, radius: 4 }),
+      "M100 20 H116 Q120 20 120 16 V-86 Q120 -90 124 -90 H200",
+    );
+    // Level: a straight line; a trunk on the node: square corners
+    assert.equal(edgePath(a, { x: 200, y: 10, width: 10, height: 20 }), "M100 20 H150 V20 H200");
+    assert.equal(edgePath(a, { x: 200, y: 100, width: 10, height: 20 }, { trunk: 200 }), "M100 20 H200 V110 H200");
+    // The radius is at most half the height
+    assert.equal(
+      edgePath(a, { x: 200, y: 4, width: 10, height: 20 }),
+      "M100 20 H147 Q150 20 150 17 V17 Q150 14 153 14 H200",
+    );
+    assert.equal(EDGE_RADIUS, 6);
+  });
+
+  it("puts the trunk halfway into the gap to the next column", () => {
+    assert.equal(trunkX({ x: COLUMNS[0].x, width: COLUMNS[0].width }), (194 + 236) / 2);
+    assert.equal(trunkX({ x: COLUMNS[2].x, width: COLUMNS[2].width }), (680 + 732) / 2);
+    // The last column has no gap: 24 px to its right
+    assert.equal(trunkX({ x: COLUMNS[3].x, width: COLUMNS[3].width }), 982 + 24);
+    assert.equal(trunkX({ x: 0, width: 10 }, [{ x: 0 }, { x: 30 }]), 20);
+  });
+
+  it("finds the parent of each node in the layout forest", () => {
+    assert.deepEqual(
+      treeParents([
+        { id: "k", children: [{ id: "h", children: [leaf("s1"), leaf("s2")] }] },
+        { id: "any", children: [leaf("h2")] },
+      ]),
+      { h: "k", s1: "h", s2: "h", h2: "any" },
+    );
+    assert.deepEqual(treeParents([]), {});
+  });
+
+  it("routes the edges outside the tree on lanes of their own", () => {
+    const at = (column, y) => ({ x: COLUMNS[column].x, y, width: COLUMNS[column].width, height: 40 });
+    const positions = {
+      h1: at(1, 0),
+      h2: at(1, 100),
+      h3: at(1, 400),
+      h4: at(1, 1000),
+      s1: at(2, 0),
+      s2: at(2, 200),
+      s3: at(2, 300),
+      s4: at(2, 500),
+    };
+    // s1 and s2 are in the tree of h1, s3 of h2, s4 of h3; h2, h3 and h4 also see sensors of other hosts
+    const parents = { s1: "h1", s2: "h1", s3: "h2", s4: "h3" };
+    const edges = [
+      { source: "h1", target: "s1" },
+      { source: "h1", target: "s2" },
+      { source: "h2", target: "s3" },
+      { source: "h2", target: "s1" }, // cross, up from 120 to 20
+      { source: "h3", target: "s2" }, // cross, up from 420 to 220
+      { source: "h2", target: "s4" }, // cross: h2 spans 20 to 520, and overlaps h3
+      { source: "h3", target: "s4" },
+      { source: "h4", target: "s1" }, // cross, up from 1020 to 20: overlaps both
+      { source: "h1", target: "unknown" }, // not in the tree: not a cross edge
+    ];
+    positions.unknown = at(2, 600);
+    const trunk = trunkX(positions.h1);
+    const trunks = edgeTrunks(edges, positions, parents);
+    assert.deepEqual(
+      trunks.map((entry) => entry.cross),
+      [false, false, false, true, true, true, false, true, false],
+    );
+    // The tree edges share the trunk of the gap; the cross edges of one source share a lane, overlapping sources not.
+    // The lanes go by the top of the sources (h2 and h4 at 20, h3 at 220), the shorter one first.
+    const step = Math.min(CROSS_OFFSET, Math.floor((COLUMNS[2].x - EDGE_RADIUS - trunk) / 3));
+    assert.deepEqual(
+      trunks.map((entry) => entry.trunk),
+      [trunk, trunk, trunk, trunk + step, trunk + 3 * step, trunk + step, trunk, trunk + 2 * step, trunk],
+    );
+    assert.equal(step, 6); // 20 px of room for three lanes
+    // Sources that do not overlap share the first lane (h2 at 20 to 120, h4 at 320 to 1020), h3 (420 to 520) overlaps h4;
+    // two lanes fit at the full offset
+    const apart = edgeTrunks(
+      [
+        { source: "h2", target: "s1" },
+        { source: "h3", target: "s4" },
+        { source: "h4", target: "s3" },
+      ],
+      positions,
+      { s1: "h1", s4: "h1", s3: "h1" },
+    ).map((entry) => entry.trunk);
+    assert.deepEqual(apart, [trunk + CROSS_OFFSET, trunk + 2 * CROSS_OFFSET, trunk + CROSS_OFFSET]);
+    // Many lanes keep at least 2 px apart; a gap after the last column has room for all
+    const many = Object.fromEntries(Array.from({ length: 12 }, (_, index) => [`h${index}`, at(1, 0)]));
+    const manyEdges = Object.keys(many).map((source) => ({ source, target: "s1" }));
+    const lanes = edgeTrunks(manyEdges, { ...many, s1: at(2, 50) }, { s1: "x" }).map((entry) => entry.trunk - trunk);
+    assert.deepEqual(lanes.slice(0, 3), [2, 4, 6]);
+    const last = { c: at(3, 0), d: at(3, 100), t: { x: 1100, y: 0, width: 10, height: 40 } };
+    assert.deepEqual(
+      edgeTrunks(
+        [
+          { source: "c", target: "t" },
+          { source: "d", target: "t" },
+        ],
+        last,
+        { t: "x" },
+      ).map((entry) => entry.trunk),
+      [982 + 24 + CROSS_OFFSET, 982 + 24 + 2 * CROSS_OFFSET],
     );
   });
 
@@ -965,7 +1112,29 @@ describe("topology rendering", () => {
     assert.equal(paths.length, 4);
     assert.match(paths[0].getAttribute("class"), /topo-edge--live/);
     assert.match(paths[2].getAttribute("class"), /topo-edge--runtime/);
-    assert.equal(paths[0].getAttribute("d"), "M110 40 C 60 40, 60 40, 10 40");
+    assert.equal(paths[0].getAttribute("d"), "M110 40 H67 V40 H10");
+    assert.equal(svg.querySelectorAll(".topo-edge--cross").length, 0);
+    // The live edges are moved to the end, so that they are drawn on top of a shared trunk
+    raiseLiveEdges(svg);
+    assert.deepEqual(
+      [...svg.children].map((path) => path.dataset.target),
+      ["channel:lab/pid", TF, "channel:lab/humidity", "channel:lab/temp"],
+    );
+    // An edge to a node whose tree parent is another node is dashed, on a trunk of its own
+    const at = (column, y) => ({ x: COLUMNS[column].x, y, width: COLUMNS[column].width, height: 40 });
+    const crossSvg = renderEdges(
+      edges.slice(0, 2),
+      { [TF]: at(2, 0), [LN]: at(2, 100), "channel:lab/temp": at(3, 0), "channel:lab/pid": at(3, 100) },
+      { width: 300, height: 200 },
+      { byId, live, parents: { "channel:lab/temp": TF, "channel:lab/pid": TF } },
+    );
+    assert.deepEqual(
+      [...crossSvg.children].map((path) => [path.classList.contains("topo-edge--cross"), path.getAttribute("d")]),
+      [
+        [false, "M680 20 H706 V20 H732"],
+        [true, `M680 120 H${706 + CROSS_OFFSET} V120 H732`],
+      ],
+    );
     assert.deepEqual(
       renderColumnLabels([0, 3]).map((el) => [el.textContent, el.style.left]),
       [
@@ -2440,6 +2609,141 @@ describe("topology page", () => {
     assert.ok(nodeEl(root, DMM));
     assert.equal(nodeEl(root, DMM).classList.contains("topo-node--dim"), false);
     assert.equal(nodeEl(root, TF), null);
+    controller.stop();
+  });
+
+  /** A media query list for mount({matchMedia}): flip(matches) changes it and calls the listeners. */
+  function fakeMatchMedia(matches) {
+    const list = {
+      matches,
+      media: null,
+      listeners: new Set(),
+      addEventListener: (type, fn) => type === "change" && list.listeners.add(fn),
+      removeEventListener: (type, fn) => type === "change" && list.listeners.delete(fn),
+      flip(value) {
+        list.matches = value;
+        for (const fn of list.listeners) {
+          fn({ matches: value });
+        }
+      },
+    };
+    const matchMedia = (query) => {
+      list.media = query;
+      return list;
+    };
+    return { list, matchMedia };
+  }
+
+  /** Whether the Kraken node is level with one of its hosts (its first one), as on narrow screens. */
+  const topAligned = (root) =>
+    [...root.querySelectorAll(".topo-node--host")].some((el) => el.style.top === nodeEl(root, KRAKEN).style.top);
+
+  it("aligns parents to their first child on narrow screens, and follows the width", async () => {
+    const { list, matchMedia } = fakeMatchMedia(false);
+    const { root, controller, socket, setLive } = await setup({}, "", { matchMedia });
+    assert.equal(list.media, NARROW_QUERY);
+    assert.equal(NARROW_QUERY, "(max-width: 760px)");
+    assert.equal(list.listeners.size, 1);
+    assert.equal(topAligned(root), false, "centred on wide screens");
+    const wide = root.querySelector(".topo-stage").style.height;
+
+    // The selection, the search, the filters and the live values survive the redraw; a focused node keeps the focus
+    document.body.replaceChildren(root);
+    await controller.select(TF);
+    const channels = root.querySelector(".filters__option input[data-filter=channels]");
+    channels.checked = false;
+    channels.dispatchEvent(new Event("change"));
+    channels.checked = true;
+    channels.dispatchEvent(new Event("change"));
+    const disabled = root.querySelector(".filters__option input[data-filter=hideDisabled]");
+    disabled.checked = false;
+    disabled.dispatchEvent(new Event("change"));
+    const search = root.querySelector(".search-box__input");
+    search.value = "lab";
+    search.dispatchEvent(new Event("input"));
+    nodeEl(root, TF).focus();
+    const before = root.querySelector(".topo-edges");
+    const drawn = root.querySelectorAll(".topo-node").length;
+    const dimmed = root.querySelectorAll(".topo-node--dim").length;
+    list.flip(true);
+    assert.notEqual(root.querySelector(".topo-edges"), before, "drawn again");
+    assert.equal(topAligned(root), true, "level with the first child on narrow screens");
+    assert.equal(root.querySelectorAll(".topo-node").length, drawn);
+    assert.equal(root.querySelectorAll(".topo-node--dim").length, dimmed);
+    assert.equal(nodeEl(root, TF).getAttribute("aria-pressed"), "true");
+    assert.equal(document.activeElement, nodeEl(root, TF));
+    assert.equal(root.querySelector(".topo-panel").hidden, false);
+    assert.equal(controller.state.hideDisabled, false);
+    assert.equal(search.value, "lab");
+    assert.equal(nodeEl(root, "channel:lab/temp").querySelector(".topo-node__value").textContent, "22.41 °C");
+    assert.equal(root.querySelector(".topo-edges").lastElementChild.classList.contains("topo-edge--live"), true);
+
+    // Nothing focused: nothing to focus after the redraw
+    search.value = "";
+    search.dispatchEvent(new Event("input"));
+    disabled.checked = true;
+    disabled.dispatchEvent(new Event("change"));
+    search.focus();
+    list.flip(false);
+    assert.equal(topAligned(root), false);
+    assert.equal(root.querySelector(".topo-stage").style.height, wide);
+    assert.equal(document.activeElement, search);
+    list.flip(true);
+    assert.equal(topAligned(root), true);
+    // The live updates keep the narrow layout
+    setLive([{ topic: "lab/dmm", value: 1, unit: "V" }]);
+    await socket.update("channels", [{ topic: "lab/dmm", value: 1, unit: "V" }]);
+    assert.equal(topAligned(root), true);
+
+    // No redraw after stop()
+    controller.stop();
+    assert.equal(list.listeners.size, 0);
+    const stopped = root.querySelector(".topo-edges");
+    list.flip(false);
+    assert.equal(root.querySelector(".topo-edges"), stopped);
+    document.body.replaceChildren();
+  });
+
+  it("uses the media queries of the browser by default, and works without them", async () => {
+    const { list, matchMedia } = fakeMatchMedia(true);
+    const saved = Object.getOwnPropertyDescriptor(globalThis, "matchMedia");
+    globalThis.matchMedia = matchMedia;
+    try {
+      const { root, controller } = await setup();
+      assert.equal(list.media, NARROW_QUERY);
+      assert.equal(topAligned(root), true);
+      controller.stop();
+      assert.equal(list.listeners.size, 0);
+    } finally {
+      if (saved) {
+        Object.defineProperty(globalThis, "matchMedia", saved);
+      } else {
+        delete globalThis.matchMedia;
+      }
+    }
+    // Without matchMedia (or an old browser that has none) the parents are centred
+    const { root, controller } = await setup({}, "", { matchMedia: null });
+    assert.equal(topAligned(root), false);
+    controller.stop();
+  });
+
+  it("raises the edges that became live above the others, also after the pushed values", async () => {
+    const { root, controller, socket } = await setup();
+    const order = () =>
+      [...root.querySelectorAll(".topo-edges .topo-edge")].map((el) => el.classList.contains("topo-edge--live"));
+    const liveLast = () => {
+      const flags = order();
+      return flags.indexOf(true) === -1 || flags.slice(flags.indexOf(true)).every(Boolean);
+    };
+    assert.ok(order().includes(true));
+    assert.ok(liveLast(), "the live edges come after the others");
+    await socket.update("channels", [{ topic: "lab/dmm", value: 1, unit: "V" }]);
+    assert.ok(order().includes(true));
+    assert.ok(liveLast(), "the edges that became live are moved up");
+    await socket.update("channels", []);
+    assert.equal(order().includes(true), false);
+    await socket.update("channels", LIVE);
+    assert.ok(liveLast());
     controller.stop();
   });
 
