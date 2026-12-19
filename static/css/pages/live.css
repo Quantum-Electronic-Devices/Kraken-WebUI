@@ -76,13 +76,53 @@
 .live-channel[hidden] {
   display: none;
 }
-.live-group__label {
+.live-group__channels {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.live-group__channels[hidden] {
+  display: none;
+}
+/* The header of a group folds and unfolds its channels: the arrow on the left, the number of channels on the right. */
+.live-group__toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin-top: 4px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.live-group__toggle:hover,
+.live-group__toggle:focus-visible {
+  color: var(--text);
+}
+.live-group__toggle .icon {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  transition: transform 0.15s;
+}
+.live-group.is-folded .live-group__toggle .icon {
+  transform: rotate(-90deg);
+}
+.live-group__label {
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: 0.6875rem;
   font-weight: 600;
   letter-spacing: 0.6px;
-  color: var(--muted);
   text-transform: uppercase;
+}
+.live-group__count {
+  flex: none;
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
 }
 /* Hover styled like the configuration rows (a tint and a border), in grey. */
 .live-channel {

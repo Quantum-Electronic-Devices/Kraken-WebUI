@@ -137,6 +137,13 @@ export class LivePage {
     this.buffers = new Map(); // topic -> TopicBuffer
     this.rows = new Map();
     this.groupEls = [];
+    /** The labels of the folded groups of the sidebar. Kept when the sidebar is rebuilt, e.g. by a new channel list. */
+    this.folded = new Set();
+    /**
+     * The groups folded while a filter text is typed. All groups are unfolded, when the filtering starts, so that the
+     * matches are shown, and `folded` applies again, when the filter text is cleared.
+     */
+    this.foldedWhileFiltering = null;
     this.charts = new Map();
     this.precision = new Map(); // line key -> {std, exponent} of its statistics row, for the legend of the plots
     this.windowSeconds = readWindow(deps.win.location.search); // kept in the URL, so it survives a reload
@@ -615,13 +622,22 @@ export class LivePage {
     this.groupEls = this.groups.map((group, i) => {
       const id = `live-group-${i}`;
       const rows = group.topics.map((topic) => this.buildRow(topic, group.label));
-      const el = h(
-        "div",
-        { class: "live-group", role: "group", aria: { labelledby: id } },
-        h("div", { class: "live-group__label", id }, group.label),
-        rows,
+      const channels = h("div", { class: "live-group__channels", id: `${id}-channels` }, rows);
+      const count = h("span", { class: "live-group__count" });
+      const toggle = h(
+        "button",
+        {
+          type: "button",
+          class: "live-group__toggle",
+          aria: { controls: channels.id },
+          on: { click: () => this.toggleGroup(group.label) },
+        },
+        icon("chevron-down"), // turned to the right while the group is folded
+        h("span", { class: "live-group__label", id }, group.label),
+        count,
       );
-      return { el, group };
+      const el = h("div", { class: "live-group", role: "group", aria: { labelledby: id } }, toggle, channels);
+      return { el, group, toggle, channels, count };
     });
     this.groupsEl.replaceChildren(...this.groupEls.map((entry) => entry.el));
     this.applyFilter();
@@ -670,7 +686,13 @@ export class LivePage {
   applyFilter() {
     const text = this.filterInput.value;
     const hidden = (topic) => this.filters.hideDisabled && !this.isEnabled(topic) && !this.selected.includes(topic);
-    for (const { el, group } of this.groupEls) {
+    if (!text.trim()) {
+      this.foldedWhileFiltering = null;
+    } else {
+      this.foldedWhileFiltering ??= new Set();
+    }
+    const foldedGroups = this.foldedGroups();
+    for (const { el, group, toggle, channels } of this.groupEls) {
       let visible = 0;
       for (const topic of group.topics) {
         const show = matchesFilter(topic, group.label, text) && !hidden(topic);
@@ -678,7 +700,34 @@ export class LivePage {
         visible += show ? 1 : 0;
       }
       el.hidden = visible === 0;
+      const folded = foldedGroups.has(group.label);
+      channels.hidden = folded;
+      el.classList.toggle("is-folded", folded);
+      toggle.setAttribute("aria-expanded", String(!folded));
+      toggle.title = folded ? "Show the channels" : "Hide the channels";
     }
+    this.updateGroupCounts();
+  }
+
+  /** Show how many channels of each group are shown, so that a folded group still tells. */
+  updateGroupCounts() {
+    for (const { group, count } of this.groupEls) {
+      count.textContent = String(group.topics.filter((topic) => !this.rows.get(topic).label.hidden).length);
+    }
+  }
+
+  /** The labels of the groups folded now: while a filter text is typed, those folded since. */
+  foldedGroups() {
+    return this.foldedWhileFiltering ?? this.folded;
+  }
+
+  /** Fold or unfold a group of the sidebar. */
+  toggleGroup(label) {
+    const folded = this.foldedGroups();
+    if (!folded.delete(label)) {
+      folded.add(label);
+    }
+    this.applyFilter();
   }
 
   updateCount() {

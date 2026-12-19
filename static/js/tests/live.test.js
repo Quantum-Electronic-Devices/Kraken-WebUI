@@ -262,6 +262,8 @@ function lastSource() {
     },
   };
 }
+const groupOf = (root, label) =>
+  [...root.querySelectorAll(".live-group")].find((el) => el.querySelector(".live-group__label").textContent === label);
 const rowOf = (root, topic) =>
   [...root.querySelectorAll(".live-channel")].find((row) => row.textContent.includes(topic));
 const statsRows = (root) =>
@@ -383,6 +385,78 @@ describe("live page sidebar", () => {
     input.value = "humidity bricklet";
     input.dispatchEvent(new Event("input"));
     assert.equal([...root.querySelectorAll(".live-channel")].filter((row) => !row.hidden).length, 2);
+  });
+
+  it("folds and unfolds a group", async () => {
+    const { root } = await setup();
+    const group = groupOf(root, "Humidity bricklet");
+    const toggle = group.querySelector(".live-group__toggle");
+    const channels = group.querySelector(".live-group__channels");
+    assert.equal(toggle.getAttribute("aria-controls"), channels.id);
+    assert.equal(toggle.getAttribute("aria-expanded"), "true");
+    assert.equal(toggle.title, "Hide the channels");
+    assert.ok(toggle.querySelector(".icon--chevron-down"));
+    toggle.click();
+    assert.equal(channels.hidden, true);
+    assert.equal(toggle.getAttribute("aria-expanded"), "false");
+    assert.equal(toggle.title, "Show the channels");
+    assert.ok(group.classList.contains("is-folded"));
+    assert.equal(group.hidden, false, "a folded group keeps its header");
+    assert.equal(groupOf(root, "HP 3458A DMM").querySelector(".live-group__channels").hidden, false);
+    toggle.click();
+    assert.equal(channels.hidden, false);
+    assert.equal(toggle.getAttribute("aria-expanded"), "true");
+    assert.ok(!group.classList.contains("is-folded"));
+  });
+
+  it("unfolds the groups while a filter text is typed", async () => {
+    const { root } = await setup();
+    const channelsOf = (label) => groupOf(root, label).querySelector(".live-group__channels");
+    const toggleOf = (label) => groupOf(root, label).querySelector(".live-group__toggle");
+    toggleOf("Humidity bricklet").click();
+    toggleOf("HP 3458A DMM").click();
+    const input = root.querySelector("input[type=search]");
+    const type = (text) => {
+      input.value = text;
+      input.dispatchEvent(new Event("input"));
+    };
+    type("lab1");
+    assert.equal(channelsOf("Humidity bricklet").hidden, false, "the matches are shown");
+    assert.equal(toggleOf("Humidity bricklet").getAttribute("aria-expanded"), "true");
+    // Folded while filtering, also when the filter text changes
+    toggleOf("Humidity bricklet").click();
+    type("lab1/");
+    assert.equal(channelsOf("Humidity bricklet").hidden, true);
+    assert.equal(channelsOf("HP 3458A DMM").hidden, false);
+    // The groups folded before the filtering are folded again, when the filter text is cleared
+    type(" ");
+    assert.equal(channelsOf("Humidity bricklet").hidden, true);
+    assert.equal(channelsOf("HP 3458A DMM").hidden, true);
+    toggleOf("HP 3458A DMM").click();
+    type("");
+    assert.equal(channelsOf("HP 3458A DMM").hidden, false);
+    // Filtering again starts with all groups unfolded
+    type("lab");
+    assert.equal(channelsOf("Humidity bricklet").hidden, false);
+  });
+
+  it("keeps the folded groups when the sidebar is rebuilt", async () => {
+    const { page, root } = await setup();
+    groupOf(root, "Humidity bricklet").querySelector(".live-group__toggle").click();
+    page.rebuildSidebar();
+    assert.equal(groupOf(root, "Humidity bricklet").querySelector(".live-group__channels").hidden, true);
+    assert.equal(groupOf(root, "HP 3458A DMM").querySelector(".live-group__channels").hidden, false);
+  });
+
+  it("counts the shown channels of each group", async () => {
+    const { root } = await setup({ search: "?hideDisabled=0" });
+    const count = (label) => groupOf(root, label).querySelector(".live-group__count").textContent;
+    assert.equal(count("Humidity bricklet"), "2");
+    assert.equal(count("PID controller 1"), "2");
+    const input = root.querySelector("input[type=search]");
+    input.value = "temperature";
+    input.dispatchEvent(new Event("input"));
+    assert.equal(count("Humidity bricklet"), "1");
   });
 
   it("points Ctrl+F to the filter field first, pressed again to the browser's search", async () => {
