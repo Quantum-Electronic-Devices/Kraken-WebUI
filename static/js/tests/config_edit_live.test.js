@@ -61,7 +61,7 @@ async function editor({
     socket: stream ? socket : null,
     ...(now ? { now } : {}),
     location,
-    confirm: () => true,
+    confirmDelete: async () => [],
     window,
   });
   return { root, state, fetchFn, source: changeStream(socket), location };

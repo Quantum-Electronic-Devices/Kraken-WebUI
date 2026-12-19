@@ -45,6 +45,8 @@ import { deviceTypeOf } from "../config/channels.js";
 import { formatUid } from "../topology/model.js";
 import { clockTime, openConfigStream } from "../config/stream.js";
 import { collectionUrl } from "../config/urls.js";
+import { deleteDialog, hostDeleteEffects } from "../config/delete_question.js";
+import { confirmDialog } from "../lib/confirm_dialog.js";
 
 /**
  * The values of a new document given in the query of the page: `uid` (the uid of a device without a config) and `id`
@@ -223,7 +225,7 @@ export async function mount(
   {
     fetchFn = globalThis.fetch,
     location = globalThis.location,
-    confirm = globalThis.confirm,
+    confirmDelete = (content) => confirmDialog({ ...content, doc }),
     document: doc = globalThis.document,
     now = () => Date.now(),
     clipboard = globalThis.navigator?.clipboard,
@@ -824,11 +826,57 @@ export async function mount(
     return saved;
   };
 
+  // The sensors that stop if a host is deleted, from the current graph and the devices the hosts find now; none if the
+  // graph cannot be loaded, and only those of the graph if the devices cannot be loaded
+  const deleteEffects = async () => {
+    if (slug !== "hosts" || !root.dataset.graphUrl) {
+      return undefined;
+    }
+    const devices = async () => {
+      try {
+        return (await getJSON(root.dataset.devicesUrl, { fetchFn })).devices ?? [];
+      } catch {
+        return [];
+      }
+    };
+    try {
+      const [graph, found] = await Promise.all([getJSON(root.dataset.graphUrl, { fetchFn }), devices()]);
+      return hostDeleteEffects(graph, docId, found);
+    } catch {
+      return undefined;
+    }
+  };
+
+  /** Delete the sensors checked in the dialog, "<collection>/<id>"; false if one could not be deleted. */
+  const removeSensors = async (values) => {
+    for (const value of values) {
+      const [collectionSlug, id] = value.split("/");
+      try {
+        const url = `${collectionUrl(root.dataset.collectionUrl, slug, collectionSlug)}${id}/`;
+        await sendJSON(url, "DELETE", undefined, { fetchFn, doc });
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) {
+          continue; // Deleted meanwhile
+        }
+        if (!failed(error)) {
+          showAlert(`The host was not deleted: ${error.message}`);
+        }
+        return false;
+      }
+    }
+    return true;
+  };
+
   const remove = async () => {
-    if (!confirm(`Delete "${title()}"? This cannot be undone.`)) {
+    const sensors = await confirmDelete(deleteDialog(title(), await deleteEffects()));
+    if (sensors === null) {
       return false;
     }
     resetMessages();
+    // The sensors first: if one cannot be deleted, the host is kept and the page shows why
+    if (!(await removeSensors(sensors))) {
+      return false;
+    }
     // Hold back events like while saving: the own deletion arrives before the page has left and must not show as
     // "deleted by someone"
     live.saving = true;
