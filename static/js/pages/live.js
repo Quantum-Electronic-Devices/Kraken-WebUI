@@ -1031,10 +1031,11 @@ export class LivePage {
         { ...axisStyle, grid: { stroke: THEME.grid, width: 1 }, values: (u, splits) => timeTickLabels(splits) },
         ...group.units.map(valueAxis),
       ],
-      // Like Grafana: a vertical crosshair only, the values in a tooltip next to the pointer, the names of the lines
-      // below the plot (a click hides or shows a line)
+      // Like Grafana: a crosshair, the values in a tooltip next to the pointer, the names of the lines below the plot.
+      // A click on a name shows only that line, or all lines again if it is the only one shown; Ctrl+click (Cmd+click)
+      // hides or shows just that line.
       cursor: { drag: { x: false, y: false } },
-      legend: { show: true, live: false },
+      legend: { show: true, live: false, isolate: true },
       plugins: [
         tooltipPlugin({
           time: formatTime,
