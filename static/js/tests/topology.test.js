@@ -584,6 +584,48 @@ describe("topology model", () => {
     assert.ok(buildForest(shown).length);
   });
 
+  it("treats a Kraken node that reports hosts at runtime as active", () => {
+    const BENCH = "0f2c4b6a-1111-4222-8333-944455556666";
+    const served = (node_id, host_uuid) => ({ node_id, host_uuid, online: true });
+    // Lab 1 is configured for hosts that are all disabled; the bench node is only seen on MQTT
+    const disabled = graph();
+    for (const node of disabled.nodes.filter((node) => node.kind === "host")) {
+      node.enabled = false;
+    }
+    const krakens = (hosts, options) =>
+      filterGraph(prepareGraph(disabled, [], [BENCH], hosts), { disabled: false, ...options })
+        .nodes.filter((node) => node.kind === "kraken")
+        .map((node) => node.id);
+    setKnownNodes([
+      { node_id: NODE, online: true, label: "Lab 1", started: 1 },
+      { node_id: BENCH, online: true, label: "Bench", started: 1 },
+    ]);
+    try {
+      // Neither reports a host: both are inactive
+      assert.deepEqual(krakens([], { inactive: false }), []);
+      // The bench node serves the unassigned hosts: it is active, with nothing below it
+      const bench = [served(BENCH, "h-null")];
+      assert.deepEqual(krakens(bench, { inactive: false }), [`kraken:${BENCH}`]);
+      // Lab 1 reports a host as well: it is shown, but its disabled hosts stay hidden
+      const both = [...bench, served(NODE, "h-gpib")];
+      const shown = filterGraph(prepareGraph(disabled, [], [BENCH], both), { disabled: false, inactive: false });
+      assert.deepEqual(
+        shown.nodes.filter((node) => node.kind === "kraken" || node.kind === "host").map((node) => node.id),
+        [`kraken:${BENCH}`, KRAKEN],
+      );
+      // It stops: the bench node is inactive again
+      assert.deepEqual(krakens([served(NODE, "h-gpib")], { inactive: false }), [KRAKEN]);
+      // With the inactive nodes shown, nothing changes
+      assert.deepEqual(krakens([], {}), [`kraken:${BENCH}`, KRAKEN]);
+      assert.deepEqual(krakens(both, {}), [`kraken:${BENCH}`, KRAKEN]);
+      // A node that stopped reports nothing, whatever the hosts list says
+      setKnownNodes([{ node_id: BENCH, online: false, label: "Bench", started: 1 }]);
+      assert.deepEqual(krakens(bench, { inactive: false }), []);
+    } finally {
+      setKnownNodes([]);
+    }
+  });
+
   it("builds the forest in tree order, placing shared children under their first parent", () => {
     const forest = buildForest(prepareGraph(graph(), DEVICES));
     // Sensors matched at runtime that no host sees have no parent
@@ -1886,7 +1928,10 @@ describe("topology page", () => {
     assert.equal(inactive.closest("label").querySelector(".filters__label").textContent, "Hide inactive nodes");
     assert.equal(description(channels), "Show the channels (MQTT topics) sensors publish to");
     assert.match(description(disabled), /^Hide disabled hosts, sensors and channels, and their entries$/);
-    assert.match(description(inactive.closest("label")), /^Hide Kraken nodes without an enabled host$/);
+    assert.match(
+      description(inactive.closest("label")),
+      /^Hide Kraken nodes that serve no enabled host and report no host at runtime$/,
+    );
     assert.equal(controller.state.hideInactive, true);
     assert.equal(nodeEl(root, `kraken:${MQTT}`), null);
     assert.ok(nodeEl(root, KRAKEN));
@@ -2289,6 +2334,37 @@ describe("topology page", () => {
     await controller.select("kraken:any");
     assert.match(panel(), /UUIDAny \(unassigned\)Hosts configured2/);
     assert.equal(nodeEl(root, "kraken:any").querySelector(".topo-node__sub").textContent, "unassigned hosts");
+    controller.stop();
+  });
+
+  it("shows a Kraken node that reports hosts with the inactive nodes hidden and follows the pushed changes", async () => {
+    const BENCH = "0f2c4b6a-1111-4222-8333-944455556666";
+    const bench = { node_id: BENCH, online: true, label: "bench-pi", hostname: "bench", address: null, started: 1 };
+    const served = (host_uuid) => ({ node_id: BENCH, host_uuid, label: host_uuid, online: true, started: 1 });
+    // The bench node is not configured for any host, but serves the unassigned ones
+    let nodes = [bench];
+    let hosts = [served("h-null")];
+    const { root, controller, push } = await setup({ "/dev": () => jsonResponse({ nodes, hosts, devices: DEVICES }) });
+    const el = () => nodeEl(root, `kraken:${BENCH}`);
+    const krakenTile = () => root.querySelector(".stat .stat__value").textContent;
+    assert.equal(controller.state.hideInactive, true);
+    assert.equal(el().querySelector(".topo-node__sub").textContent, "1 host · MQTT only");
+    assert.equal(krakenTile(), "2");
+    // It reports no host any more: it is hidden again
+    hosts = [];
+    await push();
+    assert.equal(el(), null);
+    assert.equal(krakenTile(), "1 (+1 hidden)");
+    // It serves a host again
+    hosts = [served("h-off")];
+    await push();
+    assert.ok(el());
+    assert.equal(krakenTile(), "2");
+    // It stopped: a node that is not running reports no host
+    nodes = [{ ...bench, online: false }];
+    await push();
+    assert.equal(el(), null);
+    assert.equal(krakenTile(), "1 (+1 hidden)");
     controller.stop();
   });
 

@@ -7,7 +7,8 @@
  *
  * The graph only holds the Kraken nodes a host is assigned to. The nodes that publish their status on MQTT
  * (`nodes/<node_id>/online` and `nodes/<node_id>/info`, GET /api/live/devices/) without a host in the configuration
- * database are added as well: they are inactive, i.e. they serve no host.
+ * database are added as well: they serve no configured host, so they are inactive unless they report to serve a host
+ * while they run (see filterGraph()).
  *
  * The nodes also publish whether they are connected to each host they serve (`nodes/<node_id>/hosts/<host_uuid>/online`,
  * GET /api/live/devices/, `hosts`). A host is shown as offline if no node is connected to it.
@@ -307,11 +308,13 @@ export function isEmptyGraph(graph) {
 
 /**
  * Drop the channels and/or disabled nodes, and the edges touching them. A Kraken node is inactive if it serves no
- * enabled host, even if disabled hosts are shown: the inactive nodes are dropped unless `inactive` is true, with
- * everything that hangs only off them (their hosts, the sensors of those hosts and their channels). A node with another
- * shown parent stays. "Any node" is always dropped if it has no shown host. With `unconfigured`, only the devices without
- * a config and the nodes above them (their hosts and Kraken nodes) are kept; with `hideUnconfigured`, those devices are
- * dropped.
+ * enabled host, even if disabled hosts are shown, and does not report to serve any host while it runs
+ * (`reportedHosts`, see prepareGraph(); e.g. a node that only serves the unassigned hosts, or one only seen on MQTT):
+ * it becomes active when it starts to report hosts and inactive again when it stops. The inactive nodes are dropped
+ * unless `inactive` is true, with everything that hangs only off them (their hosts, the sensors of those hosts and
+ * their channels). A node with another shown parent stays. "Any node" is always dropped if it has no shown host.
+ * With `unconfigured`, only the devices without a config and the nodes above them (their hosts and Kraken nodes) are
+ * kept; with `hideUnconfigured`, those devices are dropped.
  */
 export function filterGraph(
   { nodes, edges },
@@ -327,8 +330,9 @@ export function filterGraph(
   const serves = kept.filter((edge) => edge.kind === "serves");
   const serving = new Set(serves.filter((edge) => enabled.has(edge.target)).map((edge) => edge.source));
   const withHosts = new Set(serves.map((edge) => edge.source));
+  const active = (node) => serving.has(node.id) || node.reportedHosts > 0;
   // Shown inactive nodes: all but "Any node" without any shown host
-  const keep = (node) => serving.has(node.id) || (inactive && (node.id !== ANY_NODE_ID || withHosts.has(node.id)));
+  const keep = (node) => active(node) || (inactive && (node.id !== ANY_NODE_ID || withHosts.has(node.id)));
   const dropped = new Set(visible.filter((node) => node.kind === "kraken" && !keep(node)).map((node) => node.id));
   // Drop the nodes whose parents are all dropped, down to the channels
   const parents = new Map();
