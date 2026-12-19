@@ -12,4 +12,5 @@ urlpatterns = [
     path("settings/test-email/", views.test_email, name="test-email"),
     path("users/", views.users, name="users"),
     path("users/<uuid:user_id>/", views.user_detail, name="user"),
+    path("users/<uuid:user_id>/welcome/", views.user_welcome, name="user-welcome"),
 ]

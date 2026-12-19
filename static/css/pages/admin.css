@@ -478,6 +478,62 @@ input[type="radio"] {
 .admin-create .alert {
   margin: 0;
 }
+/* The initial password, with the buttons copy and eye inside its box, and the button generate (admin/users.js
+   initialPasswordField) */
+.admin-initial-password__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.admin-initial-password__row .password-box {
+  flex: 1;
+}
+/* The copy button left of the eye; the input always keeps room for both, so its text does not move */
+.password-box--copy .password-box__input {
+  padding-right: 72px;
+}
+.password-box__copy {
+  position: absolute;
+  top: 1px;
+  right: 37px;
+  bottom: 1px;
+  width: 34px;
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.password-box__copy[hidden] {
+  display: none;
+}
+/* The welcome email of the new user: the password option and the hint below the first box */
+.admin-welcome {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.admin-welcome .checkbox {
+  min-height: 28px;
+}
+.admin-welcome .checkbox:has(input:disabled) {
+  color: var(--faint);
+}
+.admin-welcome__hint,
+.admin-welcome__include {
+  margin-left: 26px;
+}
+.admin-welcome-note:empty {
+  display: none;
+}
+.admin-welcome-note .admin-created {
+  margin: 0;
+}
+.admin-welcome-note .admin-welcome-pending {
+  color: var(--muted);
+}
 
 /* ---- Settings changed by another admin while editing (three-way merge, like the configuration editor) ---- */
 .admin-field.admin-conflict .input,

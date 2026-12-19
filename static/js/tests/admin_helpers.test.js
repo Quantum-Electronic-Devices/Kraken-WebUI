@@ -1130,6 +1130,8 @@ describe("admin users helpers", () => {
       email: "erin@example.com",
       role: "editor",
       password: "pw",
+      send_welcome: false,
+      include_password: false,
     });
     assert.equal(error("username").textContent, "A username is required.");
     assert.equal(error("password").textContent, "Too short. Too common.");

@@ -14,6 +14,7 @@
      data-users-page-url="{% url 'web:admin-users' %}"
      data-home-url="{% url 'web:topology' %}"
      data-user-count="{{ user_count }}"
+     data-mail-configured="{{ mail_configured|yesno:'true,false' }}"
      data-current-user-id="{{ user.pk }}"><p class="muted">Loading the users…</p></div>
 <noscript><p>The admin pages need JavaScript.</p></noscript>
 {% endblock %}

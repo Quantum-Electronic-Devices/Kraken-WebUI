@@ -7,6 +7,7 @@ Views of the admin settings JSON API. All endpoints are restricted to admins (su
 * ``settings/test-email/``: ``POST`` an email to the admin's own address.
 * ``users/``: ``GET`` the user accounts, ``POST`` a new one.
 * ``users/<uuid>/``: ``PATCH`` or ``DELETE`` a user account, by the UUID of the user (404 for an unknown one).
+* ``users/<uuid>/welcome/``: ``POST`` the welcome email of a user, see :mod:`service.welcome`.
 
 The settings views are async: a change is applied on the event loop of the ASGI server, which runs the MQTT listener
 (see :mod:`service.apply`). Every successful change is logged at INFO level, without the values of secrets.
@@ -37,7 +38,7 @@ from core.api import ADMIN_REQUIRED_MESSAGE, admin_required, async_admin_require
 from core.sorting import natural_sorted
 from core.version import app_version
 from realtime import events
-from service import effective, mail, verification
+from service import effective, mail, verification, welcome
 from service.apply import apply_settings
 from service.connection import (
     check_config_database,
@@ -389,7 +390,9 @@ def users(request: HttpRequest) -> HttpResponse:
     "password": ..., "role": "viewer" | "editor" | "admin", "first_name": ..., "last_name": ..., "email": ...,
     "is_active": ...}`` creates a user (201). The username is read like the login form reads it (NFKC, e.g. full-width
     letters, see :func:`service.users.clean_user_data`). The password must pass the password validators (422). A
-    duplicate username is rejected with 409, an email address of another user (ignoring the case) with 422.
+    duplicate username is rejected with 409, an email address of another user (ignoring the case) with 422. The user
+    must change the password after signing in, see :mod:`service.password_change`. The page sends the welcome email
+    afterwards, see :func:`user_welcome`.
     """
     if request.method == "POST":
         return _create_user(request)
@@ -550,3 +553,58 @@ def user_detail(request: HttpRequest, user_id: uuid.UUID) -> HttpResponse:
         record_change(request.user)
     _log_user_change(request, user, ["deleted"])
     return HttpResponse(status=204)
+
+
+# The welcome emails being prepared or sent, kept until they are done, see user_welcome()
+_unfinished_welcomes: set[asyncio.Task[HttpResponse]] = set()
+
+
+@sensitive_variables("data", "password")
+def _prepare_welcome(request: HttpRequest, user_id: uuid.UUID, data: dict[str, Any]) -> HttpResponse | welcome.Welcome:
+    """Check the request of :func:`user_welcome` and prepare the email: the error, the result, or the email to send."""
+    user = User.objects.filter(pk=user_id).first()
+    if user is None:
+        return error_response(f"No user with id {user_id}.", status=404)
+    password, errors = welcome.clean_request(data)
+    if not errors and not user.email:
+        errors["email"] = [welcome.NO_ADDRESS]
+    if not errors and password is not None and not user.check_password(password):
+        errors["password"] = [welcome.WRONG_PASSWORD]
+    if errors:
+        return error_response("The welcome email is invalid.", status=422, details=errors)
+    prepared = welcome.prepare(request, user, password)
+    return prepared if isinstance(prepared, welcome.Welcome) else JsonResponse(prepared)
+
+
+async def _welcome(request: HttpRequest, user_id: uuid.UUID, data: dict[str, Any]) -> HttpResponse:
+    """Prepare and send the welcome email of :func:`user_welcome`, return the answer."""
+    prepared = await sync_to_async(_prepare_welcome)(request, user_id, data)
+    if isinstance(prepared, HttpResponse):
+        return prepared
+    admin = (await request.auser()).get_username()
+    return JsonResponse(await sync_to_async(welcome.send, thread_sensitive=False)(prepared, admin))
+
+
+@require_POST
+@async_admin_required
+async def user_welcome(request: HttpRequest, user_id: uuid.UUID) -> HttpResponseBase:
+    """
+    Send the welcome email of a user, given by its UUID (404 for an unknown one), see :mod:`service.welcome`.
+
+    The page asks for it right after creating the user (see :func:`users`), so that the user is shown as created at
+    once. The body is ``{"include_password": bool, "password": str}``; the password is only needed, and only included,
+    if ``include_password`` is true, and must be the current password of the user (422 otherwise): the email cannot
+    carry any other text. The user needs an email address (422). Returns ``{"sent": bool, "message": str}``, also if
+    the email was not sent, e.g. without an SMTP server or after too many emails to the address.
+
+    The email is sent while the admin waits, in a thread of its own. If the admin leaves the page meanwhile, the ASGI
+    server cancels the view, but not the email: it is prepared and sent to the end, and its result is logged.
+    """
+    try:
+        data = parse_json_body(request)
+    except ValueError as exc:
+        return error_response(str(exc), status=400)
+    task = asyncio.ensure_future(_welcome(request, user_id, data))
+    _unfinished_welcomes.add(task)
+    task.add_done_callback(_unfinished_welcomes.discard)
+    return await asyncio.shield(task)

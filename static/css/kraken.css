@@ -1258,6 +1258,46 @@ input[type="checkbox"] {
   background: transparent;
 }
 
+/* A password input with an eye button inside, at its right end, that shows or hides the password (lib/password.js
+   passwordBox). The text stops before the button. */
+.password-box {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+.password-box .password-box__input {
+  flex: 1;
+  min-width: 0;
+  padding-right: 38px;
+}
+.password-box__toggle {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  bottom: 1px;
+  width: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.password-box__toggle:hover,
+.password-box__toggle:focus-visible {
+  color: var(--text);
+}
+.password-box__toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
+.password-box__toggle .icon {
+  width: 16px;
+  height: 16px;
+}
+
 /* ---- Error pages, e.g. 403 (templates/403.html) ---- */
 .page--message {
   align-items: center;

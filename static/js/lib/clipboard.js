@@ -45,7 +45,8 @@ export const COPY_FEEDBACK_MS = 1500;
 
 /**
  * A small icon button that copies `text` to the clipboard. It briefly shows a check mark, or a cross if the browser
- * refused, then the copy icon again. `label` is its tooltip and accessible name.
+ * refused, then the copy icon again. `label` is its tooltip and accessible name. `text` may be a function that returns
+ * the text when the button is clicked, e.g. the value of an input.
  */
 export function copyButton(
   text,
@@ -65,7 +66,7 @@ export function copyButton(
     button.classList.toggle("copy-button--failed", failed);
   };
   const copy = async () => {
-    const copied = await copyText(text, { clipboard, doc });
+    const copied = await copyText(typeof text === "function" ? text() : text, { clipboard, doc });
     show(copied ? "check" : "cross", copied ? "Copied" : "Copy failed", !copied);
     clearTimeoutFn(reset);
     reset = setTimeoutFn(() => show("copy", label), COPY_FEEDBACK_MS);

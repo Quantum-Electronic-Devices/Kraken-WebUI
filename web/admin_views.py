@@ -18,6 +18,7 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.defaults import permission_denied
 
+from service import mail
 from web.live_line import settings_live_line, users_live_line
 
 
@@ -70,6 +71,12 @@ def settings_page(request: HttpRequest) -> HttpResponse:
 
 @admin_page
 def users_page(request: HttpRequest) -> HttpResponse:
-    """The user accounts and their roles, updated live (static/js/pages/admin_users.js)."""
-    context = _context("users", "Users and roles") | {"live": users_live_line()}
+    """
+    The user accounts and their roles, updated live (static/js/pages/admin_users.js). The page offers the welcome email
+    of a new user while emails can be sent.
+    """
+    context = _context("users", "Users and roles") | {
+        "live": users_live_line(),
+        "mail_configured": mail.is_configured(),
+    }
     return render(request, "web/admin_users.html", context)

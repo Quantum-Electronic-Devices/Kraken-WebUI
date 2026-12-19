@@ -105,13 +105,23 @@ const ICON_PATHS = {
     { tag: "rect", x: "5", y: "11", width: "14", height: "10", rx: "2", "stroke-width": "2.4" },
     { d: "M8 11V7a4 4 0 0 1 8 0v4", "stroke-width": "2.4" },
   ],
+  eye: [
+    { d: "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z", "stroke-width": "2" },
+    { tag: "circle", cx: "12", cy: "12", r: "3", "stroke-width": "2" },
+  ],
+  "eye-off": [
+    { d: "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z", "stroke-width": "2" },
+    { tag: "circle", cx: "12", cy: "12", r: "3", "stroke-width": "2" },
+    { d: "M4 3l16 18", "stroke-width": "2" },
+  ],
 };
 
 /**
  * Inline stroke icons shared by all pages: check (enabled), cross (disabled), close (the cross of a close button),
  * warning (unassigned / schema warning), runtime (split arrow: matched by UID at runtime), copy (copy to the
- * clipboard), chevron-up and chevron-down (the order of a sorted column), search (the magnifier of a search field) and
- * lock (a setting locked by an environment variable). Decorative (aria-hidden) unless a `label` is given.
+ * clipboard), chevron-up and chevron-down (the order of a sorted column), search (the magnifier of a search field),
+ * lock (a setting locked by an environment variable), eye and eye-off (show or hide a password). Decorative
+ * (aria-hidden) unless a `label` is given.
  */
 export function icon(name, { label = null } = {}) {
   const attrs = label ? { role: "img", aria: { label } } : { aria: { hidden: "true" } };
