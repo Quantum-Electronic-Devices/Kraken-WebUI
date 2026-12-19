@@ -45,6 +45,7 @@ import { deviceTypeOf } from "../config/channels.js";
 import { formatUid } from "../topology/model.js";
 import { clockTime, openConfigStream } from "../config/stream.js";
 import { collectionUrl } from "../config/urls.js";
+import { deleteQuestion, hostDeleteEffects } from "../config/delete_question.js";
 
 /**
  * The values of a new document given in the query of the page: `uid` (the uid of a device without a config) and `id`
@@ -824,8 +825,20 @@ export async function mount(
     return saved;
   };
 
+  // The sensors that stop if a host is deleted, from the current graph; none if it cannot be loaded
+  const deleteEffects = async () => {
+    if (slug !== "hosts" || !root.dataset.graphUrl) {
+      return undefined;
+    }
+    try {
+      return hostDeleteEffects(await getJSON(root.dataset.graphUrl, { fetchFn }), docId);
+    } catch {
+      return undefined;
+    }
+  };
+
   const remove = async () => {
-    if (!confirm(`Delete "${title()}"? This cannot be undone.`)) {
+    if (!confirm(deleteQuestion(title(), await deleteEffects()))) {
       return false;
     }
     resetMessages();
