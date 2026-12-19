@@ -939,6 +939,38 @@ describe("live page plots", () => {
     assert.equal(swatch.style.background, "rgb(255, 45, 33)");
   });
 
+  it("shows the legend values with the precision of the statistics row", async () => {
+    const { root, flush, clock, intervals } = await setup({ preset: ["lab1/temperature", "lab2/pressure"] });
+    const chart = FakeUPlot.instances[0]; // °C on the left axis, hPa on the right one
+    const legend = (index, value) => chart.opts.series[index].value(chart, value);
+    const temperature = 1;
+    const pressure = 2;
+    // Std dev 0.1: one decimal, like the statistics row; the newest point shows the text of the "Last" cell
+    assert.equal(legend(temperature, 22.4117), "22.4 °C");
+    assert.equal(legend(temperature, 22.4), `${statsRows(root)[0][1]} °C`);
+    assert.equal(legend(temperature, null), "–");
+    assert.equal(legend(temperature, undefined), "–");
+    assert.equal(legend(temperature, NaN), "–");
+    // A single point has no std dev: 6 significant digits, in engineering notation from 1000 up
+    assert.equal(legend(pressure, 1013.2468), "1.01325e3 hPa");
+    // The 1 min window holds 22.5 and 22.4: std dev 0.071, two decimals
+    root.querySelector(".button-group button").click();
+    flush();
+    assert.equal(FakeUPlot.instances.length, 1); // the same chart reads the new precision
+    assert.equal(legend(temperature, 22.4117), "22.41 °C");
+    // A minute later the window holds two new points only: std dev 0.0071, three decimals
+    clock.ms = (NOW + 60) * 1000;
+    lastSource().emit("data", [
+      { topic: "lab1/temperature", timestamp: NOW + 55, value: 22.41, unit: "°C" },
+      { topic: "lab1/temperature", timestamp: NOW + 59, value: 22.42, unit: "°C" },
+    ]);
+    intervals.find((entry) => entry.ms === TICK_INTERVAL).fn();
+    flush();
+    assert.equal(legend(temperature, 22.4117), "22.412 °C");
+    assert.equal(statsRows(root)[0][1], "22.420");
+    assert.equal(legend(temperature, 22.42), "22.420 °C");
+  });
+
   it("shows an overlay and 'no data' for a time window without points", async () => {
     // lab2/pressure has one point 5 s ago, lab1/dmm/voltage one 10 s ago (the other is older than an hour)
     const { root, flush, clock, intervals } = await setup({
@@ -992,7 +1024,9 @@ describe("live page with several SIDs per topic", () => {
         ["lab3/wavemeter · sid 1", "#ffffff"], // the next free colour
       ],
     );
-    assert.equal(chart.opts.series[2].value(chart, 2), "2 Hz");
+    // In engineering notation with the precision of the statistics row of the SID (std dev 7.1e12)
+    assert.equal(chart.opts.series[2].value(chart, 2.5512e14), "255e12 Hz");
+    assert.equal(chart.opts.series[1].value(chart, 1.6e14), `${statsRows(root)[0][1]} Hz`);
     assert.deepEqual(chart.data, [
       [NOW - 20, NOW - 10],
       [1.5e14, 1.6e14],

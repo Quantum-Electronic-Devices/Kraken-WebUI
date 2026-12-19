@@ -17,7 +17,15 @@ import {
   tickLabels,
   timeTickLabels,
 } from "../live/plots.js";
-import { computeStats, formatCount, formatStat, formatStd, statDecimals, statExponent } from "../live/stats.js";
+import {
+  computeStats,
+  formatCount,
+  formatLegend,
+  formatStat,
+  formatStd,
+  statDecimals,
+  statExponent,
+} from "../live/stats.js";
 
 const columns = (buffer) => buffer.range(-Infinity, Infinity);
 
@@ -208,6 +216,19 @@ describe("statistics formatting", () => {
     assert.equal(formatStat(22.333, 0, 0), "22.333");
     // A standard deviation larger than the unit of the exponent: no decimals
     assert.equal(formatStat(383376161637615, 2.8e13, 12), "383e12");
+    // The legend of the plots: the decimals of the statistics row, with the unit
+    assert.equal(formatLegend(22.4117, "°C", { std: 0.071, exponent: 0 }), "22.41 °C");
+    assert.equal(formatLegend(22.4117, "", { std: 0.071, exponent: 0 }), "22.41");
+    assert.equal(formatLegend(1013.6248, "hPa", { std: 0.29, exponent: 3 }), "1.0136e3 hPa");
+    assert.equal(formatLegend(0.0002444, "A", { std: 1.2e-8, exponent: -6 }), "244.40e-6 A");
+    // Without a std dev (fewer than 2 points, all values equal) 6 significant digits, as formatEngineering()
+    assert.equal(formatLegend(22.4117432, "°C", undefined), "22.4117 °C");
+    assert.equal(formatLegend(22.4117432, "°C", { std: null, exponent: 0 }), "22.4117 °C");
+    assert.equal(formatLegend(22.4117432, "°C", { std: 0, exponent: 0 }), "22.4117 °C");
+    assert.equal(formatLegend(1013.62478, "hPa", { std: null, exponent: 3 }), "1.01362e3 hPa");
+    for (const value of [null, undefined, NaN, Infinity, -Infinity]) {
+      assert.equal(formatLegend(value, "°C", { std: 0.071, exponent: 0 }), "–", String(value));
+    }
     assert.equal(formatCount(300), "300");
     assert.equal(formatCount(3000), "3 000");
     assert.equal(formatCount(1234567), "1 234 567");
