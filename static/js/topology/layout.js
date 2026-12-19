@@ -2,9 +2,9 @@
  * Deterministic left-to-right layout of the topology forest (pure functions, no DOM).
  *
  * Columns: Kraken nodes, hosts, sensors, channels. Leaves take the next free row below everything placed so far in
- * their own and the deeper columns; every parent is centred vertically on its children, or, with `align: "top"` (narrow
- * screens), level with its first child, so that its trunk only runs down, like a file tree. The whole subtree moves down
- * if the parent would overlap the node above it. Root trees are stacked with an extra gap.
+ * their own and the deeper columns; every parent is level with its first child, so that its trunk only runs down, like
+ * a file tree, and its label stays next to its children. The whole subtree moves down if the parent would overlap the
+ * node above it. Root trees are stacked with an extra gap.
  */
 
 /** Column geometry in px, following the approved design (hosts, sensors and channels a bit wider for real labels). */
@@ -18,12 +18,11 @@ export const COLUMNS = [
 export const LAYOUT_DEFAULTS = { top: 44, gap: 20, rootGap: 28, padding: 24 };
 
 /**
- * Lay out a forest of {id, column, children}. `align` places a parent "centre"d on its children or level with the first
- * one ("top").
+ * Lay out a forest of {id, column, children}.
  *
  * Returns {positions: {id: {x, y, width, height}}, width, height}. The width covers the columns in use.
  */
-export function layoutForest(roots, { columns = COLUMNS, align = "centre", ...options } = {}) {
+export function layoutForest(roots, { columns = COLUMNS, ...options } = {}) {
   const { top, gap, rootGap, padding } = { ...LAYOUT_DEFAULTS, ...options };
   const positions = {};
   const bottoms = columns.map(() => top);
@@ -47,10 +46,8 @@ export function layoutForest(roots, { columns = COLUMNS, align = "centre", ...op
       for (const child of node.children) {
         ids.push(...place(child));
       }
-      const middle = (pos) => pos.y + pos.height / 2;
-      const first = middle(positions[node.children[0].id]);
-      const last = middle(positions[node.children[node.children.length - 1].id]);
-      y = (align === "top" ? first : (first + last) / 2) - column.height / 2;
+      const first = positions[node.children[0].id];
+      y = first.y + first.height / 2 - column.height / 2;
       const delta = bottoms[node.column] - y;
       if (delta > 0) {
         for (const id of ids) {

@@ -63,7 +63,6 @@ import {
   graphErrorMessage,
   isRetryable,
   mount,
-  NARROW_QUERY,
   readView,
   viewParams,
 } from "../pages/topology.js";
@@ -673,32 +672,17 @@ describe("devices without a config", () => {
 describe("topology layout", () => {
   const leaf = (id, column) => ({ id, column, children: [] });
 
-  it("centres parents on their children, column by column", () => {
+  it("puts parents level with their first child, column by column", () => {
     const tree = {
       id: "k",
       column: 0,
       children: [{ id: "h", column: 1, children: [{ id: "s", column: 2, children: [leaf("c1", 3), leaf("c2", 3)] }] }],
     };
     const { positions, width, height, columns } = layoutForest([tree]);
-    assert.deepEqual(positions.c1, { x: COLUMNS[3].x, y: 44, width: COLUMNS[3].width, height: 40, column: 3 });
-    assert.equal(positions.c2.y, 44 + 40 + 20);
-    const centre = (pos) => pos.y + pos.height / 2;
-    assert.equal(centre(positions.s), (centre(positions.c1) + centre(positions.c2)) / 2);
-    assert.equal(centre(positions.h), centre(positions.s));
-    assert.equal(centre(positions.k), centre(positions.s));
+    assert.deepEqual(positions.c1, { x: COLUMNS[3].x, y: 56, width: COLUMNS[3].width, height: 40, column: 3 });
+    assert.equal(positions.c2.y, 56 + 40 + 20);
     assert.equal(width, COLUMNS[3].x + COLUMNS[3].width + 24);
-    assert.equal(height, positions.c2.y + 40 + 24);
     assert.deepEqual(columns, [0, 1, 2, 3]);
-    assert.deepEqual(layoutForest([tree], { align: "centre" }).positions, positions);
-  });
-
-  it("puts parents level with their first child when aligned to the top", () => {
-    const tree = {
-      id: "k",
-      column: 0,
-      children: [{ id: "h", column: 1, children: [{ id: "s", column: 2, children: [leaf("c1", 3), leaf("c2", 3)] }] }],
-    };
-    const { positions, height } = layoutForest([tree], { align: "top" });
     const centre = (pos) => pos.y + pos.height / 2;
     // The trunks only run down: every parent is level with its first child, the subtree moves down to fit the parents
     assert.equal(centre(positions.s), centre(positions.c1));
@@ -729,23 +713,15 @@ describe("topology layout", () => {
     const { positions, columns, width } = layoutForest([
       { id: "h", column: 1, children: [{ id: "s1", column: 2, children: [leaf("c", 3)] }, leaf("s2", 2)] },
     ]);
-    // s1 would start above the top, so it and its channel move down by 8 px.
-    assert.equal(positions.s1.y, 44);
-    assert.equal(positions.c.y, 52);
-    assert.equal(positions.s2.y, Math.max(positions.s1.y + 56, positions.c.y + 40) + 20);
+    // h is level with s1, s1 with its channel; s2 comes right below the channel of s1
+    assert.deepEqual(
+      ["h", "s1", "c", "s2"].map((id) => positions[id].y),
+      [44, 48, 56, 124],
+    );
     assert.deepEqual(columns, [1, 2, 3]);
     assert.equal(width, COLUMNS[3].x + COLUMNS[3].width + 24);
     const empty = layoutForest([], { top: 10, gap: 5, padding: 0 });
     assert.deepEqual(empty, { positions: {}, width: 0, height: 5, columns: [] });
-    // Aligned to the top, h is level with s1 and s2 comes right below the channel of s1
-    const top = layoutForest(
-      [{ id: "h", column: 1, children: [{ id: "s1", column: 2, children: [leaf("c", 3)] }, leaf("s2", 2)] }],
-      { align: "top" },
-    ).positions;
-    assert.deepEqual(
-      ["h", "s1", "c", "s2"].map((id) => top[id].y),
-      [44, 48, 56, 124],
-    );
   });
 
   it("draws orthogonal edges with rounded corners from the right to the left side", () => {
@@ -2609,121 +2585,6 @@ describe("topology page", () => {
     assert.ok(nodeEl(root, DMM));
     assert.equal(nodeEl(root, DMM).classList.contains("topo-node--dim"), false);
     assert.equal(nodeEl(root, TF), null);
-    controller.stop();
-  });
-
-  /** A media query list for mount({matchMedia}): flip(matches) changes it and calls the listeners. */
-  function fakeMatchMedia(matches) {
-    const list = {
-      matches,
-      media: null,
-      listeners: new Set(),
-      addEventListener: (type, fn) => type === "change" && list.listeners.add(fn),
-      removeEventListener: (type, fn) => type === "change" && list.listeners.delete(fn),
-      flip(value) {
-        list.matches = value;
-        for (const fn of list.listeners) {
-          fn({ matches: value });
-        }
-      },
-    };
-    const matchMedia = (query) => {
-      list.media = query;
-      return list;
-    };
-    return { list, matchMedia };
-  }
-
-  /** Whether the Kraken node is level with one of its hosts (its first one), as on narrow screens. */
-  const topAligned = (root) =>
-    [...root.querySelectorAll(".topo-node--host")].some((el) => el.style.top === nodeEl(root, KRAKEN).style.top);
-
-  it("aligns parents to their first child on narrow screens, and follows the width", async () => {
-    const { list, matchMedia } = fakeMatchMedia(false);
-    const { root, controller, socket, setLive } = await setup({}, "", { matchMedia });
-    assert.equal(list.media, NARROW_QUERY);
-    assert.equal(NARROW_QUERY, "(max-width: 760px)");
-    assert.equal(list.listeners.size, 1);
-    assert.equal(topAligned(root), false, "centred on wide screens");
-    const wide = root.querySelector(".topo-stage").style.height;
-
-    // The selection, the search, the filters and the live values survive the redraw; a focused node keeps the focus
-    document.body.replaceChildren(root);
-    await controller.select(TF);
-    const channels = root.querySelector(".filters__option input[data-filter=channels]");
-    channels.checked = false;
-    channels.dispatchEvent(new Event("change"));
-    channels.checked = true;
-    channels.dispatchEvent(new Event("change"));
-    const disabled = root.querySelector(".filters__option input[data-filter=hideDisabled]");
-    disabled.checked = false;
-    disabled.dispatchEvent(new Event("change"));
-    const search = root.querySelector(".search-box__input");
-    search.value = "lab";
-    search.dispatchEvent(new Event("input"));
-    nodeEl(root, TF).focus();
-    const before = root.querySelector(".topo-edges");
-    const drawn = root.querySelectorAll(".topo-node").length;
-    const dimmed = root.querySelectorAll(".topo-node--dim").length;
-    list.flip(true);
-    assert.notEqual(root.querySelector(".topo-edges"), before, "drawn again");
-    assert.equal(topAligned(root), true, "level with the first child on narrow screens");
-    assert.equal(root.querySelectorAll(".topo-node").length, drawn);
-    assert.equal(root.querySelectorAll(".topo-node--dim").length, dimmed);
-    assert.equal(nodeEl(root, TF).getAttribute("aria-pressed"), "true");
-    assert.equal(document.activeElement, nodeEl(root, TF));
-    assert.equal(root.querySelector(".topo-panel").hidden, false);
-    assert.equal(controller.state.hideDisabled, false);
-    assert.equal(search.value, "lab");
-    assert.equal(nodeEl(root, "channel:lab/temp").querySelector(".topo-node__value").textContent, "22.41 °C");
-    assert.equal(root.querySelector(".topo-edges").lastElementChild.classList.contains("topo-edge--live"), true);
-
-    // Nothing focused: nothing to focus after the redraw
-    search.value = "";
-    search.dispatchEvent(new Event("input"));
-    disabled.checked = true;
-    disabled.dispatchEvent(new Event("change"));
-    search.focus();
-    list.flip(false);
-    assert.equal(topAligned(root), false);
-    assert.equal(root.querySelector(".topo-stage").style.height, wide);
-    assert.equal(document.activeElement, search);
-    list.flip(true);
-    assert.equal(topAligned(root), true);
-    // The live updates keep the narrow layout
-    setLive([{ topic: "lab/dmm", value: 1, unit: "V" }]);
-    await socket.update("channels", [{ topic: "lab/dmm", value: 1, unit: "V" }]);
-    assert.equal(topAligned(root), true);
-
-    // No redraw after stop()
-    controller.stop();
-    assert.equal(list.listeners.size, 0);
-    const stopped = root.querySelector(".topo-edges");
-    list.flip(false);
-    assert.equal(root.querySelector(".topo-edges"), stopped);
-    document.body.replaceChildren();
-  });
-
-  it("uses the media queries of the browser by default, and works without them", async () => {
-    const { list, matchMedia } = fakeMatchMedia(true);
-    const saved = Object.getOwnPropertyDescriptor(globalThis, "matchMedia");
-    globalThis.matchMedia = matchMedia;
-    try {
-      const { root, controller } = await setup();
-      assert.equal(list.media, NARROW_QUERY);
-      assert.equal(topAligned(root), true);
-      controller.stop();
-      assert.equal(list.listeners.size, 0);
-    } finally {
-      if (saved) {
-        Object.defineProperty(globalThis, "matchMedia", saved);
-      } else {
-        delete globalThis.matchMedia;
-      }
-    }
-    // Without matchMedia (or an old browser that has none) the parents are centred
-    const { root, controller } = await setup({}, "", { matchMedia: null });
-    assert.equal(topAligned(root), false);
     controller.stop();
   });
 
