@@ -18,6 +18,7 @@ import {
   formatUid,
   hostConnections,
   isEmptyGraph,
+  lineage,
   liveMap,
   matchesQuery,
   searchGraph,
@@ -57,6 +58,7 @@ import {
 } from "../topology/render.js";
 import {
   DEFAULT_FILTERS,
+  HOVER_DELAY,
   RELOAD_DELAY,
   RETRY_INTERVAL,
   autoMount,
@@ -108,6 +110,21 @@ const DEVICE_TYPES = {
 };
 
 describe("topology model", () => {
+  it("finds the lineage of a node: its ancestors, its descendants and the edges between them", () => {
+    // a -> b -> d, a -> c -> d (a diamond), d -> e; x -> c; f is not related
+    const edge = (source, target) => ({ source, target });
+    const edges = [edge("a", "b"), edge("a", "c"), edge("b", "d"), edge("c", "d"), edge("d", "e"), edge("x", "c")];
+    edges.push(edge("f", "g"));
+    const ofD = lineage("d", edges);
+    assert.deepEqual([...ofD.nodes].sort(), ["a", "b", "c", "d", "e", "x"]);
+    assert.deepEqual(new Set(ofD.edges), new Set(edges.slice(0, 6)));
+    // Only up and down: the siblings of a node (b and x for c) are not in its lineage
+    const ofC = lineage("c", edges);
+    assert.deepEqual([...ofC.nodes].sort(), ["a", "c", "d", "e", "x"]);
+    assert.deepEqual(new Set(ofC.edges), new Set([edges[1], edges[3], edges[4], edges[5]]));
+    assert.deepEqual(lineage("alone", edges), { nodes: new Set(["alone"]), edges: new Set() });
+  });
+
   it("names the channels of the devices whose type is known", () => {
     const devices = [
       { ...DEVICES[0], uid: 125633, device_type: 283 },
@@ -2704,6 +2721,233 @@ describe("topology page", () => {
     await socket.update("channels", LIVE);
     assert.ok(liveLast());
     controller.stop();
+  });
+
+  describe("focus on the hovered node", () => {
+    /** Fake timers: the pending ones by id, run() runs (and removes) them all. */
+    const fakeTimers = () => {
+      const pending = new Map();
+      const cleared = [];
+      let nextId = 1;
+      return {
+        pending,
+        cleared,
+        setTimeoutFn: (fn, ms) => {
+          pending.set(nextId, { fn, ms });
+          return nextId++;
+        },
+        clearTimeoutFn: (id) => {
+          cleared.push(id);
+          pending.delete(id);
+        },
+        delays: () => [...pending.values()].map(({ ms }) => ms),
+        run: () => {
+          const due = [...pending.values()];
+          pending.clear();
+          for (const { fn } of due) {
+            fn();
+          }
+        },
+      };
+    };
+    const DMM_LINEAGE = [KRAKEN, "host:h-gpib", DMM, "channel:lab/dmm"];
+    const faded = (root) => [...root.querySelectorAll(".topo-node--faded")].map((el) => el.dataset.id).sort();
+    const notFaded = (root) =>
+      [...root.querySelectorAll(".topo-node:not(.topo-node--faded)")].map((el) => el.dataset.id).sort();
+    const edgeName = (el) => `${el.dataset.source}>${el.dataset.target}`;
+    const focusEdges = (root) => [...root.querySelectorAll(".topo-edges .topo-edge--focus")].map(edgeName).sort();
+    const pointer = (type, target, relatedTarget = null) =>
+      target.dispatchEvent(new window.MouseEvent(type, { bubbles: true, relatedTarget }));
+    const focus = (type, target, relatedTarget = null) =>
+      target.dispatchEvent(new window.FocusEvent(type, { bubbles: true, relatedTarget }));
+    const assertDmmFocus = (root) => {
+      assert.deepEqual(notFaded(root), [...DMM_LINEAGE].sort());
+      assert.ok(faded(root).includes(TF));
+      assert.deepEqual(
+        focusEdges(root),
+        [`${KRAKEN}>host:h-gpib`, `host:h-gpib>${DMM}`, `${DMM}>channel:lab/dmm`].sort(),
+      );
+      const edges = [...root.querySelectorAll(".topo-edges .topo-edge")];
+      for (const el of edges) {
+        assert.notEqual(el.classList.contains("topo-edge--focus"), el.classList.contains("topo-edge--faded"));
+      }
+    };
+    const assertNoFocus = (root) => {
+      assert.equal(root.querySelectorAll(".topo-node--faded, .topo-edge--faded, .topo-edge--focus").length, 0);
+    };
+    const mountWithTimers = async (query = "") => {
+      const timers = fakeTimers();
+      const page = await setup({}, query, { setTimeoutFn: timers.setTimeoutFn, clearTimeoutFn: timers.clearTimeoutFn });
+      assert.equal(timers.pending.size, 0);
+      return { ...page, timers, stage: page.root.querySelector(".topo-stage") };
+    };
+
+    it("waits 10 ms onto a node and 1000 ms off the nodes", () => {
+      assert.deepEqual(HOVER_DELAY, { on: 10, off: 1000 });
+      assert.ok(Object.isFrozen(HOVER_DELAY));
+    });
+
+    it("highlights the lineage of the node the pointer rests on, fades the rest and draws its edges on top", async () => {
+      const { root, controller, timers, stage } = await mountWithTimers();
+      assertNoFocus(root);
+      // Over a child element of the node
+      pointer("pointerover", nodeEl(root, DMM).firstElementChild);
+      assert.deepEqual(timers.delays(), [HOVER_DELAY.on]);
+      assertNoFocus(root);
+      assert.equal(controller.state.hovered, null);
+      timers.run();
+      assert.equal(controller.state.hovered, DMM);
+      assertDmmFocus(root);
+      // The focused edges come last, the live ones right before them
+      const paths = [...root.querySelectorAll(".topo-edges .topo-edge")];
+      const focused = paths.map((el) => el.classList.contains("topo-edge--focus"));
+      assert.ok(focused.slice(focused.indexOf(true)).every(Boolean));
+      const others = paths.filter((el) => !el.classList.contains("topo-edge--focus"));
+      const live = others.map((el) => el.classList.contains("topo-edge--live"));
+      assert.ok(live.includes(true));
+      assert.ok(live.slice(live.indexOf(true)).every(Boolean));
+      // Off the nodes: the focus stays until HOVER_DELAY.off has passed
+      pointer("pointerout", nodeEl(root, DMM), stage);
+      assert.deepEqual(timers.delays(), [HOVER_DELAY.off]);
+      assertDmmFocus(root);
+      timers.run();
+      assert.equal(controller.state.hovered, null);
+      assertNoFocus(root);
+      // Out of the window (no related target) is off the nodes too
+      pointer("pointerover", nodeEl(root, DMM));
+      timers.run();
+      pointer("pointerout", nodeEl(root, DMM));
+      assert.deepEqual(timers.delays(), [HOVER_DELAY.off]);
+      timers.run();
+      assertNoFocus(root);
+      controller.stop();
+    });
+
+    it("follows only the last node when the pointer moves on within the delay", async () => {
+      const { root, controller, timers } = await mountWithTimers();
+      pointer("pointerover", nodeEl(root, TF));
+      const first = [...timers.pending.keys()][0];
+      pointer("pointerout", nodeEl(root, TF), nodeEl(root, DMM));
+      pointer("pointerover", nodeEl(root, DMM));
+      assert.ok(timers.cleared.includes(first), "the pending timer is cancelled");
+      assert.equal(timers.pending.size, 1);
+      assert.deepEqual(timers.delays(), [HOVER_DELAY.on]);
+      timers.run();
+      assert.equal(controller.state.hovered, DMM);
+      assertDmmFocus(root);
+      controller.stop();
+    });
+
+    it("does not leave a node for one of its child elements or for another node", async () => {
+      const { root, controller, timers, stage } = await mountWithTimers();
+      const dmm = nodeEl(root, DMM);
+      pointer("pointerover", dmm);
+      timers.run();
+      // Leaving a node for its own child element: no leave, the focus stays on the node
+      pointer("pointerout", dmm, dmm.firstElementChild);
+      assert.deepEqual(timers.delays(), [HOVER_DELAY.on]);
+      timers.run();
+      assert.equal(controller.state.hovered, DMM);
+      assertDmmFocus(root);
+      // Leaving a node for another one: the other one gets the focus after HOVER_DELAY.on, without fading back first
+      pointer("pointerout", dmm, nodeEl(root, TF).firstElementChild);
+      assert.deepEqual(timers.delays(), [HOVER_DELAY.on]);
+      assertDmmFocus(root);
+      timers.run();
+      assert.equal(controller.state.hovered, TF);
+      assert.equal(nodeEl(root, TF).classList.contains("topo-node--faded"), false);
+      assert.ok(nodeEl(root, DMM).classList.contains("topo-node--faded"));
+      // Moving over empty space of the stage is no node
+      pointer("pointerover", stage);
+      assert.deepEqual(timers.delays(), [HOVER_DELAY.off]);
+      timers.run();
+      assertNoFocus(root);
+      controller.stop();
+    });
+
+    it("keeps the highlighted edges on top when edges become live", async () => {
+      const { root, controller, timers, socket } = await mountWithTimers();
+      await socket.update("channels", []);
+      pointer("pointerover", nodeEl(root, DMM));
+      timers.run();
+      assertDmmFocus(root);
+      await socket.update("channels", LIVE);
+      const paths = [...root.querySelectorAll(".topo-edges .topo-edge")];
+      const others = paths.filter((el) => !el.classList.contains("topo-edge--focus"));
+      assert.ok(
+        others.some((el) => el.classList.contains("topo-edge--live")),
+        "an edge that is not highlighted is live",
+      );
+      const focused = paths.map((el) => el.classList.contains("topo-edge--focus"));
+      assert.ok(focused.slice(focused.indexOf(true)).every(Boolean), "the highlighted edges stay last");
+      controller.stop();
+    });
+
+    it("follows the keyboard focus at once, without a timer", async () => {
+      const { root, controller, timers, stage } = await mountWithTimers();
+      pointer("pointerover", nodeEl(root, TF));
+      focus("focusin", nodeEl(root, DMM));
+      assert.equal(timers.pending.size, 0, "a pending pointer timer is cancelled");
+      assert.equal(controller.state.hovered, DMM);
+      assertDmmFocus(root);
+      // From one node to the next
+      focus("focusout", nodeEl(root, DMM), nodeEl(root, TF));
+      assert.equal(controller.state.hovered, TF);
+      focus("focusin", nodeEl(root, TF));
+      assert.equal(controller.state.hovered, TF);
+      // Out of the graph
+      focus("focusout", nodeEl(root, TF), stage);
+      assert.equal(timers.pending.size, 0);
+      assert.equal(controller.state.hovered, null);
+      assertNoFocus(root);
+      controller.stop();
+    });
+
+    it("cancels a pending follow when the page is stopped", async () => {
+      const { root, controller, timers } = await mountWithTimers();
+      pointer("pointerover", nodeEl(root, DMM));
+      const [id] = timers.pending.keys();
+      controller.stop();
+      assert.ok(timers.cleared.includes(id));
+      assert.equal(timers.pending.size, 0);
+      assertNoFocus(root);
+    });
+
+    it("highlights the selected node when none is hovered, and keeps the focus when the graph is drawn again", async () => {
+      const { root, controller, timers } = await mountWithTimers();
+      controller.select(DMM);
+      assertDmmFocus(root);
+      // The hovered node wins over the selected one
+      pointer("pointerover", nodeEl(root, TF));
+      timers.run();
+      assert.equal(nodeEl(root, TF).classList.contains("topo-node--faded"), false);
+      assert.ok(nodeEl(root, DMM).classList.contains("topo-node--faded"));
+      pointer("pointerout", nodeEl(root, TF), root.querySelector(".topo-stage"));
+      timers.run();
+      assertDmmFocus(root);
+      // Drawn again (another filter): the new elements get the focus too
+      focus("focusin", nodeEl(root, DMM));
+      const disabled = root.querySelector(".filters__option input[data-filter=hideDisabled]");
+      disabled.checked = false;
+      disabled.dispatchEvent(new Event("change"));
+      assert.ok(nodeEl(root, "sensor:generic:s-orphan"));
+      assert.equal(nodeEl(root, DMM).classList.contains("topo-node--faded"), false);
+      assert.ok(nodeEl(root, TF).classList.contains("topo-node--faded"));
+      // The orphan publishes lab/dmm too: its edge to the channel is not in the lineage of the DMM
+      assert.ok(nodeEl(root, "sensor:generic:s-orphan").classList.contains("topo-node--faded"));
+      // The hovered node is no longer drawn: the selected one (still drawn) is highlighted, else nothing
+      focus("focusin", nodeEl(root, TF));
+      const search = root.querySelector(".search-box__input");
+      search.value = "dmm";
+      search.dispatchEvent(new Event("input"));
+      assert.equal(nodeEl(root, TF), null);
+      assert.equal(controller.state.hovered, TF);
+      assert.equal(nodeEl(root, DMM).classList.contains("topo-node--faded"), false);
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); // deselects it
+      assert.equal(controller.state.selected, null);
+      assertNoFocus(root);
+      controller.stop();
+    });
   });
 
   it("mounts automatically only when the mount element is present", async () => {

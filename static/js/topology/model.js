@@ -462,6 +462,31 @@ export function topicsOf(nodeId, { nodes, edges }) {
   return topics.sort(naturalCompare);
 }
 
+/**
+ * The lineage of a node: the node, all its ancestors (every path up to the Kraken nodes) and all its descendants, and
+ * the edges between them. Returns {nodes, edges}: sets of node ids and of the edges (the objects of `edges`).
+ */
+export function lineage(nodeId, edges) {
+  const nodes = new Set([nodeId]);
+  const kept = new Set();
+  const follow = (from, to) => {
+    const pending = [nodeId];
+    while (pending.length) {
+      const id = pending.pop();
+      for (const edge of edges.filter((edge) => edge[from] === id)) {
+        kept.add(edge);
+        if (!nodes.has(edge[to])) {
+          nodes.add(edge[to]);
+          pending.push(edge[to]);
+        }
+      }
+    }
+  };
+  follow("target", "source");
+  follow("source", "target");
+  return { nodes, edges: kept };
+}
+
 /** The nodes directly connected to a node: {parents, children}, in API order. */
 export function neighbours(nodeId, { nodes, edges }) {
   const byId = new Map(nodes.map((node) => [node.id, node]));
