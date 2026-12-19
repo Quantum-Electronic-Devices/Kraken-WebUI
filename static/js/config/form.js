@@ -18,6 +18,7 @@
  */
 
 import { h, warningIcon } from "../lib/dom.js";
+import { hostAddress } from "../lib/format.js";
 import { CHANNEL_MAP, FUNCTION_FIELD, FUNCTION_LIST, channelLabel, functionText } from "./channels.js";
 import { SCALAR_WIDGETS, editableFields, initialValue, isComposite } from "./descriptors.js";
 import { hintParts } from "./hints.js";
@@ -175,6 +176,15 @@ function choiceInput(desc, value, opts) {
 /** The name of a document in a reference dropdown: its label, else its id. */
 const referenceName = (doc) => doc.label || doc.id;
 
+/** The text of a choice in a reference dropdown: a host with its address, e.g. "Bench 2 · 192.0.2.3:5025". */
+function referenceText(desc, doc) {
+  const name = referenceName(doc);
+  if (desc.reference !== "hosts" || !doc.hostname) {
+    return name;
+  }
+  return `${name} · ${doc.port === null || doc.port === undefined ? doc.hostname : hostAddress(doc.hostname, doc.port)}`;
+}
+
 /**
  * Whether a document can be chosen in a reference dropdown. Hosts whose sensors are found at runtime (Tinkerforge,
  * LabNode) take no sensor config with a host, so they are not offered, unless the value already names one.
@@ -191,7 +201,7 @@ function referenceInput(desc, value, opts, ctx) {
     );
   const entries = [["", desc.nullable ? "— none —" : "Select …", null]];
   for (const doc of documents) {
-    entries.push([doc.id, referenceName(doc), doc.id]);
+    entries.push([doc.id, referenceText(desc, doc), doc.id]);
   }
   return selectInput(desc, value, opts, entries);
 }
