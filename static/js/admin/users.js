@@ -3,8 +3,10 @@
  * panel.
  */
 
+import { copyButton } from "../lib/clipboard.js";
 import { alertBox, h, stateBadge } from "../lib/dom.js";
 import { formatDateTime } from "../lib/format.js";
+import { generatePassword } from "../lib/password.js";
 
 export const ROLES = [
   {
@@ -20,6 +22,11 @@ export const PASSWORD_HINT = "at least 8 characters, not a common password";
 /** The tag of a user who must still change the password an admin set, and its tooltip. */
 export const PASSWORD_PENDING = "must change password";
 export const PASSWORD_PENDING_HINT = "An admin set the password: the user must change it after signing in";
+
+/** The hints of the welcome email of a new user: why it cannot be sent, or what it contains. */
+export const WELCOME_NO_MAIL = "Emails cannot be sent: set up the SMTP server on the settings page.";
+export const WELCOME_NO_ADDRESS = "Enter an email address to send a welcome email.";
+export const WELCOME_HINT = "With the username and the link to sign in. The user must change the password then.";
 
 /** "Viewer" for "viewer" */
 export function roleLabel(role) {
@@ -359,10 +366,115 @@ export function editForm(user, { onSubmit, onCancel }) {
 }
 
 /**
- * The "New user" side panel. `onCreate(data)` sends the user and returns null on success or the error, either
- * {field: [messages]} or a message string.
+ * The initial password of the "New user" panel: the input, a button that copies the password, one that shows or hides
+ * it, and "Generate", which fills in a random password (lib/password.js) and shows it. The admin can also type one.
+ * Returns the field like `formField` with its `buttons` and `reset()`, which empties and hides the password.
  */
-export function createPanel({ onCreate }) {
+function initialPasswordField({ generate, clipboard, doc }) {
+  const id = "new-user-password";
+  const input = h("input", {
+    id,
+    class: "input input--mono",
+    type: "password",
+    name: "password",
+    autocomplete: "new-password",
+    spellcheck: "false",
+  });
+  const show = h("button", { type: "button", class: "button button--small admin-password-show" }, "Show");
+  const copy = copyButton(() => input.value, { label: "Copy password", clipboard, doc });
+  const setVisible = (visible) => {
+    input.type = visible ? "text" : "password";
+    show.textContent = visible ? "Hide" : "Show";
+  };
+  // Nothing to copy without a password
+  const refresh = () => (copy.hidden = input.value === "");
+  show.addEventListener("click", () => setVisible(input.type === "password"));
+  const generateButton = h(
+    "button",
+    {
+      type: "button",
+      class: "button button--small admin-password-generate",
+      on: {
+        click: () => {
+          input.value = generate();
+          setVisible(true);
+          refresh();
+        },
+      },
+    },
+    "Generate",
+  );
+  input.addEventListener("input", refresh);
+  refresh();
+  const error = h("span", { class: "field__error", hidden: true, dataset: { errorOf: "password" } });
+  const el = h(
+    "div",
+    { class: "field admin-initial-password" },
+    h("label", { for: id }, "Initial password"),
+    h("span", { class: "field__hint" }, `${PASSWORD_HINT}, or generate one`),
+    h("div", { class: "admin-initial-password__row" }, input, copy, show, generateButton),
+    error,
+  );
+  const reset = () => {
+    input.value = "";
+    setVisible(false);
+    refresh();
+  };
+  return { el, control: input, error, buttons: { show, copy, generate: generateButton }, reset };
+}
+
+/**
+ * The options of the welcome email of a new user: "Send a welcome email" and "Include the password in the email".
+ * The email can only be sent with an email address while the web interface can send emails (`mailConfigured`); it is
+ * chosen by default then, unless the admin unchecked it. The password is only included if the admin checks it.
+ * `refresh(email)` updates the options for the address entered, `reset()` forgets the choices.
+ */
+function welcomeOptions(mailConfigured) {
+  const send = h("input", { type: "checkbox", name: "send_welcome" });
+  const include = h("input", { type: "checkbox", name: "include_password" });
+  const hint = h("span", { class: "field__hint admin-welcome__hint" });
+  const error = h("span", { class: "field__error", hidden: true, dataset: { errorOf: "send_welcome" } });
+  // The choice of the admin, null until the box is clicked
+  let chosen = null;
+  let address = "";
+  const refresh = (email = address) => {
+    address = email.trim();
+    const possible = mailConfigured && address !== "";
+    send.disabled = !possible;
+    send.checked = possible && (chosen ?? true);
+    include.disabled = !send.checked;
+    include.checked &&= send.checked;
+    hint.textContent = !mailConfigured ? WELCOME_NO_MAIL : possible ? WELCOME_HINT : WELCOME_NO_ADDRESS;
+  };
+  send.addEventListener("change", () => {
+    chosen = send.checked;
+    refresh();
+  });
+  const el = h(
+    "fieldset",
+    { class: "admin-welcome" },
+    h("legend", { class: "visually-hidden" }, "Welcome email"),
+    h("label", { class: "checkbox" }, send, "Send a welcome email"),
+    hint,
+    h("label", { class: "checkbox admin-welcome__include" }, include, "Include the password in the email"),
+    error,
+  );
+  const reset = () => {
+    chosen = null;
+    include.checked = false;
+    refresh("");
+  };
+  refresh("");
+  return { el, send, include, hint, error, refresh, reset };
+}
+
+/**
+ * The "New user" side panel. `onCreate(data)` sends the user and returns null on success or the error, either
+ * {field: [messages]} or a message string. `mailConfigured` tells whether the welcome email can be sent;
+ * `showWelcome(result)` shows its result (`{sent, message}` of the server, null for none) below the panel. `generate`
+ * makes the password of "Generate", `clipboard` and `doc` are those of the copy button (lib/clipboard.js).
+ */
+export function createPanel({ onCreate, mailConfigured = false, generate = generatePassword, clipboard, doc }) {
   const username = h("input", {
     class: "input",
     type: "text",
@@ -372,7 +484,10 @@ export function createPanel({ onCreate }) {
   });
   const name = h("input", { class: "input", type: "text", name: "full_name", autocomplete: "off" });
   const email = h("input", { class: "input", type: "email", name: "email", autocomplete: "off", spellcheck: "false" });
-  const password = h("input", { class: "input", type: "password", name: "password", autocomplete: "new-password" });
+  const passwordField = initialPasswordField({ generate, clipboard, doc });
+  const password = passwordField.control;
+  const welcome = welcomeOptions(mailConfigured);
+  email.addEventListener("input", () => welcome.refresh(email.value));
   const radios = ROLES.map((role) =>
     h("input", { type: "radio", name: "new-user-role", value: role.value, checked: role.value === "viewer" }),
   );
@@ -380,11 +495,12 @@ export function createPanel({ onCreate }) {
     username: formField("username", "Username", username),
     name: formField("name", "Full name", name, "optional"),
     email: formField("email", "Email", email, "optional, can be used to sign in"),
-    password: formField("password", "Initial password", password, PASSWORD_HINT),
+    password: passwordField,
   };
   const roleError = h("span", { class: "field__error", hidden: true });
   const alert = h("div", { class: "alert alert--error", role: "alert", hidden: true });
   const status = h("p", { class: "admin-created", role: "status" });
+  const welcomeNote = h("div", { class: "admin-welcome-note" });
   const targets = {
     username: fields.username,
     password: fields.password,
@@ -392,15 +508,29 @@ export function createPanel({ onCreate }) {
     last_name: fields.name,
     email: fields.email,
     role: { error: roleError },
+    send_welcome: { error: welcome.error },
+    include_password: { error: welcome.error },
+  };
+  const showWelcome = (result) => {
+    welcomeNote.replaceChildren(
+      ...(result === null
+        ? []
+        : result.sent
+          ? [h("p", { class: "admin-created", role: "status" }, result.message)]
+          : [alertBox("warning", "warning", result.message, { role: "alert" })]),
+    );
   };
   const submit = async () => {
     status.textContent = "";
+    showWelcome(null);
     const data = {
       username: username.value.trim(),
       ...splitName(name.value),
       email: email.value.trim(),
       role: radios.find((radio) => radio.checked).value,
       password: password.value,
+      send_welcome: welcome.send.checked,
+      include_password: welcome.include.checked,
     };
     const errors = await onCreate(data);
     showFieldErrors(targets, alert, errors ?? {});
@@ -409,7 +539,8 @@ export function createPanel({ onCreate }) {
       username.value = "";
       name.value = "";
       email.value = "";
-      password.value = "";
+      passwordField.reset();
+      welcome.reset();
       radios[0].checked = true;
     }
     return errors;
@@ -440,10 +571,22 @@ export function createPanel({ onCreate }) {
         roleError,
       ),
       fields.password.el,
+      welcome.el,
       alert,
       h("button", { type: "submit", class: "button button--primary admin-create__submit" }, "Create user"),
       status,
+      welcomeNote,
     ),
   );
-  return { el, inputs: { username, name, email, password, radios }, submit, alert, status };
+  return {
+    el,
+    inputs: { username, name, email, password, radios, sendWelcome: welcome.send, includePassword: welcome.include },
+    buttons: passwordField.buttons,
+    welcomeHint: welcome.hint,
+    welcomeNote,
+    showWelcome,
+    submit,
+    alert,
+    status,
+  };
 }

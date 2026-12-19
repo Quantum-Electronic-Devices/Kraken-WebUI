@@ -3,11 +3,12 @@
 from datetime import UTC, datetime
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from service.models import ServiceSettings, User
 from service.tests.helpers import isolate_settings
+from service.tests.test_mail import CONFIGURED
 from web import admin_views
 
 PAGES = ("web:admin", "web:admin-settings", "web:admin-users")
@@ -113,6 +114,11 @@ class AdminPageTests(TestCase):
         # The users are followed live
         self.assertContains(response, 'role="status" title="Changes saved elsewhere, e.g. by another admin')
         self.assertContains(response, '">Live</p>')
+        # The welcome email of a new user is offered while emails can be sent
+        self.assertContains(response, 'data-mail-configured="false"')
+        with override_settings(KRAKEN_EMAIL=CONFIGURED, KRAKEN_BASE_URL="https://kraken.example.com"):
+            response = self.client.get(reverse("web:admin-users"))
+        self.assertContains(response, 'data-mail-configured="true"')
 
     def test_admin_navigation_only_for_admins(self):
         """The header shows the "Admin" item to admins only, and the role of editors and admins."""

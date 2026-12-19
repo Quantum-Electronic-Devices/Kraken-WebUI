@@ -3,7 +3,8 @@
  *
  * Role changes are staged: a changed role select is marked and counted, "Save changes" sends one `PATCH` per changed
  * user. Creating a user, changing the username, name and email of a user, setting a password, (de)activating and
- * deleting act immediately. Refusals of the server
+ * deleting act immediately. A new user gets a welcome email if the admin asks for it and the server can send emails
+ * (`data-mail-configured`); the panel shows whether it was sent. Refusals of the server
  * (e.g. demoting the last admin, 409) are shown on the row of the user.
  *
  * The own role can be changed while another active admin is left. Demoting the own account cannot be undone from this
@@ -549,8 +550,10 @@ export async function mount(
   async function create(data) {
     setStatus("");
     let user;
+    let welcome;
     try {
-      user = await send(usersUrl, "POST", data);
+      // The result of the welcome email, if asked for, is not part of the user
+      ({ welcome_email: welcome = null, ...user } = await send(usersUrl, "POST", data));
     } catch (error) {
       if (error instanceof ApiError && error.status === 422) {
         return error.details ?? error.message;
@@ -564,6 +567,7 @@ export async function mount(
     state.users = [...state.users.filter((item) => item.id !== user.id), user];
     sortUsers();
     render();
+    panel.showWelcome(welcome);
     flush();
     return null;
   }
@@ -681,7 +685,7 @@ export async function mount(
   }
 
   saveButton.addEventListener("click", () => save());
-  const panel = createPanel({ onCreate: create });
+  const panel = createPanel({ onCreate: create, mailConfigured: root.dataset.mailConfigured === "true", doc });
   render();
   clear(root).append(
     tabs.el,
