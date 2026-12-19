@@ -7,6 +7,8 @@ import { csvField, csvFilename, toCSV } from "../live/csv.js";
 import {
   PALETTE,
   axisOffset,
+  engineeringExponent,
+  formatPlotValue,
   axisSize,
   groupCharts,
   incrementDecimals,
@@ -253,7 +255,7 @@ describe("plot helpers", () => {
     assert.equal(offsetNote(info, ""), "offset 10 · ×1e-6 scale");
     const big = axisOffset(1e6 - 3, 1e6 + 3);
     assert.equal(big.exponent, 0);
-    assert.equal(offsetNote(big, "Hz"), "offset 1000000 Hz · Hz scale");
+    assert.equal(offsetNote(big, "Hz"), "offset 1e6 Hz · Hz scale");
     assert.equal(axisOffset(1 - 1e-15, 1 + 1e-15).exponent, -12);
   });
 
@@ -269,6 +271,38 @@ describe("plot helpers", () => {
     const info = { offset: 10, factor: 1e-6 };
     assert.deepEqual(tickLabels([9.99987, 9.99988, 10], info), ["-130", "-120", "0"]);
     assert.deepEqual(tickLabels([-1e-13, 1], null), ["0", "1"]);
+  });
+
+  it("uses engineering notation from 1000 up and from 0.001 down", () => {
+    assert.equal(engineeringExponent(0), 0);
+    assert.equal(engineeringExponent(Infinity), 0);
+    assert.equal(engineeringExponent(999.9), 0);
+    assert.equal(engineeringExponent(0.0011), 0);
+    assert.equal(engineeringExponent(1000), 3);
+    assert.equal(engineeringExponent(0.001), -3);
+    assert.equal(engineeringExponent(1013.25), 3);
+    assert.equal(engineeringExponent(2.5e-7), -9);
+    assert.equal(engineeringExponent(1e15), 15);
+    assert.equal(engineeringExponent(1e-15), -15);
+    // Every power of ten
+    for (let exponent = -30; exponent <= 30; exponent += 3) {
+      assert.equal(engineeringExponent(10 ** exponent), Math.abs(exponent) < 3 ? 0 : exponent);
+    }
+    // The ticks share the exponent of the largest one; zero stays "0"
+    assert.deepEqual(tickLabels([0, 500, 1000, 1500]), ["0.0", "0.5e3", "1.0e3", "1.5e3"]);
+    assert.deepEqual(tickLabels([-2000, 0, 2000]), ["-2e3", "0", "2e3"]);
+    assert.deepEqual(tickLabels([0.0002, 0.0004, 0.0006]), ["200e-6", "400e-6", "600e-6"]);
+    assert.deepEqual(tickLabels([1012.5, 1013, 1013.5]), ["1.0125e3", "1.0130e3", "1.0135e3"]);
+    assert.deepEqual(tickLabels([20, 40, 60]), ["20", "40", "60"]);
+    assert.deepEqual(tickLabels([1500]), ["1.5e3"]);
+    // The legend
+    assert.equal(formatPlotValue(1013.25, "hPa"), "1.01325e3 hPa");
+    assert.equal(formatPlotValue(-0.00025, "A"), "-250e-6 A");
+    assert.equal(formatPlotValue(999999.9, "Hz"), "1e6 Hz");
+    assert.equal(formatPlotValue(22.41, "°C"), "22.41 °C");
+    assert.equal(formatPlotValue(0, "V"), "0 V");
+    assert.equal(formatPlotValue(null, "V"), "–");
+    assert.equal(formatPlotValue(1500), "1.5e3");
   });
 
   it("sizes value axes and formats time ticks", () => {

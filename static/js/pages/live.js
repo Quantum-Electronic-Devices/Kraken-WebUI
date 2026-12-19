@@ -25,6 +25,7 @@ import {
   THEME,
   axisOffset,
   axisSize,
+  formatPlotValue,
   groupCharts,
   joinSeries,
   nextColour,
@@ -937,7 +938,7 @@ export class LivePage {
           stroke: this.colours.get(topic),
           width: 1.6,
           spanGaps: false,
-          value: (u, v) => formatValue(v, this.unitOf(topic) ?? ""),
+          value: (u, v) => formatPlotValue(v, this.unitOf(topic) ?? ""),
         })),
       ],
       axes: [
