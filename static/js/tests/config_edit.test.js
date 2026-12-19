@@ -896,7 +896,11 @@ describe("config editor: deleting", () => {
       confirm: (question) => questions.push(question) && answer,
     });
     assert.equal(await state.remove(), false);
-    assert.deepEqual(questions, ['Delete "DMM lab 101"? This cannot be undone.']);
+    // The host's sensors stop: named from the topology graph
+    assert.deepEqual(questions, [
+      'Delete "DMM lab 101"? This cannot be undone.\n\n' +
+        "1 generic sensor uses this host and stops until it gets another one: DMM lab 101 voltage.",
+    ]);
     assert.equal(
       fetchFn.calls.some((call) => call.init.method === "DELETE"),
       false,
@@ -908,6 +912,25 @@ describe("config editor: deleting", () => {
     // In place of the page of the deleted host: "back" does not lead to a document that is gone
     assert.deepEqual(location.replaced, ["/config/hosts/"]);
     assert.deepEqual(location.assigned, []);
+  });
+
+  it("asks without the sensors if the graph cannot be loaded, and for other documents", async () => {
+    const questions = [];
+    const confirm = (question) => questions.push(question) && false;
+    const down = () => jsonResponse({ error: "Down" }, 503);
+    const fetchFn = fakeFetch(routes({ [url]: documentsOf("hosts")[0], "/api/topology/graph/": down }));
+    let state = await mount(page("hosts", HOST_ID), { fetchFn, document, confirm });
+    await state.remove();
+    state = await mount(page("hosts", HOST_ID, { graph: false }), {
+      fetchFn: fakeFetch(routes({ [url]: documentsOf("hosts")[0] })),
+      document,
+      confirm,
+    });
+    await state.remove();
+    assert.deepEqual(questions, [
+      'Delete "DMM lab 101"? This cannot be undone.',
+      'Delete "DMM lab 101"? This cannot be undone.',
+    ]);
   });
 
   it("shows delete errors and redirects on 401", async () => {
