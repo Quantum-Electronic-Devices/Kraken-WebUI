@@ -4,13 +4,13 @@ import json
 from unittest import mock
 
 from django.contrib.auth import get_user_model
-from django.contrib.auth.models import User  # pylint: disable=imported-auth-user  # For the type hints
 from django.core import mail
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
 from core import ratelimit
 from service import verification
+from service.models import User
 from service.tests.helpers import DEFAULT_WEB, isolate_settings
 from service.tests.test_mail import CONFIGURED, run_now
 from service.users import PASSWORD_INCORRECT, PASSWORD_TRIES_EXCEEDED, last_change

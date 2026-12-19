@@ -45,7 +45,7 @@ from service import effective, mongo_uri
 from service.connection import missing_actions
 
 from . import status
-from .changes import lookup_writer, publish_local_change, remember_writer, restore_writer
+from .changes import lookup_writer, publish_local_change, remember_writer, restore_writer, writer_label
 from .datadb import (
     ChannelState,
     DataDatabase,
@@ -174,7 +174,8 @@ class RevisionMismatch(RepositoryError):
     document: dict
         The current JSON-safe document, including its ``"_revision"``.
     changed_by: str or None, default=None
-        The user of the web interface who wrote the current revision, None if unknown.
+        The username of the user of the web interface who wrote the current revision (see
+        :func:`configdb.changes.writer_label`), None if unknown.
     """
 
     def __init__(self, document: dict[str, Any], changed_by: str | None = None) -> None:
@@ -479,7 +480,8 @@ class ConfigRepository:
     def _mismatch(self, spec: CollectionSpec, raw: dict[str, Any]) -> RevisionMismatch:
         """Return the error for a stored document that has another revision than expected."""
         document = self._read(spec, raw)
-        return RevisionMismatch(document, lookup_writer(spec.slug, str(document["id"]), document["_revision"]))
+        writer = lookup_writer(spec.slug, str(document["id"]), document["_revision"])
+        return RevisionMismatch(document, writer_label(writer))
 
     def _check_revision(self, spec: CollectionSpec, raw: dict[str, Any], revision: str | None) -> None:
         """Raise :class:`RevisionMismatch` if a revision is expected and the stored document has another one."""
@@ -503,7 +505,7 @@ class ConfigRepository:
         model: DeviceDocument
             The validated document.
         user: str or None
-            The user who writes the document.
+            The id of the user who writes the document.
         replace_filter: dict or None, default=None
             None to insert the document. Otherwise the query of the stored document that is replaced, either its
             ``_id`` or a :func:`version_filter`. If nothing matches, :class:`DocumentNotFound` or
@@ -607,7 +609,8 @@ class ConfigRepository:
             The fields of the document. ``date_created``, ``date_modified`` and ``_revision`` are ignored, ``id`` too,
             unless the collection takes it from the device.
         user: str or None, default=None
-            The user of the web interface who creates the document, see :func:`configdb.changes.remember_writer`.
+            The id of the user of the web interface who creates the document, see
+            :func:`configdb.changes.remember_writer`.
 
         Returns
         -------
@@ -661,7 +664,8 @@ class ConfigRepository:
             replaced if it still has this revision; the check and the replacement are atomic, see
             :func:`version_filter`. If None, the document is replaced unconditionally.
         user: str or None, default=None
-            The user of the web interface who changes the document, see :func:`configdb.changes.remember_writer`.
+            The id of the user of the web interface who changes the document, see
+            :func:`configdb.changes.remember_writer`.
 
         Returns
         -------
@@ -714,7 +718,8 @@ class ConfigRepository:
             has this revision; the check and the deletion are atomic, see :func:`version_filter`. If None, the
             document is deleted unconditionally.
         user: str or None, default=None
-            The user of the web interface who deletes the document, see :func:`configdb.changes.remember_writer`.
+            The id of the user of the web interface who deletes the document, see
+            :func:`configdb.changes.remember_writer`.
 
         Raises
         ------

@@ -67,7 +67,7 @@ export async function mount(
   } = {},
 ) {
   const { usersUrl, homeUrl } = root.dataset;
-  const currentUserId = Number(root.dataset.currentUserId);
+  const currentUserId = root.dataset.currentUserId; // the UUID of the signed-in admin, like the ids of the users
   const userUrl = (id) => `${usersUrl}${id}/`;
   clear(root).append(h("p", { class: "muted" }, "Loading …"));
   let users;

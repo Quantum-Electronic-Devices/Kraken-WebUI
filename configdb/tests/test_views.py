@@ -121,7 +121,7 @@ class CollectionViewTests(ApiTestCase):
         self.assertEqual(self.repository.list("hosts"), [response.json()])
         revision = response.json()["_revision"]
         self.assertEqual(response["ETag"], f'"{revision}"')
-        self.assertEqual(lookup_writer("hosts", response.json()["id"], revision), "admin")
+        self.assertEqual(lookup_writer("hosts", response.json()["id"], revision), str(self.user.pk))
         response = self.send(
             "post", reverse("configdb:collection", args=["generic-sensors"]), generic_data(response.json()["id"])
         )
@@ -231,7 +231,7 @@ class DocumentViewTests(ApiTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual((response.json()["port"], response.json()["description"]), (1, "Lab"))
         self.assertEqual(response["ETag"], f'"{response.json()["_revision"]}"')
-        self.assertEqual(lookup_writer("hosts", self.host["id"], response.json()["_revision"]), "admin")
+        self.assertEqual(lookup_writer("hosts", self.host["id"], response.json()["_revision"]), str(self.user.pk))
         revision = response.json()["_revision"]  # Unquoted is accepted too
         response = self.send("patch", self.url, {"enabled": False, "_revision": "ignored"}, If_Match=revision)
         self.assertEqual(response.status_code, 200)
@@ -251,7 +251,7 @@ class DocumentViewTests(ApiTestCase):
         self.assertEqual(response.status_code, 204)
         self.assertEqual(self.client.get(self.url).status_code, 404)
         self.assertEqual(self.client.delete(self.url, headers={"If-Match": self.etag}).status_code, 404)
-        self.assertEqual(lookup_writer("hosts", self.host["id"], None), "admin")
+        self.assertEqual(lookup_writer("hosts", self.host["id"], None), str(self.user.pk))
 
     def test_if_match_required(self):
         """Changes without the revision are refused with 428, before anything else is checked."""
@@ -267,7 +267,10 @@ class DocumentViewTests(ApiTestCase):
 
     def test_stale_revision(self):
         """A change based on an old revision is refused with 412, the current document and who changed it."""
-        current = self.repository.update("hosts", self.host["id"], {"label": "theirs"}, partial=True, user="alice")
+        alice = get_user_model().objects.create_user("alice")
+        current = self.repository.update(
+            "hosts", self.host["id"], {"label": "theirs"}, partial=True, user=str(alice.pk)
+        )
         for method in ("put", "patch", "delete"):
             with self.subTest(method=method):
                 response = self.send(method, self.url, host_data(label="mine"), If_Match=self.etag)
@@ -279,6 +282,14 @@ class DocumentViewTests(ApiTestCase):
                         "details": {"document": current, "changed_by": "alice"},
                     },
                 )
+        # The current username: a user renamed since is shown with the new name, a user deleted since as such
+        alice.username = "alicia"
+        alice.save()
+        response = self.send("patch", self.url, {}, If_Match=self.etag)
+        self.assertEqual(response.json()["details"]["changed_by"], "alicia")
+        alice.delete()
+        response = self.send("patch", self.url, {}, If_Match=self.etag)
+        self.assertEqual(response.json()["details"]["changed_by"], "a deleted user")
         self.repository.database[COLLECTIONS["hosts"].collection].update_one({}, {"$set": {"label": "mongosh"}})
         response = self.send("patch", self.url, {}, If_Match=current["_revision"])
         self.assertEqual(response.status_code, 412)

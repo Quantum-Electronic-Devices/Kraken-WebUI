@@ -17,12 +17,17 @@ Each subscriber has a bounded buffer. If a subscriber cannot keep up, its buffer
 ``reset`` event instead, so publishing never blocks and a slow subscriber can never stall the watcher.
 
 The hub also remembers which user of the web interface wrote which revision of a document (see
-:func:`remember_writer`), so that the events can name the user. If MongoDB does not support change streams (a
+:func:`remember_writer`), so that the events can name the user. It remembers the id (UUID) of the user, not the
+username: the username is looked up when an event is sent or a page shows the last change (see :func:`writer_label`),
+so a user who was renamed since is shown with the new name, and a user who was deleted since as
+:data:`DELETED_WRITER`. If MongoDB does not support change streams (a
 standalone server instead of a replica set), the watcher enables the publishing of the writes made by this process
 (see :func:`publish_local_change`), so that the windows served by this process still stay in sync.
 
 The hub is not thread-safe. It must only be used from the event loop that runs the ASGI application. The functions
-:func:`remember_writer`, :func:`lookup_writer` and :func:`publish_local_change` can be called from any thread.
+:func:`remember_writer` and :func:`lookup_writer` can be called from any thread, :func:`publish_local_change` and
+:func:`writer_label` (they read the database) from any thread but the event loop, which awaits
+:func:`awriter_label` instead.
 """
 
 from __future__ import annotations
@@ -30,9 +35,12 @@ from __future__ import annotations
 import asyncio
 import threading
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
+
+from django.contrib.auth import get_user_model
+from django.db.models import QuerySet
 
 from core.subscription import BufferedSubscription
 
@@ -40,6 +48,8 @@ from core.subscription import BufferedSubscription
 DEFAULT_QUEUE_SIZE = 1000
 # The number of (document, revision) -> user entries remembered.
 WRITER_HISTORY_SIZE = 1000
+# The label of a user of the web interface who wrote a revision and was deleted since, see writer_label()
+DELETED_WRITER = "a deleted user"
 
 STATUS = "status"
 CHANGE = "change"
@@ -57,10 +67,15 @@ class StreamEvent:
         The type of the event: ``status``, ``change`` or ``reset``.
     data: dict
         The JSON-encodable payload.
+    writer: str or None, default=None
+        The id of the user of the web interface who made a ``change``, None if unknown. Not sent to the browsers, which
+        get the username in ``data["user"]``; kept for :attr:`ChangeHub.last_change`, whose username is looked up again
+        when a page shows it.
     """
 
     name: str
     data: dict[str, Any]
+    writer: str | None = field(default=None, compare=False)
 
 
 def format_time(value: datetime) -> str:
@@ -113,6 +128,7 @@ def change_event(  # pylint: disable=too-many-arguments
     document: dict[str, Any] | None,
     user: str | None,
     *,
+    writer: str | None = None,
     time: datetime | None = None,
 ) -> StreamEvent:
     """
@@ -129,7 +145,10 @@ def change_event(  # pylint: disable=too-many-arguments
     document: dict or None
         The document as returned by the API, including ``_revision``. None if the document was deleted.
     user: str or None
-        The user of the web interface who made the change. None if unknown, e.g. a change made with mongosh.
+        The label of the user of the web interface who made the change (see :func:`writer_label`). None if unknown,
+        e.g. a change made with mongosh.
+    writer: str or None, default=None
+        The id of that user, see :attr:`StreamEvent.writer`.
     time: datetime or None, default=None
         The time of the change. Defaults to now.
 
@@ -149,6 +168,7 @@ def change_event(  # pylint: disable=too-many-arguments
             "user": user,
             "time": format_time(time or datetime.now(UTC)),
         },
+        writer,
     )
 
 
@@ -209,7 +229,7 @@ class ChangeHub:
         self._subscriptions: set[Subscription] = set()
         # The last status event, None until the watcher has connected for the first time.
         self.status: StreamEvent | None = None
-        # {"at": time, "user": user} of the last change event, None until the first change.
+        # {"at": time, "user": label, "writer": id of the user} of the last change event, None until the first change.
         self.last_change: dict[str, Any] | None = None
         # The event loop the writes of this process are published on, if they are published at all.
         self._local_loop: asyncio.AbstractEventLoop | None = None
@@ -237,7 +257,7 @@ class ChangeHub:
                 return
             self.status = event
         elif event.name == CHANGE:
-            self.last_change = {"at": event.data["time"], "user": event.data["user"]}
+            self.last_change = {"at": event.data["time"], "user": event.data["user"], "writer": event.writer}
         for subscription in self._subscriptions:
             subscription.put(event)
 
@@ -320,7 +340,8 @@ class ChangeHub:
 
 class WriterRegistry:
     """
-    Remember which user wrote which revision of a document through the web interface. Thread-safe.
+    Remember which user wrote which revision of a document through the web interface, by the id (UUID) of the user.
+    Thread-safe.
 
     Parameters
     ----------
@@ -346,7 +367,7 @@ class WriterRegistry:
         revision: str or None
             The revision written, None for a deletion.
         user: str
-            The username.
+            The id of the user.
 
         Returns
         -------
@@ -378,7 +399,7 @@ class WriterRegistry:
         Returns
         -------
         str or None
-            The username, or None if the revision was not written through the web interface of this process.
+            The id of the user, or None if the revision was not written through the web interface of this process.
         """
         with self._lock:
             return self._entries.get((slug, str(doc_id), revision))
@@ -397,7 +418,7 @@ class WriterRegistry:
         revision: str or None
             The revision, None for a deletion.
         user: str
-            The username that was remembered for the write.
+            The id of the user that was remembered for the write.
         previous: str or None
             The value returned by :meth:`remember`.
         """
@@ -461,7 +482,7 @@ def remember_writer(slug: str, doc_id: str, revision: str | None, user: str | No
     revision: str or None
         The revision written, None for a deletion.
     user: str or None
-        The username. Nothing is remembered if None.
+        The id of the user (``str(user.pk)``). Nothing is remembered if None.
 
     Returns
     -------
@@ -490,7 +511,7 @@ def restore_writer(slug: str, doc_id: str, revision: str | None, user: str | Non
     revision: str or None
         The revision, None for a deletion.
     user: str or None
-        The username passed to :func:`remember_writer`. Nothing is done if None.
+        The id of the user passed to :func:`remember_writer`. Nothing is done if None.
     previous: str or None
         The value returned by :func:`remember_writer`.
     """
@@ -514,14 +535,50 @@ def lookup_writer(slug: str, doc_id: str, revision: str | None) -> str | None:
     Returns
     -------
     str or None
-        The username or None if unknown.
+        The id of the user or None if unknown. :func:`writer_label` gives the name to show.
     """
     return writers.lookup(slug, doc_id, revision)
 
 
+def _usernames(writer: str) -> QuerySet[Any, str]:
+    """The username of the user with the id `writer`, as a query, empty if the user does not exist (anymore)."""
+    return get_user_model().objects.filter(pk=writer).values_list("username", flat=True)
+
+
+def writer_label(writer: str | None) -> str | None:
+    """
+    Return the name to show for the user who wrote a revision: the current username, so that a user who was renamed
+    since is shown with the new name. Reads the database: on the event loop, await :func:`awriter_label` instead.
+
+    Parameters
+    ----------
+    writer: str or None
+        The id of the user, see :func:`lookup_writer`.
+
+    Returns
+    -------
+    str or None
+        The username, :data:`DELETED_WRITER` if the user was deleted since, None if `writer` is None (unknown, e.g. a
+        change made outside the web interface).
+    """
+    if writer is None:
+        return None
+    username = _usernames(writer).first()
+    return username if username is not None else DELETED_WRITER
+
+
+async def awriter_label(writer: str | None) -> str | None:
+    """Return :func:`writer_label` of `writer`, reading the database in a thread."""
+    if writer is None:
+        return None
+    username = await _usernames(writer).afirst()
+    return username if username is not None else DELETED_WRITER
+
+
 def publish_local_change(operation: str, slug: str, doc_id: str, document: dict[str, Any] | None) -> bool:
     """
-    Publish a write of this process, if MongoDB does not support change streams. Can be called from any thread.
+    Publish a write of this process, if MongoDB does not support change streams. Can be called from any thread but
+    the event loop: it looks up the username of the writer, see :func:`writer_label`.
 
     With change streams, the watcher publishes all changes, including those of this process, so nothing is done here.
 
@@ -543,24 +600,32 @@ def publish_local_change(operation: str, slug: str, doc_id: str, document: dict[
     """
     with _hub_lock:
         hub = _hub
-    if hub is None:  # Nobody has ever subscribed
+    if hub is None or not hub.publishes_local_changes:  # Nobody has ever subscribed, or the watcher publishes it
         return False
     revision = document["_revision"] if document is not None else None
-    return hub.publish_local(change_event(operation, slug, doc_id, document, lookup_writer(slug, doc_id, revision)))
+    writer = lookup_writer(slug, doc_id, revision)
+    return hub.publish_local(change_event(operation, slug, doc_id, document, writer_label(writer), writer=writer))
 
 
 def stream_state() -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
     """
-    Return the state of the change stream of this process, for pages rendered with it.
+    Return the state of the change stream of this process, for pages rendered with it. Reads the database: not on the
+    event loop.
 
     Returns
     -------
     tuple
-        The data of the last ``status`` event and :attr:`ChangeHub.last_change`. Each is None if not known yet, e.g.
-        while nobody has subscribed since the start.
+        The data of the last ``status`` event and ``{"at": str, "user": str or None}`` of :attr:`ChangeHub.last_change`,
+        with the current label of its user (see :func:`writer_label`). Each is None if not known yet, e.g. while nobody
+        has subscribed since the start.
     """
     with _hub_lock:
         hub = _hub
     if hub is None:
         return None, None
-    return (hub.status.data if hub.status is not None else None), hub.last_change
+    status = hub.status.data if hub.status is not None else None
+    change = hub.last_change
+    if change is None:
+        return status, None
+    user = writer_label(change["writer"]) if change["writer"] is not None else change["user"]
+    return status, {"at": change["at"], "user": user}

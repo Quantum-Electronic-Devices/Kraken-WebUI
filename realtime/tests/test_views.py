@@ -5,7 +5,6 @@ import math
 from unittest import mock
 
 from django.contrib.auth import get_user_model
-from django.contrib.auth.models import User  # pylint: disable=imported-auth-user  # For the type hints
 from django.test import TestCase
 from django.urls import reverse
 
@@ -14,6 +13,7 @@ from realtime.hub import get_hub, reset_hub
 from realtime.presence import PresenceRegistry
 from realtime.tests.test_hub import make_point
 from realtime.topics import MAX_TOPIC_FILTERS
+from service.models import User
 
 
 class ViewTestCase(TestCase):

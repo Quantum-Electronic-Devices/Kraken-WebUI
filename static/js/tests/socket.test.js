@@ -12,6 +12,11 @@ import {
 } from "../lib/socket.js";
 import { FakeWebSocket } from "./helpers.js";
 
+// The ids (UUIDs) of the users: of the connection, of the page and another one
+const USER_ID = "6b1f0c2e-3d4a-4b5c-8e6f-7a8b9c0d1e26";
+const PAGE_USER_ID = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c11";
+const OTHER_USER_ID = "2c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e22";
+
 function setup() {
   FakeWebSocket.instances.length = 0;
   const timers = [];
@@ -262,14 +267,14 @@ describe("live socket", () => {
     const changes = [];
     const live = new LiveSocket("ws://h/ws/live/", {
       WebSocketClass: FakeWebSocket,
-      user: "6",
+      user: USER_ID,
       onUserChange: () => changes.push("reload"),
     });
     const updates = [];
     live.subscribe("profile", (data) => updates.push(data));
     const socket = FakeWebSocket.instances.at(-1);
     socket.open();
-    socket.push({ type: "hello", user: 6 }); // e.g. logged in again as the same user in another tab
+    socket.push({ type: "hello", user: USER_ID }); // e.g. logged in again as the same user in another tab
     socket.push({ type: "update", stream: "profile", data: { name: "alice" } });
     assert.deepEqual(changes, []);
     assert.deepEqual(updates, [{ name: "alice" }]);
@@ -281,14 +286,14 @@ describe("live socket", () => {
     const changes = [];
     const live = new LiveSocket("ws://h/ws/live/", {
       WebSocketClass: FakeWebSocket,
-      user: "1",
+      user: PAGE_USER_ID,
       onUserChange: () => changes.push(live.state),
     });
     const updates = [];
     live.subscribe("profile", (data) => updates.push(data));
     const socket = FakeWebSocket.instances.at(-1);
     socket.open();
-    socket.push({ type: "hello", user: 6 }); // logged out and in as another user in another tab
+    socket.push({ type: "hello", user: USER_ID }); // logged out and in as another user in another tab
     socket.push({ type: "update", stream: "profile", data: { name: "alice" } });
     assert.deepEqual(changes, ["closed"], "closed before the reload");
     assert.deepEqual(updates, [], "the data of the other user is not shown");
@@ -303,7 +308,7 @@ describe("live socket", () => {
     live.subscribe("status", () => {});
     const socket = FakeWebSocket.instances.at(-1);
     socket.open();
-    socket.push({ type: "hello", user: 6 });
+    socket.push({ type: "hello", user: USER_ID });
     assert.equal(live.state, "open");
   });
 
@@ -313,10 +318,10 @@ describe("live socket", () => {
     const reloads = [];
     globalThis.location = { reload: () => reloads.push(true) };
     try {
-      const live = new LiveSocket("ws://h/ws/live/", { WebSocketClass: FakeWebSocket, user: "1" });
+      const live = new LiveSocket("ws://h/ws/live/", { WebSocketClass: FakeWebSocket, user: PAGE_USER_ID });
       live.subscribe("status", () => {});
       FakeWebSocket.instances.at(-1).open();
-      FakeWebSocket.instances.at(-1).push({ type: "hello", user: 2 });
+      FakeWebSocket.instances.at(-1).push({ type: "hello", user: OTHER_USER_ID });
     } finally {
       globalThis.location = location;
     }
@@ -326,12 +331,12 @@ describe("live socket", () => {
   it("is shared by the page, from the URL and the user of the header", () => {
     const doc = {
       querySelector: (selector) =>
-        selector === "[data-socket-url]" ? { dataset: { socketUrl: "/ws/live/", user: "6" } } : null,
+        selector === "[data-socket-url]" ? { dataset: { socketUrl: "/ws/live/", user: USER_ID } } : null,
     };
     const options = { WebSocketClass: FakeWebSocket, loc: { href: "https://k.example.com/live/" } };
     const live = sharedSocket(doc, options);
     assert.equal(live.url, "wss://k.example.com/ws/live/");
-    assert.equal(live.user, "6");
+    assert.equal(live.user, USER_ID);
     assert.equal(sharedSocket(), live);
     resetSharedSocket();
     const anyUser = sharedSocket({ querySelector: () => ({ dataset: { socketUrl: "/ws/live/" } }) }, options);

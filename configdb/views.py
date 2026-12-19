@@ -16,8 +16,8 @@ single document (``GET``, ``PUT``, ``PATCH`` and ``POST``) set the header ``ETag
 ``PUT``, ``PATCH`` and ``DELETE`` require the header ``If-Match: "<revision>"`` (the quotes are optional, a weak
 ``W/"<revision>"`` counts like the strong one) with the revision the change is based on. The document is only changed if
 it still has this revision; the check and the write are atomic. Without the header the response is ``428``. If the
-document was changed in the meantime, the response is ``412`` with the current document and the user who changed it
-(``null`` if unknown, e.g. a change with mongosh)::
+document was changed in the meantime, the response is ``412`` with the current document and the username of the user
+who changed it (``null`` if unknown, e.g. a change with mongosh; ``"a deleted user"`` if the user was deleted since)::
 
     {"error": "The document was changed by someone else.",
      "details": {"document": {..., "_revision": "..."}, "changed_by": "alice"}}
@@ -122,9 +122,12 @@ def _document_response(data: dict[str, Any], status: int = 200) -> JsonResponse:
     return response
 
 
-def _username(request: HttpRequest) -> str:
-    """Return the name of the logged-in user, which is remembered as the author of a change."""
-    return request.user.get_username()
+def _writer(request: HttpRequest) -> str:
+    """
+    Return the id of the logged-in user, which is remembered as the author of a change. The username is looked up when
+    the change is shown, see :func:`configdb.changes.writer_label`.
+    """
+    return str(request.user.pk)
 
 
 def _handle(request: HttpRequest, allowed: tuple[str, ...], action: Callable[[], HttpResponse]) -> HttpResponse:
@@ -177,7 +180,7 @@ def collection(request: HttpRequest, slug: str) -> HttpResponse:
         repository = get_repository()
         if request.method == "POST":
             return _document_response(
-                repository.create(slug, parse_json_body(request), user=_username(request)), status=201
+                repository.create(slug, parse_json_body(request), user=_writer(request)), status=201
             )
         return JsonResponse({"documents": repository.list(slug)})
 
@@ -199,7 +202,7 @@ def document(request: HttpRequest, slug: str, doc_id: UUID) -> HttpResponse:
         revision = request.headers.get("If-Match", "").strip()
         if not revision:
             return error_response(PRECONDITION_REQUIRED_MESSAGE, status=428)
-        user = _username(request)
+        user = _writer(request)
         if request.method == "DELETE":
             repository.delete(slug, doc_id, revision=revision, user=user)
             return HttpResponse(status=204)

@@ -1,11 +1,26 @@
-"""The settings stored by the admin settings page, and when the user accounts were last changed."""
+"""
+The user model, the settings stored by the admin settings page, and when the user accounts were last changed.
+"""
 
+import uuid
 from typing import Any
 
 from django.conf import settings
+from django.contrib.auth.models import AbstractUser
 from django.db import models
 
 SINGLETON_PK = 1
+
+
+class User(AbstractUser):
+    """
+    A user of the web interface (``AUTH_USER_MODEL``): Django's user, keyed by a random UUID.
+
+    The UUID identifies the user everywhere: in the URLs of the API, the live updates, the sessions and the links that
+    are mailed. The username is only the name to sign in with and the label that is shown.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
 
 
 class ServiceSettings(models.Model):

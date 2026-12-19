@@ -38,13 +38,14 @@ def user_dict(user: AbstractUser) -> dict[str, Any]:
     Returns
     -------
     dict
-        The keys ``id``, ``username``, ``first_name``, ``last_name``, ``email``, ``email_verified`` (whether the user
-        confirmed the address, see :mod:`service.verification`), ``must_change_password`` (whether the user must
-        still change the password an admin set, see :mod:`service.password_change`), ``role``, ``is_active``,
-        ``last_login`` and ``date_joined`` (ISO 8601 or None).
+        The keys ``id`` (the UUID of the user as a string), ``username`` (the name to sign in with, shown as the
+        label of the user), ``first_name``, ``last_name``, ``email``, ``email_verified`` (whether the user confirmed
+        the address, see :mod:`service.verification`), ``must_change_password`` (whether the user must still change
+        the password an admin set, see :mod:`service.password_change`), ``role``, ``is_active``, ``last_login`` and
+        ``date_joined`` (ISO 8601 or None).
     """
     return {
-        "id": user.pk,
+        "id": str(user.pk),
         "username": user.get_username(),
         "first_name": user.first_name,
         "last_name": user.last_name,

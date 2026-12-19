@@ -3,9 +3,9 @@
 import json
 
 from django.contrib.auth import get_user_model
-from django.contrib.auth.models import User  # pylint: disable=imported-auth-user  # For the type hints
 from django.test import TestCase
 
+from service.models import User
 from service.tests.helpers import isolate_settings
 
 PASSWORD = "Correct-Horse-42!"

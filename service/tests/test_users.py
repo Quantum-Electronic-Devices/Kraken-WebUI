@@ -1,6 +1,7 @@
 """Tests of the user management API and its guard rails."""
 
 import threading
+import uuid
 from unittest import mock
 
 from django.contrib.auth import get_user_model
@@ -294,8 +295,15 @@ class UpdateTests(UserApiTestCase):
         response = self.send("patch", user_url(self.editor), {"username": "bad name!", "role": 1})
         self.assertEqual(response.status_code, 422)
         self.assertEqual(set(response.json()["details"]), {"username", "role"})
-        self.assertEqual(self.send("patch", user_url(9999), {}).status_code, 404)
-        self.assertEqual(self.send("delete", user_url(9999)).status_code, 404)
+        unknown = uuid.uuid4()
+        response = self.send("patch", user_url(unknown), {})
+        self.assertEqual((response.status_code, response.json()), (404, {"error": f"No user with id {unknown}."}))
+        self.assertEqual(self.send("delete", user_url(unknown)).status_code, 404)
+        # Not a UUID, e.g. the numeric ids of before: no such URL
+        for invalid in ("9999", str(self.editor.pk)[:-1], f"{self.editor.pk}x"):
+            with self.subTest(invalid=invalid):
+                response = self.send("patch", f"{USERS_URL}{invalid}/", {})
+                self.assertEqual((response.status_code, response.json()), (404, {"error": "Not found."}))
         self.assertEqual(self.send("patch", user_url(self.editor), "[]").status_code, 400)
 
     def test_duplicate_email(self):
@@ -630,7 +638,7 @@ class GuardTests(ApiTestCase):
 
     def test_last_admin(self):
         """The last active admin can never be demoted, deactivated or deleted."""
-        actor = User(pk=10_000, username="ghost", is_superuser=True)
+        actor = User(pk=uuid.uuid4(), username="ghost", is_superuser=True)
         for kwargs, action in (
             ({"role": "editor"}, "demote"),
             ({"is_active": False}, "deactivate"),
@@ -646,10 +654,11 @@ class GuardTests(ApiTestCase):
     def test_other_active_admin(self):
         """With another active admin, an admin can be changed; inactive admins do not count."""
         other = User.objects.create_user("other", password=PASSWORD, is_superuser=True, is_active=False)
-        actor = User(pk=10_000, username="ghost", is_superuser=True)
+        actor = User(pk=uuid.uuid4(), username="ghost", is_superuser=True)
         self.assertIsNotNone(guard_admin_change(actor, self.admin, delete=True))
         other.is_active = True
         other.save()
         self.assertIsNone(guard_admin_change(actor, self.admin, delete=True))
         # An inactive admin is not protected
-        self.assertIsNone(guard_admin_change(actor, User(pk=10_001, is_superuser=True, is_active=False), delete=True))
+        inactive = User(pk=uuid.uuid4(), is_superuser=True, is_active=False)
+        self.assertIsNone(guard_admin_change(actor, inactive, delete=True))

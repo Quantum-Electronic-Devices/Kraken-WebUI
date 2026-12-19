@@ -7,7 +7,8 @@ from uuid import UUID, uuid4
 import bson.tz_util
 import pymongo.errors
 from bson import Binary
-from django.test import SimpleTestCase, override_settings
+from django.contrib.auth import get_user_model
+from django.test import SimpleTestCase, TestCase, override_settings
 from kraken_config_models import CollectionMetadata
 
 from configdb import changes
@@ -477,12 +478,14 @@ class RevisionTests(SimpleTestCase):
         self.assertEqual(collection.count_documents(version_filter(raw)), 0)
 
 
-class ConditionalWriteTests(SimpleTestCase):
+class ConditionalWriteTests(TestCase):
     """Updates and deletions conditional on the revision, and the writers."""
 
     def setUp(self):
+        # The writers are remembered by the ids of the users
+        self.users = {name: str(get_user_model().objects.create_user(name).pk) for name in ("alice", "bob", "carol")}
         self.repository = make_repository()
-        self.host = self.repository.create("hosts", host_data(), user="alice")
+        self.host = self.repository.create("hosts", host_data(), user=self.users["alice"])
         self.collection = self.repository.database[COLLECTIONS["hosts"].collection]
         self.addCleanup(changes.reset_change_hub)
 
@@ -498,11 +501,11 @@ class ConditionalWriteTests(SimpleTestCase):
 
     def test_writers_are_remembered(self):
         """The user of every write is remembered with the revision written; without a user nothing is."""
-        self.assertEqual(changes.lookup_writer("hosts", self.host["id"], self.host["_revision"]), "alice")
+        self.assertEqual(changes.lookup_writer("hosts", self.host["id"], self.host["_revision"]), self.users["alice"])
         updated = self.repository.update("hosts", self.host["id"], {"port": 2}, True, revision=self.host["_revision"])
         self.assertIsNone(changes.lookup_writer("hosts", self.host["id"], updated["_revision"]))
-        self.repository.delete("hosts", self.host["id"], user="bob")
-        self.assertEqual(changes.lookup_writer("hosts", self.host["id"], None), "bob")
+        self.repository.delete("hosts", self.host["id"], user=self.users["bob"])
+        self.assertEqual(changes.lookup_writer("hosts", self.host["id"], None), self.users["bob"])
 
     def test_update_with_matching_revision(self):
         """The revision may be quoted like an entity tag."""
@@ -512,19 +515,35 @@ class ConditionalWriteTests(SimpleTestCase):
             {"label": "mine"},
             partial=True,
             revision=f'"{self.host["_revision"]}"',
-            user="bob",
+            user=self.users["bob"],
         )
         self.assertEqual(updated["label"], "mine")
-        self.assertEqual(changes.lookup_writer("hosts", self.host["id"], updated["_revision"]), "bob")
+        self.assertEqual(changes.lookup_writer("hosts", self.host["id"], updated["_revision"]), self.users["bob"])
 
     def test_update_with_stale_revision(self):
         """A stale revision fails before validation, with the current document and its writer."""
-        current = self.repository.update("hosts", self.host["id"], {"label": "new"}, partial=True, user="carol")
+        current = self.repository.update(
+            "hosts", self.host["id"], {"label": "new"}, partial=True, user=self.users["carol"]
+        )
         with self.assertRaises(RevisionMismatch) as context:
             self.repository.update("hosts", self.host["id"], {"port": "invalid"}, revision=self.host["_revision"])
         self.assertEqual(context.exception.document, current)
         self.assertEqual(context.exception.changed_by, "carol")
         self.assertEqual(self.repository.get("hosts", self.host["id"]), current)
+
+    def test_stale_revision_names_the_writer_as_now(self):
+        """The writer of the current revision is named by the current username: renamed since, or deleted since."""
+        self.repository.update("hosts", self.host["id"], {"label": "new"}, partial=True, user=self.users["carol"])
+        carol = get_user_model().objects.get(pk=self.users["carol"])
+        carol.username = "caroline"
+        carol.save()
+        with self.assertRaises(RevisionMismatch) as context:
+            self.repository.update("hosts", self.host["id"], {}, partial=True, revision=self.host["_revision"])
+        self.assertEqual(context.exception.changed_by, "caroline")
+        carol.delete()
+        with self.assertRaises(RevisionMismatch) as context:
+            self.repository.delete("hosts", self.host["id"], revision=self.host["_revision"])
+        self.assertEqual(context.exception.changed_by, changes.DELETED_WRITER)
 
     def test_update_race(self):
         """A change between the check and the write is detected atomically: nothing is written."""
@@ -569,10 +588,12 @@ class ConditionalWriteTests(SimpleTestCase):
     def test_failed_delete_keeps_earlier_writer(self):
         """A failed deletion sets the writer back to the user of an earlier deletion instead of removing it."""
         doc_id = self.host["id"]
-        changes.remember_writer("hosts", doc_id, None, "carol")  # An earlier deletion of a document with this id
+        changes.remember_writer(
+            "hosts", doc_id, None, self.users["carol"]
+        )  # An earlier deletion of a document with this id
         with self.change_before("delete_one"), self.assertRaises(RevisionMismatch):
-            self.repository.delete("hosts", doc_id, revision=self.host["_revision"], user="bob")
-        self.assertEqual(changes.lookup_writer("hosts", doc_id, None), "carol")
+            self.repository.delete("hosts", doc_id, revision=self.host["_revision"], user=self.users["bob"])
+        self.assertEqual(changes.lookup_writer("hosts", doc_id, None), self.users["carol"])
 
     def test_failed_delete_forgets_writer(self):
         """
@@ -581,17 +602,17 @@ class ConditionalWriteTests(SimpleTestCase):
         """
         doc_id = self.host["id"]
         with self.change_before("delete_one"), self.assertRaises(RevisionMismatch):
-            self.repository.delete("hosts", doc_id, revision=self.host["_revision"], user="bob")
+            self.repository.delete("hosts", doc_id, revision=self.host["_revision"], user=self.users["bob"])
         self.assertIsNone(changes.lookup_writer("hosts", doc_id, None))
         with mock.patch.object(type(self.collection), "delete_one", side_effect=pymongo.errors.PyMongoError("down")):
             with self.assertRaises(DatabaseUnavailable):
-                self.repository.delete("hosts", doc_id, user="bob")
+                self.repository.delete("hosts", doc_id, user=self.users["bob"])
         self.assertIsNone(changes.lookup_writer("hosts", doc_id, None))
         self.collection.delete_many({})  # Deleted outside the web interface
         self.assertIsNone(changes.lookup_writer("hosts", doc_id, None))
         other = self.repository.create("hosts", host_data(port=2))
-        self.repository.delete("hosts", other["id"], revision=other["_revision"], user="carol")
-        self.assertEqual(changes.lookup_writer("hosts", other["id"], None), "carol")
+        self.repository.delete("hosts", other["id"], revision=other["_revision"], user=self.users["carol"])
+        self.assertEqual(changes.lookup_writer("hosts", other["id"], None), self.users["carol"])
 
     def test_writes_are_published_locally(self):
         """Every write is handed to the change hub, which publishes it only without change streams."""

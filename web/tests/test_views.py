@@ -5,14 +5,13 @@ from unittest import mock
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
-from django.contrib.auth.models import User  # pylint: disable=imported-auth-user  # For the type hints
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from configdb.repository import reset_repository
 from core import ratelimit
 from service import effective
-from service.models import ServiceSettings
+from service.models import ServiceSettings, User
 from service.tests.helpers import DEFAULT_CONFIG_DATABASE, DEFAULT_WEB, isolate_settings
 from web import views
 

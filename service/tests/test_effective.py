@@ -418,7 +418,7 @@ class CacheTests(TestCase):
             self.assertEqual(effective.ui_values(), {})
 
     def test_last_change(self):
-        """When and by whom the settings were last changed is cached with the values."""
+        """When the settings were last changed is cached with the values; the user by its id, see below."""
         self.assertEqual(effective.last_change(), {"updated_at": None, "updated_by": None})
         user = get_user_model().objects.create_user("bob")
         instance = ServiceSettings.load()
@@ -429,7 +429,8 @@ class CacheTests(TestCase):
         self.assertEqual(effective.last_change(), {"updated_at": "2026-12-07T09:30:00+00:00", "updated_by": "bob"})
         instance.mqtt_hosts = "broker"
         instance.save()
-        with self.assertNumQueries(0):
+        # Only the name is read: the row is not
+        with self.assertNumQueries(1):
             self.assertEqual(effective.last_change()["updated_by"], "bob")
         with mock.patch.object(effective, "_load", return_value=None):
             effective.invalidate()

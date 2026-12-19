@@ -69,7 +69,7 @@ class PermissionTests(ApiTestCase):
         self.assertEqual(self.client.post(SETTINGS_URL).status_code, 405)
         self.assertEqual(self.client.get(TEST_URL).status_code, 405)
         self.assertEqual(self.client.delete(USERS_URL).status_code, 405)
-        self.assertEqual(self.client.get(reverse("service:user", args=[1])).status_code, 405)
+        self.assertEqual(self.client.get(reverse("service:user", args=[self.admin.pk])).status_code, 405)
 
     def test_csrf(self):
         """Writes without a CSRF token are rejected, with the token they are accepted."""

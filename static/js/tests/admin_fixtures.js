@@ -20,9 +20,11 @@ export const SETTINGS_URL = "/api/service/settings/";
 export const TEST_URL = "/api/service/settings/test/";
 export const USERS_URL = "/api/service/users/";
 
-/** The id of the logged-in admin (pbaus) and the editor (mlab). */
-export const ADMIN_ID = 1;
-export const EDITOR_ID = 2;
+/** The ids (UUIDs) of the signed-in admin, the editor, the viewer and the deactivated user of the fixture. */
+export const ADMIN_ID = "5f0c2a9e-7b1d-4c3e-9a8f-1e2d3c4b5a61";
+export const EDITOR_ID = "8a3e6b1c-2d4f-4a5b-8c9d-0e1f2a3b4c52";
+export const VIEWER_ID = "c7d8e9f0-1a2b-4c3d-9e4f-5a6b7c8d9e03";
+export const OLD_ID = "0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d44";
 
 /** The answer of a successful connection test, in the format of service.connection. */
 export const TEST_OK = { ok: true, message: "Connected to MongoDB 7.0.14.", latency_ms: 12.4 };

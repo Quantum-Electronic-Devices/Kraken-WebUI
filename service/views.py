@@ -6,7 +6,7 @@ Views of the admin settings JSON API. All endpoints are restricted to admins (su
 * ``settings/test/``: ``POST`` a connection test of a database, the MQTT broker or the SMTP server.
 * ``settings/test-email/``: ``POST`` an email to the admin's own address.
 * ``users/``: ``GET`` the user accounts, ``POST`` a new one.
-* ``users/<id>/``: ``PATCH`` or ``DELETE`` a user account.
+* ``users/<uuid>/``: ``PATCH`` or ``DELETE`` a user account, by the UUID of the user (404 for an unknown one).
 
 The settings views are async: a change is applied on the event loop of the ASGI server, which runs the MQTT listener
 (see :mod:`service.apply`). Every successful change is logged at INFO level, without the values of secrets.
@@ -15,6 +15,7 @@ The settings views are async: a change is applied on the event loop of the ASGI 
 import asyncio
 import logging
 import time
+import uuid
 import weakref
 from typing import Any
 
@@ -489,9 +490,9 @@ def _save_user(request: HttpRequest, user: Any, new_email: bool, new_password: b
 
 @require_http_methods(["PATCH", "DELETE"])
 @admin_required
-def user_detail(request: HttpRequest, user_id: int) -> HttpResponse:
+def user_detail(request: HttpRequest, user_id: uuid.UUID) -> HttpResponse:
     """
-    Change or delete a user account.
+    Change or delete a user account, given by its UUID (the ``id`` of :func:`service.users.user_dict`).
 
     ``PATCH`` with any of ``username``, ``role``, ``is_active``, ``first_name``, ``last_name``, ``email`` and
     ``password`` returns the changed user. A new username is checked like one of a new user (see :func:`users`); the

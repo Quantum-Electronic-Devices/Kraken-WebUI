@@ -5,10 +5,13 @@ import threading
 from datetime import UTC, datetime, timedelta, timezone
 from unittest import mock
 
-from django.test import SimpleTestCase
+from asgiref.sync import sync_to_async
+from django.contrib.auth import get_user_model
+from django.test import SimpleTestCase, TestCase
 
 from configdb import changes
 from configdb.changes import (
+    DELETED_WRITER,
     ChangeHub,
     StreamEvent,
     WriterRegistry,
@@ -23,6 +26,7 @@ from configdb.changes import (
     restore_writer,
     status_event,
     stream_state,
+    writer_label,
 )
 
 
@@ -86,7 +90,7 @@ class HubTests(SimpleTestCase):
             hub.publish(make_change())
             self.assertEqual(hub.status, status_event(True))
             change = make_change().data
-            self.assertEqual(hub.last_change, {"at": change["time"], "user": change["user"]})
+            self.assertEqual(hub.last_change, {"at": change["time"], "user": change["user"], "writer": None})
             for subscription in (first, second):
                 self.assertEqual(len(subscription), 2)
                 self.assertTrue(await subscription.wait(0))
@@ -196,12 +200,38 @@ class WriterTests(SimpleTestCase):
         self.assertEqual(lookup_writer("hosts", "a", "r1"), "alice")
 
 
-class PublishLocalChangeTests(SimpleTestCase):
+class WriterLabelTests(TestCase):
+    """The writers are remembered by their id; the username is looked up when it is shown."""
+
+    def setUp(self):
+        self.alice = get_user_model().objects.create_user("alice")
+        self.writer = str(self.alice.pk)
+
+    def test_label(self):
+        """The current username: a renamed user is shown with the new name, a deleted one as a deleted user."""
+        self.assertIsNone(writer_label(None))
+        self.assertEqual(writer_label(self.writer), "alice")
+        self.alice.username = "alicia"
+        self.alice.save()
+        self.assertEqual(writer_label(self.writer), "alicia")
+        self.alice.delete()
+        self.assertEqual(writer_label(self.writer), DELETED_WRITER)
+
+    async def test_async_label(self):
+        """The same on the event loop."""
+        self.assertIsNone(await changes.awriter_label(None))
+        self.assertEqual(await changes.awriter_label(self.writer), "alice")
+        await self.alice.adelete()
+        self.assertEqual(await changes.awriter_label(self.writer), DELETED_WRITER)
+
+
+class PublishLocalChangeTests(TestCase):
     """The writes of this process without change streams."""
 
     def setUp(self):
         reset_change_hub()
         self.addCleanup(reset_change_hub)
+        self.alice = get_user_model().objects.create_user("alice")
 
     def test_stream_state(self):
         """The last status and change of the hub, for the pages rendered with them."""
@@ -209,10 +239,23 @@ class PublishLocalChangeTests(SimpleTestCase):
         hub = get_change_hub()
         self.assertEqual(stream_state(), (None, None))
         hub.publish(status_event(False, "down"))
+        self.assertEqual(stream_state(), ({"live": False, "reason": "down"}, None))
         hub.publish(make_change())
         status, change = stream_state()
         self.assertEqual(status, {"live": False, "reason": "down"})
-        self.assertEqual(change, hub.last_change)
+        self.assertEqual(change, {"at": "2026-01-01T00:00:00.000Z", "user": None})
+
+    def test_stream_state_names_the_writer_as_now(self):
+        """The last change names its writer by the current username: renamed since, or deleted since."""
+        hub = get_change_hub()
+        time = datetime(2026, 1, 1, tzinfo=UTC)
+        hub.publish(change_event("update", "hosts", "a", None, "alice", writer=str(self.alice.pk), time=time))
+        self.assertEqual(stream_state()[1], {"at": "2026-01-01T00:00:00.000Z", "user": "alice"})
+        self.alice.username = "alicia"
+        self.alice.save()
+        self.assertEqual(stream_state()[1], {"at": "2026-01-01T00:00:00.000Z", "user": "alicia"})
+        self.alice.delete()
+        self.assertEqual(stream_state()[1], {"at": "2026-01-01T00:00:00.000Z", "user": DELETED_WRITER})
 
     def test_without_hub(self):
         """Without a hub nobody listens: nothing is created."""
@@ -223,16 +266,18 @@ class PublishLocalChangeTests(SimpleTestCase):
         """The event names the writer of the revision."""
         hub = get_change_hub()
         self.assertIs(get_change_hub(), hub)
-        remember_writer("hosts", "a", "r1", "alice")
+        remember_writer("hosts", "a", "r1", str(self.alice.pk))
         document = {"id": "a", "_revision": "r1"}
         self.assertFalse(publish_local_change("update", "hosts", "a", document))  # Not enabled
         hub.set_local_publishing(asyncio.get_running_loop())
         with hub.subscribe() as subscription, mock.patch.object(changes, "datetime") as datetime_mock:
             datetime_mock.now.return_value = datetime(2026, 1, 1, tzinfo=UTC)
-            self.assertTrue(publish_local_change("update", "hosts", "a", document))
+            # Called from a thread of the web interface, not on the event loop: it reads the username
+            self.assertTrue(await sync_to_async(publish_local_change)("update", "hosts", "a", document))
             await subscription.wait(1)
             (event,) = subscription.drain()
         self.assertIsInstance(event, StreamEvent)
         self.assertEqual(event.data["user"], "alice")
+        self.assertEqual(event.writer, str(self.alice.pk))
         self.assertEqual(event.data["revision"], "r1")
         self.assertEqual(event.data["time"], "2026-01-01T00:00:00.000Z")
