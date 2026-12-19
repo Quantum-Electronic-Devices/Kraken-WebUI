@@ -67,7 +67,7 @@ export function api(answers = {}) {
 export const deps = (fetchFn, extra = {}) => ({
   fetchFn,
   location: fakeLocation("/admin/users/"),
-  confirm: () => true,
+  confirmDelete: async () => [],
   document: { cookie: "kraken_csrftoken=t" },
   window: { addEventListener: () => {} },
   ...extra,

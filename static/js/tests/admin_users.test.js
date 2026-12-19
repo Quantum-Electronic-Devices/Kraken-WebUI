@@ -133,19 +133,34 @@ describe("admin users page", () => {
   it("deletes users after confirmation", async () => {
     const root = page();
     const questions = [];
-    let answer = false;
+    let answer = null;
     const fetchFn = api();
-    const state = await mount(root, deps(fetchFn, { confirm: (text) => (questions.push(text), answer) }));
+    const confirmDelete = async (content) => (questions.push(content), answer);
+    const state = await mount(root, deps(fetchFn, { confirmDelete }));
     choose(root, VIEWER_ID, "editor");
     click(row(root, VIEWER_ID).querySelector(".admin-action--delete"));
-    assert.deepEqual(questions, ["Delete the user carol? This cannot be undone."]);
+    await tick();
+    // The dialog of the configuration pages (lib/confirm_dialog.js)
+    assert.deepEqual(questions, [{ title: "Delete the user carol?", text: "This cannot be undone." }]);
     assert.equal(fetchFn.calls.length, 1);
-    answer = true;
+    answer = [];
     assert.equal(await state.remove(state.users[3]), true);
     assert.equal(row(root, VIEWER_ID), null);
     assert.equal(state.status.textContent, "carol deleted");
     assert.equal(state.unsaved.textContent, "");
     assert.equal(root.querySelector(".tabs__tab[aria-current=page] .count").textContent, "3");
+  });
+
+  it("asks with the dialog of the configuration pages by default", async () => {
+    const root = page();
+    const fetchFn = api();
+    const state = await mount(root, { ...deps(fetchFn), confirmDelete: undefined, document });
+    const removed = state.remove(state.users[3]);
+    const dialog = document.querySelector("dialog.confirm-dialog");
+    assert.equal(dialog.querySelector("h2").textContent, "Delete the user carol?");
+    dialog.querySelector(".confirm-dialog__actions .button:not(.button--danger)").click();
+    assert.equal(await removed, false);
+    assert.equal(fetchFn.calls.length, 1);
   });
 
   it("sets passwords inline", async () => {

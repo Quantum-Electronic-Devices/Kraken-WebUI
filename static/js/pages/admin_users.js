@@ -35,6 +35,7 @@
  */
 
 import { ApiError, getJSON, handleAuthError, sendJSON } from "../lib/api.js";
+import { confirmDialog } from "../lib/confirm_dialog.js";
 import { clear, errorAlert, h } from "../lib/dom.js";
 import { capitalize, plural } from "../lib/format.js";
 import { followConnection, lastChange, newerChange, readLast, showLive } from "../lib/live_line.js";
@@ -76,13 +77,18 @@ export const MERGED_TEXT =
 const staleUser = (error, id) =>
   error instanceof ApiError && error.status === 412 && error.details?.id === id ? error.details : null;
 
+/** The content of the dialog before deleting a user (lib/confirm_dialog.js), like before deleting a configuration. */
+export function deleteUserDialog(user) {
+  return { title: `Delete the user ${user.username}?`, text: "This cannot be undone." };
+}
+
 /** Load and render the page. Returns the page state (for tests) or null if loading failed. */
 export async function mount(
   root,
   {
     fetchFn = globalThis.fetch,
     location = globalThis.location,
-    confirm = globalThis.confirm,
+    confirmDelete = (content) => confirmDialog({ ...content, doc }),
     document: doc = globalThis.document,
     window: win = globalThis.window,
     socket = sharedSocket(root.ownerDocument),
@@ -403,7 +409,7 @@ export async function mount(
   }
 
   async function remove(user) {
-    if (!confirm(`Delete the user ${user.username}? This cannot be undone.`)) {
+    if ((await confirmDelete(deleteUserDialog(user))) === null) {
       return false;
     }
     startAction(user);
