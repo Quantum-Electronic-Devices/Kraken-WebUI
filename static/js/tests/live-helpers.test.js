@@ -25,6 +25,8 @@ import {
   statExponent,
 } from "../live/stats.js";
 
+import { AHEAD_TOLERANCE, formatDuration, plotWarning, unplottedReason } from "../live/unplotted.js";
+
 const columns = (buffer) => buffer.range(-Infinity, Infinity);
 
 describe("RingBuffer", () => {
@@ -503,5 +505,45 @@ describe("channel grouping", () => {
     assert.equal(matchesFilter("lab1/Temp", "DMM", " temp "), true);
     assert.equal(matchesFilter("lab1/Temp", "DMM", "dmm"), true);
     assert.equal(matchesFilter("lab1/Temp", "DMM", "volt"), false);
+  });
+});
+
+describe("unplotted channels", () => {
+  it("formats durations rounded down", () => {
+    assert.equal(formatDuration(0.4), "0 s");
+    assert.equal(formatDuration(59.9), "59 s");
+    assert.equal(formatDuration(60), "1 min");
+    assert.equal(formatDuration(3599), "59 min");
+    assert.equal(formatDuration(7200), "2 h");
+    assert.equal(formatDuration(5 * 86400 + 1), "5 d");
+  });
+
+  it("tells why a channel without a point in the window is not plotted", () => {
+    const start = 1000;
+    const clock = 1300;
+    assert.equal(unplottedReason(null, start, clock), "no values received");
+    assert.equal(unplottedReason(1342.5, start, clock), "timestamps 42 s ahead of the server clock");
+    assert.equal(unplottedReason(clock + 86400, start, clock), "timestamps 1 d ahead of the server clock");
+    assert.equal(unplottedReason(820, start, clock), "newest value 3 min older than the window");
+    // Plotted with the next redraw: no warning that would only flash
+    assert.equal(unplottedReason(clock + AHEAD_TOLERANCE / 2, start, clock), null);
+    assert.equal(unplottedReason(1200, start, clock), null);
+    // A channel with points in the window: only values ahead of it are missing
+    assert.equal(unplottedReason(820, -Infinity, clock), null);
+    assert.equal(unplottedReason(1342.5, -Infinity, clock), "timestamps 42 s ahead of the server clock");
+  });
+
+  it("shows the warning sign with its text only while there are messages", () => {
+    const { el, show } = plotWarning();
+    assert.equal(el.hidden, true);
+    show(["lab/a: no values received", "lab/b: no values received"]);
+    assert.equal(el.hidden, false);
+    assert.equal(
+      el.getAttribute("aria-label"),
+      "Values not plotted: lab/a: no values received; lab/b: no values received",
+    );
+    assert.equal(el.querySelector(".live-tooltip").children.length, 3);
+    show([]);
+    assert.equal(el.hidden, true);
   });
 });
