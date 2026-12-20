@@ -163,7 +163,7 @@ The container runs as the user `appuser` with the UID/GID `5556`: a bind mount f
 
    ```bash
    cp .env.example .env
-   sed -i "s|^#DJANGO_SECRET_KEY=.*|DJANGO_SECRET_KEY=$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')|" .env
+   sed -i "s|^#DJANGO_SECRET_KEY=.*|DJANGO_SECRET_KEY=$(openssl rand -hex 32)|" .env
    ```
 
    The defaults expect MongoDB and the MQTT broker on `localhost`. Uncomment and change the other variables in `.env`
