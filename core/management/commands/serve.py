@@ -10,6 +10,8 @@ address it listens on (see :mod:`core.banner`).
 
 The Docker image keeps starting uvicorn directly; there the variables come from the container environment. Both use
 the log config ``config/uvicorn_logging.json``, so the lines of uvicorn have the time and format of the application.
+Either way the settings of Django validate the variables when they are loaded (:data:`config.env_models.SETTINGS`), so
+an invalid ``UVICORN_PORT`` stops the server with the message of an invalid setting. ``--port`` is checked here.
 
 With ``--reload`` only the Python packages of the project are watched, not the whole working directory. That
 directory may hold a virtual environment, ``node_modules`` or the data directory, and watching them keeps a CPU core
@@ -30,8 +32,9 @@ from typing import Any
 
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
+from pydantic import TypeAdapter, ValidationError
 
-from config.env_models import ServerSettings
+from config.env_models import Port, ServerSettings
 from config.settings_sources import SettingsError, load_settings
 
 APPLICATION = "config.asgi:application"
@@ -39,6 +42,32 @@ APPLICATION = "config.asgi:application"
 LOG_CONFIG = "config/uvicorn_logging.json"
 # Tells the settings of the started server to serve the static files from the source tree, see the module docstring
 RELOAD_VARIABLE = "KRAKEN_SERVE_RELOAD"
+PORT_ADAPTER = TypeAdapter(Port)
+
+
+def checked_port(port: int) -> int:
+    """
+    Check the port given with ``--port`` like ``UVICORN_PORT``.
+
+    Parameters
+    ----------
+    port: int
+        The port given on the command line.
+
+    Returns
+    -------
+    int
+        The port.
+
+    Raises
+    ------
+    SettingsError
+        If the port is not one of 1 to 65535. The message names ``--port`` in place of a variable.
+    """
+    try:
+        return PORT_ADAPTER.validate_python(port)
+    except ValidationError as exc:
+        raise SettingsError([("--port", error["msg"]) for error in exc.errors()]) from None
 
 
 def reload_dirs(base_dir: Path) -> list[str]:
@@ -85,17 +114,18 @@ class Command(BaseCommand):
     def add_arguments(self, parser: ArgumentParser) -> None:
         parser.add_argument("--reload", action="store_true", help="Restart the server when the code changes.")
         parser.add_argument("--host", help="Override UVICORN_HOST.")
-        parser.add_argument("--port", type=int, help="Override UVICORN_PORT.")
+        parser.add_argument("--port", type=int, help="Override UVICORN_PORT (1 to 65535).")
 
     def handle(self, *args: Any, **options: Any) -> None:
         import uvicorn  # pylint: disable=import-outside-toplevel  # only installed with the "prod" extra
 
         try:
             (server,) = load_settings(ServerSettings)
+            # Not "or": --port 0 is refused, it does not fall back to UVICORN_PORT
+            port = server.uvicorn_port if options["port"] is None else checked_port(options["port"])
         except SettingsError as exc:
             raise CommandError(str(exc)) from None
         host = options["host"] or server.uvicorn_host
-        port = options["port"] or server.uvicorn_port
         self.stdout.write(f"Serving the web interface on http://{host}:{port}/")
         # The server processes of uvicorn inherit the environment and load the settings again
         os.environ["UVICORN_HOST"], os.environ["UVICORN_PORT"] = host, str(port)

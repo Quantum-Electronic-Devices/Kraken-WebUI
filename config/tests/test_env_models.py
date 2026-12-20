@@ -168,6 +168,23 @@ class EnvModelsTests(SimpleTestCase):
         self.assertNotIn("many-secret", output)
         self.assertNotIn("sometimes", output)
 
+    def test_invalid_port(self):
+        """A UVICORN_PORT that uvicorn cannot listen on, or that the health check would not find, stops the program."""
+        cases = {
+            "0": "Input should be greater than or equal to 1",
+            "70000": "Input should be less than or equal to 65535",
+        }
+        for port, message in cases.items():
+            os.environ["UVICORN_PORT"] = port
+            with (
+                self.subTest(port=port),
+                mock.patch("sys.stderr", new_callable=io.StringIO) as stderr,
+                self.assertRaises(SystemExit) as context,
+            ):
+                load_environment()
+            self.assertEqual(context.exception.code, 1)
+            self.assertIn(f"ERROR:    Invalid settings:\n  UVICORN_PORT: {message}\n", stderr.getvalue())
+
     def test_variable_source(self):
         """A variable set in the environment, also as a _FILE secret, comes from there; else from .env."""
         environment = "the environment, which wins over .env"

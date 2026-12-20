@@ -345,7 +345,7 @@ an empty secret file, counts as not set: the default is used. A secret file is r
 so a changed file takes effect without a restart where the setting can also be changed on the admin settings page. A
 secret file that cannot be read is ignored with a warning in the log, and the variable without `_FILE`, or the default,
 is used instead. An invalid value, e.g. `DJANGO_DEBUG=maybe` or a log level that does not exist, stops the web interface
-at the start with a message naming the variable (never its value):
+at the start with a message naming the variable (never its value). That includes a `UVICORN_PORT` outside 1 to 65535:
 
 ```text
 ERROR:    Invalid settings:
