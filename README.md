@@ -74,12 +74,6 @@ All settings are environment variables, see [Configuration](#configuration).
    <!-- BEGIN .env.example: a copy of the file, checked by scripts/check-readme-env.mjs -->
 
    ```dotenv
-   # Sample configuration of the Kraken web interface for local runs outside Docker.
-   #
-   # Copy this file to .env next to manage.py and uncomment what you need:
-   #     cp .env.example .env
-   #
-   # - Variables set in the real environment take precedence over this file.
    # - Every setting given here is locked on the admin settings page. Leave a line commented out to manage that setting
    #   on the admin page instead.
    # - Secrets can also be read from a file: append _FILE to the name, e.g. CONFIG_DATABASE_PASSWORD_FILE=/run/secrets/x
