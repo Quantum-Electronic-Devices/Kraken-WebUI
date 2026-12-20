@@ -74,6 +74,8 @@ All settings are environment variables, see [Configuration](#configuration).
    ```dotenv
    # Signs the sessions
    DJANGO_SECRET_KEY=
+   # MongoDB of the sensor daemon
+   CONFIG_DATABASE_HOST=mongodb://kraken:password@mongodb.example.com:27017
    # PostgreSQL with the sensor data
    DATABASE_HOST=postgres://kraken-webui:password@postgres.example.com:5432/sensors
    # MQTT broker
