@@ -3,6 +3,9 @@
 import os
 from unittest import mock
 
+import pymongo.errors
+from bson import Int64, Timestamp
+
 from service import effective
 
 # The environment/default layer used by the tests: "default" values that differ from the built-in defaults.
@@ -23,6 +26,10 @@ DEFAULT_EMAIL = {
     "sender": None,
     "timeout": 10.0,
 }
+
+# The parts of the response of the server that must never be logged or shown: pymongo appends the whole response to the
+# message of an OperationFailure, with the cluster time and its signature.
+SERVER_RESPONSE_PARTS = ("full error", "clusterTime", "signature", "keyId", "operationTime")
 
 ENV_VARS = tuple(name for spec in effective.FIELDS for name in (spec.env_var, f"{spec.env_var}_FILE"))
 
@@ -48,3 +55,25 @@ def isolate_settings(test_case, environ=None):
     os.environ.update(environ or {})
     effective.invalidate()
     test_case.addCleanup(effective.invalidate)
+
+
+def refused_by_server(message, code=13, code_name="Unauthorized", **changes):
+    """
+    An OperationFailure as pymongo raises it for an error of the server: its message ends with ``, full error: ...``,
+    the whole response, including the cluster time with its signature. ``changes`` replaces fields of the response,
+    None removes them.
+    """
+    response = {
+        "ok": 0.0,
+        "errmsg": message,
+        "code": code,
+        "codeName": code_name,
+        "$clusterTime": {
+            "clusterTime": Timestamp(1766232000, 1),
+            "signature": {"hash": b"\x8f\x1e\xa0\x13\x02\x9b", "keyId": Int64(7451193822001234945)},
+        },
+        "operationTime": Timestamp(1766232000, 1),
+    } | changes
+    return pymongo.errors.OperationFailure(
+        message, code, {name: value for name, value in response.items() if value is not None}
+    )

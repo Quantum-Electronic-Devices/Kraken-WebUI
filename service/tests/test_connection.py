@@ -15,6 +15,7 @@ from django.test import SimpleTestCase
 from service import connection
 from service.connection import check_config_database, check_data_database, check_mqtt
 from service.tests.fake_postgres import FakeServer
+from service.tests.helpers import SERVER_RESPONSE_PARTS, refused_by_server
 
 CONFIG_DATABASE = {
     "host": "mongodb://db:27017",
@@ -231,6 +232,15 @@ class ConfigDatabaseTests(SimpleTestCase):
         self.assertEqual(
             result["message"], "Connected, but the configuration database refused the request: Authentication failed."
         )
+        result = check_config_database(
+            CONFIG_DATABASE, factory(refused_by_server("Command find requires authentication"))
+        )
+        self.assertEqual(
+            result["message"],
+            "Connected, but the configuration database refused the request: Command find requires authentication",
+        )
+        for part in SERVER_RESPONSE_PARTS:
+            self.assertNotIn(part, result["message"])
 
     def test_timeout_is_capped(self):
         """Long timeouts are capped and credentials are only passed if set."""
@@ -300,6 +310,18 @@ class ConfigDatabaseTests(SimpleTestCase):
         result = check_config_database(CONFIG_DATABASE, factory)
         self.assertEqual(result["ok"], False)
         self.assertIn("Invalid URI scheme", result["message"])
+
+    def test_failure_without_server_response(self):
+        """The response of the server that pymongo appends to the text of other errors is left out."""
+        details = refused_by_server("connection reset").details
+
+        def factory(host, **options):
+            raise pymongo.errors.AutoReconnect(f"connection reset, full error: {details}")
+
+        result = check_config_database(CONFIG_DATABASE, factory)
+        self.assertEqual(
+            result["message"], "Cannot connect to the configuration database: AutoReconnect: connection reset"
+        )
 
 
 DATA_DATABASE = {"host": "pg", "username": "kraken", "password": "secret", "database": "sensors", "timeout": 5.0}

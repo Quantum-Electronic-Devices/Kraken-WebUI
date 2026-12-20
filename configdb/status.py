@@ -39,6 +39,7 @@ from pymongo import monitoring
 from core.dbstate import CONNECTED, CONNECTING, DISCONNECTED, READ_ONLY, log_state
 from realtime import events
 from realtime.hosts import format_host
+from service.mongo_errors import error_message
 
 logger = logging.getLogger(__name__)
 
@@ -192,7 +193,7 @@ def status_of(description: Any) -> tuple[str, str | None]:
     # answered or failed, the client is still connecting
     if not servers or any(not server.is_server_type_known and not server.error for server in servers):
         return CONNECTING, None
-    errors = [str(server.error) for server in servers if server.error]
+    errors = [error_message(server.error) for server in servers if server.error]
     if errors and not any(server.is_server_type_known for server in servers):
         return DISCONNECTED, errors[0]
     return DISCONNECTED, NO_PRIMARY_REASON
@@ -263,7 +264,7 @@ class TopologyMonitor(monitoring.TopologyListener):  # pylint: disable=too-many-
             problem = check()
         except pymongo.errors.PyMongoError as exc:
             # The driver reports a lost connection itself; the privileges are checked again after the reconnection
-            logger.warning("Cannot check whether the configuration database can be changed: %s", exc)
+            logger.warning("Cannot check whether the configuration database can be changed: %s", error_message(exc))
             problem = None
         with self._lock:
             if connection != self._connection:

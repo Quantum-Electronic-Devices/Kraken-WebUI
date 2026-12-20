@@ -20,6 +20,7 @@ import pymongo
 from realtime.hosts import format_host, parse_hosts
 from service import mail, mongo_uri, postgres
 from service.effective import config_database_credentials
+from service.mongo_errors import error_message
 
 # Upper bound of the timeouts in seconds, so that a test never blocks a request for long.
 MAX_TEST_TIMEOUT = 10.0
@@ -138,9 +139,7 @@ def check_config_database(config: dict[str, Any], client_factory: Callable[..., 
         finally:
             client.close()
     except pymongo.errors.OperationFailure as exc:
-        reason = (exc.details or {}).get("errmsg") or str(exc)
-        message = f"Connected, but the configuration database refused the request: {reason}"
-        return failure(mongo_uri.redact(message))
+        return failure(f"Connected, but the configuration database refused the request: {error_message(exc)}")
     except Exception as exc:  # pylint: disable=broad-exception-caught
         # pymongo may echo parts of the URI: never return a password to the browser.
         message = f"Cannot connect to the configuration database: {_mongo_error(exc)}"
@@ -183,7 +182,7 @@ def _mongo_error(exc: Exception) -> str:
     topology, which repeats them; these are left out, the number of servers tried is given instead.
     """
     if not isinstance(exc, pymongo.errors.ServerSelectionTimeoutError):
-        return f"{type(exc).__name__}: {exc}"
+        return f"{type(exc).__name__}: {error_message(exc)}"
     text = str(exc).split(", Timeout: ", 1)[0] + ","
     errors = list(MONGO_SERVER_ERROR.finditer(text))
     if not errors:

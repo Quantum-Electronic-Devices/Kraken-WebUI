@@ -35,7 +35,7 @@ from configdb.repository import (
     version_filter,
 )
 from configdb.schema import COLLECTIONS, CollectionSpec, SensorHostModel
-from service.tests.helpers import isolate_settings
+from service.tests.helpers import SERVER_RESPONSE_PARTS, isolate_settings, refused_by_server
 
 from .fixtures import generic_data, host_data, labnode_data, make_repository, tinkerforge_data
 
@@ -396,6 +396,18 @@ class DatabaseErrorTests(SimpleTestCase):
         self.assertEqual(
             str(database_error(bare, "db")), "The configuration database refused the request (error 2): Something."
         )
+
+    def test_refused_without_server_response(self):
+        """Only the message of the server, never its whole response with the signed cluster time."""
+        error = refused_by_server('not authorized on db to execute command { insert: "Host", ordered: true }')
+        message = str(database_error(error, "db"))
+        self.assertEqual(
+            message,
+            "The configuration database refused the request (Unauthorized): not authorized on db to execute command "
+            "insert. The database user needs the role readWrite on the database db.",
+        )
+        for part in SERVER_RESPONSE_PARTS:
+            self.assertNotIn(part, message)
 
 
 class RevisionTests(SimpleTestCase):

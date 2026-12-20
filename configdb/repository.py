@@ -41,8 +41,9 @@ from bson.binary import UUID_SUBTYPE
 from pydantic import ValidationError
 from pydantic_core import to_jsonable_python
 
-from service import effective, mongo_uri
+from service import effective
 from service.connection import missing_actions
+from service.mongo_errors import error_message
 
 from . import status
 from .changes import lookup_writer, publish_local_change, remember_writer, restore_writer, writer_label
@@ -91,9 +92,6 @@ class DatabaseRefused(RepositoryError):
 # The command that MongoDB echoes in some error messages
 COMMAND_DUMP = re.compile(r"command \{ (\w+): .*\}", re.DOTALL)
 
-# pymongo appends the whole answer of the server to some messages
-FULL_ERROR = re.compile(r", full error: .*$", re.DOTALL)
-
 # Writes to a secondary member of a replica set, e.g. with directConnection=true in the host
 NOT_PRIMARY_MESSAGE = (
     "The configuration database cannot save changes: the web interface is connected to a secondary member of a "
@@ -129,10 +127,10 @@ def database_error(exc: pymongo.errors.PyMongoError, database_name: str) -> Repo
     if isinstance(exc, pymongo.errors.NotPrimaryError):
         return DatabaseRefused(NOT_PRIMARY_MESSAGE)
     if not isinstance(exc, pymongo.errors.OperationFailure):
-        return DatabaseUnavailable(FULL_ERROR.sub("", str(exc)))
+        return DatabaseUnavailable(error_message(exc))
     details = exc.details or {}
     # "... to execute command { insert: "Host", ordered: true, lsid: ... }" -> "... to execute command insert"
-    reason = COMMAND_DUMP.sub(r"command \1", details.get("errmsg") or str(exc))
+    reason = COMMAND_DUMP.sub(r"command \1", error_message(exc))
     name = details.get("codeName") or f"error {exc.code}"
     message = f"The configuration database refused the request ({name}): {reason.rstrip('.')}."
     if exc.code == UNAUTHORIZED:
@@ -841,7 +839,7 @@ def get_repository() -> ConfigRepository:
             except (pymongo.errors.PyMongoError, ValueError, OSError) as exc:
                 # The driver refuses some hosts with other errors than its own: a ValueError for a port that is no
                 # port, an OSError for a certificate file that cannot be read. It may echo parts of the URI.
-                reason = mongo_uri.redact(str(exc))
+                reason = error_message(exc)
                 status.report_error(monitor, reason)
                 raise DatabaseUnavailable(reason) from exc
             database = config["database"]

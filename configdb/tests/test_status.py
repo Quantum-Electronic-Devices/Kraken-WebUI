@@ -10,6 +10,7 @@ from django.test import SimpleTestCase
 
 from configdb import status
 from realtime import events
+from service.tests.helpers import SERVER_RESPONSE_PARTS, refused_by_server
 
 
 def server(error=None, known=False, writable=False, primary=None, **fields):
@@ -245,6 +246,32 @@ class StatusTests(SimpleTestCase):
         assert monitor.checking is not None
         monitor.checking.join()
         self.assertEqual(status.get_status()["state"], status.CONNECTING)
+
+    def test_server_response_not_shown(self):
+        """The message of the server is logged and shown, never its whole response with the signed cluster time."""
+        status._loop = None  # pylint: disable=protected-access
+        monitor = status.new_monitor()
+        error = refused_by_server("not authorized on admin to execute command { connectionStatus: 1 }")
+
+        def fail():
+            raise error
+
+        monitor.set_check(fail)
+        with self.assertLogs("configdb.status", "WARNING") as logs:
+            monitor.description_changed(changed(topology(writable=True, servers=[server(writable=True)])))
+            assert monitor.checking is not None
+            monitor.checking.join()
+        self.assertIn(
+            "Cannot check whether the configuration database can be changed: not authorized on admin to execute "
+            "command { connectionStatus: 1 }",
+            logs.output[0],
+        )
+        state, reason = status.status_of(topology(servers=[server(error=error)]))
+        self.assertEqual(
+            (state, reason), (status.DISCONNECTED, "not authorized on admin to execute command { connectionStatus: 1 }")
+        )
+        for part in SERVER_RESPONSE_PARTS:
+            self.assertNotIn(part, logs.output[0])
 
     def test_write_check_and_another_report(self):
         """The result of a check counts if the connected client reports again meanwhile, e.g. the next member."""
