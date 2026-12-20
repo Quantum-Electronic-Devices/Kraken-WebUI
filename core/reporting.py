@@ -21,10 +21,10 @@ from django.http import HttpRequest
 from django.template.defaultfilters import pprint
 from django.views.debug import SafeExceptionReporterFilter
 
-from service.uri_credentials import UriCredentials
+from service.uri_credentials import REST_IN_TEXT, UriCredentials
 
 # A URL with any scheme in free text, e.g. "redis://user:password@cache:6379/0" in the text of a dict.
-URL_IN_TEXT = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s'\"<>]+")
+URL_IN_TEXT = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://" + REST_IN_TEXT)
 
 
 @functools.lru_cache(maxsize=32)

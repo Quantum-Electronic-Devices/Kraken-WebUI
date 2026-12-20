@@ -146,6 +146,22 @@ class RedactTests(SimpleTestCase):
         )
         self.assertEqual(mongo_uri.redact("nothing secret"), "nothing secret")
 
+    def test_redact_quoted_password(self):
+        """A password with a quote or an angle bracket, which end a URI in a text, is masked as well."""
+        for password in ('pa"ss', "pa'ss", "pa<ss", "pa>ss", "\"'<>"):
+            with self.subTest(password=password):
+                text = f"Failed: 'mongodb://u:{password}@db:1/x', \"mongodb://db2\" <mongodb://v:other@db3>"
+                self.assertEqual(
+                    mongo_uri.redact(text),
+                    "Failed: 'mongodb://u:********@db:1/x', \"mongodb://db2\" <mongodb://v:********@db3>",
+                )
+
+    def test_encoded_credentials_end_no_uri(self):
+        """Whitespace, quotes and angle brackets in the credentials are encoded: a client echoes no URI they cut."""
+        encoded = mongo_uri.encode_credentials("mongodb://u<1>:pa\"s's\tw\u00a0x\ny@db")
+        self.assertEqual(encoded, "mongodb://u%3C1%3E:pa%22s%27s%09w%C2%A0x%0Ay@db")
+        self.assertEqual(mongo_uri.redact(f"Failed: {encoded}"), "Failed: mongodb://u%3C1%3E:********@db")
+
     def test_redact_is_no_oracle(self):
         """A password outside a URI is left alone, so text chosen by an attacker cannot confirm a guessed password."""
         self.assertEqual(
