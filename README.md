@@ -133,15 +133,15 @@ The container runs as the user `appuser` with the UID/GID `5556`: a bind mount f
 
 ### Local
 
-Clone the repository.
-
 1. Prerequisite: read access to the private repository
    [Quantum-Electronic-Devices/Logos](https://github.com/Quantum-Electronic-Devices/Logos), either with a token in
    `GITHUB_TOKEN` or from the [GitHub CLI](https://cli.github.com/) (`gh auth login`). Alternatively, download
    [logo_small.svg](https://github.com/Quantum-Electronic-Devices/Logos/releases/latest/download/logo_small.svg) and
    [logo_small_dark.svg](https://github.com/Quantum-Electronic-Devices/Logos/releases/latest/download/logo_small_dark.svg).
 
-2. Create a virtual environment and install the pinned dependencies, then the web interface itself, which gives it
+2. Clone the repository.
+
+3. Create a virtual environment and install the pinned dependencies, then the web interface itself, which gives it
    its version:
 
    ```bash
@@ -151,7 +151,7 @@ Clone the repository.
    python -m pip install --no-deps .
    ```
 
-3. Download the QED logos into `static/`. The pages do not work without them:
+4. Download the QED logos into `static/`. The pages do not work without them:
 
    ```bash
    sync-git-assets
@@ -159,7 +159,7 @@ Clone the repository.
 
    Alternatively, put the two downloaded files into `static/`.
 
-4. Create `.env` from [`.env.example`](.env.example) and set the key that signs the sessions:
+5. Create `.env` from [`.env.example`](.env.example) and set the key that signs the sessions:
 
    ```bash
    cp .env.example .env
@@ -169,7 +169,7 @@ Clone the repository.
    The defaults expect MongoDB and the MQTT broker on `localhost`. Uncomment and change the other variables in `.env`
    as needed, see [Configuration](#configuration).
 
-5. Collect the static files, create the user database and the first admin:
+6. Collect the static files, create the user database and the first admin:
 
    ```bash
    python manage.py collectstatic --noinput
@@ -177,13 +177,13 @@ Clone the repository.
    python manage.py createsuperuser
    ```
 
-6. Start the server and open <http://localhost:8000>:
+7. Start the server and open <http://localhost:8000>:
 
    ```bash
    python manage.py serve
    ```
 
-After an update (`git pull`), repeat the steps 2, 3 and 5 (without `createsuperuser`) and restart the server.
+After an update (`git pull`), repeat the steps 3, 4 and 6 (without `createsuperuser`) and restart the server.
 
 `serve` listens on `127.0.0.1` only. For other machines, put a reverse proxy with TLS in front of it as described
 under [Docker](#docker), and set `DJANGO_ALLOWED_HOSTS` and `DJANGO_CSRF_TRUSTED_ORIGINS`.
