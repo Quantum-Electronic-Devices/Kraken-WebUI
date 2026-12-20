@@ -334,11 +334,15 @@ class StorableTests(SimpleTestCase):
         self.repository = make_repository()
 
     def test_values_the_database_cannot_store(self):
-        """A value that BSON cannot hold, e.g. an integer of more than 8 bytes, is a validation error."""
+        """
+        A value that BSON cannot hold, e.g. an integer of more than 8 bytes or a key with a NUL character, is a
+        validation error. The arguments of a function call take any value, so the models let these through.
+        """
         created = self.repository.create("tinkerforge-sensors", tinkerforge_data())
-        huge = [{"function": "set_period", "args": [2**70], "timeout": 1}]
-        null_key = [{"function": "set_period", "kwargs": {"a\x00b": 1}, "timeout": 1}]
-        for data in ({"uid": 2**70}, {"on_connect": huge}, {"on_connect": null_key}):
+        huge_arg = [{"function": "set_period", "args": [2**70], "timeout": 1}]
+        huge_kwarg = [{"function": "set_period", "kwargs": {"period": 2**70}, "timeout": 1}]
+        null_key = [{"function": "set_period", "kwargs": {"period": {"a\x00b": 1}}, "timeout": 1}]
+        for data in ({"on_connect": huge_arg}, {"on_connect": huge_kwarg}, {"on_connect": null_key}):
             with self.subTest(data=data):
                 with self.assertRaises(ValidationFailed) as context:
                     self.repository.create("tinkerforge-sensors", tinkerforge_data(uid=7) | data)
