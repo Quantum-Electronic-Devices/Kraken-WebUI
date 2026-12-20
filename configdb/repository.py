@@ -25,7 +25,6 @@ import copy
 import hashlib
 import json
 import logging
-import re
 import threading
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
@@ -56,6 +55,18 @@ from .datadb import (
     insert_states,
     requested_states,
 )
+from .errors import (  # pylint: disable=unused-import  # RepositoryError: from configdb.repository import <name>
+    DatabaseRefused,
+    DatabaseUnavailable,
+    DocumentNotFound,
+    DuplicateKey,
+    RepositoryError,
+    RevisionMismatch,
+    UnknownCollection,
+    ValidationFailed,
+    database_error,
+    json_safe_errors,
+)
 from .schema import COLLECTIONS, CollectionSpec, DeviceDocument
 
 # Fields set by the server. They are ignored in the data passed to create and update.
@@ -64,161 +75,6 @@ SERVER_FIELDS = ("id", "date_created", "date_modified", "_revision", "_data_db")
 REVISION_LENGTH = 16
 
 logger = logging.getLogger(__name__)
-
-
-class RepositoryError(Exception):
-    """The base class of all errors raised by the repository."""
-
-
-class UnknownCollection(RepositoryError):
-    """There is no collection with the given slug."""
-
-
-class DocumentNotFound(RepositoryError):
-    """There is no document with the given id."""
-
-
-class DatabaseUnavailable(RepositoryError):
-    """The database cannot be reached."""
-
-
-class DatabaseRefused(RepositoryError):
-    """
-    The database was reached but refused the request, e.g. the user may not write or the authentication failed. The
-    message says why, see :func:`database_error`.
-    """
-
-
-# The command that MongoDB echoes in some error messages
-COMMAND_DUMP = re.compile(r"command \{ (\w+): .*\}", re.DOTALL)
-
-# Writes to a secondary member of a replica set, e.g. with directConnection=true in the host
-NOT_PRIMARY_MESSAGE = (
-    "The configuration database cannot save changes: the web interface is connected to a secondary member of a "
-    "replica set, which is read-only. Connect to the replica set instead: remove directConnection=true from the host "
-    "on the settings page, or list its members, e.g. mongodb://host1,host2/?replicaSet=rs0. If the replica set is "
-    "electing a new primary, try again in a few seconds."
-)
-
-# MongoDB error codes with a hint for the administrator
-UNAUTHORIZED = 13
-AUTHENTICATION_FAILED = 18
-
-
-def database_error(exc: pymongo.errors.PyMongoError, database_name: str) -> RepositoryError:
-    """
-    Classify an error of pymongo.
-
-    Parameters
-    ----------
-    exc: pymongo.errors.PyMongoError
-        The error.
-    database_name: str
-        The name of the configuration database, for the hints.
-
-    Returns
-    -------
-    RepositoryError
-        :class:`DatabaseRefused` if the server answered with an error (:class:`pymongo.errors.OperationFailure`), with
-        the reason of the server and a hint for missing privileges or failed authentication, or if a write went to a
-        secondary member of a replica set. Otherwise :class:`DatabaseUnavailable`, e.g. if the server cannot be
-        reached; the answer of the server that pymongo appends is left out.
-    """
-    if isinstance(exc, pymongo.errors.NotPrimaryError):
-        return DatabaseRefused(NOT_PRIMARY_MESSAGE)
-    if not isinstance(exc, pymongo.errors.OperationFailure):
-        return DatabaseUnavailable(error_message(exc))
-    details = exc.details or {}
-    # "... to execute command { insert: "Host", ordered: true, lsid: ... }" -> "... to execute command insert"
-    reason = COMMAND_DUMP.sub(r"command \1", error_message(exc))
-    name = details.get("codeName") or f"error {exc.code}"
-    message = f"The configuration database refused the request ({name}): {reason.rstrip('.')}."
-    if exc.code == UNAUTHORIZED:
-        message += f" The database user needs the role readWrite on the database {database_name}."
-    elif exc.code == AUTHENTICATION_FAILED:
-        message += " Check the username and password of the configuration database on the settings page."
-    return DatabaseRefused(message)
-
-
-class DuplicateKey(RepositoryError):
-    """
-    The document violates a unique index of the collection.
-
-    Parameters
-    ----------
-    fields: tuple[str, ...]
-        The fields of the unique index.
-    among: str, default=""
-        The human readable name of the documents among which the fields are unique (``CollectionSpec.unique_among``),
-        empty if they are unique among all documents.
-    """
-
-    def __init__(self, fields: tuple[str, ...], among: str = "") -> None:
-        if among:
-            message = f"Another of the {among} has the same {', '.join(fields)}."
-        else:
-            message = f"A document with the same {', '.join(fields)} already exists."
-        super().__init__(message)
-        self.fields = fields
-        self.among = among
-
-
-class RevisionMismatch(RepositoryError):
-    """
-    The document was changed since the revision the caller expected.
-
-    Parameters
-    ----------
-    document: dict
-        The current JSON-safe document, including its ``"_revision"``.
-    changed_by: str or None, default=None
-        The username of the user of the web interface who wrote the current revision (see
-        :func:`configdb.changes.writer_label`), None if unknown.
-    """
-
-    def __init__(self, document: dict[str, Any], changed_by: str | None = None) -> None:
-        super().__init__("The document was changed by someone else.")
-        self.document = document
-        self.changed_by = changed_by
-
-
-class ValidationFailed(RepositoryError):
-    """
-    The document does not match the schema of the collection.
-
-    Parameters
-    ----------
-    errors: list[dict]
-        The JSON-safe validation errors, see :func:`json_safe_errors`.
-    """
-
-    def __init__(self, errors: list[dict[str, Any]]) -> None:
-        super().__init__("The document is invalid.")
-        self.errors = errors
-
-
-# Errors pydantic reports in addition to the real ones: a field filled in by a default factory that takes the other
-# fields (the dates of a document) is reported as soon as any other field is invalid. Nobody can correct it.
-FOLLOW_UP_ERRORS = frozenset({"default_factory_not_called"})
-
-
-def json_safe_errors(exc: ValidationError) -> list[dict[str, Any]]:
-    """
-    Convert the errors of a pydantic validation error to JSON-safe dicts. The errors that only follow from another
-    one (:data:`FOLLOW_UP_ERRORS`) are left out.
-
-    Parameters
-    ----------
-    exc: ValidationError
-        The exception raised by pydantic.
-
-    Returns
-    -------
-    list[dict]
-        The errors with the keys ``type``, ``loc``, ``msg``, ``input`` and (optionally) ``ctx``.
-    """
-    errors = [error for error in exc.errors(include_url=False) if error["type"] not in FOLLOW_UP_ERRORS]
-    return to_jsonable_python(errors, fallback=str, bytes_mode="base64")
 
 
 def to_bson(value: Any) -> Any:
