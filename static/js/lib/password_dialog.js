@@ -1,5 +1,5 @@
 /**
- * The dialog that asks for the current password before a sensitive change, centered over the page (css/pages/admin.css):
+ * The dialog that asks for the current password before a sensitive change, centered over the page (css/kraken.css):
  * a new email address on the profile page (pages/profile.js) and the demotion of the own account on the users page
  * (pages/admin_users.js).
  *
