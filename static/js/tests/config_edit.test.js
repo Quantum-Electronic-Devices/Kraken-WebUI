@@ -22,6 +22,7 @@ import {
   documentsOf,
   schema,
 } from "./config_fixtures.js";
+import { ALTERNATIVE } from "../lib/confirm_dialog.js";
 import { FakeLiveSocket, click, fakeFetch, fakeLocation, jsonResponse, type } from "./helpers.js";
 
 const SLUGS = ["hosts", "generic-sensors", "tinkerforge-sensors", "labnode-sensors"];
@@ -49,6 +50,7 @@ function page(slug, docId = "", { canEdit = "true", graph = true } = {}) {
     collectionUrl: `/api/config/${slug}/`,
     listUrl: `/config/${slug}/`,
     configUrl: "/config/",
+    storedDataUrl: "/api/config/stored-data/",
     canEdit,
   });
   if (graph) {
@@ -907,6 +909,8 @@ describe("config editor: deleting", () => {
             options: [{ value: `generic-sensors/${GENERIC_ID}`, label: "DMM lab 101 voltage" }],
           },
         ],
+        checkedNote:
+          "Deleting the sensor config will not delete the sensor data. To prevent orphaned data, keep the sensors.",
       },
     ]);
     assert.equal(
@@ -923,6 +927,22 @@ describe("config editor: deleting", () => {
     // In place of the page of the deleted host: "back" does not lead to a document that is gone
     assert.deepEqual(location.replaced, ["/config/hosts/"]);
     assert.deepEqual(location.assigned, []);
+  });
+
+  it("does not warn about the sensors of a host that have no stored data", async () => {
+    const stored = "/api/config/stored-data/";
+    const fetchFn = fakeFetch(
+      routes({ [url]: documentsOf("hosts")[0], [stored]: { stored: { [GENERIC_ID]: false } } }),
+    );
+    const questions = [];
+    const confirmDelete = async (content) => questions.push(content) && null;
+    const state = await mount(page("hosts", HOST_ID), { fetchFn, document, confirmDelete });
+    await state.remove();
+    assert.deepEqual(JSON.parse(fetchFn.calls.at(-1).init.body), { ids: [GENERIC_ID] });
+    assert.deepEqual(questions[0].groups[0].options, [
+      { value: `generic-sensors/${GENERIC_ID}`, label: "DMM lab 101 voltage", quiet: true },
+    ]);
+    assert.equal("checkedNote" in questions[0], false);
   });
 
   it("deletes the checked sensors first, and keeps the host if one cannot be deleted", async () => {
@@ -1383,6 +1403,147 @@ describe("config editor: sensor data database", () => {
       el.querySelector(":scope > legend")?.textContent.startsWith("Database"),
     );
   const notes = (root) => sections(root).map((el) => el.querySelector(".config-group__note")?.textContent ?? null);
+
+  /** The routes of the sensor `loaded`: a PATCH answers with the patched document and the next revision ("r2", ...). */
+  const patchRoutes = (loaded, overrides = {}) => {
+    let current = loaded;
+    let revision = 1;
+    return sensorRoutes(loaded, {
+      ...overrides,
+      [url]: (requestUrl, init) => {
+        if (init.method === "PATCH") {
+          revision += 1;
+          current = { ...current, ...JSON.parse(init.body), _revision: `r${revision}` };
+        }
+        return jsonResponse(current);
+      },
+    });
+  };
+  const patchesOf = (fetchFn) =>
+    fetchFn.calls
+      .filter((call) => call.init.method === "PATCH")
+      .map((call) => [call.init.headers["If-Match"], JSON.parse(call.init.body)]);
+
+  it("warns about the stored data of a sensor when deleting it and disables it instead if asked", async () => {
+    const fetchFn = fakeFetch(patchRoutes({ ...sensor(), _revision: "r1" }));
+    const questions = [];
+    let answer = ALTERNATIVE;
+    const location = fakeLocation("/config/x/");
+    const confirmDelete = async (content) => questions.push(content) && answer;
+    const root = page("tinkerforge-sensors", TF_ID);
+    const state = await mount(root, { fetchFn, location, document, confirmDelete });
+    assert.equal(root.querySelector("[name=enabled]").checked, true);
+    assert.equal(await state.remove(), false);
+    assert.equal(questions[0].alternative, "Disable sensor");
+    assert.match(questions[0].note, /disable the sensor\.$/);
+    // Only "Enabled" is saved, with the revision the edits started from
+    assert.deepEqual(patchesOf(fetchFn), [['"r1"', { enabled: false }]]);
+    assert.equal(
+      fetchFn.calls.some((call) => call.init.method === "DELETE"),
+      false,
+    );
+    assert.equal(state.doc.enabled, false);
+    assert.equal(root.querySelector("[name=enabled]").checked, false);
+    assert.equal(JSON.parse(state.preview.textContent).enabled, false);
+    assert.equal(state.status.textContent, "Sensor disabled");
+    assert.equal(state.saveButton.disabled, false);
+    assert.deepEqual(location.replaced, []);
+    // Nothing is left to save
+    assert.equal(await state.save(), null);
+    assert.equal(state.status.textContent, "No changes to save");
+    // Disabled now: the warning stays, without the button
+    answer = null;
+    assert.equal(await state.remove(), false);
+    assert.equal("alternative" in questions[1], false);
+    assert.match(questions[1].note, /keep the disabled sensor\.$/);
+  });
+
+  it("asks plainly before deleting a sensor without stored data", async () => {
+    const stored = "/api/config/stored-data/";
+    const questions = [];
+    const confirmDelete = async (content) => questions.push(content) && null;
+    for (const answer of [{ stored: { [TF_ID]: false } }, { stored: { [TF_ID]: true } }, { stored: null }]) {
+      const fetchFn = fakeFetch(patchRoutes({ ...sensor(), _revision: "r1" }, { [stored]: answer }));
+      const state = await mount(page("tinkerforge-sensors", TF_ID), { fetchFn, document, confirmDelete });
+      await state.remove();
+      const call = fetchFn.calls.at(-1);
+      assert.deepEqual([call.url, call.init.method, JSON.parse(call.init.body)], [stored, "POST", { ids: [TF_ID] }]);
+    }
+    // Without data: no warning and nothing to disable. With data, or not known: both
+    assert.deepEqual(
+      questions.map((content) => [content.note !== undefined, content.alternative]),
+      [
+        [false, undefined],
+        [true, "Disable sensor"],
+        [true, "Disable sensor"],
+      ],
+    );
+  });
+
+  it("keeps the other edits unsaved when it disables a sensor instead", async () => {
+    const fetchFn = fakeFetch(patchRoutes({ ...sensor(), _revision: "r1" }));
+    const root = page("tinkerforge-sensors", TF_ID);
+    const state = await mount(root, { fetchFn, document, confirmDelete: async () => ALTERNATIVE });
+    type(root.querySelector("[name=label]"), "Renamed");
+    assert.equal(await state.remove(), false);
+    assert.deepEqual(patchesOf(fetchFn), [['"r1"', { enabled: false }]]);
+    // The edit is still in the form, and is what Save sends: with the revision of the disabled sensor
+    assert.equal(root.querySelector("[name=label]").value, "Renamed");
+    assert.equal(root.querySelector("[name=enabled]").checked, false);
+    assert.equal(JSON.parse(state.preview.textContent).label, "Renamed");
+    assert.equal((await state.save()).label, "Renamed");
+    assert.deepEqual(patchesOf(fetchFn)[1], ['"r2"', { label: "Renamed" }]);
+    assert.equal(state.doc.enabled, false);
+  });
+
+  it("disables a sensor instead from the raw JSON, unless it cannot be parsed", async () => {
+    const fetchFn = fakeFetch(patchRoutes({ ...sensor(), _revision: "r1" }));
+    const state = await mount(page("tinkerforge-sensors", TF_ID), {
+      fetchFn,
+      document,
+      confirmDelete: async () => ALTERNATIVE,
+    });
+    state.setRaw(true);
+    const json = JSON.parse(state.rawInput.value);
+    state.rawInput.value = "{";
+    assert.equal(await state.remove(), false);
+    assert.equal(state.rawError.hidden, false);
+    assert.deepEqual(patchesOf(fetchFn), []);
+    // The edits of the raw JSON are not saved: they stay in the raw JSON, which shows the sensor as disabled
+    state.rawInput.value = JSON.stringify({ ...json, label: "Renamed" });
+    assert.equal(await state.remove(), false);
+    assert.deepEqual(patchesOf(fetchFn), [['"r1"', { enabled: false }]]);
+    assert.equal(state.rawInput.hidden, false);
+    assert.deepEqual(JSON.parse(state.rawInput.value), { ...json, label: "Renamed", enabled: false });
+    await state.save();
+    assert.deepEqual(patchesOf(fetchFn)[1], ['"r2"', { label: "Renamed" }]);
+  });
+
+  it("shows why a sensor could not be disabled instead, and merges a newer version", async () => {
+    const loaded = { ...sensor(), _revision: "r1" };
+    const theirs = { ...loaded, label: "Theirs", _revision: "r5" };
+    const answers = [
+      jsonResponse({ error: "The configuration database is unavailable." }, 503),
+      jsonResponse({ error: "Changed by someone else.", details: { document: theirs, changed_by: "bob" } }, 412),
+    ];
+    const fetchFn = fakeFetch(
+      sensorRoutes(loaded, {
+        [url]: (requestUrl, init) => (init.method === "PATCH" ? answers.shift() : jsonResponse(loaded)),
+      }),
+    );
+    const root = page("tinkerforge-sensors", TF_ID);
+    const state = await mount(root, { fetchFn, document, confirmDelete: async () => ALTERNATIVE });
+    assert.equal(await state.remove(), false);
+    assert.equal(state.alert.textContent, "The configuration database is unavailable.");
+    assert.equal(root.querySelector("[name=enabled]").checked, true);
+    assert.equal(state.saveButton.disabled, false);
+    // Someone saved first: their version is shown, the sensor is still enabled
+    assert.equal(await state.remove(), false);
+    assert.equal(root.querySelector("[name=label]").value, "Theirs");
+    assert.equal(state.doc._revision, "r5");
+    assert.equal(root.querySelector("[name=enabled]").checked, true);
+    assert.match(state.status.textContent, /^Updated by bob/);
+  });
 
   it("locks the database sections while the database is offline, keeping their values", async () => {
     const root = page("tinkerforge-sensors", TF_ID);

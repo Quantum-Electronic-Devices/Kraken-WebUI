@@ -408,6 +408,13 @@ describe("header status", () => {
     renderDataDb(dot, "read-only", "No privileges.");
     assert.deepEqual([...dot.classList], ["status-dot--warning"], "yellow");
     assert.equal(dot.title, "PostgreSQL read-only\nNo privileges.");
+    // Connected, but something optional does not work: yellow; what, only if the server tells (admins)
+    renderDataDb(dot, "connected", "No SELECT.", true);
+    assert.deepEqual([...dot.classList], ["status-dot--warning"]);
+    assert.equal(dot.getAttribute("aria-label"), "PostgreSQL connected (limited)");
+    assert.equal(dot.title, "PostgreSQL connected (limited)\nNo SELECT.");
+    renderDataDb(dot, "connected", null, true);
+    assert.equal(dot.title, "PostgreSQL connected (limited)");
     renderDataDb(dot, "unconfigured");
     assert.equal(dot.getAttribute("aria-label"), "PostgreSQL not configured");
     assert.ok(!dot.classList.contains("status-dot--error"), "grey");
@@ -684,6 +691,25 @@ describe("header status", () => {
     socket.update("datadb", { state: "connected", reason: null });
     assert.deepEqual([mqtt.hidden, configDb.hidden, dataDb.hidden], [false, false, false]);
     assert.equal(mqtt.getAttribute("aria-label"), "MQTT connected");
+  });
+
+  it("follows a sensor data database that becomes limited and is no longer", () => {
+    const dataDb = h("span", { dataset: { status: "datadb" } });
+    const status = h("div", { class: "site-header__status" }, dataDb);
+    h("header", { class: "site-header" }, status);
+    const socket = new FakeLiveSocket();
+    mount(status, { socket, dataDb, doc: h("div"), win: h("div"), loc });
+    const connected = { state: "connected", connected: true, configured: true, reason: null, limited: false };
+    const seen = [];
+    for (const update of [connected, { ...connected, reason: "No SELECT.", limited: true }, connected]) {
+      socket.update("datadb", update);
+      seen.push([dataDb.title, [...dataDb.classList].join(" ")]);
+    }
+    assert.deepEqual(seen, [
+      ["PostgreSQL connected", "status-dot--ok"],
+      ["PostgreSQL connected (limited)\nNo SELECT.", "status-dot--warning"],
+      ["PostgreSQL connected", "status-dot--ok"],
+    ]);
   });
 
   it("mounts automatically only when the header is present, with the shared socket", () => {

@@ -7,12 +7,14 @@ from uuid import uuid4
 
 import pymongo.errors
 from django.contrib.auth import get_user_model
-from django.test import TestCase, override_settings
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
 from configdb.changes import lookup_writer, reset_change_hub
-from configdb.repository import reset_repository
+from configdb.datadb import DataDatabase
+from configdb.repository import DatabaseUnavailable, reset_repository
 from configdb.schema import COLLECTIONS
+from service.tests.fake_postgres import FakeServer
 from service.tests.helpers import DEFAULT_CONFIG_DATABASE, isolate_settings
 
 from .fixtures import generic_data, host_data, make_repository, tinkerforge_data
@@ -302,6 +304,91 @@ class DocumentViewTests(ApiTestCase):
         self.assertEqual(self.client.get(url).status_code, 404)
         self.assertEqual(self.send("patch", url, {}, If_Match=self.etag).status_code, 404)
         self.assertEqual(self.client.delete(url, headers={"If-Match": self.etag}).status_code, 404)
+
+
+class StoredDataViewTests(ApiTestCase):
+    """GET stored-data/."""
+
+    def setUp(self):
+        super().setUp()
+        self.url = reverse("configdb:stored_data")
+        self.server = FakeServer()
+        self.repository.data_database = DataDatabase(self.server.connect)
+        self.with_data, self.without = uuid4(), uuid4()
+        self.server.add("T", False, 0, self.with_data)
+        self.server.data.add(self.server.add("T", True, 1, self.with_data).id)
+        self.server.add("U", True, 0, self.without)
+
+    def ask(self, *ids):
+        """Ask for the sensors `ids`."""
+        return self.send("post", self.url, {"ids": [str(value) for value in ids]})
+
+    def test_stored(self):
+        """One answer per sensor, in one query; a sensor without rows has no data."""
+        unknown = uuid4()
+        response = self.ask(self.with_data, self.without, unknown)
+        self.assertEqual(response.status_code, 200)
+        stored = {str(self.with_data): True, str(self.without): False, str(unknown): False}
+        self.assertEqual(response.json(), {"stored": stored})
+        self.assertEqual(len(self.server.statements), 1)
+
+    def test_no_ids(self):
+        """Nothing is asked without ids."""
+        self.assertEqual(self.ask().json(), {"stored": {}})
+        self.assertEqual(self.server.statements, [])
+
+    def test_unknown(self):
+        """Not known if the data may not be read or the database is unavailable; the reason is given."""
+        self.server.reads_data = False
+        self.assertEqual(
+            self.ask(self.with_data).json(),
+            {"stored": None, "reason": "InsufficientPrivilege: permission denied for table sensor_data"},
+        )
+        self.server.down = True
+        self.assertEqual(self.ask(self.with_data).json(), {"stored": None, "reason": "connection refused"})
+
+    def test_reports_data_read(self):
+        """A refused lookup tells the monitor that sensor_data cannot be read, an answered one that it can."""
+        with mock.patch("service.datapool.report_data_read") as report:
+            self.server.reads_data = False
+            self.ask(self.with_data)
+            self.server.reads_data = True
+            self.ask(self.with_data)
+            self.assertEqual(report.call_args_list, [mock.call(False), mock.call(True)])
+            # Nothing was read, or it failed for another reason: nothing is known
+            report.reset_mock()
+            self.ask()
+            self.server.down = True
+            self.ask(self.with_data)
+            report.assert_not_called()
+
+    def test_config_database_unavailable(self):
+        """Without the repository, the answer is the error of the configuration database."""
+        with mock.patch("configdb.views.get_repository", side_effect=DatabaseUnavailable("down")):
+            self.assertEqual(self.ask(self.with_data).status_code, 503)
+
+    def test_errors(self):
+        """The body must be an object with a list of uuids; only POST; for editors and admins only."""
+        for body in ({}, {"ids": "x"}, {"ids": ["x"]}, {"ids": [5]}, {"ids": [None]}):
+            with self.subTest(body=body):
+                response = self.send("post", self.url, body)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json(), {"error": '"ids" must be a list of uuids.'})
+        self.assertEqual(self.send("post", self.url, raw="[").status_code, 400)
+        response = self.client.get(self.url)
+        self.assertEqual((response.status_code, response["Allow"]), (405, "POST"))
+        self.user.is_staff = False
+        self.user.save()
+        self.assertEqual(self.ask(self.with_data).status_code, 403)
+        self.client.logout()
+        self.assertEqual(self.ask(self.with_data).status_code, 401)
+
+    def test_csrf(self):
+        """The CSRF token is required, like for the other writes."""
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.user)
+        response = client.post(self.url, data="{}", content_type="application/json")
+        self.assertEqual(response.status_code, 403)
 
 
 class InvalidHostTests(TestCase):

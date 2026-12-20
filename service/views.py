@@ -45,7 +45,7 @@ from core.api import (
 )
 from core.version import app_version
 from realtime import events
-from service import effective, mail, verification, welcome
+from service import datapool, effective, mail, verification, welcome
 from service.apply import apply_settings
 from service.connection import (
     check_config_database,
@@ -236,7 +236,8 @@ async def test_connection(request: HttpRequest, data: dict[str, Any]) -> HttpRes
 
     The body is ``{"target": "config_db" | "data_db" | "mqtt" | "email", "overrides": {"<field>": <value>, ...}}``.
     The optional overrides are unsaved values of the settings page, validated like ``PATCH settings/``; they replace
-    the stored values for this test only. Returns ``{"ok": bool, "message": str, "latency_ms": float | null}``, also
+    the stored values for this test only. Returns
+    ``{"ok": bool, "message": str, "latency_ms": float | null, "warning": bool}``, also
     if the connection fails.
     """
     target = data.get("target")
@@ -257,10 +258,24 @@ async def test_connection(request: HttpRequest, data: dict[str, Any]) -> HttpRes
     elif target == effective.GROUP_DATA_DB:
         config = await sync_to_async(effective.data_database_settings)(cleaned)
         result = await sync_to_async(check_data_database, thread_sensitive=False)(config)
+        await sync_to_async(_report_data_read)(config, result)
     else:
         config = await sync_to_async(effective.mqtt_settings)(cleaned)
         result = await check_mqtt(config)
     return JsonResponse(result)
+
+
+def _report_data_read(config: dict[str, Any], result: dict[str, Any]) -> None:
+    """
+    Tell the monitor of the sensor data database what a connection test that succeeded found out about reading the
+    table ``sensor_data``, so that the status follows a privilege granted or revoked meanwhile. Only if the test
+    connected like the web interface does, i.e. with the saved settings: unsaved values may name another server or
+    user. The timeout does not matter.
+    """
+    connection = {key: value for key, value in config.items() if key != "timeout"}
+    saved = {key: value for key, value in effective.data_database_settings().items() if key != "timeout"}
+    if result["ok"] and connection == saved:
+        datapool.report_data_read(not result["warning"])
 
 
 def _test_overrides(
@@ -315,7 +330,8 @@ async def test_email(request: HttpRequest, data: dict[str, Any]) -> HttpResponse
     Send a test email to the address of the admin.
 
     The body is ``{"overrides": {"<field>": <value>, ...}}``, unsaved values of the settings page like for
-    :func:`test_connection`. Returns ``{"ok": bool, "message": str, "latency_ms": float | null}``, also if sending
+    :func:`test_connection`. Returns
+    ``{"ok": bool, "message": str, "latency_ms": float | null, "warning": bool}``, also if sending
     fails.
     """
     cleaned = _test_overrides(data, ("overrides",))

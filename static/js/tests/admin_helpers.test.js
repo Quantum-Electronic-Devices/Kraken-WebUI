@@ -764,6 +764,11 @@ describe("admin settings sections", () => {
     assert.match(ok.className, /admin-result--ok/);
     assert.equal(ok.textContent, "Connected to MongoDB 7.0.14 · 12 ms");
     assert.equal(testResult({ ok: true, message: "Connected", latency_ms: null }).textContent, "Connected");
+    // Connected, but something else does not work: a warning, with the latency
+    const warned = testResult({ ok: true, message: "Connected. No SELECT.", latency_ms: 3, warning: true });
+    assert.match(warned.className, /admin-result--warning/);
+    assert.ok(warned.querySelector(".icon--warning"));
+    assert.equal(warned.textContent, "Connected. No SELECT · 3 ms");
     const failed = testResult(data().test_fail);
     assert.match(failed.className, /admin-result--error/);
     assert.ok(failed.querySelector(".icon--cross"));

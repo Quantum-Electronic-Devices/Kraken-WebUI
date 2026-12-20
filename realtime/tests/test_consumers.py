@@ -294,6 +294,19 @@ class SessionExpiryTests(TestCase):
 class StreamTests(SocketTestCase):
     """Snapshots on subscribe, updates on changes."""
 
+    async def test_limited_data_db(self):
+        """Why the sensor data database is limited is sent to admins only."""
+        limited = {"state": "connected", "connected": True, "configured": True, "reason": "No SELECT.", "limited": True}
+        with mock.patch("service.datapool.get_status", return_value=limited):
+            communicator = await self.login_and_connect()
+            await self.subscribe(communicator, "datadb")
+            self.assertEqual((await self.receive(communicator))["data"], limited | {"reason": None})
+            await sync_to_async(get_user_model().objects.filter(pk=self.user.pk).update)(is_superuser=True)
+            await self.subscribe(communicator, "datadb", kind="unsubscribe")
+            await self.subscribe(communicator, "datadb")
+            self.assertEqual((await self.receive(communicator))["data"], limited)
+        await communicator.disconnect()
+
     async def test_snapshots(self):
         """Every stream sends its current state at once, the document of the JSON API."""
         communicator = await self.login_and_connect()

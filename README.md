@@ -495,15 +495,20 @@ URL, such as `conn_max_age`.
 
 ##### Privileges of the database user
 
-The web interface only uses the table `sensors`: every channel of a sensor has a row, which holds whether its data is
+The web interface uses the table `sensors`: every channel of a sensor has a row, which holds whether its data is
 stored and its label. The configuration editor reads and writes these rows; saving a sensor adds the missing rows,
-disabled, and disables the rows of removed channels and deleted sensors. Rows are never deleted, and the data in
-`sensor_data` is not read. The user therefore needs:
+disabled, and disables the rows of removed channels and deleted sensors. Rows are never deleted. Of the data in
+`sensor_data` it only asks whether a sensor has any, before the sensor is deleted. The user therefore needs:
 
-| Privilege                    | On                                      | Used for                               |
-| ---------------------------- | --------------------------------------- | -------------------------------------- |
-| `SELECT`, `INSERT`, `UPDATE` | the table `sensors`                     | find, create, relabel and disable rows |
-| `USAGE`                      | the sequence of the column `sensors.id` | the id of a new row                    |
+| Privilege                    | On                                      | Used for                                |
+| ---------------------------- | --------------------------------------- | --------------------------------------- |
+| `SELECT`, `INSERT`, `UPDATE` | the table `sensors`                     | find, create, relabel and disable rows  |
+| `USAGE`                      | the sequence of the column `sensors.id` | the id of a new row                     |
+| `SELECT`                     | the table `sensor_data`                 | whether a sensor to delete has any data |
+
+`SELECT` on `sensor_data` is optional: without it, the dialog that deletes a sensor always warns that its data stays
+in the database, whether the sensor has data or not. The check looks up `sensor_data` by `sensor_id`, so the table
+needs an index that starts with that column, e.g. `CREATE INDEX ON sensor_data (sensor_id, time DESC);`.
 
 For example, with the user `kraken-webui` (`DATABASE_USER=kraken-webui`). The
 name must be quoted in SQL because of the hyphen:
@@ -513,11 +518,13 @@ CREATE ROLE "kraken-webui" LOGIN PASSWORD 'secret';
 GRANT SELECT, INSERT, UPDATE ON sensors TO "kraken-webui";
 -- The name of the sequence: SELECT pg_get_serial_sequence('sensors', 'id');
 GRANT USAGE ON SEQUENCE sensors_id_seq TO "kraken-webui";
+GRANT SELECT ON sensor_data TO "kraken-webui";
 ```
 
 Run it in the sensor data database. The user also needs `CONNECT` on the database and `USAGE` on the schema of
 `sensors`, which PostgreSQL grants to everyone for the schema `public` by default. The connection test on the admin
-settings page reports missing privileges.
+settings page reports missing privileges. A missing `SELECT` on `sensor_data` does not fail it, but is shown as a
+warning, and the PostgreSQL dot of the header is yellow ("connected (limited)"; the tooltip tells admins why).
 
 ### Admin Settings
 

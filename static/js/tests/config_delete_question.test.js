@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 
 import { deleteDialog, hostDeleteEffects, sensorValue } from "../config/delete_question.js";
-import { confirmDialog } from "../lib/confirm_dialog.js";
+import { ALTERNATIVE, confirmDialog } from "../lib/confirm_dialog.js";
 
 const HOST = "6B1F0C9E-0000-4000-8000-000000000001";
 const OTHER = "6b1f0c9e-0000-4000-8000-000000000002";
@@ -118,6 +118,67 @@ describe("the dialog before deleting", () => {
     );
     assert.equal(sensorValue(ref("labnode", "x")), "labnode-sensors/x");
   });
+
+  it("warns that the data of a sensor stays, and offers to disable an enabled sensor instead", () => {
+    const enabled = deleteDialog("DMM", undefined, { enabled: true });
+    assert.deepEqual(enabled.groups, []);
+    assert.equal(
+      enabled.note,
+      "Deleting the sensor config will not delete the sensor data. To prevent orphaned data, disable the sensor.",
+    );
+    assert.equal(enabled.alternative, "Disable sensor");
+    // Already disabled: nothing to offer, but keeping it so keeps its data findable
+    const disabled = deleteDialog("DMM", undefined, { enabled: false });
+    assert.equal(
+      disabled.note,
+      "Deleting the sensor config will not delete the sensor data. To prevent orphaned data, keep the disabled sensor.",
+    );
+    assert.equal("alternative" in disabled, false);
+    assert.equal("checkedNote" in disabled, false);
+  });
+
+  it("asks plainly for a sensor without stored data, and warns if that is not known", () => {
+    const sensor = { id: "AB-1", enabled: true };
+    assert.deepEqual(deleteDialog("DMM", undefined, sensor, { "ab-1": false }), {
+      title: 'Delete "DMM"?',
+      text: "This cannot be undone.",
+      groups: [],
+    });
+    for (const stored of [{ "ab-1": true }, { other: false }, null]) {
+      assert.equal(deleteDialog("DMM", undefined, sensor, stored).alternative, "Disable sensor");
+    }
+  });
+
+  it("warns about the sensors of a host that have stored data only", () => {
+    const effects = {
+      generic: [{ ref: ref("generic", "a"), label: "DMM" }],
+      discovered: [{ ref: ref("tinkerforge", "t"), label: "Climate" }],
+    };
+    const quiet = (stored) =>
+      deleteDialog("Bench", effects, null, stored).groups.map((group) => group.options[0].quiet ?? false);
+    assert.deepEqual(quiet({ a: false, t: true }), [true, false]);
+    assert.deepEqual(quiet({ a: false }), [true, false]);
+    assert.equal("checkedNote" in deleteDialog("Bench", effects, null, { a: false, t: true }), true);
+    // None of them has data: nothing to warn about
+    const plain = deleteDialog("Bench", effects, null, { a: false, t: false });
+    assert.deepEqual(quiet({ a: false, t: false }), [true, true]);
+    assert.equal("checkedNote" in plain, false);
+  });
+
+  it("warns that the data of the sensors of a host stays, for the sensors that can be deleted as well", () => {
+    const sensors = [{ ref: ref("generic", "a"), label: "DMM" }];
+    for (const effects of [
+      { generic: sensors, discovered: [] },
+      { generic: [], discovered: sensors },
+    ]) {
+      const host = deleteDialog("Bench", effects);
+      assert.equal(
+        host.checkedNote,
+        "Deleting the sensor config will not delete the sensor data. To prevent orphaned data, keep the sensors.",
+      );
+      assert.equal("note" in host, false);
+    }
+  });
 });
 
 describe("the confirm dialog", () => {
@@ -191,6 +252,88 @@ describe("the confirm dialog", () => {
       .querySelector("form")
       .dispatchEvent(new Event("submit", { cancelable: true }));
     assert.deepEqual(await plain, []);
+  });
+
+  it("shows a note and resolves with ALTERNATIVE when the alternative is chosen", async () => {
+    const answer = confirmDialog({ ...content, note: "Data stays.", alternative: "Disable sensor", doc: document });
+    const el = dialog();
+    const note = el.querySelector(".confirm-dialog__note");
+    assert.equal(note.textContent, "Data stays.");
+    assert.ok(note.classList.contains("alert--warning"));
+    // Between Cancel and the dangerous button; the focus stays on Cancel
+    assert.deepEqual(
+      [...el.querySelectorAll(".confirm-dialog__actions .button")].map((button) => button.textContent),
+      ["Cancel", "Disable sensor", "Delete"],
+    );
+    assert.equal(document.activeElement.textContent, "Cancel");
+    el.querySelector(".confirm-dialog__alternative").click();
+    assert.equal(await answer, ALTERNATIVE);
+    assert.equal(dialog(), null);
+    // Without them: neither is shown
+    const plain = confirmDialog({ ...content, doc: document });
+    assert.equal(dialog().querySelector(".confirm-dialog__note"), null);
+    assert.equal(dialog().querySelector(".confirm-dialog__alternative"), null);
+    dialog().querySelector(".close-button").click();
+    assert.equal(await plain, null);
+  });
+
+  it("shows the note about the checked options only while one of them is checked", async () => {
+    const answer = confirmDialog({ ...content, checkedNote: "Data stays.", doc: document });
+    const el = dialog();
+    const note = el.querySelector(".confirm-dialog__note");
+    const change = (box, checked) => {
+      box.checked = checked;
+      box.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    const [first, second] = el.querySelectorAll(".confirm-dialog__options input");
+    assert.equal(note.textContent, "Data stays.");
+    assert.equal(note.getAttribute("role"), "status");
+    // Below the checkboxes, above the buttons
+    assert.equal(note.previousElementSibling.className, "confirm-dialog__group");
+    assert.equal(note.nextElementSibling.className, "confirm-dialog__actions");
+    assert.equal(note.hidden, true);
+    change(first, true);
+    assert.equal(note.hidden, false);
+    change(second, true);
+    change(first, false);
+    assert.equal(note.hidden, false);
+    change(second, false);
+    assert.equal(note.hidden, true);
+    // "Select all" checks them too
+    change(el.querySelector(".confirm-dialog__all"), true);
+    assert.equal(note.hidden, false);
+    el.querySelector(".close-button").click();
+    assert.equal(await answer, null);
+  });
+
+  it("does not show the note about the checked options for a quiet option", async () => {
+    const groups = [
+      {
+        text: "Delete as well:",
+        options: [
+          { value: "a", label: "DMM", quiet: true },
+          { value: "b", label: "Scope" },
+        ],
+      },
+    ];
+    const answer = confirmDialog({
+      title: "Delete?",
+      text: "Sure?",
+      groups,
+      checkedNote: "Data stays.",
+      doc: document,
+    });
+    const el = dialog();
+    const note = el.querySelector(".confirm-dialog__note");
+    const [quiet, other] = el.querySelectorAll(".confirm-dialog__options input");
+    quiet.checked = true;
+    quiet.dispatchEvent(new Event("change", { bubbles: true }));
+    assert.equal(note.hidden, true);
+    other.checked = true;
+    other.dispatchEvent(new Event("change", { bubbles: true }));
+    assert.equal(note.hidden, false);
+    el.querySelector(".close-button").click();
+    assert.equal(await answer, null);
   });
 
   it("resolves with null when cancelled, and uses the native modal where there is one", async () => {

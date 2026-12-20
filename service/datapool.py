@@ -20,7 +20,11 @@ Monitor
 
     After every (re)connection the monitor checks whether the web interface can change the table ``sensors`` (see
     :func:`write_problem`). If not, e.g. on a standby server or without the privileges, the database is ``read-only``:
-    the rows can be read, but not saved.
+    the rows can be read, but not saved. If only the table ``sensor_data`` cannot be read, the database is connected
+    but ``limited``, with :data:`NO_DATA_READ_REASON`: everything works, but the configuration editor does not know
+    whether a sensor has stored data (see :mod:`configdb.datadb`). The privilege may be granted or revoked while the
+    monitor is connected: whoever finds out, a connection test or a request that reads the table, tells the monitor
+    (:func:`report_data_read`).
 
 With several processes (not supported), every process has its own pool and monitor.
 """
@@ -69,6 +73,14 @@ PRIVILEGES_CHECK = (
     "AND has_table_privilege('sensors', 'UPDATE') "
     "AND has_sequence_privilege(pg_get_serial_sequence('sensors', 'id'), 'USAGE')"
 )
+# Whether the user may read the table "sensor_data"; false also without the table
+DATA_READ_PRIVILEGE = "COALESCE(has_table_privilege(to_regclass('sensor_data'), 'SELECT'), false)"
+DATA_READ_CHECK = f"SELECT {DATA_READ_PRIVILEGE}"
+# What does not work without that privilege, for the admin
+NO_DATA_READ_REASON = (
+    "The user lacks SELECT on the table sensor_data: deleting a sensor always warns about its stored data, whether it "
+    "has any or not."
+)
 # The server a standby replicates from; only visible with the role pg_read_all_stats (otherwise NULL)
 PRIMARY_QUERY = "SELECT sender_host, sender_port FROM pg_stat_wal_receiver"
 # Why the sensor data database cannot be changed
@@ -97,7 +109,7 @@ def data_error(exc: Exception) -> DataDatabaseError:
     return DataDatabaseError(postgres.redact(postgres.short_error(exc)))
 
 
-def make_status(state: str, reason: str | None = None) -> dict[str, Any]:
+def make_status(state: str, reason: str | None = None, limited: bool = False) -> dict[str, Any]:
     """
     Return the status of the sensor data database.
 
@@ -106,14 +118,31 @@ def make_status(state: str, reason: str | None = None) -> dict[str, Any]:
     state: str
         :data:`CONNECTING`, :data:`CONNECTED`, :data:`READ_ONLY`, :data:`DISCONNECTED` or :data:`UNCONFIGURED`.
     reason: str or None, default=None
-        Why it is disconnected or read-only.
+        Why it is disconnected, read-only or limited.
+    limited: bool, default=False
+        Connected, but something optional does not work: a warning. The reason is for admins only, see
+        :func:`for_user`.
 
     Returns
     -------
     dict
-        ``{"state": str, "connected": bool, "configured": bool, "reason": str or None}``.
+        ``{"state": str, "connected": bool, "configured": bool, "reason": str or None, "limited": bool}``.
     """
-    return {"state": state, "connected": state == CONNECTED, "configured": state != UNCONFIGURED, "reason": reason}
+    return {
+        "state": state,
+        "connected": state == CONNECTED,
+        "configured": state != UNCONFIGURED,
+        "reason": reason,
+        "limited": limited,
+    }
+
+
+def for_user(status: dict[str, Any], admin: bool) -> dict[str, Any]:
+    """
+    Return a status as the user may see it: what a limited database lacks names its tables and privileges, which is
+    for admins only.
+    """
+    return status if admin or not status["limited"] else status | {"reason": None}
 
 
 async def write_problem(conn: Any) -> str | None:
@@ -176,14 +205,32 @@ class Monitor(BackgroundTask):
         with self._lock:
             return dict(self._status)
 
-    def _set(self, state: str, reason: str | None = None, server: str | None = None) -> None:
+    def _set(self, state: str, reason: str | None = None, server: str | None = None, limited: bool = False) -> None:
         """Change the status and push it to the pages. `server`, the address of the connected server, is only logged."""
-        status = make_status(state, reason)
+        status = make_status(state, reason, limited)
         with self._lock:
             changed, self._status = status != self._status, status
         if changed:
             log_state(logger, "The sensor data database", state, reason, server)
+            if limited:
+                logger.warning("The sensor data database is limited: %s", reason)
             events.notify(events.DATA_DB)
+
+    def set_limited(self, limited: bool) -> None:
+        """
+        Change whether the connected database is limited, and push it to the pages. Nothing changes in the other
+        states: they are checked again when the monitor connects. Thread-safe: the change is made on the event loop
+        of the monitor, where the pages are told (:func:`realtime.events.notify` runs there only).
+        """
+        task = self._task
+        if task is not None and not task.get_loop().is_closed():
+            task.get_loop().call_soon_threadsafe(self._apply_limited, limited)
+
+    def _apply_limited(self, limited: bool) -> None:
+        """See :meth:`set_limited`. Runs on the event loop of the monitor."""
+        status = self.status()
+        if status["state"] == CONNECTED and status["limited"] != limited:
+            self._set(CONNECTED, NO_DATA_READ_REASON if limited else None, limited=limited)
 
     def start(self) -> asyncio.Task[None]:
         """Start the monitor on the running event loop."""
@@ -232,13 +279,16 @@ class Monitor(BackgroundTask):
         async with conn:
             await conn.execute(f"LISTEN {CHANNEL}")
             problem = await write_problem(conn)
+            (reads_data,) = await (await conn.execute(DATA_READ_CHECK)).fetchone()
             self._delay = MIN_DELAY
             assert self._wake is not None
             self._wake.clear()
             if problem:
                 self._set(READ_ONLY, problem)
-            else:
+            elif reads_data:
                 self._set(CONNECTED, server=server_of(conn))
+            else:
+                self._set(CONNECTED, NO_DATA_READ_REASON, server_of(conn), limited=True)
             async for _ in conn.notifies():
                 pass
 
@@ -294,6 +344,16 @@ def get_status() -> dict[str, Any]:
     """
     monitor = _monitor.current
     return monitor.status() if monitor is not None else make_status(CONNECTING)
+
+
+def report_data_read(readable: bool) -> None:
+    """
+    Tell the monitor of this process, if any, whether the user of the effective settings may read the table
+    ``sensor_data``, as a connection test or a request just found out. See :meth:`Monitor.set_limited`. Thread-safe.
+    """
+    monitor = _monitor.current
+    if monitor is not None:
+        monitor.set_limited(not readable)
 
 
 _pool: ConnectionPool | None = None  # pylint: disable=invalid-name

@@ -223,6 +223,7 @@ class ConfigDatabaseTests(SimpleTestCase):
                 "message": "Connected, but the configuration database refused the request: Command listCollections "
                 "requires authentication",
                 "latency_ms": None,
+                "warning": False,
             },
         )
         self.assertTrue(FakeMongoClient.instances[-1].closed)
@@ -336,6 +337,7 @@ class DataDatabaseTests(SimpleTestCase):
         result = check_data_database(DATA_DATABASE, server.connect)
         self.assertTrue(result["ok"])
         self.assertEqual(result["message"], "Connected to PostgreSQL 16.4.")
+        self.assertFalse(result["warning"])
         self.assertGreaterEqual(result["latency_ms"], 0)
         self.assertEqual(server.connections[0].options["user"], "kraken")
         self.assertEqual(server.connections[0].options["port"], 5432)
@@ -350,7 +352,9 @@ class DataDatabaseTests(SimpleTestCase):
     def test_no_host(self):
         """Without a host, nothing is connected."""
         result = check_data_database(DATA_DATABASE | {"host": None}, FakeServer().connect)
-        self.assertEqual(result, {"ok": False, "message": "No host is configured.", "latency_ms": None})
+        self.assertEqual(
+            result, {"ok": False, "message": "No host is configured.", "latency_ms": None, "warning": False}
+        )
 
     def test_no_table(self):
         """A database without the table sensors is reported."""
@@ -364,6 +368,13 @@ class DataDatabaseTests(SimpleTestCase):
         )
         self.assertFalse(result["ok"])
         self.assertIn("lacks SELECT, INSERT or UPDATE", result["message"])
+
+    def test_data_not_readable(self):
+        """Without SELECT on sensor_data the test succeeds and says what is missing."""
+        result = check_data_database(DATA_DATABASE, FakeServer(reads_data=False).connect)
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["warning"])
+        self.assertIn("Connected to PostgreSQL 16.4. The user lacks SELECT on the table sensor_data", result["message"])
 
     def test_failure(self):
         """A failed connection and an invalid host are reported."""
@@ -514,7 +525,10 @@ class EmailTests(SimpleTestCase):
 
     def test_failures(self):
         """No host, refused credentials, a reply of the server and other errors."""
-        self.assertEqual(self.check(host=None), {"ok": False, "message": "No SMTP server is set.", "latency_ms": None})
+        self.assertEqual(
+            self.check(host=None),
+            {"ok": False, "message": "No SMTP server is set.", "latency_ms": None, "warning": False},
+        )
         refused = smtplib.SMTPAuthenticationError(535, b"5.7.8 Bad credentials")
         result = self.check(fail="login", error=refused)
         self.assertEqual(

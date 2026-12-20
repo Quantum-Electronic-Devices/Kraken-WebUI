@@ -97,7 +97,7 @@ from realtime import events, snapshots
 from realtime.hub import get_hub
 from realtime.mqtt import ensure_listener_started
 from realtime.topics import parse_topic_filters
-from service.datapool import ensure_monitor_started
+from service.datapool import ensure_monitor_started, for_user
 from service.password_change import MUST_CHANGE_PASSWORD, session_requires_change
 
 logger = logging.getLogger(__name__)
@@ -654,7 +654,11 @@ class LiveConsumer(AsyncWebsocketConsumer):  # pylint: disable=too-many-instance
         """
         if name in DATABASE_STREAMS:
             return await database_sync_to_async(DATABASE_STREAMS[name])(self.user_pk)
-        return snapshot(name)
+        state = snapshot(name)
+        if name == events.DATA_DB and state["limited"]:
+            # Why it is limited is for admins only. The role is read now: it may change while the connection is open
+            return for_user(state, await is_admin(self.user_pk))
+        return state
 
     async def push(self, name: str, force: bool = False) -> None:
         """

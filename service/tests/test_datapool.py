@@ -47,7 +47,11 @@ class FakeAsyncConnection:
         self.closed = False
         self.lost = asyncio.Event()
         self.error = None
-        self.rows = {datapool.WRITE_CHECK: (False, False, True), datapool.PRIVILEGES_CHECK: (True,)}
+        self.rows = {
+            datapool.WRITE_CHECK: (False, False, True),
+            datapool.PRIVILEGES_CHECK: (True,),
+            datapool.DATA_READ_CHECK: (True,),
+        }
         self.info = SimpleNamespace(host="pg", port=5433)  # The server the connection reached
 
     async def __aenter__(self):
@@ -130,11 +134,18 @@ class MonitorTests(SimpleTestCase):
             connection = self.connector.connections[0]
             self.assertEqual(connection.options, OPTIONS | datapool.KEEPALIVES | {"autocommit": True})
             self.assertEqual(
-                connection.statements, [f"LISTEN {datapool.CHANNEL}", datapool.WRITE_CHECK, datapool.PRIVILEGES_CHECK]
+                connection.statements,
+                [
+                    f"LISTEN {datapool.CHANNEL}",
+                    datapool.WRITE_CHECK,
+                    datapool.PRIVILEGES_CHECK,
+                    datapool.DATA_READ_CHECK,
+                ],
             )
             self.assertTrue(monitor.running)
             self.assertEqual(
-                monitor.status(), {"state": "connected", "connected": True, "configured": True, "reason": None}
+                monitor.status(),
+                {"state": "connected", "connected": True, "configured": True, "reason": None, "limited": False},
             )
 
             connection.lose(psycopg.OperationalError("server closed the connection unexpectedly\nHint"))
@@ -191,6 +202,7 @@ class MonitorTests(SimpleTestCase):
                     "connected": False,
                     "configured": True,
                     "reason": 'connection to server at "pg", port 5433 failed: Connection refused',
+                    "limited": False,
                 },
             )
             self.assertEqual(monitor._delay, datapool.MAX_DELAY)  # pylint: disable=protected-access
@@ -213,7 +225,8 @@ class MonitorTests(SimpleTestCase):
         monitor = self.monitor(DEFAULT_DATA_DATABASE)
         await wait_for(lambda: monitor.status()["state"] == datapool.UNCONFIGURED)
         self.assertEqual(
-            monitor.status(), {"state": "unconfigured", "connected": False, "configured": False, "reason": None}
+            monitor.status(),
+            {"state": "unconfigured", "connected": False, "configured": False, "reason": None, "limited": False},
         )
         await asyncio.sleep(0.05)  # Longer than the delays of a reconnection
         self.assertTrue(monitor.running)
@@ -286,6 +299,55 @@ class MonitorTests(SimpleTestCase):
         finally:
             await monitor.stop()
 
+    async def test_limited(self):
+        """Without SELECT on sensor_data the database is connected, but limited: logged and pushed."""
+        self.connector.rows = {datapool.DATA_READ_CHECK: (False,)}
+        monitor = self.monitor()
+        try:
+            with self.assertLogs("service.datapool", "WARNING") as logs:
+                await wait_for(lambda: monitor.status()["connected"])
+            limited = datapool.make_status(datapool.CONNECTED, datapool.NO_DATA_READ_REASON, limited=True)
+            self.assertEqual(monitor.status(), limited)
+            self.assertIn("is limited: The user lacks SELECT on the table sensor_data", logs.output[0])
+            self.assertEqual(self.changes, ["datadb"])
+            # Granted meanwhile: not limited after the reconnection
+            self.connector.rows = {}
+            self.connector.connections[0].lose()
+            await wait_for(lambda: len(self.connector.connections) == 2 and not monitor.status()["limited"])
+            await wait_for(lambda: monitor.status()["connected"])
+        finally:
+            await monitor.stop()
+
+    async def test_reported_data_read(self):
+        """
+        What a test or a request finds out about reading sensor_data changes a connected database and is pushed. The
+        reports come from threads (views run in sync_to_async); the change is made on the event loop.
+        """
+        datapool.Monitor().set_limited(True)  # Not started: nothing to change
+        monitor = self.monitor()
+        try:
+            # Not connected yet: checked when it connects
+            monitor._apply_limited(True)  # pylint: disable=protected-access
+            self.assertEqual(monitor.status()["state"], datapool.CONNECTING)
+            await wait_for(lambda: monitor.status()["connected"])
+            self.changes.clear()
+            with self.assertLogs("service.datapool", "WARNING"):
+                await asyncio.to_thread(monitor.set_limited, True)
+                await wait_for(lambda: monitor.status()["limited"])
+            self.assertEqual(
+                monitor.status(), datapool.make_status(datapool.CONNECTED, datapool.NO_DATA_READ_REASON, limited=True)
+            )
+            await asyncio.to_thread(monitor.set_limited, True)
+            await asyncio.sleep(0)
+            self.assertEqual(self.changes, ["datadb"])
+            await asyncio.to_thread(monitor.set_limited, False)
+            await wait_for(lambda: not monitor.status()["limited"])
+            self.assertEqual(monitor.status(), datapool.make_status(datapool.CONNECTED))
+            self.assertEqual(self.changes, ["datadb", "datadb"])
+        finally:
+            await monitor.stop()
+        monitor.set_limited(True)  # Stopped on a closed loop or a finished task: no error
+
     async def test_write_problem(self):
         """Standby (with the primary if visible), read-only server, missing table, missing privileges."""
         connection = FakeAsyncConnection({})
@@ -350,6 +412,15 @@ class ProcessMonitorTests(SimpleTestCase):
         await datapool.stop_monitor()
         await datapool.stop_monitor()
         self.assertIsNot(datapool.ensure_monitor_started(), replacement)
+
+    async def test_report_data_read(self):
+        """The report reaches the monitor of the process; without one, nothing happens."""
+        datapool.report_data_read(False)
+        monitor = datapool.ensure_monitor_started()
+        with mock.patch.object(monitor, "set_limited") as set_limited:
+            datapool.report_data_read(False)
+            datapool.report_data_read(True)
+        self.assertEqual(set_limited.call_args_list, [mock.call(True), mock.call(False)])
 
     def test_needs_event_loop(self):
         """The monitor runs on the event loop of the server."""
@@ -476,8 +547,14 @@ class StatusTests(SimpleTestCase):
         """Connected and configured follow from the state."""
         self.assertEqual(
             datapool.make_status(datapool.UNCONFIGURED),
-            {"state": "unconfigured", "connected": False, "configured": False, "reason": None},
+            {"state": "unconfigured", "connected": False, "configured": False, "reason": None, "limited": False},
         )
+        # Why it is limited is for admins only
+        limited = datapool.make_status(datapool.CONNECTED, "No SELECT.", limited=True)
+        self.assertEqual(datapool.for_user(limited, admin=True), limited)
+        self.assertEqual(datapool.for_user(limited, admin=False), limited | {"reason": None})
+        offline = datapool.make_status(datapool.DISCONNECTED, "x")
+        self.assertEqual(datapool.for_user(offline, admin=False), offline)
         self.assertEqual(datapool.make_status(datapool.DISCONNECTED, "x")["reason"], "x")
 
     def test_data_error(self):

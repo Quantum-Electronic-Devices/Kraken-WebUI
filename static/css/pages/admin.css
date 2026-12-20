@@ -235,6 +235,12 @@
   background: rgba(74, 222, 128, 0.08);
   border-color: rgba(74, 222, 128, 0.35);
 }
+/* The colours of .alert--warning */
+.admin-result--warning {
+  color: var(--secondary-text);
+  background: rgba(255, 188, 64, 0.1);
+  border-color: var(--secondary);
+}
 .admin-result--error {
   color: var(--danger-text);
   background: var(--danger-tint);

@@ -4,6 +4,11 @@
  * that use the host keep a reference to a host that is gone, and the Tinkerforge or LabNode sensors are no longer
  * found: those that only this host finds now (the live devices of GET /api/live/devices/), and all of a driver if no
  * other host of the driver is left. The sensors come from the topology graph (topology/graph.py).
+ *
+ * The sensor data database stores the data of a sensor by its uuid (the id of its document) and sid, not by its topic:
+ * the data of a deleted sensor stays, but no longer has a config that names it. So for a sensor that has stored data,
+ * or of which this is not known, the dialog says so and, while the sensor is enabled, offers to disable it instead.
+ * For a host it says so while such a sensor is checked to be deleted as well.
  */
 import { plural } from "../lib/format.js";
 import { naturalCompare } from "../lib/sort.js";
@@ -52,12 +57,26 @@ export function hostDeleteEffects(graph, hostId, devices = []) {
 /** The value of the checkbox of a sensor: "<collection>/<id>". */
 export const sensorValue = (ref) => `${ref.collection}/${ref.id}`;
 
+/** What happens to the stored data of a deleted sensor, and how to keep the data with its config. */
+const dataNote = (advice) =>
+  `Deleting the sensor config will not delete the sensor data. To prevent orphaned data, ${advice}.`;
+
 /**
  * The content of the dialog before deleting the document `title`: {title, text, groups}, with a group of checkboxes
- * for each kind of sensor that stops if it is a host.
+ * for each kind of sensor that stops if it is a host. `stored` tells which sensors have stored data ({<uuid>: bool},
+ * see GET /api/config/stored-data/); a sensor it does not name, and every sensor if it is null, may have some. While
+ * such a sensor is checked, a `checkedNote` about the stored data is shown; the options of the others are `quiet`.
+ * For a sensor (`sensor`: {id, enabled}) that may have data also a `note` about it and, if the sensor is enabled, the
+ * label of the button that disables it instead (`alternative`).
  */
-export function deleteDialog(title, effects = NONE) {
-  const options = (sensors) => sensors.map((s) => ({ value: sensorValue(s.ref), label: s.label }));
+export function deleteDialog(title, effects = NONE, sensor = null, stored = null) {
+  const mayHaveData = (id) => stored?.[String(id).toLowerCase()] !== false;
+  const options = (sensors) =>
+    sensors.map((s) => ({
+      value: sensorValue(s.ref),
+      label: s.label,
+      ...(mayHaveData(s.ref.id) ? {} : { quiet: true }),
+    }));
   const groups = [];
   const { generic, discovered } = effects;
   if (generic.length) {
@@ -76,5 +95,15 @@ export function deleteDialog(title, effects = NONE) {
       options: options(discovered),
     });
   }
-  return { title: `Delete "${title}"?`, text: "This cannot be undone.", groups };
+  const content = { title: `Delete "${title}"?`, text: "This cannot be undone.", groups };
+  if ([...generic, ...discovered].some((s) => mayHaveData(s.ref.id))) {
+    content.checkedNote = dataNote("keep the sensors");
+  }
+  if (!sensor || !mayHaveData(sensor.id)) {
+    return content;
+  }
+  if (!sensor.enabled) {
+    return { ...content, note: dataNote("keep the disabled sensor") };
+  }
+  return { ...content, note: dataNote("disable the sensor"), alternative: "Disable sensor" };
 }

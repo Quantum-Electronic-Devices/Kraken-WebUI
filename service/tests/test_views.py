@@ -598,6 +598,27 @@ class ConnectionTestTests(ApiTestCase):
         self.assertEqual(response.json()["message"], "Connected to PostgreSQL 16.4.")
         self.assertEqual((server.connections[0].options["host"], server.connections[0].options["port"]), ("pg", 6000))
 
+    def test_data_db_reports_data_read(self):
+        """A test with the saved settings tells the monitor whether sensor_data can be read, in both directions."""
+        ServiceSettings.objects.create(data_db_host="pg")
+        server = FakeServer(reads_data=False)
+        with (
+            mock.patch("service.postgres.psycopg.connect", server.connect),
+            mock.patch("service.datapool.report_data_read") as report,
+        ):
+            # The saved timeout does not change where the test connects
+            self.send("post", TEST_URL, {"target": "data_db", "overrides": {"data_db_timeout": 3}})
+            server.reads_data = True
+            self.send("post", TEST_URL, {"target": "data_db"})
+            self.assertEqual(report.call_args_list, [mock.call(False), mock.call(True)])
+            # Another server, another user or a failed test tell nothing about the connection of the web interface
+            report.reset_mock()
+            self.send("post", TEST_URL, {"target": "data_db", "overrides": {"data_db_host": "other"}})
+            self.send("post", TEST_URL, {"target": "data_db", "overrides": {"data_db_username": "bob"}})
+            server.down = True
+            self.send("post", TEST_URL, {"target": "data_db"})
+            report.assert_not_called()
+
     def test_data_db_url(self):
         """The unchanged masked URL is tested with the stored password; its parts replace the separate settings."""
         ServiceSettings.objects.create(data_db_host="postgres://kraken:s%40cret@pg/x", data_db_password="pw")
@@ -676,7 +697,7 @@ class ConnectionTestTests(ApiTestCase):
     def test_email_failure(self):
         """A failed test of the SMTP server is logged as an error."""
         message = "Cannot connect to the SMTP server smtp.new.example:587: the hostname smtp.new.example is unknown."
-        failure = {"ok": False, "message": message, "latency_ms": None}
+        failure = {"ok": False, "message": message, "latency_ms": None, "warning": False}
         with (
             mock.patch("service.views.check_email", return_value=failure),
             self.assertLogs("service.views", "ERROR") as logs,
@@ -737,7 +758,8 @@ class TestEmailTests(ApiTestCase):
         """Without a host or a sender, nothing can be sent."""
         response = self.send("post", TEST_EMAIL_URL, {"overrides": {"email_host": "smtp+tls://smtp.example.com"}})
         self.assertEqual(
-            response.json(), {"ok": False, "message": "Set the SMTP server and the sender first.", "latency_ms": None}
+            response.json(),
+            {"ok": False, "message": "Set the SMTP server and the sender first.", "latency_ms": None, "warning": False},
         )
         self.assertEqual(mail.outbox, [])
 

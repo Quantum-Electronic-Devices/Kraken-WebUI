@@ -46,7 +46,7 @@ import { formatUid } from "../topology/model.js";
 import { clockTime, openConfigStream } from "../config/stream.js";
 import { collectionUrl } from "../config/urls.js";
 import { deleteDialog, hostDeleteEffects } from "../config/delete_question.js";
-import { confirmDialog } from "../lib/confirm_dialog.js";
+import { ALTERNATIVE, confirmDialog } from "../lib/confirm_dialog.js";
 
 /**
  * The values of a new document given in the query of the page: `uid` (the uid of a device without a config) and `id`
@@ -869,8 +869,75 @@ export async function mount(
     return true;
   };
 
+  // Which of the sensors `ids` have stored data ({<uuid>: bool}); null if there are none or this is not known, e.g. the
+  // sensor data database is unavailable
+  const storedData = async (ids) => {
+    if (!ids.length) {
+      return null;
+    }
+    try {
+      // POST: a host may have more sensors than fit into a URL
+      return (await sendJSON(root.dataset.storedDataUrl, "POST", { ids }, { fetchFn, doc })).stored;
+    } catch {
+      return null;
+    }
+  };
+
+  // A sensor: unless it has no stored data, the dialog warns about the data and offers to disable the sensor instead
+  // while it is enabled
+  const isSensor = hasDataDbField(collection.form);
+  /**
+   * Disable the sensor instead of deleting it: save only "Enabled" as off. The other edits of the form stay unsaved
+   * edits; those of the raw JSON move into the form and back, with the sensor disabled.
+   */
+  const disable = async () => {
+    const raw = state.raw;
+    if (raw && !setRaw(false)) {
+      return false;
+    }
+    resetMessages();
+    live.saving = true;
+    refresh();
+    let saved = null;
+    let stale = false;
+    try {
+      saved = await sendJSON(docUrl, "PATCH", { enabled: false }, { fetchFn, doc, headers: revisionHeader() });
+    } catch (error) {
+      stale = error instanceof ApiError && error.status === 412;
+      handleSaveError(error);
+    }
+    live.saving = false;
+    if (saved) {
+      // Only "Enabled" changed: the version the other edits started from is the same, with the sensor disabled and
+      // the new revision
+      state.doc = keepDataDb(saved, state.doc);
+      live.base = { ...live.base, enabled: false };
+      detachConflict("enabled");
+      state.form.replace("enabled", false);
+      panelSlot.replaceChildren(documentPanel(collection, state.doc));
+      banner.hidden ||= live.conflicts.size === 0;
+      if (raw) {
+        setRaw(true);
+      }
+    }
+    refresh();
+    if (saved) {
+      setStatus("Sensor disabled");
+    }
+    flushQueue(stale);
+    return false;
+  };
+
   const remove = async () => {
-    const sensors = await confirmDelete(deleteDialog(title(), await deleteEffects()));
+    const sensor = isSensor ? { id: docId, enabled: state.doc.enabled !== false } : null;
+    const effects = await deleteEffects();
+    const ids = sensor
+      ? [docId]
+      : [...(effects?.generic ?? []), ...(effects?.discovered ?? [])].map((stopped) => stopped.ref.id);
+    const sensors = await confirmDelete(deleteDialog(title(), effects, sensor, await storedData(ids)));
+    if (sensors === ALTERNATIVE) {
+      return disable();
+    }
     if (sensors === null) {
       return false;
     }
