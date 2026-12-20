@@ -653,7 +653,7 @@ class ConnectionTestTests(ApiTestCase):
     def test_email_failure(self):
         """A failed test of the SMTP server is logged as an error."""
         message = "Cannot connect to the SMTP server smtp.new.example:587: the hostname smtp.new.example is unknown."
-        failure = {"ok": False, "message": message, "latency_ms": None}
+        failure = {"ok": False, "message": message, "latency_ms": None, "warning": False}
         with (
             mock.patch("service.views.check_email", return_value=failure),
             self.assertLogs("service.views", "ERROR") as logs,
@@ -714,7 +714,8 @@ class TestEmailTests(ApiTestCase):
         """Without a host or a sender, nothing can be sent."""
         response = self.send("post", TEST_EMAIL_URL, {"overrides": {"email_host": "smtp+tls://smtp.example.com"}})
         self.assertEqual(
-            response.json(), {"ok": False, "message": "Set the SMTP server and the sender first.", "latency_ms": None}
+            response.json(),
+            {"ok": False, "message": "Set the SMTP server and the sender first.", "latency_ms": None, "warning": False},
         )
         self.assertEqual(mail.outbox, [])
 

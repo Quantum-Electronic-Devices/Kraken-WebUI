@@ -225,7 +225,7 @@ async def test_connection(request: HttpRequest) -> HttpResponseBase:
 
     The body is ``{"target": "config_db" | "data_db" | "mqtt" | "email", "overrides": {"<field>": <value>, ...}}``.
     The optional overrides are unsaved values of the settings page, validated like ``PATCH settings/``; they replace
-    the stored values for this test only. Returns ``{"ok": bool, "message": str, "latency_ms": float | null}``, also
+    the stored values for this test only. Returns ``{"ok": bool, "message": str, "latency_ms": float | null, "warning": bool}``, also
     if the connection fails.
     """
     try:
@@ -307,7 +307,7 @@ async def test_email(request: HttpRequest) -> HttpResponseBase:
     Send a test email to the address of the admin.
 
     The body is ``{"overrides": {"<field>": <value>, ...}}``, unsaved values of the settings page like for
-    :func:`test_connection`. Returns ``{"ok": bool, "message": str, "latency_ms": float | null}``, also if sending
+    :func:`test_connection`. Returns ``{"ok": bool, "message": str, "latency_ms": float | null, "warning": bool}``, also if sending
     fails.
     """
     try:

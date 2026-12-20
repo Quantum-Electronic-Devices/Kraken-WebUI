@@ -4,14 +4,21 @@ import { h, icon } from "../lib/dom.js";
 import { capitalize } from "../lib/format.js";
 import { fieldControl, linkHostCredentials } from "./fields.js";
 
-/** The inline result of a connection test: {ok, message, latency_ms}. */
+/**
+ * The inline result of a connection test: {ok, message, latency_ms, warning}. A test that succeeded with a `warning`
+ * (something else does not work, the message says what) is shown as a warning.
+ */
 export function testResult(result) {
   const message = result.message.replace(/\.$/, "");
   const latency = result.ok && typeof result.latency_ms === "number" ? ` · ${Math.round(result.latency_ms)} ms` : "";
+  let kind = result.ok ? "ok" : "error";
+  if (result.ok && result.warning) {
+    kind = "warning";
+  }
   return h(
     "div",
-    { class: ["admin-result", result.ok ? "admin-result--ok" : "admin-result--error"], role: "status" },
-    icon(result.ok ? "check" : "cross"),
+    { class: ["admin-result", `admin-result--${kind}`], role: "status" },
+    icon({ ok: "check", warning: "warning", error: "cross" }[kind]),
     h("span", {}, message + latency),
   );
 }

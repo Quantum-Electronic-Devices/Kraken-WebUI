@@ -28,23 +28,28 @@ MAX_TEST_TIMEOUT = 10.0
 MQTT_TEST_TIMEOUT = 5.0
 
 
-def _result(ok: bool, message: str, start: float | None) -> dict[str, Any]:
-    """The result of a test: ``ok``, ``message`` and ``latency_ms``, the time since `start` (None: no latency)."""
+def _result(ok: bool, message: str, start: float | None, warning: bool = False) -> dict[str, Any]:
+    """
+    The result of a test: ``ok``, ``message``, ``latency_ms``, the time since `start` (None: no latency), and
+    ``warning``.
+    """
     latency_ms = None if start is None else round((time.monotonic() - start) * 1000, 1)
-    return {"ok": ok, "message": message, "latency_ms": latency_ms}
+    return {"ok": ok, "message": message, "latency_ms": latency_ms, "warning": warning}
 
 
-def success(message: str, start: float) -> dict[str, Any]:
+def success(message: str, start: float, warning: bool = False) -> dict[str, Any]:
     """
-    Return the result of a test that succeeded: ``ok`` (True), ``message`` (what was reached) and ``latency_ms``, the
-    time since `start` (:func:`time.monotonic`).
+    Return the result of a test that succeeded: ``ok`` (True), ``message`` (what was reached), ``latency_ms``, the
+    time since `start` (:func:`time.monotonic`), and ``warning``: whether the message names something that does not
+    work although the connection does.
     """
-    return _result(True, message, start)
+    return _result(True, message, start, warning)
 
 
 def failure(message: str) -> dict[str, Any]:
     """
-    Return the result of a test that failed: ``ok`` (False), ``message`` (why it failed) and ``latency_ms`` (None).
+    Return the result of a test that failed: ``ok`` (False), ``message`` (why it failed), ``latency_ms`` (None) and
+    ``warning`` (False).
     """
     return _result(False, message, None)
 
@@ -194,7 +199,7 @@ def check_data_database(config: dict[str, Any], connection_factory: Callable[...
     Try to connect to the sensor data database and check the privileges on the table ``sensors``.
 
     The user needs ``SELECT``, ``INSERT`` and ``UPDATE`` on ``sensors`` and ``USAGE`` on the sequence of its ``id``.
-    A missing ``SELECT`` on ``sensor_data`` is named in the message of a test that succeeded.
+    A missing ``SELECT`` on ``sensor_data`` does not fail the test: it is named in the message, as a warning.
 
     Parameters
     ----------
@@ -206,7 +211,8 @@ def check_data_database(config: dict[str, Any], connection_factory: Callable[...
     Returns
     -------
     dict
-        ``ok`` (bool), ``message`` (str) and ``latency_ms`` (float or None if the connection failed).
+        ``ok`` (bool), ``message`` (str), ``latency_ms`` (float or None if the connection failed) and ``warning``
+        (bool).
     """
     if not config["host"]:
         return failure("No host is configured.")
@@ -226,7 +232,7 @@ def check_data_database(config: dict[str, Any], connection_factory: Callable[...
             "Connected, but the user lacks SELECT, INSERT or UPDATE on the table sensors or USAGE on its id sequence."
         )
     connected = f"Connected to {' '.join(str(version).split()[:2])}."
-    return success(connected if reads_data else f"{connected} {NO_DATA_READ}", start)
+    return success(connected if reads_data else f"{connected} {NO_DATA_READ}", start, warning=not reads_data)
 
 
 async def check_mqtt(
