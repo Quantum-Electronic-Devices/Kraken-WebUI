@@ -12,8 +12,8 @@ const NONE = Object.freeze({ generic: [], discovered: [] });
 
 /**
  * The sensors that stop if the host `hostId` is deleted, from the topology `graph` and the `devices` the hosts find now
- * ([{host_uuid, device_uuid}], the device uuid being the id of the sensor's document): {generic, discovered}, each a list
- * of {label, ref} sorted by label, `ref` being {collection, id} of the sensor's document. Both are empty if the
+ * ([{host_uuid, device_uuid}], the device uuid being the id of the sensor's document): {generic, discovered}, each a
+ * list of {label, ref} sorted by label, `ref` being {collection, id} of the sensor's document. Both are empty if the
  * host is not in the graph.
  */
 export function hostDeleteEffects(graph, hostId, devices = []) {

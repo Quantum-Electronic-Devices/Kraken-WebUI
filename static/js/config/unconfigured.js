@@ -1,6 +1,6 @@
 /**
- * Devices without a sensor config: Tinkerforge devices and LabNodes, that a host found, but that have no config yet (see
- * realtime/presence.py, `"configured": false`). They send no data until a config is created for them.
+ * Devices without a sensor config: Tinkerforge devices and LabNodes, that a host found, but that have no config yet
+ * (see realtime/presence.py, `"configured": false`). They send no data until a config is created for them.
  */
 
 import { h, icon } from "../lib/dom.js";

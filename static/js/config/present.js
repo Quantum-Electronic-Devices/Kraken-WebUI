@@ -56,8 +56,8 @@ function isFunctionCall(parent) {
 }
 
 /**
- * The tooltip of a field, or undefined. `parent` is the fieldset descriptor the field belongs to (if any): the fields of
- * a function call have their own tooltips, a field named "function" elsewhere does not get them.
+ * The tooltip of a field, or undefined. `parent` is the fieldset descriptor the field belongs to (if any): the fields
+ * of a function call have their own tooltips, a field named "function" elsewhere does not get them.
  */
 export function fieldTooltip(desc, parent) {
   if (parent && isFunctionCall(parent) && Object.hasOwn(FUNCTION_CALL_TOOLTIPS, desc.name)) {

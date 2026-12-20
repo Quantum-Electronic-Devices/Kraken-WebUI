@@ -83,15 +83,15 @@ export function layoutForest(roots, { columns = COLUMNS, ...options } = {}) {
 export const EDGE_RADIUS = 6;
 
 /**
- * How far the trunks of the edges outside the tree (a second host or publisher) are moved right of the shared trunk, and
- * apart from each other (px, less if the column gap is too narrow for all of them).
+ * How far the trunks of the edges outside the tree (a second host or publisher) are moved right of the shared trunk,
+ * and apart from each other (px, less if the column gap is too narrow for all of them).
  */
 export const CROSS_OFFSET = 8;
 
 /**
  * An orthogonal edge from the right edge of `a` to the left edge of `b`, both {x, y, width, height}: right to the
- * vertical trunk at `trunk` (default: halfway), along it, then right to `b`, with rounded corners. All edges of a parent
- * share its trunk, so the edges to its children draw a single comb instead of a fan of curves.
+ * vertical trunk at `trunk` (default: halfway), along it, then right to `b`, with rounded corners. All edges of a
+ * parent share its trunk, so the edges to its children draw a single comb instead of a fan of curves.
  */
 export function edgePath(a, b, { trunk = null, radius = EDGE_RADIUS } = {}) {
   const x1 = a.x + a.width;
@@ -117,10 +117,11 @@ export function trunkX(a, columns = COLUMNS) {
 }
 
 /**
- * The trunk of each edge {source, target} of the layout `positions`: {trunk (x), cross}, in the order of `edges`. The edges
- * of the layout tree (`parents`, see treeParents()) share the trunk of their parent halfway into the column gap. The
- * other edges (cross: a sensor seen by a second host, a channel with a second publisher) run on trunks right of it; those
- * of one source share a lane, and the sources whose edges overlap vertically in the same gap get lanes of their own.
+ * The trunk of each edge {source, target} of the layout `positions`: {trunk (x), cross}, in the order of `edges`. The
+ * edges of the layout tree (`parents`, see treeParents()) share the trunk of their parent halfway into the column gap.
+ * The other edges (cross: a sensor seen by a second host, a channel with a second publisher) run on trunks right of it;
+ * those of one source share a lane, and the sources whose edges overlap vertically in the same gap get lanes of their
+ * own.
  */
 export function edgeTrunks(edges, positions, parents, columns = COLUMNS) {
   const middle = (id) => positions[id].y + positions[id].height / 2;
