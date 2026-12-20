@@ -21,8 +21,6 @@ dependencies = [
     # The channel names of Tinkerforge devices and LabNodes, shown with the sids (configdb/device_types.py)
     "labnode-async~=1.3.0",
     "pydantic~=2.14.4",
-    # Reads the settings from the environment, secret files and .env (config/settings_sources.py, shared with the
-    # sensor daemon)
     "pydantic-settings~=2.16.4",
     "psycopg[binary,pool]~=3.3.9",
     "pymongo~=4.20.3",

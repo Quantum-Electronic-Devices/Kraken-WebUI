@@ -1,9 +1,5 @@
 """
-Tests of config.settings_sources, the settings read from environment variables, secret files and a .env file.
-
-The module is shared with the Kraken sensor daemon. These are its tests (tests/test_settings_sources.py of the daemon),
-written for the test runner of Django instead of pytest. Keep them in step with the daemon.
-"""
+Tests of config.settings_sources, the settings read from environment variables, secret files and a .env file."""
 
 import os
 import tempfile

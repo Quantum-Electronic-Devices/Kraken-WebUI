@@ -329,15 +329,14 @@ All secrets (marked with \*) can also be passed as a file, following the Docker 
 the name and pass the path of the file, e.g. `CONFIG_DATABASE_PASSWORD_FILE=/run/secrets/db_password`. The names
 of the daemon settings are the same as for the daemon, so both can share an environment file.
 
-The variables are read with [pydantic-settings](https://docs.pydantic.dev/latest/concepts/pydantic_settings/), the
-same way as by the daemon (`config/settings_sources.py` is shared with it). Values are taken as they are: a `$` has no
-special meaning (it may still have one to the shell or to Docker Compose). A line break at the end of a value or of a
-secret file is ignored, and an empty value, or an empty secret file, counts as not set: the default is used. A secret
-file is read again whenever the setting is read, so a changed file takes effect without a restart where the setting
-can also be changed on the admin settings page. A secret file that cannot be read is ignored with a warning in the
-log, and the variable without `_FILE`, or the default, is used instead. An invalid value, e.g. `DJANGO_DEBUG=maybe`
-or a log level that does not exist, stops the web interface at the start with a message naming the variable (never
-its value):
+The variables are read with [pydantic-settings](https://docs.pydantic.dev/latest/concepts/pydantic_settings/)
+(`config/settings_sources.py`). Values are taken as they are: a `$` has no special meaning (it may still have one to the
+shell or to Docker Compose). A line break at the end of a value or of a secret file is ignored, and an empty value, or
+an empty secret file, counts as not set: the default is used. A secret file is read again whenever the setting is read,
+so a changed file takes effect without a restart where the setting can also be changed on the admin settings page. A
+secret file that cannot be read is ignored with a warning in the log, and the variable without `_FILE`, or the default,
+is used instead. An invalid value, e.g. `DJANGO_DEBUG=maybe` or a log level that does not exist, stops the web interface
+at the start with a message naming the variable (never its value):
 
 ```text
 ERROR:    Invalid settings:

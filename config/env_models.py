@@ -1,8 +1,7 @@
 """
 The settings of the web interface that are read from the environment, as groups of pydantic-settings models.
 
-The variables are read by :mod:`config.settings_sources`, which is shared with the Kraken sensor daemon, so that both
-read their environment the same way and can share one environment file:
+The variables are read by :mod:`config.settings_sources`:
 
 * A variable set to a non-empty value wins over the ``.env`` file next to ``manage.py``, which wins over the default.
 * A secret can be passed as a file, following the Docker secrets convention: ``NAME_FILE`` names the file, e.g.

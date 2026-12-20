@@ -1,7 +1,5 @@
-# Shared with the Kraken sensor daemon (PatrickBaus/sensorDaemon, settings_sources.py): keep this file identical to
-# the copy there, apart from this comment. Change it in the daemon first, then copy it here.
 """
-Settings from environment variables with pydantic-settings, shared by the Kraken sensor daemon and Kraken-WebUI.
+Settings from environment variables with pydantic-settings.
 
 This module is self-contained: it only depends on pydantic and pydantic-settings, so it can be copied as it is. Derive
 the settings of a program from :class:`EnvSettings`:
