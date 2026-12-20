@@ -67,109 +67,23 @@ All settings are environment variables, see [Configuration](#configuration).
      kraken-webui-data:
    ```
 
-2. Save the following as `.env` next to it. Uncomment and set `DJANGO_SECRET_KEY` (e.g. `openssl rand -hex 32`) and
-   the servers of the daemon; `localhost` is the container itself. The connections can also be left out here and
-   entered on the admin settings page later.
-
-   <!-- BEGIN .env.example: a copy of the file, checked by scripts/check-readme-env.mjs -->
+2. Save the following as `.env` next to it and fill in the values. Generate the secret key with
+   `python3 -c "import secrets; print(secrets.token_urlsafe(50))"`. `localhost` is the container itself. All other
+   settings, with their defaults, are in [`.env.example`](.env.example) and under [Configuration](#configuration).
 
    ```dotenv
-   # - Every setting given here is locked on the admin settings page. Leave a line commented out to manage that setting
-   #   on the admin page instead.
-   # - Secrets can also be read from a file: append _FILE to the name, e.g. CONFIG_DATABASE_PASSWORD_FILE=/run/secrets/x
-   # - An empty value means "not set": the default is used.
-   # - The values shown are the defaults.
-   # - .env is ignored by git and not copied into the Docker image. With Docker Compose use "env_file: .env".
-
-   # --- Web interface ---------------------------------------------------------------------------------------------------
-   # Signs the sessions. Without a fixed key every restart logs out all users. Generate one with:
-   #     python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"
-   #DJANGO_SECRET_KEY=
-   #DJANGO_DEBUG=false
-   #DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1
-   # Required behind a TLS-terminating reverse proxy, e.g. https://kraken.example.com
-   #DJANGO_CSRF_TRUSTED_ORIGINS=
-   # The path the web interface is served below behind a reverse proxy, e.g. /kraken for https://example.com/kraken/.
-   # The proxy may forward the full path or strip it.
-   #KRAKEN_URL_PREFIX=
-   # Send cookies only via HTTPS. Defaults to true unless debug mode is on.
-   #DJANGO_SECURE_COOKIES=true
-   # The SQLite database with the user accounts and sessions. Defaults to data/webui.sqlite3 in the project.
-   #DJANGO_DATABASE_PATH=data/webui.sqlite3
-   # Lifetime in days (1 to 365) of a login with "keep me signed in".
-   #DJANGO_SESSION_DAYS=14
-   # DEBUG, INFO, WARNING, ERROR or CRITICAL
-   #LOG_LEVEL=INFO
-   #TZ=UTC
-
-   # --- Server (read by uvicorn) ----------------------------------------------------------------------------------------
-   # Used by "python manage.py serve" (local runs). The Docker image starts uvicorn directly, which reads them only from
-   # the container environment: "env_file: .env" with Docker Compose or "docker run --env-file .env". A plain
-   # "uvicorn config.asgi:application" ignores them in this file, because uvicorn binds its port before .env is read.
-   # The port uvicorn listens on (1 to 65535; another number stops the web interface at the start, also when set here).
-   # Adjust the port mapping (ports:) to match.
-   #UVICORN_PORT=8000
-   # serve defaults to 127.0.0.1, the Docker image to 0.0.0.0.
-   #UVICORN_HOST=127.0.0.1
-   # Comma-separated addresses of reverse proxies whose X-Forwarded-* headers are trusted.
-   #FORWARDED_ALLOW_IPS=127.0.0.1
-
-   # --- Kraken config (MongoDB of the sensor daemon) --------------------------------------------------------------------
-   # The host may contain the credentials, e.g. mongodb://kraken:s%40cret@localhost:27017 (special characters
-   # percent-encoded). Then CONFIG_DATABASE_USER and CONFIG_DATABASE_PASSWORD are ignored.
-   #CONFIG_DATABASE_HOST=mongodb://localhost:27017
-   #CONFIG_DATABASE_USER=
-   #CONFIG_DATABASE_PASSWORD=
-   #CONFIG_DATABASE_NAME=sensor_config
-   # Server selection timeout in seconds (0.1 to 60).
-   #CONFIG_DATABASE_TIMEOUT=2.0
-
-   # --- Sensor data (PostgreSQL) ----------------------------------------------------------------------------------------
-   # Without a host, or while the database is unavailable, the database sections of the channels are greyed out in the
-   # configuration editor.
-   # hostname[:port] (default port 5432) or a URL, e.g. postgres://kraken:s%40cret@localhost:5432/sensors (special
-   # characters percent-encoded). The user, password and database name of a URL replace DATABASE_USER,
-   # DATABASE_PASSWORD and DATABASE_NAME. See the README for UNIX sockets, several hosts and libpq parameters.
-   #DATABASE_HOST=
-   #DATABASE_USER=
-   #DATABASE_PASSWORD=
-   #DATABASE_NAME=sensors
-   # Timeout of the connection and of every statement in seconds (0.1 to 60).
-   #DATABASE_TIMEOUT=5.0
-
-   # --- MQTT broker (live data) -----------------------------------------------------------------------------------------
-   # One or more brokers, host[:port], comma-separated. Default port 1883.
-   #MQTT_HOST=localhost
-   #MQTT_CLIENT_USER=
-   #MQTT_CLIENT_PASSWORD=
-   # Comma-separated MQTT topic filters, + and # allowed.
-   #MQTT_SUBSCRIBE_TOPICS=#
-   # Number of data points kept in memory per channel (1 to 100000).
-   #REALTIME_HISTORY_SIZE=1000
-
-   # --- Email (SMTP) ----------------------------------------------------------------------------------------------------
-   # Without a server and a sender, no emails are sent (e.g. the links that confirm an email address).
-   # A URL whose scheme selects the encryption: smtp+ssl:// SSL (port 465), smtp+tls:// STARTTLS (port 587) or smtp://
-   # none (port 25). Add :port for another port, e.g. smtp+tls://mail.example.com:2525. Credentials in the URL
-   # (smtp+ssl://user:password@mail.example.com) replace SMTP_HOST_USER and SMTP_HOST_PASSWORD. Special characters in
-   # them are percent-encoded: a user name with an @, like mail@example.com, is written mail%40example.com, e.g.
-   #   SMTP_HOST=smtp+ssl://mail%40example.com:password@mail.example.com
-   # Written as is (smtp+ssl://mail@example.com:password@mail.example.com) it works too: the user information ends at the
-   # last @, and Kraken encodes it. A ":" in the user name must be written %3A. Or leave the credentials out of the URL and
-   # set SMTP_HOST_USER=mail@example.com and SMTP_HOST_PASSWORD, which need no encoding.
-   #SMTP_HOST=
-   #SMTP_HOST_USER=
-   #SMTP_HOST_PASSWORD=
-   # e.g. Kraken <kraken@example.com>
-   #SMTP_FROM=
-   # Timeout of the connection in seconds (0.1 to 60).
-   #SMTP_TIMEOUT=10.0
-   # The address of the web interface for the links in emails, e.g. https://kraken.example.com or, with
-   # KRAKEN_URL_PREFIX, https://example.com/kraken. Defaults to the host of the request.
-   #KRAKEN_BASE_URL=
+   # Signs the sessions
+   DJANGO_SECRET_KEY=
+   # PostgreSQL with the sensor data
+   DATABASE_HOST=postgres://kraken-webui:password@postgres.example.com:5432/sensors
+   # MQTT broker
+   MQTT_HOST=mqtt.example.com
+   # Email: server and sender
+   SMTP_HOST=smtp+tls://mail.example.com
+   SMTP_FROM=Kraken <kraken@example.com>
+   # The address of the web interface, for the links in emails
+   KRAKEN_BASE_URL=https://kraken.example.com
    ```
-
-   <!-- END .env.example -->
 
 3. Start the container. It applies the database migrations at every start:
 
@@ -222,8 +136,8 @@ Run the steps in a clone of this repository, with Python 3.13 or newer. Node is 
 1. Prerequisite: read access to the private repository
    [Quantum-Electronic-Devices/Logos](https://github.com/Quantum-Electronic-Devices/Logos), either with a token in
    `GITHUB_TOKEN` or from the [GitHub CLI](https://cli.github.com/) (`gh auth login`). Alternatively, download
-   `logo_small_dark.svg` and `logo_small.svg` from its
-   [latest release](https://github.com/Quantum-Electronic-Devices/Logos/releases/latest).
+   [logo_small.svg](https://github.com/Quantum-Electronic-Devices/Logos/releases/latest/download/logo_small.svg) and
+   [logo_small_dark.svg](https://github.com/Quantum-Electronic-Devices/Logos/releases/latest/download/logo_small_dark.svg).
 
 2. Create a virtual environment and install the pinned dependencies, then the web interface itself, which gives it
    its version:

@@ -194,10 +194,6 @@ jobs:
       run: |
         npx --no-install prettier --check .
 
-    - name: Check the copy of .env.example in the README
-      run: |
-        node scripts/check-readme-env.mjs
-
   js-tests:
     name: Run JavaScript tests
     needs: changes
