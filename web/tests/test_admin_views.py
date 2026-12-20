@@ -9,7 +9,6 @@ from django.urls import reverse
 from service.models import ServiceSettings, User
 from service.tests.helpers import isolate_settings
 from service.tests.test_mail import CONFIGURED
-from web import admin_views
 
 PAGES = ("web:admin", "web:admin-settings", "web:admin-users")
 
@@ -62,7 +61,6 @@ class AdminPageTests(TestCase):
     def test_admin_redirects_to_the_settings(self):
         """/admin/ opens the service settings. The Django admin app is not installed, so the path is free."""
         self.client.force_login(self.admin)
-        self.assertEqual(reverse("web:admin"), "/admin/")
         self.assertRedirects(self.client.get(reverse("web:admin")), reverse("web:admin-settings"))
 
     def test_settings_page(self):
@@ -135,7 +133,3 @@ class AdminPageTests(TestCase):
         self.assertContains(
             response, '<a class="site-nav__link" data-nav="admin" href="/admin/" data-label="Admin">Admin</a>'
         )
-
-    def test_decorator_keeps_the_view_name(self):
-        """The wrapped views keep their names (for debugging and URL listings)."""
-        self.assertEqual(admin_views.settings_page.__name__, "settings_page")

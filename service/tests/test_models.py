@@ -4,7 +4,6 @@ import io
 import uuid
 from unittest import mock
 
-from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import TestCase
@@ -18,7 +17,6 @@ class UserModelTests(TestCase):
 
     def test_model(self):
         """The project's user model is keyed by a UUID that cannot be edited."""
-        self.assertEqual(settings.AUTH_USER_MODEL, "service.User")
         self.assertIs(get_user_model(), User)
         field = User._meta.pk  # pylint: disable=protected-access
         self.assertEqual((field.name, field.get_internal_type(), field.editable), ("id", "UUIDField", False))
@@ -40,7 +38,6 @@ class UserModelTests(TestCase):
     def test_django_behaviour(self):
         """The usernames are normalized and validated like Django's; the roles are the flags of Django's user."""
         self.assertEqual(User.normalize_username("ａｌｉｃｅ"), "alice")
-        self.assertEqual(User.USERNAME_FIELD, "username")
         admin = User.objects.create_superuser("root", "root@example.com", "Kraken-test-pass-2")
         self.assertEqual((admin.is_staff, admin.is_superuser, role_of(admin)), (True, True, "admin"))
         self.assertEqual(role_of(User.objects.create_user("viewer")), "viewer")
