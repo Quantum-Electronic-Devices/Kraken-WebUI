@@ -181,7 +181,11 @@ export function deviceChoices(collection, data) {
     .map(({ device, host }) => ({
       uuid: device.device_uuid,
       uid: device.uid,
-      text: `${device.driver || "Unknown device"} · UID ${formatUid(device.uid, subkind)} · ${host.label || host.host_uuid}`,
+      text: [
+        device.driver || "Unknown device",
+        `UID ${formatUid(device.uid, subkind)}`,
+        host.label || host.host_uuid,
+      ].join(" · "),
     }));
 }
 
@@ -415,8 +419,10 @@ export async function mount(
     dbAlert.hidden = !(state.dataDb.available && live && !live.connected);
     const text =
       live?.state === "read-only"
-        ? `The sensor data database is read-only: ${live.reason} Updating it is locked; the other changes can still be saved.`
-        : "The sensor data database is offline. Updating it is locked until it is back; the other changes can still be saved.";
+        ? `The sensor data database is read-only: ${live.reason} ` +
+          "Updating it is locked; the other changes can still be saved."
+        : "The sensor data database is offline. " +
+          "Updating it is locked until it is back; the other changes can still be saved.";
     dbAlert.replaceChildren(icon("warning"), h("span", {}, text));
   };
   /** The status of the sensor data database changed: lock or unlock the database sections, keeping their values. */
@@ -520,7 +526,8 @@ export async function mount(
 
   const showBanner = (name, at, counts) =>
     mergeNote.show(
-      `${sentenceSubject(name, [OUTSIDE, SOMEONE, DELETED_USER])} changed this ${thing} at ${at} while you were editing.`,
+      `${sentenceSubject(name, [OUTSIDE, SOMEONE, DELETED_USER])} changed this ${thing} ` +
+        `at ${at} while you were editing.`,
       name,
       counts,
     );
@@ -580,7 +587,9 @@ export async function mount(
       h(
         "span",
         {},
-        `${sentenceSubject(name, [OUTSIDE, SOMEONE, DELETED_USER])} deleted this ${thing} at ${clockTime(time, new Date(now()))}. It can no longer be saved; copy your changes from the JSON panel if you need them.`,
+        `${sentenceSubject(name, [OUTSIDE, SOMEONE, DELETED_USER])} deleted this ${thing} ` +
+          `at ${clockTime(time, new Date(now()))}. ` +
+          "It can no longer be saved; copy your changes from the JSON panel if you need them.",
       ),
     );
     if (deleteButton) {

@@ -55,6 +55,13 @@ repos:
         language: system
         types: [text]
         require_serial: true
+      # Prettier wraps the code, but not comments and strings: no line of the JavaScript and CSS files may be longer
+      # than its print width.
+      - id: line-length
+        name: line length (JavaScript, CSS)
+        entry: node scripts/check-line-length.mjs
+        language: system
+        files: ^static/(js|css)/.*\.(js|css)$
       - id: pylint
         name: pylint
         entry: pylint

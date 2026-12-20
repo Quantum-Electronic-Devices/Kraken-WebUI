@@ -178,7 +178,9 @@ describe("config editor: live updates", () => {
     assert.equal(state.banner.hidden, false);
     assert.equal(
       state.banner.querySelector(".config-banner__body").textContent,
-      `alice changed this sensor host at ${AT} while you were editing. 2 fields you changed were also changed by alice. Pick a value for each before saving. 1 field you did not touch was updated to the new value.`,
+      `alice changed this sensor host at ${AT} while you were editing. 2 fields you changed were ` +
+        "also changed by alice. Pick a value for each before saving. 1 field you did not touch was " +
+        "updated to the new value.",
     );
     assert.equal(state.saveButton.disabled, true);
     assert.equal(state.status.textContent, "Resolve 2 conflicts to save");
@@ -265,7 +267,8 @@ describe("config editor: live updates", () => {
     assert.equal(bannerSummary("x"), "Your changes are kept and will be saved on top of the new version.");
     assert.equal(
       bannerSummary("x", { conflicts: 1, taken: 2 }),
-      "1 field you changed was also changed by x. Pick a value for each before saving. 2 fields you did not touch were updated to the new value.",
+      "1 field you changed was also changed by x. Pick a value for each before saving. 2 fields you " +
+        "did not touch were updated to the new value.",
     );
   });
 
@@ -399,7 +402,8 @@ describe("config editor: conditional writes", () => {
     assert.match(
       state.banner.textContent,
       new RegExp(
-        `^alice changed this sensor host at 15:00:01 while you were editing\\. 1 field you changed was also changed by alice\\.`,
+        `^alice changed this sensor host at 15:00:01 while you were editing\\. 1 field you changed ` +
+          `was also changed by alice\\.`,
       ),
     );
     assert.equal(state.saveButton.disabled, true);
@@ -517,7 +521,8 @@ describe("config editor: conditional writes", () => {
     source.emit("change", { op: "delete", slug: "hosts", id: HOST_ID, user: "me", time: TIME });
     release();
     assert.equal(await removing, true);
-    source.emit("change", { op: "delete", slug: "hosts", id: HOST_ID, user: "me", time: TIME }); // Before the page has left
+    // Before the page has left
+    source.emit("change", { op: "delete", slug: "hosts", id: HOST_ID, user: "me", time: TIME });
     assert.equal(state.deletedAlert.hidden, true);
     assert.deepEqual(location.replaced, ["/config/hosts/"]);
   });

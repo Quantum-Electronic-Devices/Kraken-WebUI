@@ -33,7 +33,8 @@ export function firstProblem(doc) {
 function invalidBanner(invalid, collection) {
   const count = invalid.length;
   const message = [
-    `${plural(count, "document")} of ${collection.label} in the database ${count === 1 ? "does" : "do"} not match the current schema (`,
+    `${plural(count, "document")} of ${collection.label} in the database ${count === 1 ? "does" : "do"} ` +
+      "not match the current schema (",
     invalid.map((doc, index) => [
       index ? "; " : "",
       h("span", { class: "mono" }, `${doc.label || doc.id}: ${firstProblem(doc)}`),
@@ -197,7 +198,8 @@ export function renderTable(
   );
   const rows = sorted.map((doc) => {
     const editUrl = `${configUrl}${collection.slug}/${doc.id}/`;
-    const graphUrl = `${topologyUrl}?collection=${encodeURIComponent(collection.slug)}&id=${encodeURIComponent(doc.id)}`;
+    const params = `collection=${encodeURIComponent(collection.slug)}&id=${encodeURIComponent(doc.id)}`;
+    const graphUrl = `${topologyUrl}?${params}`;
     const title = h(
       "td",
       {},

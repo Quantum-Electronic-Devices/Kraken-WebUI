@@ -968,7 +968,8 @@ describe("loadPage", () => {
     assert.equal(await done(), "data");
     observer.disconnect();
     assert.deepEqual(texts, [
-      "The configuration database is unavailable. The configuration is shown again as soon as the database is reachable.",
+      "The configuration database is unavailable. The configuration is shown again as soon as the " +
+        "database is reachable.",
       "The connection to the server is lost. The configuration is shown again as soon as the server is reachable.",
     ]);
     assert.deepEqual(seen, ["ok", "lost"]);

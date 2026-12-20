@@ -31,8 +31,8 @@ export function unavailableMessage(error, subject) {
 
 /**
  * Call `load()` until it succeeds. After each failure, `onError(error)` is called; the next attempt follows after
- * RETRY_INTERVAL ms (with `setTimeoutFn`) if the error is retryable (see isRetryable) and `alive()` still holds (the page
- * is shown).
+ * RETRY_INTERVAL ms (with `setTimeoutFn`) if the error is retryable (see isRetryable) and `alive()` still holds (the
+ * page is shown).
  * Resolves to the result of `load()`, or `undefined` if loading was given up.
  */
 export async function loadWithRetry(load, { onError, alive, setTimeoutFn }) {

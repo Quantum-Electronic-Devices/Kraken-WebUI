@@ -15,8 +15,9 @@ const BASE = { first_name: "Alice", last_name: "Smith", email: "alice@example.co
 /** A field like components/form_field.html renders it, with the server-side errors. */
 function field(name, value, errors = []) {
   const error = errors.map((text) => `<span class="field__error">${text}</span>`).join("");
+  const invalid = errors.length ? ' aria-invalid="true"' : "";
   return `<div class="field admin-field"><span class="admin-field__label"><label for="id_${name}">${name}</label></span>
-    <input class="input" id="id_${name}" name="${name}" value="${value}"${errors.length ? ' aria-invalid="true"' : ""}>${error}</div>`;
+    <input class="input" id="id_${name}" name="${name}" value="${value}"${invalid}>${error}</div>`;
 }
 
 /** The server-rendered page (templates/web/profile.html): `status` is the text next to the button, if any. */
@@ -32,6 +33,13 @@ function page({
   username = null,
   mustChange = false,
 } = {}) {
+  const liveLine = line ? '<p id="live-line" class="live-line status-dot status-dot--ok">Live</p>' : "";
+  const statusClass = `admin-status${warning ? " admin-status--warning" : ""}`;
+  const statusText = status ? `<span class="${statusClass}" role="status">${status}</span>` : "";
+  const usernameList =
+    username === null ? "" : `<dl><div><dt>Username</dt><dd id="profile-username">${username}</dd></div></dl>`;
+  const roleTag = `<span id="profile-role" class="tag role-tag--${role}">${role}</span>`;
+  const roleList = role === null ? "" : `<dl><div><dt>Role</dt><dd>${roleTag}</dd></div></dl>`;
   document.body.innerHTML = `
     <form id="profile-form" class="admin-page profile" method="post" data-api-url="${API_URL}">${
       username === null ? "" : `<input type="text" name="username" value="${username}" hidden>`
@@ -40,8 +48,8 @@ function page({
         .map(([name, value]) => `<input type="hidden" name="base_${name}" value="${value}">`)
         .join("")}
       <div class="page-head">
-        <div><h1>Profile</h1>${line ? '<p id="live-line" class="live-line status-dot status-dot--ok">Live</p>' : ""}</div>
-        <div class="tabbar__actions">${status ? `<span class="admin-status${warning ? " admin-status--warning" : ""}" role="status">${status}</span>` : ""}
+        <div><h1>Profile</h1>${liveLine}</div>
+        <div class="tabbar__actions">${statusText}
           <button class="button button--primary admin-save" type="submit">Save changes</button></div>
       </div>${mustChange ? '<div class="alert alert--warning" id="password-change-required" role="alert"></div>' : ""}
       <section><div class="admin-fields">${Object.entries(values)
@@ -55,7 +63,7 @@ function page({
         <div class="admin-fields">${["old_password", "new_password1", "new_password2"]
           .map((name) => field(name, "", errors[name]))
           .join("")}</div></section>
-    </form>${username === null ? "" : `<dl><div><dt>Username</dt><dd id="profile-username">${username}</dd></div></dl>`}${role === null ? "" : `<dl><div><dt>Role</dt><dd><span id="profile-role" class="tag role-tag--${role}">${role}</span></dd></div></dl>`}`;
+    </form>${usernameList}${roleList}`;
   return document.getElementById("profile-form");
 }
 

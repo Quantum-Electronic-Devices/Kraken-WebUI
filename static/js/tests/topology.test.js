@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { readFileSync } from "node:fs";
 
 import {
   COLUMNS,
@@ -79,8 +80,7 @@ import { FakeLiveSocket, changeStream, fakeFetch, fakeHistory, fakeLocation, jso
 
 // Generated with topology.graph.build_graph from sample documents: two Kraken nodes, four hosts (one disabled, one
 // without hostname), generic, Tinkerforge and LabNode sensors, an orphan, an invalid document and a topic conflict.
-// prettier-ignore
-const GRAPH_JSON = {"nodes":[{"id":"kraken:any","kind":"kraken","label":"Any node (unassigned)","enabled":true,"invalid":false,"flags":[],"data":{"node_id":null,"virtual":true},"ref":null},{"id":"kraken:a4777632-3de5-4682-a0a7-3f86d879c74d","kind":"kraken","label":"Kraken a4777632-3de5-4682-a0a7-3f86d879c74d","enabled":true,"invalid":false,"flags":[],"data":{"node_id":"a4777632-3de5-4682-a0a7-3f86d879c74d","virtual":false},"ref":null},{"id":"host:h-null","kind":"host","label":"h-null","enabled":true,"invalid":false,"flags":[],"data":{"hostname":null,"port":null,"pad":null,"sad":null,"driver":"generic_ethernet","node_id":null,"description":null,"reconnect_interval":null,"self_enabled":true},"ref":{"collection":"hosts","id":"h-null"}},{"id":"host:h-off","kind":"host","label":"Old bench","enabled":false,"invalid":false,"flags":["disabled"],"data":{"hostname":"10.0.0.5","port":5025,"pad":null,"sad":null,"driver":"generic_ethernet","node_id":null,"description":null,"reconnect_interval":null,"self_enabled":false},"ref":{"collection":"hosts","id":"h-off"}},{"id":"host:h-gpib","kind":"host","label":"Prologix GPIB","enabled":true,"invalid":false,"flags":[],"data":{"hostname":"192.168.1.40","port":1234,"pad":22,"sad":0,"driver":"prologix_gpib","node_id":"a4777632-3de5-4682-a0a7-3f86d879c74d","description":"GPIB bridge","reconnect_interval":null,"self_enabled":true},"ref":{"collection":"hosts","id":"h-gpib"}},{"id":"host:h-tf","kind":"host","label":"Tinkerforge lab","enabled":true,"invalid":false,"flags":[],"data":{"hostname":"192.168.1.60","port":4223,"pad":null,"sad":null,"driver":"tinkerforge","node_id":"a4777632-3de5-4682-a0a7-3f86d879c74d","description":null,"reconnect_interval":null,"self_enabled":true},"ref":{"collection":"hosts","id":"h-tf"}},{"id":"discovery:labnode","kind":"discovery","label":"LabNode devices — matched by UID at runtime","enabled":false,"invalid":false,"flags":["no_hosts"],"data":{"driver":"labnode","collection":"labnode-sensors","hosts":0},"ref":null},{"id":"discovery:tinkerforge","kind":"discovery","label":"Tinkerforge devices — matched by UID at runtime","enabled":true,"invalid":false,"flags":[],"data":{"driver":"tinkerforge","collection":"tinkerforge-sensors","hosts":1},"ref":null},{"id":"orphans","kind":"orphans","label":"Missing host","enabled":false,"invalid":false,"flags":[],"data":{},"ref":null},{"id":"sensor:tinkerforge:s-bad","kind":"sensor","label":"Broken bricklet","enabled":true,"invalid":true,"flags":["invalid"],"data":{"subkind":"tinkerforge","self_enabled":true,"description":null,"uid":"bad","channels":0},"ref":{"collection":"tinkerforge-sensors","id":"s-bad"}},{"id":"sensor:generic:s-dmm","kind":"sensor","label":"HP 3458A DMM","enabled":true,"invalid":false,"flags":[],"data":{"subkind":"generic","self_enabled":true,"description":"Voltage reference","driver":"hp3458a","host":"h-gpib","interval":1.0,"topic":"lab/dmm","unit":"V"},"ref":{"collection":"generic-sensors","id":"s-dmm"}},{"id":"sensor:tinkerforge:s-tf","kind":"sensor","label":"Humidity bricklet","enabled":true,"invalid":false,"flags":[],"data":{"subkind":"tinkerforge","self_enabled":true,"description":"Next to the table","uid":125633,"channels":2},"ref":{"collection":"tinkerforge-sensors","id":"s-tf"}},{"id":"sensor:generic:s-orphan","kind":"sensor","label":"Lost DMM","enabled":false,"invalid":false,"flags":["orphan"],"data":{"subkind":"generic","self_enabled":true,"description":null,"driver":"keithley","host":"missing","interval":null,"topic":"lab/dmm","unit":"V"},"ref":{"collection":"generic-sensors","id":"s-orphan"}},{"id":"sensor:generic:s-old","kind":"sensor","label":"Old sensor","enabled":false,"invalid":false,"flags":[],"data":{"subkind":"generic","self_enabled":true,"description":null,"driver":null,"host":"h-off","interval":null,"topic":"lab/old","unit":null},"ref":{"collection":"generic-sensors","id":"s-old"}},{"id":"sensor:labnode:s-ln","kind":"sensor","label":"PID controller","enabled":false,"invalid":false,"flags":["disabled"],"data":{"subkind":"labnode","self_enabled":false,"description":null,"uid":3,"channels":1},"ref":{"collection":"labnode-sensors","id":"s-ln"}},{"id":"channel:lab/dmm","kind":"channel","label":"lab/dmm","enabled":true,"invalid":false,"flags":["conflict"],"data":{"topic":"lab/dmm","unit":"V","sid":null,"interval":1.0,"sensor":"s-dmm","description":"Voltage reference","publishers":[{"sensor":"s-dmm","node":"sensor:generic:s-dmm","sid":null,"interval":1.0,"unit":"V"},{"sensor":"s-orphan","node":"sensor:generic:s-orphan","sid":null,"interval":null,"unit":"V"}]},"ref":null},{"id":"channel:lab/humidity","kind":"channel","label":"lab/humidity","enabled":true,"invalid":false,"flags":[],"data":{"topic":"lab/humidity","unit":"%","sid":"0","interval":1.0,"sensor":"s-tf","description":null,"publishers":[{"sensor":"s-tf","node":"sensor:tinkerforge:s-tf","sid":"0","interval":1.0,"unit":"%"}]},"ref":null},{"id":"channel:lab/old","kind":"channel","label":"lab/old","enabled":false,"invalid":false,"flags":[],"data":{"topic":"lab/old","unit":null,"sid":null,"interval":null,"sensor":"s-old","description":null,"publishers":[{"sensor":"s-old","node":"sensor:generic:s-old","sid":null,"interval":null,"unit":null}]},"ref":null},{"id":"channel:lab/pid","kind":"channel","label":"lab/pid","enabled":false,"invalid":false,"flags":[],"data":{"topic":"lab/pid","unit":null,"sid":"0","interval":1000,"sensor":"s-ln","description":null,"publishers":[{"sensor":"s-ln","node":"sensor:labnode:s-ln","sid":"0","interval":1000,"unit":null}]},"ref":null},{"id":"channel:lab/temp","kind":"channel","label":"lab/temp","enabled":true,"invalid":false,"flags":[],"data":{"topic":"lab/temp","unit":"°C","sid":"1","interval":1.0,"sensor":"s-tf","description":null,"publishers":[{"sensor":"s-tf","node":"sensor:tinkerforge:s-tf","sid":"1","interval":1.0,"unit":"°C"}]},"ref":null}],"edges":[{"id":"connects:host:h-gpib->sensor:generic:s-dmm","source":"host:h-gpib","target":"sensor:generic:s-dmm","kind":"connects"},{"id":"connects:host:h-off->sensor:generic:s-old","source":"host:h-off","target":"sensor:generic:s-old","kind":"connects"},{"id":"connects:orphans->sensor:generic:s-orphan","source":"orphans","target":"sensor:generic:s-orphan","kind":"connects"},{"id":"contains:discovery:labnode->sensor:labnode:s-ln","source":"discovery:labnode","target":"sensor:labnode:s-ln","kind":"contains"},{"id":"contains:discovery:tinkerforge->sensor:tinkerforge:s-bad","source":"discovery:tinkerforge","target":"sensor:tinkerforge:s-bad","kind":"contains"},{"id":"contains:discovery:tinkerforge->sensor:tinkerforge:s-tf","source":"discovery:tinkerforge","target":"sensor:tinkerforge:s-tf","kind":"contains"},{"id":"may_discover:host:h-tf->discovery:tinkerforge","source":"host:h-tf","target":"discovery:tinkerforge","kind":"may_discover"},{"id":"publishes:sensor:generic:s-dmm->channel:lab/dmm","source":"sensor:generic:s-dmm","target":"channel:lab/dmm","kind":"publishes"},{"id":"publishes:sensor:generic:s-old->channel:lab/old","source":"sensor:generic:s-old","target":"channel:lab/old","kind":"publishes"},{"id":"publishes:sensor:generic:s-orphan->channel:lab/dmm","source":"sensor:generic:s-orphan","target":"channel:lab/dmm","kind":"publishes"},{"id":"publishes:sensor:labnode:s-ln->channel:lab/pid","source":"sensor:labnode:s-ln","target":"channel:lab/pid","kind":"publishes"},{"id":"publishes:sensor:tinkerforge:s-tf->channel:lab/humidity","source":"sensor:tinkerforge:s-tf","target":"channel:lab/humidity","kind":"publishes"},{"id":"publishes:sensor:tinkerforge:s-tf->channel:lab/temp","source":"sensor:tinkerforge:s-tf","target":"channel:lab/temp","kind":"publishes"},{"id":"serves:kraken:a4777632-3de5-4682-a0a7-3f86d879c74d->host:h-gpib","source":"kraken:a4777632-3de5-4682-a0a7-3f86d879c74d","target":"host:h-gpib","kind":"serves"},{"id":"serves:kraken:a4777632-3de5-4682-a0a7-3f86d879c74d->host:h-tf","source":"kraken:a4777632-3de5-4682-a0a7-3f86d879c74d","target":"host:h-tf","kind":"serves"},{"id":"serves:kraken:any->host:h-null","source":"kraken:any","target":"host:h-null","kind":"serves"},{"id":"serves:kraken:any->host:h-off","source":"kraken:any","target":"host:h-off","kind":"serves"}],"stats":{"kraken_nodes":1,"hosts":4,"sensors":6,"channels":5,"disabled":7,"invalid":1,"orphans":1,"conflicts":1,"nodes":20,"edges":17}};
+const GRAPH_JSON = JSON.parse(readFileSync(new URL("./fixtures/topology_graph.json", import.meta.url), "utf8"));
 
 const graph = () => structuredClone(GRAPH_JSON);
 const KRAKEN = "kraken:a4777632-3de5-4682-a0a7-3f86d879c74d";
@@ -1025,8 +1025,8 @@ describe("topology layout", () => {
       [trunk, trunk, trunk, trunk + step, trunk + 3 * step, trunk + step, trunk, trunk + 2 * step, trunk],
     );
     assert.equal(step, 6); // 20 px of room for three lanes
-    // Sources that do not overlap share the first lane (h2 at 20 to 120, h4 at 320 to 1020), h3 (420 to 520) overlaps h4;
-    // two lanes fit at the full offset
+    // Sources that do not overlap share the first lane (h2 at 20 to 120, h4 at 320 to 1020), h3 (420 to 520) overlaps
+    // h4; two lanes fit at the full offset
     const apart = edgeTrunks(
       [
         { source: "h2", target: "s1" },
@@ -1158,7 +1158,8 @@ describe("topology rendering", () => {
     );
     assert.equal(
       nodeTitle(node(KRAKEN)),
-      `Kraken ${NODE}\nOffline: never seen on MQTT\n${NODE}\n2 hosts configured: the node reports the hosts it serves while it is online`,
+      `Kraken ${NODE}\nOffline: never seen on MQTT\n${NODE}\n2 hosts configured: the node reports ` +
+        "the hosts it serves while it is online",
     );
     assert.equal(nodeTitle(node("kraken:any")), "Any node (unassigned)");
   });
@@ -2255,7 +2256,8 @@ describe("topology page", () => {
     assert.match(
       panel(),
       new RegExp(
-        `UUID${NODE}StateOnlineHostnamelab1-piAddress192\\.168\\.1\\.23Version5\\.1\\.0Hosts reported1Hosts configured2`,
+        `UUID${NODE}StateOnlineHostnamelab1-piAddress192\\.168\\.1\\.23` +
+          "Version5\\.1\\.0Hosts reported1Hosts configured2",
       ),
     );
     await controller.select("host:h-gpib");
@@ -2292,7 +2294,8 @@ describe("topology page", () => {
     assert.equal(dot(kraken()), "topo-node__dot topo-node__dot--offline");
     assert.equal(
       kraken().title,
-      `Kraken ${NODE}\nOffline: never seen on MQTT\n${NODE}\n2 hosts configured: the node reports the hosts it serves while it is online`,
+      `Kraken ${NODE}\nOffline: never seen on MQTT\n${NODE}\n2 hosts configured: the node reports ` +
+        "the hosts it serves while it is online",
     );
     assert.match(panel(), new RegExp(`UUID${NODE}StateOffline: never seen on MQTTHosts configured2`));
     controller.stop();
@@ -2326,7 +2329,7 @@ describe("topology page", () => {
     controller.stop();
   });
 
-  it("shows a Kraken node that reports hosts with the inactive nodes hidden and follows the pushed changes", async () => {
+  it("shows a Kraken node that reports hosts with the inactive nodes hidden, and follows pushed changes", async () => {
     const BENCH = "0f2c4b6a-1111-4222-8333-944455556666";
     const bench = { node_id: BENCH, online: true, label: "bench-pi", hostname: "bench", address: null, started: 1 };
     const served = (host_uuid) => ({ node_id: BENCH, host_uuid, label: host_uuid, online: true, started: 1 });
@@ -2967,7 +2970,7 @@ describe("topology page", () => {
       return { ...page, timers, stage: page.root.querySelector(".topo-stage") };
     };
 
-    it("highlights the lineage of the node the pointer rests on, fades the rest and draws its edges on top", async () => {
+    it("highlights the lineage of the hovered node, fades the rest and draws its edges on top", async () => {
       const { root, controller, timers, stage } = await mountWithTimers();
       assertNoFocus(root);
       // Over a child element of the node
@@ -3093,7 +3096,7 @@ describe("topology page", () => {
       assertNoFocus(root);
     });
 
-    it("highlights the selected node when none is hovered, and keeps the focus when the graph is drawn again", async () => {
+    it("highlights the selected node when none is hovered, and keeps the focus when the graph is redrawn", async () => {
       const { root, controller, timers } = await mountWithTimers();
       controller.select(DMM);
       assertDmmFocus(root);

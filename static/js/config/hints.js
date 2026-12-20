@@ -2,7 +2,10 @@
 
 const NBSP = " ";
 
-/** Format a number with digit groups of three for numbers with five or more integer digits: 4294967.295 -> "4 294 967.295". */
+/**
+ * Format a number with digit groups of three for numbers with five or more integer digits:
+ * 4294967.295 -> "4 294 967.295".
+ */
 export function formatNumber(value) {
   const [int, frac] = String(value).split(".");
   const digits = int.replace("-", "");

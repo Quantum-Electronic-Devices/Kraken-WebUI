@@ -111,7 +111,8 @@ export function nodeSubtitle(node) {
       return "host not found";
     default:
       if (node.unconfigured) {
-        return data.uid === null ? "unconfigured" : `UID ${formatUid(data.uid, data.subkind)}`; // the dashed outline marks it
+        // the dashed outline marks it
+        return data.uid === null ? "unconfigured" : `UID ${formatUid(data.uid, data.subkind)}`;
       }
       if (data.subkind === "tinkerforge") {
         return `UID ${formatUid(data.uid, "tinkerforge")} · ${data.channels} ch`;
@@ -483,7 +484,9 @@ export function panelAlerts(node) {
  */
 function plotButton(count, href) {
   if (count > MAX_PLOTTED) {
-    const why = `${count} channels: too many to plot at once (at most ${MAX_PLOTTED}). Select a host or sensor with fewer channels.`;
+    const why =
+      `${count} channels: too many to plot at once (at most ${MAX_PLOTTED}). ` +
+      "Select a host or sensor with fewer channels.";
     return h(
       "button",
       { class: "button button--primary", type: "button", "aria-disabled": "true", title: why },
