@@ -7,6 +7,8 @@
 
 A web interface for the [LabKraken sensor daemon](https://github.com/PatrickBaus/sensorDaemon).
 
+![The topology page: Kraken nodes, the hosts they serve, the sensors and their MQTT channels with live values](docs/topology.png)
+
 <!-- START doctoc generated TOC please keep comment here to allow auto update -->
 <!-- DON'T EDIT THIS SECTION, INSTEAD RE-RUN doctoc TO UPDATE -->
 
