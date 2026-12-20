@@ -55,6 +55,13 @@ repos:
         language: system
         types: [text]
         require_serial: true
+      # The README shows .env.example: fix a difference with `node scripts/check-readme-env.mjs --write`.
+      - id: readme-env
+        name: .env.example in the README
+        entry: node scripts/check-readme-env.mjs
+        language: system
+        files: ^(README\.md|\.env\.example)$
+        pass_filenames: false
       - id: pylint
         name: pylint
         entry: pylint
