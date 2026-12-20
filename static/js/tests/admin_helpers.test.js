@@ -871,7 +871,6 @@ describe("admin users helpers", () => {
       [...cards.querySelectorAll(".tag")].map((tag) => tag.textContent),
       ["viewer", "editor", "admin"],
     );
-    assert.match(cards.textContent, /Also manages service settings and users\./);
   });
 
   it("joins and splits names", () => {

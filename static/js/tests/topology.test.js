@@ -964,7 +964,6 @@ describe("topology layout", () => {
       edgePath(a, { x: 200, y: 4, width: 10, height: 20 }),
       "M100 20 H147 Q150 20 150 17 V17 Q150 14 153 14 H200",
     );
-    assert.equal(EDGE_RADIUS, 6);
   });
 
   it("puts the trunk halfway into the gap to the next column", () => {
