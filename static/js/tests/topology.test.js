@@ -27,6 +27,7 @@ import {
   nodeCounts,
   prepareGraph,
   receivingCount,
+  reportedHostCounts,
   topicsOf,
 } from "../topology/model.js";
 import {
@@ -35,6 +36,7 @@ import {
   formatAge,
   isLiveEdge,
   hasNodeLogs,
+  hostCountTitle,
   kindLabel,
   LOGS_ID,
   nodeSubtitle,
@@ -310,6 +312,67 @@ describe("topology model", () => {
     } finally {
       setKnownNodes([]);
     }
+  });
+
+  it("counts the hosts a running Kraken node reports, each once, connected or not", () => {
+    const OTHER = "0f2c4b6a-2222-4222-8333-944455556666";
+    const served = (node_id, host_uuid, online = true) => ({ node_id, host_uuid, online });
+    assert.deepEqual(
+      [
+        ...reportedHostCounts([
+          served(NODE, "h-gpib"),
+          served(NODE.toUpperCase(), "H-GPIB"), // the same host
+          served(NODE, "h-null", false), // its transport is not connected
+          served(OTHER, "h-null", null),
+        ]),
+      ],
+      [
+        [NODE, 2],
+        [OTHER, 1],
+      ],
+    );
+    assert.deepEqual([...reportedHostCounts([])], []);
+  });
+
+  it("shows the hosts a running Kraken node reports, the configured ones otherwise", () => {
+    const BENCH = "0f2c4b6a-1111-4222-8333-944455556666";
+    const SPARE = "0f2c4b6a-2222-4222-8333-944455556666";
+    // Lab 1 is configured for h-gpib and h-tf, but serves h-gpib and the unassigned hosts. The bench node is not
+    // configured for any host and serves the unassigned ones only. The spare node stopped.
+    const hosts = [
+      { node_id: NODE, host_uuid: "h-gpib", online: true },
+      { node_id: NODE, host_uuid: "h-null", online: false },
+      { node_id: NODE, host_uuid: "h-off", online: true },
+      { node_id: BENCH, host_uuid: "h-null", online: true },
+      { node_id: BENCH, host_uuid: "H-NULL", online: true },
+      { node_id: BENCH, host_uuid: "h-off", online: null },
+    ];
+    const krakens = () =>
+      Object.fromEntries(
+        prepareGraph(graph(), [], [BENCH, SPARE], hosts)
+          .nodes.filter((node) => node.kind === "kraken")
+          .map((node) => [node.id, [node.hostCount, node.reportedHosts]]),
+      );
+    setKnownNodes([
+      { node_id: NODE, online: true, label: "Lab 1", started: 1 },
+      { node_id: BENCH.toUpperCase(), online: true, label: "Bench", started: 1 },
+      { node_id: SPARE, online: false, label: "Spare", started: 1 },
+    ]);
+    try {
+      assert.deepEqual(krakens(), {
+        "kraken:any": [2, null], // never reports: the unassigned hosts of the configuration
+        [KRAKEN]: [2, 3],
+        [`kraken:${BENCH}`]: [0, 2],
+        [`kraken:${SPARE}`]: [0, null],
+      });
+      // A node whose online state is unknown reports nothing either
+      setKnownNodes([{ node_id: NODE, online: null, label: "Lab 1", started: 1 }]);
+      assert.deepEqual(krakens()[KRAKEN], [2, null]);
+    } finally {
+      setKnownNodes([]);
+    }
+    // Never seen on MQTT
+    assert.deepEqual(krakens()[KRAKEN], [2, null]);
   });
 
   it("sorts the Kraken nodes by the name they are shown by: Any node, the named ones, then the others by id", () => {
@@ -1046,13 +1109,32 @@ describe("topology rendering", () => {
       "Disabled: it depends on a disabled entry · Missing host: the configured host does not exist",
     );
     assert.equal(nodeTitle(node(DMM)), "HP 3458A DMM");
+    // Where the host count of a Kraken node comes from; "Any node" has none
+    assert.equal(hostCountTitle({ ...node(KRAKEN), reportedHosts: 3 }), "Serves 3 hosts, as reported by the node");
+    assert.equal(
+      hostCountTitle(node(KRAKEN)),
+      "2 hosts configured: the node reports the hosts it serves while it is online",
+    );
+    assert.equal(
+      nodeTitle(node(KRAKEN)),
+      `Kraken ${NODE}\nOffline: never seen on MQTT\n${NODE}\n2 hosts configured: the node reports the hosts it serves while it is online`,
+    );
+    assert.equal(nodeTitle(node("kraken:any")), "Any node (unassigned)");
   });
 
   it("builds subtitles", () => {
     assert.equal(nodeSubtitle(node("kraken:any")), "unassigned hosts");
-    assert.equal(nodeSubtitle(node(KRAKEN)), "2 hosts");
-    assert.equal(nodeSubtitle({ ...node(KRAKEN), hostCount: 0, mqttOnly: true }), "0 hosts · MQTT only");
-    assert.equal(nodeSubtitle({ ...node(KRAKEN), hostCount: 1 }), "1 host");
+    // Not running: the hosts assigned to it
+    assert.equal(nodeSubtitle(node(KRAKEN)), "2 hosts configured");
+    assert.equal(nodeSubtitle({ ...node(KRAKEN), hostCount: 0, mqttOnly: true }), "0 hosts configured · MQTT only");
+    assert.equal(nodeSubtitle({ ...node(KRAKEN), hostCount: 1 }), "1 host configured");
+    // Running: the hosts it reports, whatever is configured
+    assert.equal(nodeSubtitle({ ...node(KRAKEN), reportedHosts: 3 }), "3 hosts");
+    assert.equal(nodeSubtitle({ ...node(KRAKEN), reportedHosts: 0 }), "0 hosts");
+    assert.equal(
+      nodeSubtitle({ ...node(KRAKEN), hostCount: 0, reportedHosts: 1, mqttOnly: true }),
+      "1 host · MQTT only",
+    );
     assert.equal(nodeSubtitle(node("host:h-gpib")), "192.168.1.40:1234 · pad 22");
     assert.equal(nodeSubtitle(node("host:h-tf")), "192.168.1.60:4223");
     assert.equal(nodeSubtitle({ ...node("host:h-tf"), online: false }), "192.168.1.60:4223");
@@ -1276,11 +1358,11 @@ describe("topology rendering", () => {
     assert.deepEqual(fields(KRAKEN), {
       UUID: "a4777632-3de5-4682-a0a7-3f86d879c74d",
       State: "Offline: never seen on MQTT",
-      Hosts: "2",
+      "Hosts configured": "2",
     });
     const unknown = panelFields({ ...node(KRAKEN), unseen: false }, []).map((el) => el.querySelector("dt").textContent);
-    assert.deepEqual(unknown, ["UUID", "Hosts"]);
-    assert.deepEqual(fields("kraken:any"), { UUID: "Any (unassigned)", Hosts: "2" });
+    assert.deepEqual(unknown, ["UUID", "Hosts configured"]);
+    assert.deepEqual(fields("kraken:any"), { UUID: "Any (unassigned)", "Hosts configured": "2" });
     assert.deepEqual(fields("host:h-gpib"), {
       Address: "192.168.1.40:1234",
       Driver: "prologix_gpib",
@@ -2127,14 +2209,20 @@ describe("topology page", () => {
     const kraken = () => nodeEl(root, KRAKEN);
     const panel = () => root.querySelector(".topo-panel").textContent;
     assert.equal(kraken().querySelector(".topo-node__label").textContent, "Lab 1");
-    assert.equal(kraken().querySelector(".topo-node__sub").textContent, "2 hosts");
-    assert.equal(kraken().title, `Lab 1\nlab1-pi (192.168.1.23)\nOnline\n${NODE}`);
+    // The node reports one of its two hosts
+    assert.equal(kraken().querySelector(".topo-node__sub").textContent, "1 host");
+    assert.equal(
+      kraken().title,
+      `Lab 1\nlab1-pi (192.168.1.23)\nOnline\n${NODE}\nServes 1 host, as reported by the node`,
+    );
     assert.equal(matchesQuery(controller.state.byId.get(KRAKEN), "lab1-pi"), true);
     assert.equal(matchesQuery(controller.state.byId.get(KRAKEN), "192.168.1.23"), true);
     await controller.select(KRAKEN);
     assert.match(
       panel(),
-      new RegExp(`UUID${NODE}StateOnlineHostnamelab1-piAddress192\\.168\\.1\\.23Version5\\.1\\.0Hosts2`),
+      new RegExp(
+        `UUID${NODE}StateOnlineHostnamelab1-piAddress192\\.168\\.1\\.23Version5\\.1\\.0Hosts reported1Hosts configured2`,
+      ),
     );
     await controller.select("host:h-gpib");
     assert.match(panel(), /Kraken nodeLab 1StateOnline/);
@@ -2154,7 +2242,8 @@ describe("topology page", () => {
     // The node stops: the graph is rendered again
     nodes = [{ ...lab1, online: false, address: null }];
     await push();
-    assert.equal(kraken().querySelector(".topo-node__sub").textContent, "2 hosts");
+    // A stopped node reports no hosts: the configured ones are shown
+    assert.equal(kraken().querySelector(".topo-node__sub").textContent, "2 hosts configured");
     assert.ok(kraken().classList.contains("topo-node--offline"));
     assert.equal(dot(kraken()), "topo-node__dot topo-node__dot--offline");
     // A host without a published state has no dot
@@ -2167,8 +2256,39 @@ describe("topology page", () => {
     assert.equal(kraken().querySelector(".topo-node__label").textContent, `Kraken ${NODE}`);
     assert.ok(kraken().classList.contains("topo-node--offline"));
     assert.equal(dot(kraken()), "topo-node__dot topo-node__dot--offline");
-    assert.equal(kraken().title, `Kraken ${NODE}\nOffline: never seen on MQTT\n${NODE}`);
-    assert.match(panel(), new RegExp(`UUID${NODE}StateOffline: never seen on MQTTHosts2`));
+    assert.equal(
+      kraken().title,
+      `Kraken ${NODE}\nOffline: never seen on MQTT\n${NODE}\n2 hosts configured: the node reports the hosts it serves while it is online`,
+    );
+    assert.match(panel(), new RegExp(`UUID${NODE}StateOffline: never seen on MQTTHosts configured2`));
+    controller.stop();
+  });
+
+  it("counts the hosts a Kraken node reports and follows the pushed changes", async () => {
+    const BENCH = "0f2c4b6a-1111-4222-8333-944455556666";
+    const bench = { node_id: BENCH, online: true, label: "bench-pi", hostname: "bench", address: null, started: 1 };
+    const served = (host_uuid) => ({ node_id: BENCH, host_uuid, label: host_uuid, online: true, started: 1 });
+    // The bench node is not configured for any host: it serves the unassigned ones
+    let hosts = [served("h-null")];
+    const { root, controller, push } = await setup(
+      { "/dev": () => jsonResponse({ nodes: [bench], hosts, devices: DEVICES }) },
+      "?hideInactive=0",
+    );
+    const el = () => nodeEl(root, `kraken:${BENCH}`);
+    const panel = () => root.querySelector(".topo-panel").textContent;
+    assert.equal(el().querySelector(".topo-node__sub").textContent, "1 host · MQTT only");
+    assert.equal(el().title, `bench-pi\nbench\nOnline\n${BENCH}\nServes 1 host, as reported by the node`);
+    await controller.select(`kraken:${BENCH}`);
+    assert.match(panel(), /Hosts reported1Hosts configured0/);
+    // It starts to serve a second host; a host reported twice counts once
+    hosts = [served("h-null"), served("h-off"), served("H-OFF")];
+    await push();
+    assert.equal(el().querySelector(".topo-node__sub").textContent, "2 hosts · MQTT only");
+    assert.match(panel(), /Hosts reported2Hosts configured0/);
+    // The virtual "Any node" keeps the number of unassigned hosts of the configuration
+    await controller.select("kraken:any");
+    assert.match(panel(), /UUIDAny \(unassigned\)Hosts configured2/);
+    assert.equal(nodeEl(root, "kraken:any").querySelector(".topo-node__sub").textContent, "unassigned hosts");
     controller.stop();
   });
 

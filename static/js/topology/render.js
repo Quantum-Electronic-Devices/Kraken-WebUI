@@ -36,13 +36,32 @@ export function nodeWarnings(node) {
 /** The state of a Kraken node of the configuration database that never published its status. */
 export const UNSEEN_TEXT = "Offline: never seen on MQTT";
 
+/** The number of hosts a Kraken node shows: the hosts a running node reports to serve, else the configured ones. */
+function hostCountLabel(node) {
+  return node.reportedHosts === null
+    ? `${plural(node.hostCount, "host")} configured`
+    : plural(node.reportedHosts, "host");
+}
+
+/**
+ * The hover text of the host count of a Kraken node (not "Any node"): where the count comes from. A node reports the
+ * hosts it serves while it is online, including the unassigned ones; otherwise the hosts assigned to it are counted.
+ */
+export function hostCountTitle(node) {
+  return node.reportedHosts === null
+    ? `${hostCountLabel(node)}: the node reports the hosts it serves while it is online`
+    : `Serves ${hostCountLabel(node)}, as reported by the node`;
+}
+
 /** The hover text of a node: disabled state, runtime matching and missing host. Falls back to the label. */
 export function nodeTitle(node) {
   if (node.status) {
-    return nodeDisplay(node.data.node_id).title; // name, hostname (address), state and id
+    // name, hostname (address), state and id
+    return [nodeDisplay(node.data.node_id).title, hostCountTitle(node)].join("\n");
   }
   if (node.unseen) {
-    return [node.label, UNSEEN_TEXT, node.data.node_id].join("\n"); // like a node that published its status
+    // like a node that published its status
+    return [node.label, UNSEEN_TEXT, node.data.node_id, hostCountTitle(node)].join("\n");
   }
   if (node.unconfigured) {
     return [node.label, UNCONFIGURED_TEXT].join("\n");
@@ -77,9 +96,8 @@ export function nodeSubtitle(node) {
       if (node.id === ANY_NODE_ID) {
         return "unassigned hosts";
       }
-      const count = plural(node.hostCount, "host");
-      const hosts = node.mqttOnly ? `${count} · MQTT only` : count;
-      return hosts;
+      const count = hostCountLabel(node);
+      return node.mqttOnly ? `${count} · MQTT only` : count;
     }
     case "host": {
       const address =
@@ -361,16 +379,18 @@ export function panelFields(node, parents) {
   const uuidField = (id) => field(["UUID", copyButton(id, { label: "Copy UUID" })], id, { mono: true });
   // The id of the configuration document of a host or sensor
   const uuid = () => uuidField(node.ref.id);
+  // The hosts a running Kraken node reports to serve, and the hosts the configuration assigns to it
+  const hosts = () => [
+    ...(node.reportedHosts === null ? [] : [field("Hosts reported", String(node.reportedHosts))]),
+    field("Hosts configured", String(node.hostCount)),
+  ];
   switch (node.kind) {
     case "kraken":
       if (!node.status) {
         if (node.unseen) {
-          return [uuidField(data.node_id), field("State", UNSEEN_TEXT), field("Hosts", String(node.hostCount))];
+          return [uuidField(data.node_id), field("State", UNSEEN_TEXT), ...hosts()];
         }
-        return [
-          data.node_id ? uuidField(data.node_id) : field("UUID", "Any (unassigned)", { mono: true }),
-          field("Hosts", String(node.hostCount)),
-        ];
+        return [data.node_id ? uuidField(data.node_id) : field("UUID", "Any (unassigned)", { mono: true }), ...hosts()];
       }
       // The UUID first, like hosts and sensors
       return [
@@ -379,7 +399,7 @@ export function panelFields(node, parents) {
         field("Hostname", text(node.status.hostname), { mono: true }),
         field("Address", text(node.status.address), { mono: true }),
         field("Version", text(node.status.version), { mono: true }),
-        field("Hosts", String(node.hostCount)),
+        ...hosts(),
       ];
     case "host":
       return [
