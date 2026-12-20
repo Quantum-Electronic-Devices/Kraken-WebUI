@@ -52,8 +52,6 @@ from service.models import ServiceSettings
 from service.password_change import set_must_change_password
 from service.roles import role_of, set_role
 from service.users import (
-    CREATE_FIELDS,
-    UPDATE_FIELDS,
     admin_change,
     check_current_password,
     clean_user_data,
@@ -351,7 +349,7 @@ def _create_user(request: HttpRequest) -> HttpResponse:
         data = parse_json_body(request)
     except ValueError as exc:
         return error_response(str(exc), status=400)
-    cleaned, errors = clean_user_data(data, CREATE_FIELDS)
+    cleaned, errors = clean_user_data(data)
     for name in ("username", "password"):
         if name not in data:
             errors[name] = ["This field is required."]
@@ -444,7 +442,7 @@ def _update_user(request: HttpRequest, user: Any) -> HttpResponse:
     except ValueError as exc:
         return error_response(str(exc), status=400)
     # The current password is only needed to demote the own account, see user_detail(); ignored otherwise
-    cleaned, errors = clean_user_data({k: v for k, v in data.items() if k != "current_password"}, UPDATE_FIELDS)
+    cleaned, errors = clean_user_data({k: v for k, v in data.items() if k != "current_password"})
     if "email" in cleaned and (message := email_in_use(cleaned["email"], exclude=user)) is not None:
         errors["email"] = [message]
     if "username" in cleaned and (message := username_in_use(cleaned["username"], exclude=user)) is not None:
