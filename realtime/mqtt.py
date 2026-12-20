@@ -23,7 +23,6 @@ import asyncio
 import itertools
 import json
 import logging
-import threading
 import time
 from collections.abc import Callable, Sequence
 from enum import StrEnum
@@ -32,7 +31,7 @@ from uuid import uuid4
 
 import aiomqtt
 
-from core.subscription import BackgroundTask
+from core.subscription import BackgroundTask, ProcessService
 from realtime import events
 from realtime.hosts import format_host, parse_hosts
 from realtime.hub import DataPoint, LiveDataHub, get_hub, is_finite_number, validate_topic_filter
@@ -397,10 +396,9 @@ class MqttListener(BackgroundTask):  # pylint: disable=too-many-instance-attribu
             backoff = min(max(backoff * 2, RECONNECT_INTERVAL_MIN), RECONNECT_INTERVAL_MAX)
 
 
-_listener: MqttListener | None = None  # pylint: disable=invalid-name
-_listener_loop: asyncio.AbstractEventLoop | None = None  # pylint: disable=invalid-name
+_service = ProcessService(lambda: MqttListener.from_settings(get_hub()))  # The listener of this process
+# Why no listener is started: the configuration is invalid. Cleared by stop_listener().
 _config_error: str | None = None  # pylint: disable=invalid-name
-_listener_lock = threading.Lock()
 
 
 def _listener_replaced() -> None:
@@ -413,9 +411,8 @@ def ensure_listener_started() -> MqttListener | None:
     """
     Start the MQTT listener of this process on the running event loop, unless it is already running.
 
-    This function does not await anything, so concurrent requests on the same event loop cannot start two listeners.
-    A lock guards against calls from other threads. If the listener was started on an event loop that is no longer
-    running, e.g. in tests, a new listener is started on the current loop.
+    See :meth:`core.subscription.ProcessService.ensure_started`. An invalid configuration is logged once: no listener
+    is started until :func:`stop_listener` or :func:`restart_listener`.
 
     Returns
     -------
@@ -427,33 +424,25 @@ def ensure_listener_started() -> MqttListener | None:
     RuntimeError
         If there is no running event loop.
     """
-    global _listener, _listener_loop, _config_error  # pylint: disable=global-statement
-    loop = asyncio.get_running_loop()
-    with _listener_lock:
-        if _listener is not None and _listener_loop is loop and _listener.running:
-            return _listener
-        if _config_error is not None:
-            return None
-        listener: MqttListener | None = None
-        try:
-            listener = MqttListener.from_settings(get_hub())
-        except ValueError as exc:
-            _config_error = str(exc)
-            logger.error("Invalid MQTT configuration, live data is disabled: %s", exc)
-        else:
-            _listener, _listener_loop = listener, loop
-            listener.start()
+    global _config_error  # pylint: disable=global-statement
+    if (listener := _service.running_here()) is not None:
+        return listener
+    if _config_error is not None:
+        return None
+    try:
+        listener = _service.ensure_started()
+    except ValueError as exc:
+        _config_error = str(exc)
+        logger.error("Invalid MQTT configuration, live data is disabled: %s", exc)
     _listener_replaced()
     return listener
 
 
 async def stop_listener() -> None:
     """Stop the MQTT listener of this process and forget the configuration error, if any. Used by tests and shutdown."""
-    global _listener, _listener_loop, _config_error  # pylint: disable=global-statement
-    with _listener_lock:
-        listener, _listener, _listener_loop, _config_error = _listener, None, None, None
-    if listener is not None:
-        await listener.stop()
+    global _config_error  # pylint: disable=global-statement
+    _config_error = None
+    await _service.stop()
     _listener_replaced()
 
 
@@ -471,8 +460,7 @@ async def restart_listener() -> MqttListener | None:
     MqttListener or None
         The new listener, or None if none was started or the new configuration is invalid.
     """
-    with _listener_lock:
-        was_started = _listener is not None or _config_error is not None
+    was_started = _service.current is not None or _config_error is not None
     await stop_listener()
     return ensure_listener_started() if was_started else None
 
@@ -484,8 +472,8 @@ def get_presence() -> PresenceRegistry | None:
     PresenceRegistry or None
         The presence registry of the running listener, or None if there is no listener.
     """
-    with _listener_lock:
-        return _listener.presence if _listener is not None else None
+    listener = _service.current
+    return listener.presence if listener is not None else None
 
 
 def get_listener_status() -> dict[str, Any]:
@@ -499,8 +487,7 @@ def get_listener_status() -> dict[str, Any]:
         (the current broker or None), ``brokers``, ``topics``, ``last_error``, ``last_error_time`` (Unix timestamp),
         ``last_message_time`` (Unix timestamp), ``messages_received`` and ``messages_invalid``.
     """
-    with _listener_lock:
-        listener, config_error = _listener, _config_error
+    listener, config_error = _service.current, _config_error
     if listener is not None:
         return listener.status()
     return {

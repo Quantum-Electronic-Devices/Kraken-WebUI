@@ -10,8 +10,10 @@ that runs the ASGI application.
 from __future__ import annotations
 
 import asyncio
+import threading
 from abc import ABC, abstractmethod
 from collections import deque
+from collections.abc import Callable
 from types import TracebackType
 from typing import Any, ClassVar, Generic, Protocol, Self, TypeVar
 
@@ -130,8 +132,9 @@ async def cancel_task(task: asyncio.Task[Any] | None) -> None:
 
 class BackgroundTask(ABC):
     """
-    A service that runs as one task of the event loop, e.g. the MQTT listener (:mod:`realtime.mqtt`) and the watcher of
-    the configuration database (:mod:`configdb.watcher`). Subclasses implement :meth:`run` and set :attr:`task_name`.
+    A service that runs as one task of the event loop: the MQTT listener (:mod:`realtime.mqtt`), the watcher of the
+    configuration database (:mod:`configdb.watcher`) and the monitor of the sensor data database
+    (:mod:`service.datapool`). Subclasses implement :meth:`run` and set :attr:`task_name`.
     """
 
     # The name of the task
@@ -166,3 +169,87 @@ class BackgroundTask(ABC):
         """Stop the service and wait until the task has finished."""
         task, self._task = self._task, None
         await cancel_task(task)
+
+
+class Service(Protocol):
+    """What :class:`ProcessService` needs of a service, e.g. a :class:`BackgroundTask`."""
+
+    @property
+    def running(self) -> bool:
+        """Return True while the service runs."""
+
+    def start(self) -> object:
+        """Start the service on the running event loop."""
+
+    async def stop(self) -> None:
+        """Stop the service."""
+
+
+S = TypeVar("S", bound=Service)
+
+
+class ProcessService(Generic[S]):
+    """
+    The one instance of a service of this process: started when it is first needed, on the event loop of the server,
+    stopped on shutdown and replaced when its settings change. A lock guards the instance against other threads.
+
+    Parameters
+    ----------
+    create: callable
+        Creates the service from the current settings, not started yet.
+    """
+
+    def __init__(self, create: Callable[[], S]) -> None:
+        self._create = create
+        self._current: S | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._lock = threading.Lock()
+
+    @property
+    def current(self) -> S | None:
+        """The service, running or not. None if it was never started or is stopped."""
+        with self._lock:
+            return self._current
+
+    def _running_on(self, loop: asyncio.AbstractEventLoop) -> S | None:
+        current = self._current
+        return current if current is not None and self._loop is loop and current.running else None
+
+    def running_here(self) -> S | None:
+        """Return the service if it runs on the running event loop, else None."""
+        loop = asyncio.get_running_loop()
+        with self._lock:
+            return self._running_on(loop)
+
+    def ensure_started(self) -> S:
+        """
+        Return the service, started on the running event loop (RuntimeError without one) unless it already runs
+        there. A service that has ended or runs on another event loop, e.g. in tests, is replaced.
+
+        Nothing is awaited, so concurrent requests on the same event loop cannot start two services.
+        """
+        loop = asyncio.get_running_loop()
+        with self._lock:
+            if (current := self._running_on(loop)) is not None:
+                return current
+            service = self._create()
+            self._current, self._loop = service, loop
+            service.start()
+            return service
+
+    async def stop(self) -> None:
+        """Stop the service, if any."""
+        with self._lock:
+            service, self._current, self._loop = self._current, None, None
+        if service is not None:
+            await service.stop()
+
+    async def restart(self) -> S | None:
+        """
+        Stop the service and start a new one with the current settings, on the running event loop. A service that
+        was never started is not started here either: it starts with the new settings when it is first needed.
+        Return the new service, None if none was started.
+        """
+        was_started = self.current is not None
+        await self.stop()
+        return self.ensure_started() if was_started else None

@@ -240,7 +240,7 @@ export function smtpCredentials(host) {
   return at < 0 ? null : splitUserinfo(uri.slice(scheme[0].length, at));
 }
 
-/** Decode a database name like django-environ (unquote_plus). Invalid escapes are shown as typed. */
+/** Decode a database name like the server: percent escapes, and "+" is a space. Invalid escapes are shown as typed. */
 function decodeName(text) {
   try {
     return decodeURIComponent(text.replaceAll("+", " "));
@@ -250,9 +250,9 @@ function decodeName(text) {
 }
 
 /**
- * The parts of a PostgreSQL URL that replace the separate settings, read like django-environ does on the server
- * (service.postgres): {username, hasPassword, database}, with null for a part that is not given, or null if the host is
- * no URL (hostname[:port]). The database name is the path; if it starts with "/" (a socket directory as in
+ * The parts of a PostgreSQL URL that replace the separate settings, read like on the server (service.postgres):
+ * {username, hasPassword, database}, with null for a part that is not given, or null if the host is no URL
+ * (hostname[:port]). The database name is the path; if it starts with "/" (a socket directory as in
  * postgres:////var/run/postgresql/sensors), its last segment.
  */
 export function postgresUrlParts(host) {

@@ -3,7 +3,8 @@
  * web/live_line.py): whether the page follows the changes, and when and by whom the last change was made, e.g.
  * "Live · last change 2026-12-07 14:02 by alice". The server renders it with the current state, so it does not appear
  * after the page has loaded; the pages keep it up to date with `showLive()`. The time is absolute, so the text only
- * changes with the state.
+ * changes with the state. It is shown in the time zone of the browser. The server does not know that zone, so it
+ * renders the last change as data only and the pages add it to the text with `showRendered()`.
  *
  * `last` is {at, user, outside} or null: the time in ISO 8601, the user (null if unknown) and whether an unknown user
  * means that the change was made outside the web interface (e.g. with mongosh).
@@ -88,4 +89,11 @@ export function followConnection(socket, win, onStatus) {
     }
     onStatus(connection === "open" ? { live: true } : { live: false, reason: LOST_REASON });
   });
+}
+
+/** Add the last change to the line `el` the server rendered (or null), which shows only its data attributes. */
+export function showRendered(el) {
+  if (el) {
+    showLive(el, readStatus(el), readLast(el), el.title);
+  }
 }

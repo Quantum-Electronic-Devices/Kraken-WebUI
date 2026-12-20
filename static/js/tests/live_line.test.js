@@ -12,6 +12,7 @@ import {
   readLast,
   readStatus,
   showLive,
+  showRendered,
 } from "../lib/live_line.js";
 import { formatDateTime } from "../lib/format.js";
 import { FakeLiveSocket } from "./helpers.js";
@@ -58,6 +59,29 @@ describe("live line", () => {
       outside: true,
     });
     assert.deepEqual(readLast(line({ "data-last-at": AT })), { at: AT, user: null, outside: false });
+  });
+
+  it("adds the last change to the line the server rendered", () => {
+    showRendered(null);
+    const el = line({
+      class: "live-line status-dot status-dot--ok",
+      title: "hint",
+      "data-last-at": AT,
+      "data-last-user": "alice",
+    });
+    el.textContent = "Live";
+    showRendered(el);
+    assert.deepEqual(
+      [el.textContent, el.className, el.title],
+      [`Live · last change ${formatDateTime(AT)} by alice`, "live-line status-dot status-dot--ok", "hint"],
+    );
+    const down = line({ class: "live-line status-dot status-dot--error", title: "down", "data-last-at": AT });
+    down.textContent = UNAVAILABLE;
+    showRendered(down);
+    assert.deepEqual(
+      [down.textContent, down.className, down.title],
+      [UNAVAILABLE, "live-line status-dot status-dot--error", "down"],
+    );
   });
 
   it("finds the line the server rendered, or makes a green one", () => {

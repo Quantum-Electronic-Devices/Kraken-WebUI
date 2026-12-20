@@ -3,9 +3,9 @@
 import os
 from unittest import mock
 
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 
-from service import effective
+from service import effective, smtp_url
 from service.models import ServiceSettings
 from service.tests.helpers import DEFAULT_EMAIL, isolate_settings
 from service.validation import InvalidValuesError, clean_values
@@ -16,7 +16,7 @@ SMTP_MASKED = "smtp+ssl://mailer:********@mail.example.com"
 
 @override_settings(KRAKEN_EMAIL=DEFAULT_EMAIL)
 class SmtpUrlCredentialsTests(TestCase):
-    """The user and the password in the URL of the SMTP server replace the separate settings, like django-environ."""
+    """The user and the password in the URL of the SMTP server replace the separate settings."""
 
     def setUp(self):
         isolate_settings(self)
@@ -124,3 +124,60 @@ class SmtpUrlCredentialsTests(TestCase):
                 "password. They are used, the username stored on the settings page and SMTP_HOST_PASSWORD are ignored."
             ],
         )
+
+
+class MaskTests(SimpleTestCase):
+    """The password of the URL is masked; the URL has no query, so the user information ends at the last ``@``."""
+
+    def test_mask(self):
+        """Only the password is masked, also one with characters that were not encoded."""
+        cases = {
+            SMTP_HOST: SMTP_MASKED,
+            "SMTP+TLS://mailer:pw@mail.example.com:2525": "SMTP+TLS://mailer:********@mail.example.com:2525",
+            "smtp://mailer:pw@[2001:db8::25]": "smtp://mailer:********@[2001:db8::25]",
+            "smtp://mailer:p@ss@mail.example.com": "smtp://mailer:********@mail.example.com",
+            "smtp://mailer:pa/ss@mail.example.com": "smtp://mailer:********@mail.example.com",
+            "smtp://mailer:p?w@x@mail.example.com": "smtp://mailer:********@mail.example.com",
+            "smtp://mailer:p:w@mail.example.com": "smtp://mailer:********@mail.example.com",
+            "smtp://mailer:pa\"s's <w>@mail.example.com": "smtp://mailer:********@mail.example.com",
+            # Without a password, nothing is hidden.
+            "smtp://mailer@mail.example.com": "smtp://mailer@mail.example.com",
+            "smtp://mailer:@mail.example.com": "smtp://mailer:@mail.example.com",
+            "smtp+ssl://mail.example.com": "smtp+ssl://mail.example.com",
+            "smtps://mailer:pw@mail.example.com": "smtps://mailer:pw@mail.example.com",  # Not a scheme of the URL
+        }
+        for url, expected in cases.items():
+            self.assertEqual(smtp_url.mask(url), expected, url)
+        self.assertIsNone(smtp_url.mask(None))
+
+    def test_is_masked(self):
+        """A URL is masked if its password is the mask."""
+        self.assertTrue(smtp_url.is_masked(SMTP_MASKED))
+        self.assertFalse(smtp_url.is_masked("smtp+ssl://mailer:%2A%2A%2A%2A%2A%2A%2A%2A@mail.example.com"))
+        self.assertFalse(smtp_url.is_masked(SMTP_HOST))
+        self.assertFalse(smtp_url.is_masked("smtp+ssl://mail.example.com"))
+
+    def test_encode(self):
+        """Whitespace, quotes, angle brackets and a ``?`` in the credentials are percent-encoded, once."""
+        encoded = smtp_url.encode_credentials("smtp://m<1>:pa\"s's\tw?x@y%@mail.example.com")
+        self.assertEqual(encoded, "smtp://m%3C1%3E:pa%22s%27s%09w%3Fx%40y%25@mail.example.com")
+        self.assertEqual(smtp_url.encode_credentials(encoded), encoded)
+        self.assertEqual(smtp_url.mask(encoded), "smtp://m%3C1%3E:********@mail.example.com")
+
+    def test_unmask(self):
+        """The masked password is only kept if nothing else in the URL changes and there is a current password."""
+        self.assertEqual(smtp_url.unmask(SMTP_MASKED, SMTP_HOST), SMTP_HOST)
+        for new in ("smtp+ssl://mailer:new@other.example.com", "smtp+ssl://mailer@mail.example.com"):
+            self.assertEqual(smtp_url.unmask(new, SMTP_HOST), new)
+        for url, current in (
+            ("smtp+ssl://admin:********@mail.example.com", SMTP_HOST),
+            ("smtp+ssl://mailer:********@attacker.example.com", SMTP_HOST),
+            ("smtp+ssl://mailer:********@mail.example.com:2465", SMTP_HOST),
+            ("smtp://mailer:********@mail.example.com", SMTP_HOST),
+            (SMTP_MASKED, "smtp+ssl://mailer@mail.example.com"),
+            (SMTP_MASKED, "smtp+ssl://mailer:@mail.example.com"),
+            (SMTP_MASKED, "smtp+ssl://mail.example.com"),
+            (SMTP_MASKED, None),
+        ):
+            with self.subTest(url=url, current=current), self.assertRaisesRegex(ValueError, "only kept if nothing"):
+                smtp_url.unmask(url, current)

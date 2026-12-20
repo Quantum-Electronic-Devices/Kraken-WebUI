@@ -26,7 +26,7 @@ from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods, require_POST
 
 from configdb.schema import COLLECTIONS
-from core.api import api_login_required, error_response, parse_json_body
+from core.api import api_login_required, error_response, json_body
 from core.ratelimit import LOGIN_ATTEMPTS
 from service import effective, mail, verification
 from service.backends import UsernameOrEmailBackend
@@ -241,7 +241,8 @@ def profile(request: HttpRequest) -> HttpResponse:
 @sensitive_post_parameters(*SECRET_FIELDS)
 @require_http_methods(["PATCH"])
 @api_login_required
-def profile_api(request: HttpRequest) -> HttpResponse:
+@json_body
+def profile_api(request: HttpRequest, body: dict[str, Any]) -> HttpResponse:
     """
     ``PATCH api/profile/`` with the fields of the profile page as a JSON object (see :func:`save_profile`): the
     profile fields, the values the page was loaded with (``base_<field>``), the current password for a new email
@@ -254,10 +255,6 @@ def profile_api(request: HttpRequest) -> HttpResponse:
     to show and the new base of the merge in ``details["values"]`` and ``details["base"]``, and the fields that took
     a value changed meanwhile in ``details["merged"]``.
     """
-    try:
-        body = parse_json_body(request)
-    except ValueError as exc:
-        return error_response(str(exc), status=400)
     # A profile field the request does not name keeps its value, as a PATCH promises: the form would clear it
     stored = {name: getattr(request.user, name) for name in PROFILE_FIELDS}
     data = stored | {name: value for name, value in body.items() if isinstance(value, str)}

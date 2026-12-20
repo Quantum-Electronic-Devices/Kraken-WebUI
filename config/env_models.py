@@ -23,7 +23,7 @@ from collections.abc import Collection
 from pathlib import Path
 from typing import Annotated, Any
 
-from pydantic import SecretStr, ValidationInfo, field_validator
+from pydantic import Field, SecretStr, ValidationInfo, field_validator
 from pydantic_settings import NoDecode, SettingsConfigDict
 
 from config.settings_sources import EnvSettings, SettingsError, load_settings
@@ -200,7 +200,8 @@ class ServerSettings(KrakenSettings):
     """The server started by ``python manage.py serve``, see core.management.commands.serve."""
 
     uvicorn_host: str = "127.0.0.1"
-    uvicorn_port: int = 8000
+    # 0 would let the system pick a port that the health check does not know
+    uvicorn_port: int = Field(default=8000, ge=1, le=65535)
     # The reverse proxies whose X-Forwarded-* headers are trusted. None: the default of uvicorn
     forwarded_allow_ips: str | None = None
 

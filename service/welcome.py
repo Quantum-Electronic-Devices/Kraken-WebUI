@@ -110,7 +110,7 @@ def body(request: HttpRequest, user: Any, password: str | None) -> str:
         The password to include, None to leave it out.
     """
     return BODY.format(
-        name=user.first_name or user.get_username(),
+        name=mail.greeting_name(user),
         username=user.get_username(),
         password="" if password is None else PASSWORD_LINE.format(password=password),
         url=mail.absolute_url(request, reverse("login")),

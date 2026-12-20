@@ -34,7 +34,15 @@
 import { ApiError, getJSON, handleAuthError, ifMatch, sendJSON } from "../lib/api.js";
 import { clear, errorAlert, h } from "../lib/dom.js";
 import { sentenceSubject } from "../lib/format.js";
-import { findLiveLine, followConnection, lastChange, newerChange, readLast, showLive } from "../lib/live_line.js";
+import {
+  findLiveLine,
+  followConnection,
+  lastChange,
+  newerChange,
+  readLast,
+  showLive,
+  showRendered,
+} from "../lib/live_line.js";
 import { guardUnload } from "../lib/page.js";
 import { passwordDialog } from "../lib/password_dialog.js";
 import { sharedSocket } from "../lib/socket.js";
@@ -85,6 +93,7 @@ export async function mount(
   const { settingsUrl, testUrl, testEmailUrl } = root.dataset;
   // The "Live" line under the title, rendered by the server with the current state (components/live_line.html)
   const liveEl = findLiveLine(root.ownerDocument);
+  showRendered(liveEl);
   if (!liveEl.isConnected) {
     root.ownerDocument.querySelector(".page-head h1")?.after(liveEl);
   }

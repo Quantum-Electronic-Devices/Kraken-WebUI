@@ -61,6 +61,60 @@ class MaskTests(SimpleTestCase):
         self.assertFalse(mongo_uri.is_masked("mongodb://db"))
 
 
+class SecretOptionsTests(SimpleTestCase):
+    """The secrets in the query string are masked, kept and redacted like the password."""
+
+    TOKEN = "authMechanism=MONGODB-AWS&authMechanismProperties=AWS_SESSION_TOKEN:"
+    CURRENT = f"mongodb://key:s%40cret@db/?{TOKEN}t0ken%2Fx&tlsCertificateKeyFilePassword=k3y"
+    MASKED = f"mongodb://key:********@db/?{TOKEN}********&tlsCertificateKeyFilePassword=********"
+
+    def test_mask(self):
+        """The session token and the password of the key file are masked, other options and items are kept."""
+        cases = {
+            self.CURRENT: self.MASKED,
+            # Without a password in the user information, among other items, in any letter case
+            "mongodb://db/x?authMechanismProperties=ENVIRONMENT:a,aws_session_token:t0ken,SERVICE_NAME:b&tls=1": (
+                "mongodb://db/x?authMechanismProperties=ENVIRONMENT:a,aws_session_token:********,SERVICE_NAME:b&tls=1"
+            ),
+            "mongodb+srv://db/?TLSCERTIFICATEKEYFILEPASSWORD=k3y;appName=a": (
+                "mongodb+srv://db/?TLSCERTIFICATEKEYFILEPASSWORD=********;appName=a"
+            ),
+            # Empty secrets, names that only end like a secret option, and a "?" in the password
+            "mongodb://db/?tlsCertificateKeyFilePassword=&authMechanismProperties=AWS_SESSION_TOKEN:": (
+                "mongodb://db/?tlsCertificateKeyFilePassword=&authMechanismProperties=AWS_SESSION_TOKEN:"
+            ),
+            "mongodb://db/?xtlsCertificateKeyFilePassword=a&appName=XAWS_SESSION_TOKEN:b": (
+                "mongodb://db/?xtlsCertificateKeyFilePassword=a&appName=XAWS_SESSION_TOKEN:b"
+            ),
+            "mongodb://u:p?tlsCertificateKeyFilePassword=w@db": "mongodb://u:********@db",
+        }
+        for uri, expected in cases.items():
+            self.assertEqual(mongo_uri.mask(uri), expected, uri)
+
+    def test_round_trip(self):
+        """The masked secrets are kept if nothing else changed, and only then."""
+        self.assertEqual(mongo_uri.unmask(self.MASKED, self.CURRENT), self.CURRENT)
+        token_only = f"mongodb://db/?{self.TOKEN}"
+        self.assertTrue(mongo_uri.is_masked(token_only + "********"))
+        self.assertEqual(mongo_uri.unmask(token_only + "********", token_only + "t0ken"), token_only + "t0ken")
+        self.assertEqual(mongo_uri.unmask(token_only + "new", token_only + "t0ken"), token_only + "new")
+        for uri, current in (
+            (self.MASKED.replace("@db", "@attacker.example.com"), self.CURRENT),
+            (self.MASKED.replace(":********@", ":new@"), self.CURRENT),  # Every masked secret must be typed again
+            (token_only + "********", "mongodb://db/"),
+            (token_only + "********", None),
+        ):
+            with self.subTest(uri=uri), self.assertRaisesRegex(ValueError, "only kept if nothing else"):
+                mongo_uri.unmask(uri, current)
+
+    def test_redact(self):
+        """The secrets of the query string of a URI in a text are masked up to its end."""
+        self.assertEqual(
+            mongo_uri.redact(f"Failed: '{self.CURRENT}', <mongodb://db/?{self.TOKEN}t0ken> AWS_SESSION_TOKEN:other"),
+            f"Failed: '{self.MASKED}', <mongodb://db/?{self.TOKEN}********> AWS_SESSION_TOKEN:other",
+        )
+
+
 class UnmaskTests(SimpleTestCase):
     """The round trip of the settings page."""
 

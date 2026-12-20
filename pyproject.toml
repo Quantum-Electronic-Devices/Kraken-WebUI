@@ -73,6 +73,10 @@ max-line-length = 120
 [tool.pylint."messages control"]
 disable = ["too-few-public-methods"]
 
+[tool.pylint.typecheck]
+# These pass the JSON body as an argument of their own
+signature-mutators = ["core.api.json_body", "core.api.async_json_body"]
+
 [tool.setuptools]
 packages = [ "config", "core", "configdb", "topology", "realtime", "web", "service" ]
 

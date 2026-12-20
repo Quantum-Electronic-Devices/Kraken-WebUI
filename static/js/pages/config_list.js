@@ -22,7 +22,7 @@ import { collectionUrl } from "../config/urls.js";
 import { DISCOVERED_KINDS, unconfiguredDevices, unconfiguredNote } from "../config/unconfigured.js";
 import { hostSensors, withSensorsColumn } from "../config/sensors.js";
 import { LIVE_HINT, applyChange, debounce, openConfigStream } from "../config/stream.js";
-import { findLiveLine, newerChange, readLast, readStatus, showLive } from "../lib/live_line.js";
+import { findLiveLine, newerChange, readLast, readStatus, showLive, showRendered } from "../lib/live_line.js";
 
 /** "config.0.interval: Input should be ..." of the first validation error of an invalid document. */
 export function firstProblem(doc) {
@@ -343,6 +343,7 @@ export async function mount(
   // store: slug -> documents of every loaded collection; flashing: ids of highlighted rows
   // The "Live" line under the title, rendered by the server with the current state (components/live_line.html)
   const liveEl = findLiveLine(doc);
+  showRendered(liveEl);
   if (!liveEl.isConnected) {
     doc.querySelector(".page-head h1")?.after(liveEl);
   }

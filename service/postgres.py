@@ -4,7 +4,7 @@ The connection to the sensor data database (PostgreSQL).
 The settings are those of :func:`service.effective.data_database_settings`. The host (``DATABASE_HOST``) is one of:
 
 * ``hostname`` or ``hostname:port``, e.g. ``db:5433``.
-* A URL in the format of the database URLs of django-environ, parsed the same way (:func:`_url_config`):
+* A URL, parsed by :func:`_url_config`:
   ``scheme://[user[:password]@]host[:port][/dbname][?params]`` with the scheme ``postgres``, ``postgresql``,
   ``psql``, ``pgsql`` or ``postgis``, e.g. ``postgres://kraken:s%40cret@db:5433/sensors?sslmode=require``.
   The host may be a bracketed IPv6 address (``[::1]``), or left out (``postgres:///sensors``) for the default of libpq
@@ -24,9 +24,9 @@ Values in the URL win: its user, password, port and database name replace the se
 the settings (default ``sensors``). The query parameters are passed to :func:`psycopg.connect` as libpq parameters
 (e.g. ``sslmode``, ``sslrootcert``, ``target_session_attrs``, ``options``), empty values are ignored. Not allowed in
 the query: the parts of the URL itself (``host``, ``port``, ``dbname``, ``user``, ``password``), ``sslpassword``
-(it would be shown in clear text), ``connect_timeout`` (set by ``DATABASE_TIMEOUT``) and the Django settings that
-django-environ reads from the query of a database URL (``conn_max_age`` and the like). ``hostname[:port]`` without a
-scheme is always a single host.
+(it would be shown in clear text), ``connect_timeout`` (set by ``DATABASE_TIMEOUT``) and Django settings such as
+``conn_max_age``, which are no libpq parameters (``DJANGO_PARAMETERS``). ``hostname[:port]`` without a scheme is
+always a single host.
 
 The credentials are percent-encoded, masked and redacted like those of the MongoDB connection string, see
 :mod:`service.uri_credentials`.
@@ -64,7 +64,7 @@ FORMS = (
     "(also postgresql://, psql://, pgsql:// or postgis://)"
 )
 INVALID = f"Must be a {FORMS}, with a port between 1 and 65535."
-# The Django settings that django-environ reads from the query string of a database URL: refused, see the docstring.
+# Django settings that some tools read from the query of a database URL. They are no libpq parameters: refused.
 DJANGO_PARAMETERS = {
     "CONN_MAX_AGE",
     "ATOMIC_REQUESTS",
@@ -176,9 +176,8 @@ def _parse_url(url: str) -> Target:
 def _url_config(url: str) -> dict[str, Any]:
     """
     Split a URL with one host into its host (as given, lower case), user, password, database name and query
-    parameters, the same way as the database URLs of django-environ (``Env.db_url_config``): an
-    absolute path after the host (``postgres:////var/run/postgresql/sensors``) is the directory of a socket and the
-    database name. The parts that are left out are None (the host an empty string).
+    parameters. An absolute path after the host (``postgres:////var/run/postgresql/sensors``) is the directory of a
+    socket and the database name. The parts that are left out are None (the host an empty string).
     """
     parsed = urlparse(url)
     host = parsed.hostname or ""
@@ -197,8 +196,8 @@ def _url_config(url: str) -> dict[str, Any]:
 
 def _number(value: str) -> Any:
     """
-    Return a parameter of digits as a number, like django-environ. A value that Python counts as digits but that are
-    not 0-9 (e.g. "²" or "1²") is rejected: int() cannot read it.
+    Return a parameter of digits as a number. A value that Python counts as digits but that are not 0-9 (e.g. "²" or
+    "1²") is rejected: int() cannot read it.
     """
     if not value.isdigit():
         return value

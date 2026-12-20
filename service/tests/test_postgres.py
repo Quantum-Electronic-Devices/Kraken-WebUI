@@ -19,7 +19,7 @@ class ParseTests(SimpleTestCase):
         self.assertEqual(postgres.parse_host("192.0.2.1:5433"), Target("192.0.2.1", 5433))
 
     def test_schemes(self):
-        """Every scheme of django-environ for PostgreSQL is accepted, in any letter case."""
+        """Every scheme for PostgreSQL is accepted, in any letter case."""
         for scheme in ("postgres", "postgresql", "psql", "pgsql", "postgis", "PostgreSQL"):
             self.assertEqual(postgres.parse_host(f"{scheme}://db/sensors"), Target("db", None, dbname="sensors"))
 
@@ -59,7 +59,7 @@ class ParseTests(SimpleTestCase):
             postgres.parse_host("postgres://kraken:pw@//var/run/postgresql/sensors"),
             Target("/var/run/postgresql", None, "kraken", "pw", "sensors"),
         )
-        # "postgres://path/dbname" of the django-environ documentation is a host named "path".
+        # "postgres://path/dbname" is a host named "path", not a socket directory.
         self.assertEqual(postgres.parse_host("postgres://path/dbname"), Target("path", None, dbname="dbname"))
 
     def test_several_hosts(self):
@@ -125,7 +125,7 @@ class ParseTests(SimpleTestCase):
             "postgres://db:65536/x",
             "postgres://db:port/x",
             "postgres://[::1/x",
-            # Digits that are not 0-9, rejected like django-environ did
+            # Digits that are not 0-9
             "postgres://db/x?sslmode=²",
             "postgres://db/x?application_name=1²",
         ):
@@ -171,7 +171,7 @@ class ParseTests(SimpleTestCase):
 
 
 class MaskTests(SimpleTestCase):
-    """The password of a URL is masked and redacted like that of the MongoDB connection string."""
+    """The password of a URL is masked like that of the MongoDB connection string."""
 
     def test_mask(self):
         """Only the password is masked, in every scheme and form."""
@@ -183,8 +183,16 @@ class MaskTests(SimpleTestCase):
             "postgis://u:pw@//var/run/postgresql/x": "postgis://u:********@//var/run/postgresql/x",
             "postgres://u:pw@db1:5433,[::1],db3/x": "postgres://u:********@db1:5433,[::1],db3/x",
             "psql://u:pw@%2Fvar%2Frun/x": "psql://u:********@%2Fvar%2Frun/x",
+            # Unescaped special characters in the password are hidden, too.
             "postgresql://u:pa/ss@db/x": "postgresql://u:********@db/x",
+            "postgres://u:p@ss@db/x": "postgres://u:********@db/x",
+            "postgres://u:p?w@db": "postgres://u:********@db",
+            "postgres://u:p:w@db/x": "postgres://u:********@db/x",
+            "postgres://u:pa\"s's <w>@db/x": "postgres://u:********@db/x",
+            # Without a password, nothing is hidden.
             "postgres://u@db/x": "postgres://u@db/x",
+            "postgres://u:@db/x": "postgres://u:@db/x",
+            "postgres://db/x?application_name=a@b": "postgres://db/x?application_name=a@b",
             "postgres://db/x": "postgres://db/x",
             "db:5432": "db:5432",
             "mongodb://u:pw@db": "mongodb://u:pw@db",
@@ -193,31 +201,95 @@ class MaskTests(SimpleTestCase):
             self.assertEqual(postgres.mask(host), expected, host)
         self.assertIsNone(postgres.mask(None))
 
+    def test_is_masked(self):
+        """A URL is masked if its password is the mask, in any scheme."""
+        self.assertTrue(postgres.is_masked("postgres://kraken:********@db/x"))
+        self.assertTrue(postgres.is_masked("PSQL://kraken:********@db1,db2/x?sslmode=require"))
+        self.assertFalse(postgres.is_masked("postgres://kraken:%2A%2A%2A%2A%2A%2A%2A%2A@db/x"))
+        self.assertFalse(postgres.is_masked("postgres://kraken:pw@db/x"))
+        self.assertFalse(postgres.is_masked("postgres://db/x?application_name=********"))
+        self.assertFalse(postgres.is_masked("db:5432"))
+
     def test_encode(self):
         """Special characters in the credentials are percent-encoded, once."""
-        encoded = "postgres://kraken:p%40ss%2Fw%2Brd@db/x"
-        self.assertEqual(postgres.encode_credentials("postgres://kraken:p@ss/w+rd@db/x"), encoded)
-        self.assertEqual(postgres.encode_credentials(encoded), encoded)
-        self.assertEqual(postgres.encode_credentials("db:5432"), "db:5432")
+        for url, encoded in (
+            ("postgres://kraken:p@ss/w+rd@db/x", "postgres://kraken:p%40ss%2Fw%2Brd@db/x"),
+            ("postgres://k@raken:100%@db", "postgres://k%40raken:100%25@db"),
+            ("postgres://u:p?w#x@db/x?sslmode=require", "postgres://u:p%3Fw%23x@db/x?sslmode=require"),
+            ("postgres://u<1>:pa\"s's\tw\u00a0x\ny@db", "postgres://u%3C1%3E:pa%22s%27s%09w%C2%A0x%0Ay@db"),
+        ):
+            with self.subTest(url=url):
+                self.assertEqual(postgres.encode_credentials(url), encoded)
+                self.assertEqual(postgres.encode_credentials(encoded), encoded)
+        for unchanged in (
+            "db:5432",
+            "postgres://u@db/x",
+            "postgres://db/x?application_name=a",
+            "postgres://u:********@db",
+        ):
+            self.assertEqual(postgres.encode_credentials(unchanged), unchanged)
 
     def test_unmask(self):
         """The masked password is only kept if nothing else in the URL changes."""
-        current = "postgres://kraken:s%40cret@db/x"
-        self.assertTrue(postgres.is_masked("postgres://kraken:********@db/x"))
-        self.assertEqual(postgres.unmask("postgres://kraken:********@db/x", current), current)
-        self.assertEqual(postgres.unmask("postgres://kraken:new@db2/x", current), "postgres://kraken:new@db2/x")
-        for changed in ("postgres://kraken:********@db2/x", "postgresql://kraken:********@db/x"):
-            with self.assertRaisesRegex(ValueError, "Enter the password in the URI again"):
+        current = "postgres://kraken:s%40cret@db:5433/x"
+        self.assertEqual(postgres.unmask("postgres://kraken:********@db:5433/x", current), current)
+        for new in ("postgres://kraken:new@db2/x", "postgres://kraken@db:5433/x", "postgres://db2/x", "db2:5432"):
+            self.assertEqual(postgres.unmask(new, current), new)
+        for changed in (
+            "postgres://admin:********@db:5433/x",
+            "postgres://kraken:********@attacker.example.com:5433/x",
+            "postgres://kraken:********@db:5434/x",
+            "postgres://kraken:********@db:5433,attacker.example.com/x",
+            "postgresql://kraken:********@db:5433/x",
+            "postgres://kraken:********@db:5433/other",
+            "postgres://kraken:********@db:5433/x?sslmode=disable",
+        ):
+            with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, "Enter the password in the URI"):
                 postgres.unmask(changed, current)
-        with self.assertRaisesRegex(ValueError, "Enter the password"):
-            postgres.unmask("postgres://kraken:********@db/x", "db:5432")
+
+    def test_unmask_without_current_password(self):
+        """The mask is rejected if there is no current password."""
+        for current in ("postgres://kraken@db/x", "postgres://kraken:@db/x", "postgres://db/x", "db:5432", None):
+            with self.subTest(current=current), self.assertRaisesRegex(ValueError, "only kept if nothing else"):
+                postgres.unmask("postgres://kraken:********@db/x", current)
+
+
+class RedactTests(SimpleTestCase):
+    """Passwords are hidden in free text, e.g. an error message of libpq."""
 
     def test_redact(self):
-        """Every URL in a text is redacted, other text is kept."""
-        text = 'failed: "postgresql://kraken:s%40cret@db/x" and PSQL://a:b@c, not mongodb://u:pw@db'
+        """The password of every URL in the text is masked, in any scheme; other text is kept."""
+        text = (
+            'failed: "postgresql://kraken:s%40cret@db/x?sslmode=require" and PSQL://a:b@c1:5433,c2/x, '
+            "postgres://nopw@db postgres://u:@db, not mongodb://u:pw@db"
+        )
         self.assertEqual(
             postgres.redact(text),
-            'failed: "postgresql://kraken:********@db/x" and PSQL://a:********@c, not mongodb://u:pw@db',
+            'failed: "postgresql://kraken:********@db/x?sslmode=require" and PSQL://a:********@c1:5433,c2/x, '
+            "postgres://nopw@db postgres://u:@db, not mongodb://u:pw@db",
+        )
+        self.assertEqual(postgres.redact("nothing secret at db:5432"), "nothing secret at db:5432")
+
+    def test_redact_special_characters(self):
+        """A password with a quote, an angle bracket, an ``@`` or a ``/`` that was not encoded is masked as well."""
+        for password in ('pa"ss', "pa'ss", "pa<ss", "pa>ss", "\"'<>", "p@ss", "pa/ss", "100%"):
+            with self.subTest(password=password):
+                text = f"failed: 'postgres://u:{password}@db:5433/x', \"postgres://db2\" <pgsql://v:other@db3>"
+                self.assertEqual(
+                    postgres.redact(text),
+                    "failed: 'postgres://u:********@db:5433/x', \"postgres://db2\" <pgsql://v:********@db3>",
+                )
+
+    def test_encoded_credentials_end_no_url(self):
+        """Whitespace, quotes and angle brackets in the credentials are encoded: libpq echoes no URL they cut."""
+        encoded = postgres.encode_credentials("postgres://u<1>:pa\"s's\tw x\ny@db/x")
+        self.assertEqual(postgres.redact(f"failed: {encoded}"), "failed: postgres://u%3C1%3E:********@db/x")
+
+    def test_redact_is_no_oracle(self):
+        """A password outside a URL is left alone, so text chosen by an attacker cannot confirm a guessed password."""
+        self.assertEqual(
+            postgres.redact("database 's@cret' does not exist at postgres://u:s%40cret@db"),
+            "database 's@cret' does not exist at postgres://u:********@db",
         )
 
 

@@ -500,7 +500,7 @@ class EnsureListenerTests(SimpleTestCase):
                 self.assertEqual(factory.clients[0].kwargs["password"], "secret")
 
                 # A listener started on another event loop is replaced
-                mqtt._listener_loop = mock.Mock()  # pylint: disable=protected-access
+                mqtt._service._loop = mock.Mock()  # pylint: disable=protected-access
                 replacement = ensure_listener_started()
                 assert replacement is not None
                 self.assertIsNot(replacement, listener)
