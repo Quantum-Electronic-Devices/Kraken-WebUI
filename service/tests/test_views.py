@@ -507,7 +507,7 @@ class ApplyTests(ApiTestCase):
         self.assertEqual(get_listener_status()["state"], "stopped")
         from configdb import watcher  # pylint: disable=import-outside-toplevel
 
-        self.assertIsNone(watcher._watcher)  # pylint: disable=protected-access
+        self.assertIsNone(watcher._service.current)  # pylint: disable=protected-access
 
 
 @override_settings(KRAKEN_CONFIG_DATABASE=DEFAULT_CONFIG_DATABASE, KRAKEN_MQTT=DEFAULT_MQTT)

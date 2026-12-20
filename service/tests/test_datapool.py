@@ -431,7 +431,7 @@ class PoolTests(TestCase):
         monitor = datapool.Monitor()
         monitor._status = datapool.make_status(state, reason)  # pylint: disable=protected-access
         monitor.wake = mock.Mock()  # type: ignore[method-assign]  # the tests check its calls
-        patcher = mock.patch.object(datapool, "_monitor", monitor)
+        patcher = mock.patch.object(datapool._monitor, "_current", monitor)  # pylint: disable=protected-access
         patcher.start()
         self.addCleanup(patcher.stop)
         return monitor
@@ -463,7 +463,7 @@ class PoolTests(TestCase):
             with datapool.connection():
                 raise psycopg.OperationalError("server closed the connection")
         monitor.wake.assert_called_once_with()
-        datapool._monitor = None  # pylint: disable=protected-access
+        datapool._monitor._current = None  # pylint: disable=protected-access
         with self.assertRaises(psycopg.OperationalError):
             with datapool.connection():
                 raise psycopg.OperationalError("server closed the connection")

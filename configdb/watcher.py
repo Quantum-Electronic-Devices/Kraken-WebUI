@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import threading
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from typing import Any, Protocol
@@ -35,7 +34,7 @@ import pymongo
 import pymongo.errors
 from bson import Timestamp
 
-from core.subscription import BackgroundTask
+from core.subscription import BackgroundTask, ProcessService
 from service import effective
 from service.mongo_errors import error_message
 
@@ -386,21 +385,17 @@ class ChangeStreamWatcher(BackgroundTask):
             backoff = min(max(backoff * 2, RECONNECT_INTERVAL_MIN), RECONNECT_INTERVAL_MAX)
 
 
-_watcher: ChangeStreamWatcher | None = None  # pylint: disable=invalid-name
-_watcher_loop: asyncio.AbstractEventLoop | None = None  # pylint: disable=invalid-name
-_watcher_lock = threading.Lock()
-
 # Creates the watcher. Replaced by tests.
 watcher_factory: Callable[[ChangeHub], ChangeStreamWatcher] = ChangeStreamWatcher.from_settings
+
+# The watcher of this process. The factory is looked up at each start.
+_service = ProcessService(lambda: watcher_factory(get_change_hub()))
 
 
 def ensure_watcher_started() -> ChangeStreamWatcher:
     """
-    Start the watcher of this process on the running event loop, unless it is already running.
-
-    This function does not await anything, so concurrent requests on the same event loop cannot start two watchers.
-    If the watcher was started on an event loop that is no longer running, e.g. in tests, a new watcher is started on
-    the current loop.
+    Start the watcher of this process on the running event loop, unless it is already running, see
+    :meth:`core.subscription.ProcessService.ensure_started`.
 
     Returns
     -------
@@ -412,24 +407,12 @@ def ensure_watcher_started() -> ChangeStreamWatcher:
     RuntimeError
         If there is no running event loop.
     """
-    global _watcher, _watcher_loop  # pylint: disable=global-statement
-    loop = asyncio.get_running_loop()
-    with _watcher_lock:
-        if _watcher is not None and _watcher_loop is loop and _watcher.running:
-            return _watcher
-        watcher = watcher_factory(get_change_hub())
-        _watcher, _watcher_loop = watcher, loop
-        watcher.start()
-        return watcher
+    return _service.ensure_started()
 
 
 async def stop_watcher() -> None:
     """Stop the watcher of this process. Used by tests, :func:`restart_watcher` and on shutdown (core.lifespan)."""
-    global _watcher, _watcher_loop  # pylint: disable=global-statement
-    with _watcher_lock:
-        watcher, _watcher, _watcher_loop = _watcher, None, None
-    if watcher is not None:
-        await watcher.stop()
+    await _service.stop()
 
 
 async def restart_watcher() -> ChangeStreamWatcher | None:
@@ -445,11 +428,7 @@ async def restart_watcher() -> ChangeStreamWatcher | None:
     ChangeStreamWatcher or None
         The new watcher, or None if none was started.
     """
-    with _watcher_lock:
-        was_started = _watcher is not None
-    await stop_watcher()
-    if not was_started:
-        return None
-    watcher = ensure_watcher_started()
-    get_change_hub().publish(reset_event())
+    watcher = await _service.restart()
+    if watcher is not None:
+        get_change_hub().publish(reset_event())
     return watcher
