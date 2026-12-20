@@ -1,6 +1,7 @@
 """Tests of the live data hub."""
 
 import asyncio
+import json
 import math
 
 from django.test import SimpleTestCase, override_settings
@@ -123,6 +124,19 @@ class ChannelTests(SimpleTestCase):
         self.assertEqual(channel.message_count, 4)
         self.assertEqual([point.timestamp for point in channel.history], [11.0, 11.5])
         self.assertEqual((channel.last_value, channel.unit, channel.sid), (3, "V", 2))
+
+    def test_rate_of_extreme_timestamps(self):
+        """Timestamps too far apart or too close for a finite rate give no rate, and the next ones a rate again."""
+        channel = Channel("a", history_size=3)
+        for timestamp in (-1e308, 1e308, 1.5e308):  # The first difference overflows
+            channel.add(make_point(timestamp=timestamp))
+        self.assertEqual(channel.rate, 1 / 5e307)
+        json.dumps(channel.as_dict(), allow_nan=False)
+        channel = Channel("a", history_size=3)
+        for timestamp in (0.0, 1e-310):
+            channel.add(make_point(timestamp=timestamp))
+        self.assertIsNone(channel.rate)
+        json.dumps(channel.as_dict(), allow_nan=False)
 
 
 class HubTests(SimpleTestCase):
