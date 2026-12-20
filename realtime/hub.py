@@ -39,18 +39,8 @@ Value = int | float | str | bool | None
 
 def json_safe(value: Value) -> Value:
     """
-    Make a value encodable as standard JSON.
-
-    Parameters
-    ----------
-    value: int or float or str or bool or None
-        The value to encode.
-
-    Returns
-    -------
-    int or float or str or bool or None
-        The value itself or ``None`` if it is a non-finite float (NaN, Infinity or -Infinity), because those are not
-        valid JSON. Plotting libraries draw ``null`` as a gap, which is the expected behaviour for an overload.
+    Make a value encodable as standard JSON: a non-finite float (NaN, Infinity or -Infinity) becomes ``None``, which
+    plotting libraries draw as a gap, as expected for an overload.
     """
     if isinstance(value, float) and not math.isfinite(value):
         return None
@@ -59,19 +49,9 @@ def json_safe(value: Value) -> Value:
 
 def is_finite_number(value: Any) -> TypeGuard[int | float]:
     """
-    Tell whether a decoded JSON value is a number that a float can hold, e.g. a timestamp.
-
-    Parameters
-    ----------
-    value: Any
-        The decoded value.
-
-    Returns
-    -------
-    bool
-        False for anything but an integer or a float (also for a boolean), for NaN and +-Infinity, and for an integer
-        beyond the range of a float (JSON allows any number of digits), which :func:`float` and :func:`math.isfinite`
-        raise an :class:`OverflowError` for.
+    Tell whether a decoded JSON value is a finite number that a float can hold, e.g. a timestamp. False for a boolean,
+    for NaN and +-Infinity, and for an integer beyond the range of a float (JSON allows any number of digits), which
+    :func:`float` and :func:`math.isfinite` raise an :class:`OverflowError` for.
     """
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return False
@@ -140,13 +120,8 @@ class DataPoint:
 
     def as_dict(self) -> dict[str, Any]:
         """
-        Return the point as a JSON-encodable dict.
-
-        Returns
-        -------
-        dict
-            The keys ``topic``, ``timestamp``, ``value``, ``unit``, ``uuid`` and ``sid``. Non-finite values are
-            replaced by ``None``.
+        Return the point as a JSON-encodable dict with the keys ``topic``, ``timestamp``, ``value``, ``unit``, ``uuid``
+        and ``sid``. Non-finite values are replaced by ``None``.
         """
         return {
             "topic": self.topic,
@@ -189,13 +164,9 @@ class Channel:  # pylint: disable=too-many-instance-attributes
     @property
     def rate(self) -> float | None:
         """
-        Return the approximate update rate in Hz, estimated from the timestamps of the data points.
-
-        Returns
-        -------
-        float or None
-            The rate or None if it is unknown, because there were not enough points with increasing timestamps, or
-            the timestamps are so close that the rate is no finite number (which is no JSON either).
+        Return the approximate update rate in Hz, estimated from the timestamps of the data points. None if it is
+        unknown: there were not enough points with increasing timestamps, or the timestamps are so close that the rate
+        is no finite number (which is no JSON either).
         """
         if self._mean_interval is None:
             return None
@@ -203,14 +174,7 @@ class Channel:  # pylint: disable=too-many-instance-attributes
         return rate if math.isfinite(rate) else None
 
     def add(self, point: DataPoint) -> None:
-        """
-        Add a data point to the history and update the metadata of the channel.
-
-        Parameters
-        ----------
-        point: DataPoint
-            The new data point.
-        """
+        """Add a data point to the history and update the metadata of the channel."""
         # The difference of two finite timestamps may overflow, and the mean would never be finite again
         interval = math.inf if self.last_timestamp is None else point.timestamp - self.last_timestamp
         if 0 < interval < math.inf:
@@ -251,9 +215,8 @@ class Subscription(BufferedSubscription[DataPoint]):
     """
     The receiving end of a hub subscription. Create it with :meth:`LiveDataHub.subscribe`.
 
-    The subscription can be consumed point by point as an async iterator or in batches using :meth:`wait` and
-    :meth:`drain`. It should be closed when it is no longer needed, either explicitly using :meth:`close` or by using
-    it as a context manager.
+    Consume it point by point as an async iterator or in batches with :meth:`wait` and :meth:`drain`. Close it with
+    :meth:`close` or use it as a context manager.
 
     Parameters
     ----------
@@ -274,19 +237,7 @@ class Subscription(BufferedSubscription[DataPoint]):
         self._dropped = 0
 
     def matches(self, topic: str) -> bool:
-        """
-        Test whether the subscription receives the topic.
-
-        Parameters
-        ----------
-        topic: str
-            The topic of a channel.
-
-        Returns
-        -------
-        bool
-            True if no filter was given or if one of the filters matches.
-        """
+        """Test whether the subscription receives the topic: no filter was given, or one of the filters matches."""
         result = self._match_cache.get(topic)
         if result is None:
             result = not self.topic_filters or any(topic_matches(flt, topic) for flt in self.topic_filters)
@@ -294,27 +245,13 @@ class Subscription(BufferedSubscription[DataPoint]):
         return result
 
     def put(self, point: DataPoint) -> None:
-        """
-        Add a point to the buffer without blocking. If the buffer is full, the oldest point is dropped.
-
-        Parameters
-        ----------
-        point: DataPoint
-            The point to add.
-        """
+        """Add a point to the buffer without blocking. If the buffer is full, the oldest point is dropped."""
         if len(self._buffer) == self._buffer.maxlen:
             self._dropped += 1
         self._append(point)
 
     def take_dropped(self) -> int:
-        """
-        Return the number of points dropped due to a full buffer since the last call and reset the counter.
-
-        Returns
-        -------
-        int
-            The number of dropped points.
-        """
+        """Return the number of points dropped due to a full buffer since the last call and reset the counter."""
         dropped, self._dropped = self._dropped, 0
         return dropped
 
@@ -372,11 +309,6 @@ class LiveDataHub:
         """
         Store a data point and hand it to all matching subscribers. This never blocks. The WebSocket connections are
         told that the channels changed, see :mod:`realtime.events`.
-
-        Parameters
-        ----------
-        point: DataPoint
-            The new data point.
         """
         channel = self._channels.get(point.topic)
         if channel is None:
@@ -415,11 +347,6 @@ class LiveDataHub:
     def unsubscribe(self, subscription: Subscription) -> None:
         """
         Remove a subscriber. Removing an unknown subscriber is a no-op.
-
-        Parameters
-        ----------
-        subscription: Subscription
-            The subscription to remove.
         """
         self._subscriptions.discard(subscription)
 
@@ -431,11 +358,6 @@ class LiveDataHub:
         ----------
         topic_filters: iterable of str, default=()
             Only return channels matching one of these MQTT topic filters. If empty, all channels are returned.
-
-        Returns
-        -------
-        list of Channel
-            The channels.
         """
         topic_filters = tuple(topic_filters)
         return [
@@ -448,10 +370,6 @@ class LiveDataHub:
         """
         Change the number of data points kept per channel. Shrinking drops the oldest points.
 
-        Parameters
-        ----------
-        history_size: int
-            The new history size.
 
         Raises
         ------
@@ -480,11 +398,6 @@ def get_hub() -> LiveDataHub:
     """
     Return the hub of this process. It is created on first use with the effective history size, see
     :func:`service.effective.mqtt_settings`.
-
-    Returns
-    -------
-    LiveDataHub
-        The process-wide hub.
     """
     global _hub  # pylint: disable=global-statement
     with _hub_lock:

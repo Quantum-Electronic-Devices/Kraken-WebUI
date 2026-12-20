@@ -18,19 +18,26 @@ From the server::
     {"type": "event", "stream": "config-changes", "event": "change", "data": {...}}
     {"type": "error", "message": "...", "stream": "..."}
 
-The ``data`` of an update is the document the JSON API returns for the stream: ``status`` as ``GET /api/live/status/``,
-``datadb`` the status of the sensor data database (see :func:`service.datapool.make_status`), ``configdb`` the status of
-the configuration database (see :func:`configdb.status.make_status`), ``devices`` as ``GET /api/live/devices/``,
-``channels`` as ``GET /api/live/channels/``, ``profile`` the username, the name and the email address of the user of the
-connection (see :func:`realtime.snapshots.profile`), ``users`` (admins only) the list of ``GET /api/service/users/``
-with its last change (see :func:`realtime.snapshots.users`) and ``logs:<node_id>`` as
-``GET /api/live/nodes/<node_id>/logs/``. On subscribe, the current state is sent at once; after that, an update
-follows whenever the state changes (see :mod:`realtime.events`). Nothing is sent without a change. The channels change
-with every data point, so they are sent at most once per ``CHANNELS_INTERVAL``; the other streams at most once per
-``UPDATE_INTERVAL``, which merges bursts, e.g. when the nodes announce themselves again. An update that would repeat
-the last one of its stream is not sent. ``error`` messages answer an invalid request; the connection stays open. The
-streams of the admins are refused with an ``error`` to other users, also instead of an update once the user of an open
-connection is no admin anymore.
+The ``data`` of an update is the document the JSON API returns for the stream:
+
+``status``, ``devices``, ``channels``, ``logs:<node_id>``
+    ``GET /api/live/status/``, ``GET /api/live/devices/``, ``GET /api/live/channels/`` and
+    ``GET /api/live/nodes/<node_id>/logs/``.
+``datadb``, ``configdb``
+    The status of the sensor data database (:func:`service.datapool.make_status`) and of the configuration database
+    (:func:`configdb.status.make_status`).
+``profile``
+    The username, the name and the email address of the user of the connection (:func:`realtime.snapshots.profile`).
+``settings``, ``users`` (admins only)
+    The last change of the settings (:func:`realtime.snapshots.settings`), and the list of
+    ``GET /api/service/users/`` with its last change (:func:`realtime.snapshots.users`).
+
+On subscribe, the current state is sent at once; after that, an update follows whenever the state changes (see
+:mod:`realtime.events`), unless it would repeat the last one of its stream. The channels change with every data point,
+so they are sent at most once per ``CHANNELS_INTERVAL``; the other streams at most once per ``UPDATE_INTERVAL``, which
+merges bursts, e.g. when the nodes announce themselves again. ``error`` messages answer an invalid request; the
+connection stays open. The streams of the admins are refused with an ``error`` to other users, also instead of an
+update once the user of an open connection is no admin anymore.
 
 The event streams ``config-changes`` and ``data`` send events as they happen instead of the current state; an event
 that was missed, e.g. while the connection was lost, is not sent again, so the pages reload their data after a
@@ -144,11 +151,6 @@ async def watch_config_database(loop: asyncio.AbstractEventLoop) -> None:
     """
     Push the status of the configuration database (see :mod:`configdb.status`) on `loop`, and create the client of the
     shared repository, which reports it, if no request has done so yet.
-
-    Parameters
-    ----------
-    loop: asyncio.AbstractEventLoop
-        The event loop of the ASGI server.
     """
     config_status.bind_loop(loop)
     await database_sync_to_async(ensure_repository)()
@@ -227,17 +229,8 @@ def snapshot(stream: str) -> Any:
 
 def session_expiry(session: SessionBase) -> datetime | None:
     """
-    Return when a session expires. Reads the database for the sessions stored there.
-
-    Parameters
-    ----------
-    session: SessionBase
-        The session of a connection.
-
-    Returns
-    -------
-    datetime or None
-        The expiry date, or None if the session is not in the database (anymore).
+    Return when a session expires, None if the session is not in the database (anymore). Reads the database for the
+    sessions stored there.
     """
     get_model_class = getattr(session, "get_model_class", None)
     if get_model_class is None:
@@ -250,12 +243,7 @@ def session_expiry(session: SessionBase) -> datetime | None:
 @database_sync_to_async
 def is_admin(user_pk: Any) -> bool:
     """
-    Return whether a user is an admin now. Reads the database, in a thread: await it.
-
-    Parameters
-    ----------
-    user_pk: Any
-        The primary key of the user.
+    Return whether the user with the primary key `user_pk` is an admin now. Reads the database, in a thread: await it.
     """
     return get_user_model().objects.filter(pk=user_pk, is_active=True, is_superuser=True).exists()
 
@@ -318,11 +306,6 @@ def check_user_connections(user_pk: Any, session_key: str | None = None) -> None
 def user_profile_changed(user_pk: Any) -> None:
     """
     Send the profile of a changed user to the connections of the user that follow it. Thread-safe.
-
-    Parameters
-    ----------
-    user_pk: Any
-        The primary key of the user.
     """
     with _connections_lock:
         connections = [consumer for consumer in _connections if consumer.user_pk == user_pk]
@@ -406,27 +389,11 @@ class LiveConsumer(AsyncWebsocketConsumer):  # pylint: disable=too-many-instance
     # ---- Session ----
 
     def call_threadsafe(self, coroutine_function: Callable[[], Any]) -> None:
-        """
-        Run a coroutine function of the consumer on its event loop, from any thread.
-
-        Parameters
-        ----------
-        coroutine_function: callable
-            Called without arguments; returns the coroutine.
-        """
+        """Run `coroutine_function()`, a coroutine function of the consumer, on its event loop, from any thread."""
         self.call_soon_threadsafe(lambda: self._spawn(coroutine_function()))
 
     def call_soon_threadsafe(self, callback: Callable[..., Any], *args: Any) -> None:
-        """
-        Call a function on the event loop of the consumer, from any thread.
-
-        Parameters
-        ----------
-        callback: callable
-            Called with `args`.
-        *args: Any
-            The arguments.
-        """
+        """Call `callback(*args)` on the event loop of the consumer, from any thread."""
         if self._loop is not None and not self._loop.is_closed():
             self._loop.call_soon_threadsafe(callback, *args)
 
@@ -551,16 +518,7 @@ class LiveConsumer(AsyncWebsocketConsumer):  # pylint: disable=too-many-instance
 
     async def send_event(self, stream: str, event: str, data: Any) -> None:
         """
-        Send an event of an event stream.
-
-        Parameters
-        ----------
-        stream: str
-            The event stream.
-        event: str
-            The type of the event, e.g. ``change``.
-        data: Any
-            The JSON-encodable payload.
+        Send an event of an event stream: `event` is its type, e.g. ``change``, `data` the JSON-encodable payload.
         """
         message = {"type": "event", "stream": stream, "event": event, "data": data}
         try:

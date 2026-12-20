@@ -82,11 +82,6 @@ def parse_payload(topic: str, payload: Any) -> DataPoint:
     payload: Any
         The payload of the message, usually bytes containing a JSON object.
 
-    Returns
-    -------
-    DataPoint
-        The data point.
-
     Raises
     ------
     InvalidPayloadError
@@ -199,17 +194,8 @@ class MqttListener(BackgroundTask):  # pylint: disable=too-many-instance-attribu
     @classmethod
     def from_settings(cls, hub: LiveDataHub) -> MqttListener:
         """
-        Create a listener configured by the effective MQTT settings, see :func:`service.effective.mqtt_settings`.
-
-        Parameters
-        ----------
-        hub: LiveDataHub
-            The hub the data points are published to.
-
-        Returns
-        -------
-        MqttListener
-            The new listener, which is not started yet.
+        Create a listener, not started yet, configured by the effective MQTT settings, see
+        :func:`service.effective.mqtt_settings`.
 
         Raises
         ------
@@ -244,14 +230,7 @@ class MqttListener(BackgroundTask):  # pylint: disable=too-many-instance-attribu
         self.broker = None
 
     def status(self) -> dict[str, Any]:
-        """
-        Return the state of the listener.
-
-        Returns
-        -------
-        dict
-            A JSON-encodable dict, see :func:`get_listener_status`.
-        """
+        """Return the state of the listener as a JSON-encodable dict, see :func:`get_listener_status`."""
         return {
             "state": str(self.state),
             "connected": self.state == ListenerState.CONNECTED,
@@ -268,13 +247,6 @@ class MqttListener(BackgroundTask):  # pylint: disable=too-many-instance-attribu
     def handle_message(self, topic: str, payload: Any) -> None:
         """
         Parse a message and publish the data point to the hub. Invalid messages are logged and dropped.
-
-        Parameters
-        ----------
-        topic: str
-            The MQTT topic of the message.
-        payload: Any
-            The payload of the message.
         """
         self.last_message_time = time.time()
         self.messages_received += 1
@@ -296,13 +268,6 @@ class MqttListener(BackgroundTask):  # pylint: disable=too-many-instance-attribu
     def _report_invalid_payload(self, topic: str, exc: ValueError) -> None:
         """
         Log an invalid payload. A warning is logged at most once per ``INVALID_PAYLOAD_LOG_INTERVAL``.
-
-        Parameters
-        ----------
-        topic: str
-            The MQTT topic of the message.
-        exc: ValueError
-            The reason why the payload is invalid (InvalidPayloadError or InvalidPresenceError).
         """
         self.messages_invalid += 1
         self._invalid_since_warning += 1
@@ -321,13 +286,6 @@ class MqttListener(BackgroundTask):  # pylint: disable=too-many-instance-attribu
     def _set_error(self, host: tuple[str, int], error: str) -> None:
         """
         Record a connection error and log it, unless it repeats the previous error (of any broker).
-
-        Parameters
-        ----------
-        host: tuple of str and int
-            The broker.
-        error: str
-            The error message.
         """
         message = f"MQTT broker {format_host(host)}: {error}"
         if error != self._previous_error:  # Do not flood the log while rotating through the brokers
@@ -339,11 +297,6 @@ class MqttListener(BackgroundTask):  # pylint: disable=too-many-instance-attribu
     async def _listen(self, host: tuple[str, int]) -> None:
         """
         Connect to a broker and process the messages until the connection is lost.
-
-        Parameters
-        ----------
-        host: tuple of str and int
-            The broker.
         """
         client_factory = self._client_factory or aiomqtt.Client
         async with client_factory(

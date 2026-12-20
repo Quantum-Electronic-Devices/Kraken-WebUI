@@ -5,8 +5,8 @@ daemon.
 Tinkerforge bricklets and APQ LabNodes are not linked to a host in the configuration database: the daemon finds them on
 every host of their driver. Each node with a node id therefore publishes retained MQTT messages (``node_id`` is the UUID
 of the node, ``host_uuid`` the id of the host config, ``device_uuid`` the id of the sensor config of a device, not its
-uid, because the uid can be changed). Devices without a sensor config are published as well, see below. Generic sensors
-are published as well. All timestamps are Unix timestamps.
+uid, because the uid can be changed). Devices without a sensor config and generic sensors are published as well. All
+timestamps are Unix timestamps.
 
 ``nodes/<node_id>/online``
     ``true`` while the node is connected, ``false`` after it stopped (also its last will).
@@ -91,12 +91,7 @@ class NodeStatus:  # pylint: disable=too-many-instance-attributes
     version: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
-        """
-        Returns
-        -------
-        dict
-            The JSON-encodable representation.
-        """
+        """Return the JSON-encodable representation."""
         return {
             "node_id": self.node_id,
             "online": self.online,
@@ -314,17 +309,7 @@ class PresenceRegistry:  # pylint: disable=too-many-instance-attributes
 
     @staticmethod
     def is_presence_topic(topic: str) -> bool:
-        """
-        Parameters
-        ----------
-        topic: str
-            An MQTT topic.
-
-        Returns
-        -------
-        bool
-            True if the topic belongs to the node messages and must not be treated as sensor data.
-        """
+        """Return True if the topic belongs to the node messages and must not be treated as sensor data."""
         return topic.startswith(PRESENCE_TOPIC_PREFIX)
 
     def clear(self) -> None:
