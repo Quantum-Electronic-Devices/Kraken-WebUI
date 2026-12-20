@@ -32,7 +32,7 @@ from configdb.watcher import (
     restart_watcher,
     stop_watcher,
 )
-from service.tests.helpers import isolate_settings
+from service.tests.helpers import SERVER_RESPONSE_PARTS, isolate_settings, refused_by_server
 
 from .fixtures import host_data
 
@@ -319,6 +319,24 @@ class ReconnectTests(WatcherTestCase):
         self.assertIn("(not authorized", logs.output[0])
         self.assertIn("mongodb://u:********@db", "\n".join(logs.output))
         self.assertNotIn("s%40cret", "\n".join(logs.output))
+
+    async def test_server_response_not_logged(self):
+        """Only the message of the server is logged, never its whole response with the signed cluster time."""
+        first = FakeStream(({"operationType": "createIndexes"}, {"t": 1}), pymongo.errors.AutoReconnect("lost"))
+        history_lost = refused_by_server("Resume point no longer in the oplog", 286, "ChangeStreamHistoryLost")
+        unauthorized = refused_by_server("not authorized on sensor_config to execute command { aggregate: 1 }")
+        source = FakeSource(first, history_lost, unauthorized, FakeStream())
+        with self.assertLogs(watcher_module.logger, "WARNING") as logs:
+            await self.run_watcher(source, lambda _: len(source.tokens) == 4)
+        output = "\n".join(logs.output)
+        self.assertIn("Cannot resume the change stream (Resume point no longer in the oplog). Starting", output)
+        self.assertIn(
+            "The change stream failed (error code 13). Retrying. (not authorized on sensor_config to execute command "
+            "{ aggregate: 1 })",
+            output,
+        )
+        for part in SERVER_RESPONSE_PARTS:
+            self.assertNotIn(part, output)
 
 
 class StandaloneTests(WatcherTestCase):
