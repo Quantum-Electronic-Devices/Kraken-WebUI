@@ -1,6 +1,7 @@
 """Tests of the profile page: the name, the email address and the password of the signed-in user."""
 
 import json
+import re
 from unittest import mock
 
 from django.contrib.auth import get_user_model
@@ -635,16 +636,15 @@ class EmailConfirmationTests(ProfileTestCase):
         self.assertFalse(response.json()["email_verified"])
         (sent,) = mail.outbox
         self.assertEqual(sent.to, ["new@example.com"])
-        self.alice.refresh_from_db()
-        self.assertIn(
-            f"https://kraken.example.com/accounts/confirm-email/{verification.make_token(self.alice)}/", sent.body
-        )
+        # The token embeds the second it was signed in, so a token signed now may differ: open the mailed link itself
+        mailed = re.search(r"\nhttps://kraken\.example\.com(/accounts/confirm-email/[^/\s]+/)\n", str(sent.body))
+        assert mailed is not None
+        link = mailed.group(1)
         page = self.client.get(self.url)
         self.assertContains(page, 'data-verified="false"')
         self.assertContains(page, "Not confirmed yet: open the link sent to new@example.com.")
         # The link works without signing in. Opening it only shows the button, as mail scanners open links, too
         self.client.logout()
-        link = reverse("confirm-email", args=[verification.make_token(self.alice)])
         response = self.client.get(link)
         self.assertContains(response, '<span class="mono">new@example.com</span> is your email address for Kraken.')
         self.assertContains(response, 'type="submit">Confirm</button>')
