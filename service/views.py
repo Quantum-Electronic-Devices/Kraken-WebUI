@@ -43,7 +43,7 @@ from core.api import (
     error_response,
     json_body,
 )
-from core.ratelimit import CONNECTION_TESTS_PER_USER
+from core.ratelimit import CONNECTION_TESTS_PER_USER, WELCOME_PASSWORD_CHECKS
 from core.version import app_version
 from realtime import events
 from service import datapool, effective, mail, verification, welcome
@@ -60,6 +60,7 @@ from service.models import ServiceSettings
 from service.password_change import set_must_change_password
 from service.roles import role_of, set_role
 from service.users import (
+    PASSWORD_TRIES_EXCEEDED,
     admin_change,
     check_current_password,
     clean_user_data,
@@ -604,8 +605,17 @@ def _prepare_welcome(request: HttpRequest, user_id: uuid.UUID, data: dict[str, A
     password, errors = welcome.clean_request(data)
     if not errors and not user.email:
         errors["email"] = [welcome.NO_ADDRESS]
-    if not errors and password is not None and not user.check_password(password):
-        errors["password"] = [welcome.WRONG_PASSWORD]
+    if not errors and password is not None:
+        # Every check counts, the correct ones too: the answer must not serve to guess the password of the user
+        if not WELCOME_PASSWORD_CHECKS.hit(str(user.pk)):
+            logger.warning(
+                "service: %s checked the password of %r for a welcome email too often",
+                request.user.get_username(),
+                user.get_username(),
+            )
+            errors["password"] = [PASSWORD_TRIES_EXCEEDED]
+        elif not user.check_password(password):
+            errors["password"] = [welcome.WRONG_PASSWORD]
     if errors:
         return error_response("The welcome email is invalid.", status=422, details=errors)
     prepared = welcome.prepare(request, user, password)
@@ -631,8 +641,10 @@ async def user_welcome(request: HttpRequest, data: dict[str, Any], user_id: uuid
     The page asks for it right after creating the user (see :func:`users`). The body is
     ``{"include_password": bool, "password": str}``; the password is only needed, and only included,
     if ``include_password`` is true, and must be the current password of the user (422 otherwise): the email cannot
-    carry any other text. The user needs an email address (422). Returns ``{"sent": bool, "message": str}``, also if
-    the email was not sent, e.g. without an SMTP server or after too many emails to the address.
+    carry any other text. The password is checked at most ``WELCOME_PASSWORD_CHECKS`` times per user and window (422
+    above it, see :mod:`core.ratelimit`), so that the answer cannot be used to guess it. The user needs an email
+    address (422). Returns ``{"sent": bool, "message": str}``, also if the email was not sent, e.g. without an SMTP
+    server or after too many emails to the address.
 
     The email is sent while the admin waits, in a thread of its own. If the admin leaves the page meanwhile, the ASGI
     server cancels the view, but not the email: it is prepared and sent to the end, and its result is logged.
