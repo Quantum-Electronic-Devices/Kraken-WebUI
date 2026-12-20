@@ -33,8 +33,10 @@ class FakeServer:  # pylint: disable=too-many-instance-attributes
         Statements starting with this text fail.
     fail_commit: bool
         The commit fails.
-    has_table, privileged: bool
+    has_table, privileged, reads_data: bool
         The results of the checks of the connection test.
+    data: set[int]
+        The ids of the rows with stored data (the table ``sensor_data``).
     """
 
     rows: list[Row] = field(default_factory=list)
@@ -45,6 +47,8 @@ class FakeServer:  # pylint: disable=too-many-instance-attributes
     fail_commit: bool = False
     has_table: bool = True
     privileged: bool = True
+    reads_data: bool = True
+    data: set[int] = field(default_factory=set)
 
     def add(self, label: str, enabled: bool, sensor_sid: int, uuid: Any) -> Row:
         """Insert a row, like the serial id."""
@@ -101,9 +105,16 @@ class FakeConnection:
             self.server.rows = self.snapshot
             raise psycopg.OperationalError("commit failed")
 
+    def with_data(self, uuids: list[Any]) -> FakeCursor:
+        """The sensors of `uuids` with stored data, unless ``sensor_data`` may not be read."""
+        if not self.server.reads_data:
+            raise psycopg.errors.InsufficientPrivilege("permission denied for table sensor_data")
+        found = {row.uuid for row in self.server.rows if row.uuid in uuids and row.id in self.server.data}
+        return FakeCursor([(uuid,) for uuid in found])
+
     def execute(self, statement: str, params: tuple[Any, ...] = ()) -> FakeCursor:
         """Run one of the known statements."""
-        # pylint: disable=too-many-return-statements
+        # pylint: disable=too-many-return-statements,too-many-branches
         statement = " ".join(statement.split())
         self.server.statements.append(statement)
         if self.server.fail_on and statement.startswith(self.server.fail_on):
@@ -112,7 +123,11 @@ class FakeConnection:
         if statement.startswith("SELECT to_regclass"):
             return FakeCursor([(self.server.has_table,)])
         if statement.startswith("SELECT version()"):
-            return FakeCursor([("PostgreSQL 16.4 on x86_64-pc-linux-gnu", self.server.privileged)])
+            return FakeCursor(
+                [("PostgreSQL 16.4 on x86_64-pc-linux-gnu", self.server.privileged, self.server.reads_data)]
+            )
+        if statement.startswith("SELECT DISTINCT s.uuid FROM sensors"):
+            return self.with_data(*params)
         if statement.startswith("SELECT sensor_sid, label, enabled FROM sensors"):
             (uuid,) = params
             matches = sorted(

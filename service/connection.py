@@ -19,6 +19,7 @@ import pymongo
 
 from realtime.hosts import format_host, parse_hosts
 from service import mail, mongo_uri, postgres
+from service.datapool import DATA_READ_PRIVILEGE
 from service.effective import config_database_credentials
 from service.mongo_errors import error_message
 
@@ -172,13 +173,20 @@ def _mongo_error(exc: Exception) -> str:
     return f"{message} ({len(errors)} attempts)" if len(errors) > 1 else message
 
 
-# The privileges the web interface needs on the table "sensors", see the README.
-DATA_DATABASE_PRIVILEGES = """
+# The privileges the web interface needs on the table "sensors", and the one it uses on "sensor_data" (false also
+# without that table), see the README.
+DATA_DATABASE_PRIVILEGES = f"""
     SELECT version(),
            has_table_privilege('sensors', 'SELECT') AND has_table_privilege('sensors', 'INSERT')
                AND has_table_privilege('sensors', 'UPDATE')
-               AND has_sequence_privilege(pg_get_serial_sequence('sensors', 'id'), 'USAGE')
+               AND has_sequence_privilege(pg_get_serial_sequence('sensors', 'id'), 'USAGE'),
+           {DATA_READ_PRIVILEGE}
 """
+# Not a failure: only the delete dialog of the configuration editor needs it.
+NO_DATA_READ = (
+    "The user lacks SELECT on the table sensor_data: deleting a sensor always warns about its stored data, whether it "
+    "has any or not."
+)
 
 
 def check_data_database(config: dict[str, Any], connection_factory: Callable[..., Any] | None = None) -> dict[str, Any]:
@@ -186,6 +194,7 @@ def check_data_database(config: dict[str, Any], connection_factory: Callable[...
     Try to connect to the sensor data database and check the privileges on the table ``sensors``.
 
     The user needs ``SELECT``, ``INSERT`` and ``UPDATE`` on ``sensors`` and ``USAGE`` on the sequence of its ``id``.
+    A missing ``SELECT`` on ``sensor_data`` is named in the message of a test that succeeded.
 
     Parameters
     ----------
@@ -208,7 +217,7 @@ def check_data_database(config: dict[str, Any], connection_factory: Callable[...
             # The table check comes first: the privilege functions fail if the table does not exist.
             if not connection.execute("SELECT to_regclass('sensors') IS NOT NULL").fetchone()[0]:
                 return failure(f"Connected, but the database {config['database']!r} has no table sensors.")
-            version, privileged = connection.execute(DATA_DATABASE_PRIVILEGES).fetchone()
+            version, privileged, reads_data = connection.execute(DATA_DATABASE_PRIVILEGES).fetchone()
     except Exception as exc:  # pylint: disable=broad-exception-caught
         # Never return the password of a URL to the browser.
         return failure(postgres.redact(f"Cannot connect to the sensor data database: {postgres.short_error(exc)}"))
@@ -216,7 +225,8 @@ def check_data_database(config: dict[str, Any], connection_factory: Callable[...
         return failure(
             "Connected, but the user lacks SELECT, INSERT or UPDATE on the table sensors or USAGE on its id sequence."
         )
-    return success(f"Connected to {' '.join(str(version).split()[:2])}.", start)
+    connected = f"Connected to {' '.join(str(version).split()[:2])}."
+    return success(connected if reads_data else f"{connected} {NO_DATA_READ}", start)
 
 
 async def check_mqtt(

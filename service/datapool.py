@@ -20,7 +20,8 @@ Monitor
 
     After every (re)connection the monitor checks whether the web interface can change the table ``sensors`` (see
     :func:`write_problem`). If not, e.g. on a standby server or without the privileges, the database is ``read-only``:
-    the rows can be read, but not saved.
+    the rows can be read, but not saved. A user that may not read the table ``sensor_data`` is only logged: the
+    configuration editor then does not know whether a sensor has stored data (see :mod:`configdb.datadb`).
 
 With several processes (not supported), every process has its own pool and monitor.
 """
@@ -68,6 +69,9 @@ PRIVILEGES_CHECK = (
     "AND has_table_privilege('sensors', 'UPDATE') "
     "AND has_sequence_privilege(pg_get_serial_sequence('sensors', 'id'), 'USAGE')"
 )
+# Whether the user may read the table "sensor_data"; false also without the table
+DATA_READ_PRIVILEGE = "COALESCE(has_table_privilege(to_regclass('sensor_data'), 'SELECT'), false)"
+DATA_READ_CHECK = f"SELECT {DATA_READ_PRIVILEGE}"
 # The server a standby replicates from; only visible with the role pg_read_all_stats (otherwise NULL)
 PRIMARY_QUERY = "SELECT sender_host, sender_port FROM pg_stat_wal_receiver"
 # Why the sensor data database cannot be changed
@@ -241,6 +245,11 @@ class Monitor:
         async with conn:
             await conn.execute(f"LISTEN {CHANNEL}")
             problem = await write_problem(conn)
+            if not (await (await conn.execute(DATA_READ_CHECK)).fetchone())[0]:
+                logger.warning(
+                    "The user of the sensor data database may not read the table sensor_data (missing SELECT, or no "
+                    "such table): whether a sensor has stored data is unknown."
+                )
             self._delay = MIN_DELAY
             assert self._wake is not None
             self._wake.clear()

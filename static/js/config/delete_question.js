@@ -6,9 +6,9 @@
  * other host of the driver is left. The sensors come from the topology graph (topology/graph.py).
  *
  * The sensor data database stores the data of a sensor by its uuid (the id of its document) and sid, not by its topic:
- * the data of a deleted sensor stays, but no longer has a config that names it. So for a sensor the dialog says so and,
- * while the sensor is enabled, offers to disable it instead. For a host it says so while one of its sensors is checked
- * to be deleted as well.
+ * the data of a deleted sensor stays, but no longer has a config that names it. So for a sensor that has stored data,
+ * or of which this is not known, the dialog says so and, while the sensor is enabled, offers to disable it instead.
+ * For a host it says so while such a sensor is checked to be deleted as well.
  */
 import { plural } from "../lib/format.js";
 import { naturalCompare } from "../lib/sort.js";
@@ -63,14 +63,20 @@ const dataNote = (advice) =>
 
 /**
  * The content of the dialog before deleting the document `title`: {title, text, groups}, with a group of checkboxes
- * for each kind of sensor that stops if it is a host, and a `checkedNote` about the stored data of the sensors that is
- * shown while one of them is checked. For a sensor (`sensor`: {enabled}) also a `note` about its
- * stored data and, if it is enabled, the label of the button that disables it instead (`alternative`). Whether data
- * was stored for it is not known, a channel may have stored data before "Store data in database" was switched off:
- * the note is always shown.
+ * for each kind of sensor that stops if it is a host. `stored` tells which sensors have stored data ({<uuid>: bool},
+ * see GET /api/config/stored-data/); a sensor it does not name, and every sensor if it is null, may have some. While
+ * such a sensor is checked, a `checkedNote` about the stored data is shown; the options of the others are `quiet`.
+ * For a sensor (`sensor`: {id, enabled}) that may have data also a `note` about it and, if the sensor is enabled, the
+ * label of the button that disables it instead (`alternative`).
  */
-export function deleteDialog(title, effects = NONE, sensor = null) {
-  const options = (sensors) => sensors.map((s) => ({ value: sensorValue(s.ref), label: s.label }));
+export function deleteDialog(title, effects = NONE, sensor = null, stored = null) {
+  const mayHaveData = (id) => stored?.[String(id).toLowerCase()] !== false;
+  const options = (sensors) =>
+    sensors.map((s) => ({
+      value: sensorValue(s.ref),
+      label: s.label,
+      ...(mayHaveData(s.ref.id) ? {} : { quiet: true }),
+    }));
   const groups = [];
   const { generic, discovered } = effects;
   if (generic.length) {
@@ -90,10 +96,10 @@ export function deleteDialog(title, effects = NONE, sensor = null) {
     });
   }
   const content = { title: `Delete "${title}"?`, text: "This cannot be undone.", groups };
-  if (groups.length) {
+  if ([...generic, ...discovered].some((s) => mayHaveData(s.ref.id))) {
     content.checkedNote = dataNote("keep the sensors");
   }
-  if (!sensor) {
+  if (!sensor || !mayHaveData(sensor.id)) {
     return content;
   }
   if (!sensor.enabled) {

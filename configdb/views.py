@@ -13,6 +13,10 @@ Every document carries its revision in the key ``"_revision"`` (see :func:`confi
 ``_revision``, like ``id``, ``date_created`` and ``date_modified``, is ignored in request bodies. The responses with a
 single document (``GET``, ``PUT``, ``PATCH`` and ``POST``) set the header ``ETag: "<revision>"``.
 
+``GET stored-data/?id=<uuid>&id=<uuid>``
+    Whether the sensor data database has stored data of each of the sensors, for editors and admins only, see
+    :func:`stored_data`.
+
 ``PUT``, ``PATCH`` and ``DELETE`` require the header ``If-Match: "<revision>"`` (the quotes are optional, a weak
 ``W/"<revision>"`` counts like the strong one) with the revision the change is based on. The document is only changed if
 it still has this revision; the check and the write are atomic. Without the header the response is ``428``. If the
@@ -47,6 +51,7 @@ from core.api import (
 )
 from service import mongo_uri
 
+from .datadb import DataDatabaseError
 from .device_types import device_types
 from .repository import (
     DatabaseRefused,
@@ -211,3 +216,27 @@ def document(request: HttpRequest, slug: str, doc_id: UUID) -> HttpResponse:
         return _document_response(repository.update(slug, doc_id, data, partial, revision=revision, user=user))
 
     return _handle(request, ("GET", "PUT", "PATCH", "DELETE"), action)
+
+
+@api_login_required
+def stored_data(request: HttpRequest) -> HttpResponse:
+    """
+    Tell whether the sensor data database has stored data of the sensors given by their ``id`` in the query (GET), for
+    the dialog before a sensor is deleted. For editors and admins only, like deleting.
+
+    Returns ``{"stored": {"<uuid>": bool}}``, or ``{"stored": null, "reason": str}`` if it is not known: the sensor
+    data database is not configured or unavailable, or its user may not read the table ``sensor_data``. ``400`` for
+    an id that is no uuid.
+    """
+
+    def action() -> HttpResponse:
+        if not request.user.is_staff:
+            return error_response("Only editors and admins may ask for the stored data.", status=403)
+        uuids = {UUID(value) for value in request.GET.getlist("id")}
+        try:
+            found = get_repository().data_database.with_data(uuids)
+        except DataDatabaseError as exc:
+            return JsonResponse({"stored": None, "reason": str(exc)})
+        return JsonResponse({"stored": {str(uuid): uuid in found for uuid in uuids}})
+
+    return _handle(request, ("GET",), action)

@@ -869,7 +869,22 @@ export async function mount(
     return true;
   };
 
-  // A sensor: the dialog warns about its stored data, and offers to disable it instead while it is enabled
+  // Which of the sensors `ids` have stored data ({<uuid>: bool}); null if there are none or this is not known, e.g. the
+  // sensor data database is unavailable
+  const storedData = async (ids) => {
+    if (!ids.length) {
+      return null;
+    }
+    try {
+      const query = new URLSearchParams(ids.map((id) => ["id", id]));
+      return (await getJSON(`${root.dataset.storedDataUrl}?${query}`, { fetchFn })).stored;
+    } catch {
+      return null;
+    }
+  };
+
+  // A sensor: unless it has no stored data, the dialog warns about the data and offers to disable the sensor instead
+  // while it is enabled
   const isSensor = hasDataDbField(collection.form);
   /**
    * Disable the sensor instead of deleting it: save only "Enabled" as off. The other edits of the form stay unsaved
@@ -914,8 +929,12 @@ export async function mount(
   };
 
   const remove = async () => {
-    const sensor = isSensor ? { enabled: state.doc.enabled !== false } : null;
-    const sensors = await confirmDelete(deleteDialog(title(), await deleteEffects(), sensor));
+    const sensor = isSensor ? { id: docId, enabled: state.doc.enabled !== false } : null;
+    const effects = await deleteEffects();
+    const ids = sensor
+      ? [docId]
+      : [...(effects?.generic ?? []), ...(effects?.discovered ?? [])].map((stopped) => stopped.ref.id);
+    const sensors = await confirmDelete(deleteDialog(title(), effects, sensor, await storedData(ids)));
     if (sensors === ALTERNATIVE) {
       return disable();
     }

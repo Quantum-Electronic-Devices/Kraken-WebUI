@@ -11,8 +11,10 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from configdb.changes import lookup_writer, reset_change_hub
+from configdb.datadb import DataDatabase
 from configdb.repository import reset_repository
 from configdb.schema import COLLECTIONS
+from service.tests.fake_postgres import FakeServer
 from service.tests.helpers import DEFAULT_CONFIG_DATABASE, isolate_settings
 
 from .fixtures import generic_data, host_data, make_repository, tinkerforge_data
@@ -302,6 +304,58 @@ class DocumentViewTests(ApiTestCase):
         self.assertEqual(self.client.get(url).status_code, 404)
         self.assertEqual(self.send("patch", url, {}, If_Match=self.etag).status_code, 404)
         self.assertEqual(self.client.delete(url, headers={"If-Match": self.etag}).status_code, 404)
+
+
+class StoredDataViewTests(ApiTestCase):
+    """GET stored-data/."""
+
+    def setUp(self):
+        super().setUp()
+        self.url = reverse("configdb:stored_data")
+        self.server = FakeServer()
+        self.repository.data_database = DataDatabase(self.server.connect)
+        self.with_data, self.without = uuid4(), uuid4()
+        self.server.add("T", False, 0, self.with_data)
+        self.server.data.add(self.server.add("T", True, 1, self.with_data).id)
+        self.server.add("U", True, 0, self.without)
+
+    def ask(self, *ids):
+        """Ask for the sensors `ids`."""
+        return self.client.get(self.url, {"id": [str(value) for value in ids]})
+
+    def test_stored(self):
+        """One answer per sensor, in one query; a sensor without rows has no data."""
+        unknown = uuid4()
+        response = self.ask(self.with_data, self.without, unknown)
+        self.assertEqual(response.status_code, 200)
+        stored = {str(self.with_data): True, str(self.without): False, str(unknown): False}
+        self.assertEqual(response.json(), {"stored": stored})
+        self.assertEqual(len(self.server.statements), 1)
+
+    def test_no_ids(self):
+        """Nothing is asked without ids."""
+        self.assertEqual(self.ask().json(), {"stored": {}})
+        self.assertEqual(self.server.statements, [])
+
+    def test_unknown(self):
+        """Not known if the data may not be read or the database is unavailable; the reason is given."""
+        self.server.reads_data = False
+        self.assertEqual(
+            self.ask(self.with_data).json(),
+            {"stored": None, "reason": "InsufficientPrivilege: permission denied for table sensor_data"},
+        )
+        self.server.down = True
+        self.assertEqual(self.ask(self.with_data).json(), {"stored": None, "reason": "connection refused"})
+
+    def test_errors(self):
+        """Ids must be uuids; only GET; for editors and admins only."""
+        self.assertEqual(self.client.get(self.url, {"id": "x"}).status_code, 400)
+        self.assertEqual(self.client.post(self.url).status_code, 405)
+        self.user.is_staff = False
+        self.user.save()
+        self.assertEqual(self.ask(self.with_data).status_code, 403)
+        self.client.logout()
+        self.assertEqual(self.ask(self.with_data).status_code, 401)
 
 
 class InvalidHostTests(TestCase):

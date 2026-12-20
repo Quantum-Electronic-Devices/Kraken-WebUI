@@ -365,6 +365,12 @@ class DataDatabaseTests(SimpleTestCase):
         self.assertFalse(result["ok"])
         self.assertIn("lacks SELECT, INSERT or UPDATE", result["message"])
 
+    def test_data_not_readable(self):
+        """Without SELECT on sensor_data the test succeeds and says what is missing."""
+        result = check_data_database(DATA_DATABASE, FakeServer(reads_data=False).connect)
+        self.assertTrue(result["ok"])
+        self.assertIn("Connected to PostgreSQL 16.4. The user lacks SELECT on the table sensor_data", result["message"])
+
     def test_failure(self):
         """A failed connection and an invalid host are reported."""
         result = check_data_database(DATA_DATABASE, FakeServer(down=True).connect)

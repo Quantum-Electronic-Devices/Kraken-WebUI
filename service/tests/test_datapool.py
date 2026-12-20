@@ -47,7 +47,11 @@ class FakeAsyncConnection:
         self.closed = False
         self.lost = asyncio.Event()
         self.error = None
-        self.rows = {datapool.WRITE_CHECK: (False, False, True), datapool.PRIVILEGES_CHECK: (True,)}
+        self.rows = {
+            datapool.WRITE_CHECK: (False, False, True),
+            datapool.PRIVILEGES_CHECK: (True,),
+            datapool.DATA_READ_CHECK: (True,),
+        }
         self.info = SimpleNamespace(host="pg", port=5433)  # The server the connection reached
 
     async def __aenter__(self):
@@ -130,7 +134,13 @@ class MonitorTests(SimpleTestCase):
             connection = self.connector.connections[0]
             self.assertEqual(connection.options, OPTIONS | datapool.KEEPALIVES | {"autocommit": True})
             self.assertEqual(
-                connection.statements, [f"LISTEN {datapool.CHANNEL}", datapool.WRITE_CHECK, datapool.PRIVILEGES_CHECK]
+                connection.statements,
+                [
+                    f"LISTEN {datapool.CHANNEL}",
+                    datapool.WRITE_CHECK,
+                    datapool.PRIVILEGES_CHECK,
+                    datapool.DATA_READ_CHECK,
+                ],
             )
             self.assertTrue(monitor.running)
             self.assertEqual(
@@ -283,6 +293,17 @@ class MonitorTests(SimpleTestCase):
             with self.assertLogs("service.datapool", "WARNING"):
                 self.connector.connections[0].lose()
                 await wait_for(lambda: monitor.status()["connected"])
+        finally:
+            await monitor.stop()
+
+    async def test_data_not_readable(self):
+        """A user that may not read sensor_data is logged; the database stays connected."""
+        self.connector.rows = {datapool.DATA_READ_CHECK: (False,)}
+        monitor = self.monitor()
+        try:
+            with self.assertLogs("service.datapool", "WARNING") as logs:
+                await wait_for(lambda: monitor.status()["connected"])
+            self.assertIn("may not read the table sensor_data", logs.output[0])
         finally:
             await monitor.stop()
 

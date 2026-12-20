@@ -50,6 +50,7 @@ function page(slug, docId = "", { canEdit = "true", graph = true } = {}) {
     collectionUrl: `/api/config/${slug}/`,
     listUrl: `/config/${slug}/`,
     configUrl: "/config/",
+    storedDataUrl: "/api/config/stored-data/",
     canEdit,
   });
   if (graph) {
@@ -928,6 +929,22 @@ describe("config editor: deleting", () => {
     assert.deepEqual(location.assigned, []);
   });
 
+  it("does not warn about the sensors of a host that have no stored data", async () => {
+    const stored = "/api/config/stored-data/";
+    const fetchFn = fakeFetch(
+      routes({ [url]: documentsOf("hosts")[0], [stored]: { stored: { [GENERIC_ID]: false } } }),
+    );
+    const questions = [];
+    const confirmDelete = async (content) => questions.push(content) && null;
+    const state = await mount(page("hosts", HOST_ID), { fetchFn, document, confirmDelete });
+    await state.remove();
+    assert.equal(fetchFn.calls.at(-1).url, `${stored}?id=${GENERIC_ID}`);
+    assert.deepEqual(questions[0].groups[0].options, [
+      { value: `generic-sensors/${GENERIC_ID}`, label: "DMM lab 101 voltage", quiet: true },
+    ]);
+    assert.equal("checkedNote" in questions[0], false);
+  });
+
   it("deletes the checked sensors first, and keeps the host if one cannot be deleted", async () => {
     const sensorUrl = `/api/config/generic-sensors/${GENERIC_ID}/`;
     let sensorStatus = 500;
@@ -1388,10 +1405,11 @@ describe("config editor: sensor data database", () => {
   const notes = (root) => sections(root).map((el) => el.querySelector(".config-group__note")?.textContent ?? null);
 
   /** The routes of the sensor `loaded`: a PATCH answers with the patched document and the next revision ("r2", ...). */
-  const patchRoutes = (loaded) => {
+  const patchRoutes = (loaded, overrides = {}) => {
     let current = loaded;
     let revision = 1;
     return sensorRoutes(loaded, {
+      ...overrides,
       [url]: (requestUrl, init) => {
         if (init.method === "PATCH") {
           revision += 1;
@@ -1438,6 +1456,27 @@ describe("config editor: sensor data database", () => {
     assert.equal(await state.remove(), false);
     assert.equal("alternative" in questions[1], false);
     assert.match(questions[1].note, /keep the disabled sensor\.$/);
+  });
+
+  it("asks plainly before deleting a sensor without stored data", async () => {
+    const stored = "/api/config/stored-data/";
+    const questions = [];
+    const confirmDelete = async (content) => questions.push(content) && null;
+    for (const answer of [{ stored: { [TF_ID]: false } }, { stored: { [TF_ID]: true } }, { stored: null }]) {
+      const fetchFn = fakeFetch(patchRoutes({ ...sensor(), _revision: "r1" }, { [stored]: answer }));
+      const state = await mount(page("tinkerforge-sensors", TF_ID), { fetchFn, document, confirmDelete });
+      await state.remove();
+      assert.equal(fetchFn.calls.at(-1).url, `${stored}?id=${TF_ID}`);
+    }
+    // Without data: no warning and nothing to disable. With data, or not known: both
+    assert.deepEqual(
+      questions.map((content) => [content.note !== undefined, content.alternative]),
+      [
+        [false, undefined],
+        [true, "Disable sensor"],
+        [true, "Disable sensor"],
+      ],
+    );
   });
 
   it("keeps the other edits unsaved when it disables a sensor instead", async () => {

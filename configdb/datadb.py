@@ -25,10 +25,13 @@ refuses the write, the configuration is saved all the same and the rows are left
 later creates the missing rows.
 
 The web interface needs ``SELECT``, ``INSERT`` and ``UPDATE`` on ``sensors`` and ``USAGE`` on the sequence of its
-``id``. Changes of the configuration made outside the web interface (e.g. with mongosh) do not change the rows.
+``id``. With ``SELECT`` on ``sensor_data`` it also tells which sensors have stored data (:data:`WITH_DATA`), which the
+delete dialog of the configuration editor asks for; ``sensor_data`` needs an index on ``sensor_id`` for that.
+
+Changes of the configuration made outside the web interface (e.g. with mongosh) do not change the rows.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import asdict, dataclass
 from typing import Any
@@ -163,6 +166,12 @@ DISABLE_CHANNEL = "UPDATE sensors SET enabled = false WHERE uuid = %s AND sensor
 # The rows of the channels the sensor does not have (any longer)
 DISABLE_OTHERS = "UPDATE sensors SET enabled = false WHERE uuid = %s AND enabled AND NOT (sensor_sid = ANY(%s))"
 
+# The sensors, of those given, a row of which has stored data. Needs SELECT on sensor_data and an index on sensor_id.
+WITH_DATA = """
+    SELECT DISTINCT s.uuid FROM sensors s
+    WHERE s.uuid = ANY(%s) AND EXISTS (SELECT 1 FROM sensor_data d WHERE d.sensor_id = s.id)
+"""
+
 
 def read_rows(connection: Any, uuid: UUID) -> dict[int, ChannelState]:
     """Return the state of the rows of a sensor by sid."""
@@ -263,3 +272,18 @@ class DataDatabase:
         DataDatabaseError
         """
         self._run(lambda connection: write_rows(connection, uuid, {}))
+
+    def with_data(self, uuids: Collection[UUID]) -> set[UUID]:
+        """
+        Return the sensors, of those given, that have stored data.
+
+        Raises
+        ------
+        DataDatabaseError
+            Also if the user may not read ``sensor_data``.
+        """
+        if not uuids:
+            return set()
+        return self._run(
+            lambda connection: {row[0] for row in connection.execute(WITH_DATA, (list(uuids),)).fetchall()}
+        )
