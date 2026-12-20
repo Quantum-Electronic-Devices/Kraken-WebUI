@@ -110,7 +110,7 @@ def page_not_found(request: HttpRequest, exception: Exception) -> HttpResponse: 
 ADMIN_REQUIRED_MESSAGE = "Only administrators may use the admin settings."
 
 
-def _refusal(user: Any, admin: bool = False) -> JsonResponse | None:
+def _refusal(user: Any, admin: bool) -> JsonResponse | None:
     """
     Return the error response for a user who may not use an API view, None for one who may: 401 for an anonymous
     user and, if the view is for admins only (`admin`), 403 for a user who is no superuser.
@@ -122,19 +122,36 @@ def _refusal(user: Any, admin: bool = False) -> JsonResponse | None:
     return None
 
 
-def api_login_required(view: Callable[..., HttpResponse]) -> Callable[..., HttpResponse]:
-    """Return 401 instead of redirecting to the login page for anonymous API requests. Works for sync views only."""
+AsyncView = Callable[..., Coroutine[Any, Any, HttpResponseBase]]
+
+
+def _restricted(view: Callable[..., HttpResponse], admin: bool) -> Callable[..., HttpResponse]:
+    """Wrap a sync view: a user who may not use it gets the response of :func:`_refusal` instead."""
 
     @wraps(view)
     def wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
-        if (refusal := _refusal(request.user)) is not None:
+        if (refusal := _refusal(request.user, admin)) is not None:
             return refusal
         return view(request, *args, **kwargs)
 
     return wrapper
 
 
-AsyncView = Callable[..., Coroutine[Any, Any, HttpResponseBase]]
+def _async_restricted(view: AsyncView, admin: bool) -> AsyncView:
+    """The async version of :func:`_restricted`."""
+
+    @wraps(view)
+    async def wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
+        if (refusal := _refusal(await request.auser(), admin)) is not None:
+            return refusal
+        return await view(request, *args, **kwargs)
+
+    return wrapper
+
+
+def api_login_required(view: Callable[..., HttpResponse]) -> Callable[..., HttpResponse]:
+    """Return 401 instead of redirecting to the login page for anonymous API requests. Works for sync views only."""
+    return _restricted(view, admin=False)
 
 
 def async_api_login_required(view: AsyncView) -> AsyncView:
@@ -152,14 +169,7 @@ def async_api_login_required(view: AsyncView) -> AsyncView:
     callable
         The wrapped async view.
     """
-
-    @wraps(view)
-    async def wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
-        if (refusal := _refusal(await request.auser())) is not None:
-            return refusal
-        return await view(request, *args, **kwargs)
-
-    return wrapper
+    return _async_restricted(view, admin=False)
 
 
 def admin_required(view: Callable[..., HttpResponse]) -> Callable[..., HttpResponse]:
@@ -176,14 +186,7 @@ def admin_required(view: Callable[..., HttpResponse]) -> Callable[..., HttpRespo
     callable
         The wrapped view.
     """
-
-    @wraps(view)
-    def wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
-        if (refusal := _refusal(request.user, admin=True)) is not None:
-            return refusal
-        return view(request, *args, **kwargs)
-
-    return wrapper
+    return _restricted(view, admin=True)
 
 
 def async_admin_required(view: AsyncView) -> AsyncView:
@@ -200,14 +203,7 @@ def async_admin_required(view: AsyncView) -> AsyncView:
     callable
         The wrapped async view.
     """
-
-    @wraps(view)
-    async def wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
-        if (refusal := _refusal(await request.auser(), admin=True)) is not None:
-            return refusal
-        return await view(request, *args, **kwargs)
-
-    return wrapper
+    return _async_restricted(view, admin=True)
 
 
 def staff_required_for_writes(request: HttpRequest) -> JsonResponse | None:
