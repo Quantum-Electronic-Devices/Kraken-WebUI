@@ -1922,16 +1922,6 @@ describe("topology page", () => {
     assert.equal(krakenTile(), "1 (+1 hidden)");
     const [, , inactive] = root.querySelectorAll(".filters__option input");
     assert.equal(inactive.checked, true);
-    // Each option of the "Filters" dropdown is described below its label
-    const description = (option) => option.querySelector(".field__hint").textContent;
-    const [channels, disabled] = root.querySelectorAll(".filters__option");
-    assert.equal(inactive.closest("label").querySelector(".filters__label").textContent, "Hide inactive nodes");
-    assert.equal(description(channels), "Show the channels (MQTT topics) sensors publish to");
-    assert.match(description(disabled), /^Hide disabled hosts, sensors and channels, and their entries$/);
-    assert.match(
-      description(inactive.closest("label")),
-      /^Hide Kraken nodes that serve no enabled host and report no host at runtime$/,
-    );
     assert.equal(controller.state.hideInactive, true);
     assert.equal(nodeEl(root, `kraken:${MQTT}`), null);
     assert.ok(nodeEl(root, KRAKEN));

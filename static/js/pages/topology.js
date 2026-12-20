@@ -193,7 +193,7 @@ export async function mount(
       {
         name: "hideInactive",
         label: "Hide inactive nodes",
-        description: "Hide Kraken nodes that serve no enabled host and report no host at runtime",
+        description: "Hide Kraken nodes that serve no host",
       },
       { name: "hideUnconfigured", label: "Hide unconfigured", description: "Hide devices without a sensor config" },
       {
