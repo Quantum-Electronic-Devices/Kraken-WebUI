@@ -72,3 +72,12 @@ class LastChangeEventLoopTests(SimpleTestCase):
         ):
             self.assertEqual(effective.last_change(), {"updated_at": None, "updated_by": "user 7"})
         self.assertIsNot(threads[0], threading.current_thread())
+
+    async def test_name_cannot_be_read(self):
+        """If the name cannot be read in the helper thread, the change is shown without it."""
+        stored: tuple[dict, dict] = ({}, {"updated_at": None, "updated_by": 7})
+        with (
+            mock.patch.object(effective, "_stored", return_value=stored),
+            mock.patch.object(effective, "_username_of", side_effect=OperationalError("no such table")),
+        ):
+            self.assertIsNone(effective.last_change()["updated_by"])
