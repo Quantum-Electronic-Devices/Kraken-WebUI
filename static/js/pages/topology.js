@@ -16,7 +16,7 @@
 import { getJSON, loginRedirect } from "../lib/api.js";
 import { connectionState, reportConnection } from "../lib/connection.js";
 import { clear, closeButton, errorAlert, h, icon } from "../lib/dom.js";
-import { RETRY_INTERVAL, isRetryable, unavailableMessage } from "../lib/retry.js";
+import { RETRY_INTERVAL, isRetryable, loadWithRetry, unavailableMessage } from "../lib/retry.js";
 import { formatDateTime } from "../lib/format.js";
 import { findLiveLine, readLast, readStatus, showLive } from "../lib/live_line.js";
 import { filterMenu } from "../lib/filter_menu.js";
@@ -243,12 +243,10 @@ export async function mount(
     ),
   );
 
-  let graph;
   let alert = null;
-  for (let attempt = 0; graph === undefined; attempt += 1) {
-    try {
-      graph = await getJSON(urls.graphUrl, { fetchFn });
-    } catch (error) {
+  let attempt = 0;
+  let graph = await loadWithRetry(() => getJSON(urls.graphUrl, { fetchFn }), {
+    onError: (error) => {
       const connection = connectionState(error);
       if (connection === "expired") {
         // On the first load, go to the login page; later the header asks to log in again.
@@ -257,8 +255,9 @@ export async function mount(
         } else {
           report(connection);
         }
-        return null;
+        return;
       }
+      attempt += 1;
       report(connection);
       toolbar.hidden = true;
       const message = graphErrorMessage(error);
@@ -267,14 +266,12 @@ export async function mount(
         alert ? alert.replaceWith(next) : body.append(next);
         alert = next;
       }
-      if (!isRetryable(error)) {
-        return null;
-      }
-      await new Promise((resolve) => setTimeoutFn(resolve, RETRY_INTERVAL));
-      if (!root.isConnected) {
-        return null; // the page is gone
-      }
-    }
+    },
+    alive: () => root.isConnected, // else the page is gone
+    setTimeoutFn,
+  });
+  if (graph === undefined) {
+    return null;
   }
   alert?.remove();
   toolbar.hidden = false;
