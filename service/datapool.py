@@ -37,6 +37,7 @@ from asgiref.sync import sync_to_async
 from psycopg_pool import ConnectionPool
 
 from core.dbstate import CONNECTED, CONNECTING, DISCONNECTED, READ_ONLY, log_state
+from core.subscription import BackgroundTask, ProcessService
 from realtime import events
 from realtime.hosts import format_host
 from service import effective, postgres
@@ -143,7 +144,7 @@ async def write_problem(conn: Any) -> str | None:
     return None if privileged else PRIVILEGES_REASON
 
 
-class Monitor:
+class Monitor(BackgroundTask):
     """
     Watches whether the sensor data database is online, see the module docstring.
 
@@ -155,17 +156,19 @@ class Monitor:
         Opens the connection with the keyword arguments of :func:`psycopg.connect`.
     """
 
+    task_name = "data-database-monitor"
+
     def __init__(
         self,
         settings: Callable[[], dict[str, Any]] = effective.data_database_settings,
         connect: Callable[..., Awaitable[Any]] = psycopg.AsyncConnection.connect,
     ) -> None:
+        super().__init__()
         self.settings = settings
         self.connect = connect
         self._status = make_status(CONNECTING)
         self._lock = threading.Lock()
         self._wake: asyncio.Event | None = None
-        self._task: asyncio.Task[None] | None = None
         self._delay = MIN_DELAY
 
     def status(self) -> dict[str, Any]:
@@ -182,22 +185,10 @@ class Monitor:
             log_state(logger, "The sensor data database", state, reason, server)
             events.notify(events.DATA_DB)
 
-    @property
-    def running(self) -> bool:
-        """Whether the monitor runs on a running event loop."""
-        return self._task is not None and not self._task.done() and self._task.get_loop().is_running()
-
-    def start(self) -> None:
+    def start(self) -> asyncio.Task[None]:
         """Start the monitor on the running event loop."""
         self._wake = asyncio.Event()
-        self._task = asyncio.get_running_loop().create_task(self._run())
-
-    async def stop(self) -> None:
-        """Stop the monitor and close its connection."""
-        if self._task is not None:
-            self._task.cancel()
-            with suppress(asyncio.CancelledError):
-                await self._task
+        return super().start()
 
     def wake(self) -> None:
         """Connect again at once if the database is offline. Thread-safe."""
@@ -205,7 +196,7 @@ class Monitor:
         if task is not None and wake is not None and not task.get_loop().is_closed():
             task.get_loop().call_soon_threadsafe(wake.set)
 
-    async def _run(self) -> None:
+    async def run(self) -> None:
         """Connect and wait on the connection until the monitor is stopped."""
         while True:
             config = await sync_to_async(self.settings)()
@@ -270,8 +261,8 @@ def server_of(conn: Any) -> str:
     return format_host((host, port))
 
 
-_monitor: Monitor | None = None  # pylint: disable=invalid-name
-_monitor_lock = threading.Lock()
+# The monitor of this process. The class is looked up at each start: tests replace it.
+_monitor = ProcessService(lambda: Monitor())  # pylint: disable=unnecessary-lambda
 
 
 def ensure_monitor_started() -> Monitor:
@@ -283,32 +274,17 @@ def ensure_monitor_started() -> Monitor:
     RuntimeError
         If there is no running event loop.
     """
-    global _monitor  # pylint: disable=global-statement
-    asyncio.get_running_loop()
-    with _monitor_lock:
-        if _monitor is not None and _monitor.running:
-            return _monitor
-        _monitor = Monitor()
-        _monitor.start()
-        return _monitor
+    return _monitor.ensure_started()
 
 
 async def stop_monitor() -> None:
     """Stop the monitor of this process, if any. Used by tests, on changed settings and on shutdown (core.lifespan)."""
-    global _monitor  # pylint: disable=global-statement
-    with _monitor_lock:
-        monitor, _monitor = _monitor, None
-    if monitor is not None:
-        await monitor.stop()
+    await _monitor.stop()
 
 
 async def restart_monitor() -> None:
-    """Restart the monitor with the current settings, if it was running."""
-    with _monitor_lock:
-        running = _monitor is not None and _monitor.running
-    await stop_monitor()
-    if running:
-        ensure_monitor_started()
+    """Restart the monitor with the current settings, if it was started."""
+    await _monitor.restart()
     events.notify(events.DATA_DB)
 
 
@@ -316,8 +292,7 @@ def get_status() -> dict[str, Any]:
     """
     Return the status of the sensor data database, see :func:`make_status`. ``connecting`` until the monitor runs.
     """
-    with _monitor_lock:
-        monitor = _monitor
+    monitor = _monitor.current
     return monitor.status() if monitor is not None else make_status(CONNECTING)
 
 
@@ -382,8 +357,7 @@ def connection() -> Iterator[Any]:
     psycopg.Error
         If no connection could be taken or the block failed. The monitor then checks the database again.
     """
-    with _monitor_lock:
-        monitor = _monitor
+    monitor = _monitor.current
     status = monitor.status() if monitor is not None else make_status(CONNECTING)
     if status["state"] == UNCONFIGURED:
         raise DataDatabaseNotConfigured()
