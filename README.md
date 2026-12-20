@@ -133,7 +133,7 @@ The container runs as the user `appuser` with the UID/GID `5556`: a bind mount f
 
 ### Local
 
-Run the steps in a clone of this repository, with Python 3.13 or newer. Node is not needed.
+Clone the repository.
 
 1. Prerequisite: read access to the private repository
    [Quantum-Electronic-Devices/Logos](https://github.com/Quantum-Electronic-Devices/Logos), either with a token in
