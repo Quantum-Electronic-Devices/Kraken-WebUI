@@ -151,12 +151,15 @@ class PrecedenceTests(TestCase):
             self.assertFalse(effective.is_locked("mqtt_hosts"))
 
     def test_empty_secret_file(self):
-        """An empty secret file locks the field with an empty value."""
-        with tempfile.NamedTemporaryFile("w", delete=False, encoding="utf-8") as secret_file:
-            pass
-        self.addCleanup(os.unlink, secret_file.name)
-        with mock.patch.dict(os.environ, {"MQTT_CLIENT_PASSWORD_FILE": secret_file.name}):
-            self.assertEqual(effective.resolve(effective.FIELDS_BY_NAME["mqtt_password"]), (None, "environment"))
+        """An empty secret file, also with only a line break, is not set: it does not lock the field."""
+        self.store(mqtt_password="ui-pw")
+        for content in ("", "\n"):
+            with tempfile.NamedTemporaryFile("w", delete=False, encoding="utf-8") as secret_file:
+                secret_file.write(content)
+            self.addCleanup(os.unlink, secret_file.name)
+            with mock.patch.dict(os.environ, {"MQTT_CLIENT_PASSWORD_FILE": secret_file.name}):
+                self.assertEqual(effective.resolve(effective.FIELDS_BY_NAME["mqtt_password"]), ("ui-pw", "ui"))
+                self.assertFalse(effective.is_locked("mqtt_password"))
 
     def test_group_settings(self):
         """The settings dicts have the shape of KRAKEN_CONFIG_DATABASE and KRAKEN_MQTT."""
@@ -675,12 +678,14 @@ class ValidationTests(TestCase):
 
     def test_locked(self):
         """Fields set in the environment are rejected, whatever the value, before the values are checked."""
-        with (
-            tempfile.NamedTemporaryFile("w", encoding="utf-8") as secret,  # A secret file that can be read
-            mock.patch.dict(os.environ, {"MQTT_HOST": "env", "MQTT_CLIENT_PASSWORD_FILE": secret.name}),
-            self.assertRaises(LockedFieldsError) as context,
-        ):
-            clean_values({"mqtt_hosts": None, "mqtt_password": "pw", "mqtt_username": 1, "unknown": 1})
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8") as secret:
+            secret.write("env-pw")
+            secret.flush()
+            with (
+                mock.patch.dict(os.environ, {"MQTT_HOST": "env", "MQTT_CLIENT_PASSWORD_FILE": secret.name}),
+                self.assertRaises(LockedFieldsError) as context,
+            ):
+                clean_values({"mqtt_hosts": None, "mqtt_password": "pw", "mqtt_username": 1, "unknown": 1})
         self.assertEqual(context.exception.fields, ["mqtt_hosts", "mqtt_password"])
         self.assertIn("mqtt_hosts, mqtt_password", str(context.exception))
 
@@ -974,13 +979,14 @@ class DataHostUrlTests(TestCase):
         with self.assertNoLogs("service.effective", "WARNING"):
             effective.warn_ignored_credentials()  # Nothing ignored: the default database name does not count
         self.store(data_db_username="ui-user")
-        with (
-            tempfile.NamedTemporaryFile("w", encoding="utf-8") as secret,  # A secret file that can be read
-            mock.patch.dict(os.environ, {"DATABASE_PASSWORD_FILE": secret.name, "DATABASE_NAME": "env_db"}),
-            mock.patch.object(effective, "env", return_value="env-pw"),
-            self.assertLogs("service.effective", "WARNING") as logs,
-        ):
-            effective.warn_ignored_credentials()
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8") as secret:
+            secret.write("env-pw\n")
+            secret.flush()
+            with (
+                mock.patch.dict(os.environ, {"DATABASE_PASSWORD_FILE": secret.name, "DATABASE_NAME": "env_db"}),
+                self.assertLogs("service.effective", "WARNING") as logs,
+            ):
+                effective.warn_ignored_credentials()
         self.assertEqual(
             logs.output,
             [

@@ -14,7 +14,6 @@ dependencies = [
     "channels~=4.3.2",
     # The argon2 extra installs argon2-cffi for the Argon2 password hasher (PASSWORD_HASHERS in config/settings.py)
     "Django[argon2]~=6.1.4",
-    "django-environ~=0.14.0",
     # The models of the configuration database (configdb.schema), published by the sensor daemon. Pinned to a release
     # (git tag) of the daemon, scripts/update-config-models.sh moves it to a new release. A tarball instead of a
     # git+https URL: requirements.txt pins it by hash (pip cannot hash a git checkout) and the Docker build has no git.
@@ -22,6 +21,7 @@ dependencies = [
     # The channel names of Tinkerforge devices and LabNodes, shown with the sids (configdb/device_types.py)
     "labnode-async~=1.3.0",
     "pydantic~=2.14.4",
+    "pydantic-settings~=2.16.4",
     "psycopg[binary,pool]~=3.3.9",
     "pymongo~=4.20.3",
     "servestatic[brotli]~=4.5.1",

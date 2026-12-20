@@ -4,7 +4,7 @@ The connection to the sensor data database (PostgreSQL).
 The settings are those of :func:`service.effective.data_database_settings`. The host (``DATABASE_HOST``) is one of:
 
 * ``hostname`` or ``hostname:port``, e.g. ``db:5433``.
-* A URL as documented by django-environ, which parses it (:meth:`environ.Env.db_url_config`):
+* A URL in the format of the database URLs of django-environ, parsed the same way (:func:`_url_config`):
   ``scheme://[user[:password]@]host[:port][/dbname][?params]`` with the scheme ``postgres``, ``postgresql``,
   ``psql``, ``pgsql`` or ``postgis``, e.g. ``postgres://kraken:s%40cret@db:5433/sensors?sslmode=require``.
   The host may be a bracketed IPv6 address (``[::1]``), or left out (``postgres:///sensors``) for the default of libpq
@@ -18,8 +18,8 @@ The settings are those of :func:`service.effective.data_database_settings`. The 
 * A URL with several hosts, as libpq takes them: ``postgres://kraken@db1:5433,db2,[::1]:5434/sensors`` or
   ``postgres://%2Fvar%2Frun%2Fpostgresql,db2/sensors?target_session_attrs=read-write``. Each host is a hostname, a
   bracketed IPv6 address or a percent-encoded socket directory with its own optional port (default 5432). libpq tries
-  them in order, see ``target_session_attrs`` and ``load_balance_hosts``. django-environ keeps the hosts but drops the
-  missing ports, so that the ports would no longer match their hosts: the list is parsed here (:func:`_host_list`).
+  them in order, see ``target_session_attrs`` and ``load_balance_hosts``. urllib cannot split such a list, so it is
+  parsed here (:func:`_host_list`).
 
 Values in the URL win: its user, password, port and database name replace the separate settings
 (:func:`url_parts`). Missing parts fall back to these settings and to the defaults: port 5432, the database name of
@@ -27,8 +27,8 @@ the settings (default ``sensors``). The query parameters are passed to :func:`ps
 (e.g. ``sslmode``, ``sslrootcert``, ``target_session_attrs``, ``options``), empty values are ignored. Not allowed in
 the query: the parts of the URL itself (``host``, ``port``, ``dbname``, ``user``, ``password``), ``sslpassword``
 (it would be shown in clear text), ``connect_timeout`` (set by ``DATABASE_TIMEOUT``) and the Django settings that
-django-environ reads from the query (``conn_max_age`` and the like). ``hostname[:port]`` without a scheme is always a
-single host.
+django-environ reads from the query of a database URL (``conn_max_age`` and the like). ``hostname[:port]`` without a
+scheme is always a single host.
 
 The credentials are percent-encoded, masked and redacted like those of the MongoDB connection string, see
 :mod:`service.uri_credentials`.
@@ -37,13 +37,11 @@ The credentials are percent-encoded, masked and redacted like those of the Mongo
 import ipaddress
 import math
 import re
-import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, unquote_plus, urlparse, urlsplit
 
-import environ
 import psycopg
 from psycopg.conninfo import make_conninfo
 
@@ -68,8 +66,14 @@ FORMS = (
     "(also postgresql://, psql://, pgsql:// or postgis://)"
 )
 INVALID = f"Must be a {FORMS}, with a port between 1 and 65535."
-# The keys of db_url_config besides the Django settings read from the query string.
-URL_KEYS = {"ENGINE", "NAME", "USER", "PASSWORD", "HOST", "PORT", "OPTIONS"}
+# The Django settings that django-environ reads from the query string of a database URL: refused, see the docstring.
+DJANGO_PARAMETERS = {
+    "CONN_MAX_AGE",
+    "ATOMIC_REQUESTS",
+    "AUTOCOMMIT",
+    "DISABLE_SERVER_SIDE_CURSORS",
+    "CONN_HEALTH_CHECKS",
+}
 # Query parameters that are not passed on, with the reason.
 RESERVED_PARAMETERS = {
     "host": "Put the host into the URL itself, not into the query string.",
@@ -155,34 +159,64 @@ def _parse_url(url: str) -> Target:
     userinfo, at, hostinfo = url[start:end].rpartition("@")
     hosts: tuple[tuple[str, int | None], ...] = ()
     if "," in hostinfo:
-        # urllib rejects an IPv6 address after the first host, django-environ drops missing ports: the list is parsed
-        # here, the rest of the URL by django-environ with a placeholder host.
+        # urllib rejects an IPv6 address after the first host: the list is parsed on its own, the rest of the URL with
+        # a placeholder host.
         hosts = _host_list(hostinfo)
         url = url[:start] + userinfo + at + "localhost" + url[end:]
     try:
         split = urlsplit(url)
         port = None if hosts else split.port
-        if not split.path:  # Else django-environ quotes the URL again, so that the query parameters stay encoded
-            url = split._replace(path="/").geturl()
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            config = environ.Env.db_url_config(url)
+        config = _url_config(url)
     except ValueError:  # An invalid port or IPv6 address; the message of urllib may quote the URL
         raise ValueError(INVALID) from None
     if port == 0:
         raise ValueError(INVALID)
-    django_settings = sorted(key.lower() for key in set(config) - URL_KEYS)
+    django_settings = sorted(key.lower() for key in config["options"] if key.upper() in DJANGO_PARAMETERS)
     if django_settings:
         raise ValueError(f"Not a connection parameter: {', '.join(django_settings)}.")
     return Target(
-        None if hosts else _url_host(config["HOST"]),
+        None if hosts else _url_host(config["host"]),
         port,
-        config["USER"] or None,
-        config["PASSWORD"] or None,
-        config["NAME"] or None,
-        _parameters(config.get("OPTIONS", {})),
+        config["user"],
+        config["password"],
+        config["dbname"],
+        _parameters(config["options"]),
         hosts,
     )
+
+
+def _url_config(url: str) -> dict[str, Any]:
+    """
+    Split a URL with one host into its host (as given, lower case), user, password, database name and query
+    parameters, the same way as the database URLs of django-environ (``Env.db_url_config``, used before): an
+    absolute path after the host (``postgres:////var/run/postgresql/sensors``) is the directory of a socket and the
+    database name. The parts that are left out are None (the host an empty string).
+    """
+    parsed = urlparse(url)
+    host = parsed.hostname or ""
+    dbname = unquote_plus(parsed.path[1:])
+    if dbname.startswith("/"):
+        host, dbname = dbname.rsplit("/", 1)
+    query = parse_qs(parsed.query)
+    return {
+        "host": host,
+        "user": unquote(parsed.username) if parsed.username else None,
+        "password": unquote(parsed.password) if parsed.password else None,
+        "dbname": dbname or None,
+        "options": {key: _number(values[0]) for key, values in query.items()},
+    }
+
+
+def _number(value: str) -> Any:
+    """
+    Return a parameter of digits as a number, like django-environ. Like django-environ, reject a value that Python
+    counts as digits but that are not 0-9 (e.g. "²" or "1²"): int() cannot read it.
+    """
+    if not value.isdigit():
+        return value
+    if not value.isascii():
+        raise ValueError("Not a number of the digits 0-9")
+    return int(value)
 
 
 def _host_list(hostinfo: str) -> tuple[tuple[str, int | None], ...]:
@@ -215,7 +249,7 @@ def _host_list(hostinfo: str) -> tuple[tuple[str, int | None], ...]:
 
 
 def _url_host(host: str) -> str | None:
-    """Check the host of a URL as parsed by django-environ, decode a percent-encoded socket directory."""
+    """Check the host of a URL as split by :func:`_url_config`, decode a percent-encoded socket directory."""
     if host[:3].upper() == "%2F":
         host = unquote(host)
     if not host:
