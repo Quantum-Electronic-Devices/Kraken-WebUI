@@ -129,6 +129,20 @@ class CollectionViewTests(ApiTestCase):
         )
         self.assertEqual(response.status_code, 201)
 
+    def test_numbers_that_are_not_finite(self):
+        """
+        An interval of infinity is refused: stored, it would be sent back as ``Infinity``, which is no JSON, and no
+        browser could read the list of the collection anymore.
+        """
+        url = reverse("configdb:collection", args=["hosts"])
+        for number in ("1e999", "Infinity", "NaN"):
+            raw = json.dumps(host_data(reconnect_interval="NUMBER")).replace('"NUMBER"', number)
+            response = self.send("post", url, raw=raw)
+            with self.subTest(number):
+                self.assertEqual(response.status_code, 400)
+                self.assertIn("NaN, Infinity and numbers too large", response.json()["error"])
+        self.assertEqual(self.repository.list("hosts"), [])
+
     def test_errors(self):
         """Invalid JSON, invalid documents, duplicates and unknown collections."""
         url = reverse("configdb:collection", args=["hosts"])

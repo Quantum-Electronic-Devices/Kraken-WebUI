@@ -9,6 +9,7 @@ Conventions of the API:
 """
 
 import json
+import math
 from collections.abc import Callable, Coroutine
 from functools import wraps
 from typing import Any
@@ -150,9 +151,30 @@ def staff_required_for_writes(request: HttpRequest) -> JsonResponse | None:
     return None
 
 
+class _NotFinite(ValueError):
+    """A number of a request body that is not finite."""
+
+
+def _finite_float(text: str) -> float:
+    """Convert a JSON number with a fraction or an exponent. Raise :class:`_NotFinite` if it is too large."""
+    number = float(text)
+    if not math.isfinite(number):
+        raise _NotFinite
+    return number
+
+
+def _no_constant(name: str) -> float:
+    """Refuse the tokens ``NaN``, ``Infinity`` and ``-Infinity``, which Python reads although they are no JSON."""
+    raise _NotFinite(name)
+
+
 def parse_json_body(request: HttpRequest) -> dict[str, Any]:
     """
     Parse the JSON object sent in the request body.
+
+    Numbers that are not finite are refused: ``NaN`` and ``Infinity`` are no JSON, and a number too large for a float,
+    e.g. ``1e999``, would become infinity. Stored and sent back, they are no JSON either, so no browser could read the
+    response.
 
     Raises
     ------
@@ -160,9 +182,11 @@ def parse_json_body(request: HttpRequest) -> dict[str, Any]:
         If the body is not valid JSON or not a JSON object.
     """
     try:
-        data = json.loads(request.body or b"null")
+        data = json.loads(request.body or b"null", parse_float=_finite_float, parse_constant=_no_constant)
     except json.JSONDecodeError as exc:
         raise ValueError(f"Invalid JSON: {exc.msg}") from None
+    except _NotFinite:
+        raise ValueError("Invalid JSON: NaN, Infinity and numbers too large for a float are not allowed.") from None
     except (ValueError, RecursionError):
         # An integer with more digits than Python converts, or a body nested too deeply
         raise ValueError("Invalid JSON: a number is too long or the body is nested too deeply.") from None
