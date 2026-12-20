@@ -567,15 +567,9 @@ input[type="radio"] {
   display: none;
 }
 
-/* An email address the user has not confirmed yet (users page) */
-.admin-unconfirmed {
-  margin-left: 8px;
-  white-space: nowrap;
-  color: var(--secondary-text);
-  border-color: var(--secondary);
-}
-
-/* A user who must still change the password an admin set (users page) */
+/* An email address the user has not confirmed yet, and a user who must still change the password an admin set
+   (users page) */
+.admin-unconfirmed,
 .admin-password-pending {
   margin-left: 8px;
   white-space: nowrap;
@@ -590,48 +584,6 @@ input[type="radio"] {
   background: var(--ok-tint);
   color: var(--ok-text);
   border-color: var(--ok);
-}
-
-/* The dialog that asks for the current password before a sensitive change, centered over the page
-   (js/lib/password_dialog.js): on the profile page and on the users page */
-.password-dialog {
-  width: min(440px, calc(100vw - 32px));
-  margin: auto;
-  padding: 24px;
-  color: var(--text);
-  /* The accent gradient is translucent: over the page it needs a solid ground */
-  background: var(--accent-panel-bg), var(--surface);
-}
-.password-dialog::backdrop {
-  background: rgba(0, 0, 0, 0.6);
-}
-.password-dialog__form {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-.password-dialog h2 {
-  margin: 0;
-  padding-right: 28px;
-  font-size: 1.15rem;
-}
-.password-dialog__text {
-  margin: 0;
-  color: var(--muted);
-  overflow-wrap: anywhere;
-}
-.password-dialog .field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.password-dialog .field__error[hidden] {
-  display: none;
-}
-.password-dialog__actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
 }
 
 /* ---- A role changed by another admin while this page was open (pages/admin_users.js) ---- */
