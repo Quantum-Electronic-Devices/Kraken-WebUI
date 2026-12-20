@@ -163,7 +163,7 @@ The container runs as the user `appuser` with the UID/GID `5556`: a bind mount f
 
    ```bash
    cp .env.example .env
-   sed -i "s|^#DJANGO_SECRET_KEY=.*|DJANGO_SECRET_KEY=$(openssl rand -hex 32)|" .env
+   sed -i "s|^#DJANGO_SECRET_KEY=.*|DJANGO_SECRET_KEY=$(python3 -c 'import secrets; print(secrets.token_urlsafe(50))')|" .env
    ```
 
    The defaults expect MongoDB and the MQTT broker on `localhost`. Uncomment and change the other variables in `.env`
@@ -204,19 +204,19 @@ The web interface is configured with environment variables. Locally, they can al
 
 ### Web interface
 
-| Variable                      | Default               | Description                                                                                             |
-| ----------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------- |
-| `DJANGO_SECRET_KEY`           | random at each start  | Signs the sessions. Without a fixed key, every restart signs out all users. E.g. `openssl rand -hex 32` |
-| `DJANGO_ALLOWED_HOSTS`        | `localhost,127.0.0.1` | Comma-separated host names the web interface is served under                                            |
-| `DJANGO_CSRF_TRUSTED_ORIGINS` | (empty)               | Comma-separated origins, e.g. `https://kraken.example.com`. Required behind a reverse proxy with TLS    |
-| `KRAKEN_URL_PREFIX`           | (none)                | The path the web interface is served below, e.g. `/kraken`                                              |
-| `KRAKEN_BASE_URL`             | host of the request   | The address of the web interface for the links in emails, e.g. `https://kraken.example.com`             |
-| `DJANGO_SECURE_COOKIES`       | `true` unless debug   | Send the cookies only via HTTPS. Set to `false` to use plain HTTP on another host than `localhost`      |
-| `DJANGO_DATABASE_PATH`        | `data/webui.sqlite3`  | The SQLite database of the web interface. In the image: `/data/webui.sqlite3`                           |
-| `DJANGO_SESSION_DAYS`         | `14`                  | Lifetime in days (1 to 365) of a login with "keep me signed in"                                         |
-| `LOG_LEVEL`                   | `INFO`                | `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`                                                       |
-| `TZ`                          | `UTC`                 | Time zone used to display dates, e.g. `Europe/Berlin`                                                   |
-| `DJANGO_DEBUG`                | `false`               | Debug mode. Never enable it in production                                                               |
+| Variable                      | Default               | Description                                                                                          |
+| ----------------------------- | --------------------- | ---------------------------------------------------------------------------------------------------- |
+| `DJANGO_SECRET_KEY`           | random at each start  | Signs the sessions. Without a fixed key, every restart signs out all users. See `.env.example`.      |
+| `DJANGO_ALLOWED_HOSTS`        | `localhost,127.0.0.1` | Comma-separated host names the web interface is served under                                         |
+| `DJANGO_CSRF_TRUSTED_ORIGINS` | (empty)               | Comma-separated origins, e.g. `https://kraken.example.com`. Required behind a reverse proxy with TLS |
+| `KRAKEN_URL_PREFIX`           | (none)                | The path the web interface is served below, e.g. `/kraken`                                           |
+| `KRAKEN_BASE_URL`             | host of the request   | The address of the web interface for the links in emails, e.g. `https://kraken.example.com`          |
+| `DJANGO_SECURE_COOKIES`       | `true` unless debug   | Send the cookies only via HTTPS. Set to `false` to use plain HTTP on another host than `localhost`   |
+| `DJANGO_DATABASE_PATH`        | `data/webui.sqlite3`  | The SQLite database of the web interface. In the image: `/data/webui.sqlite3`                        |
+| `DJANGO_SESSION_DAYS`         | `14`                  | Lifetime in days (1 to 365) of a login with "keep me signed in"                                      |
+| `LOG_LEVEL`                   | `INFO`                | `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`                                                    |
+| `TZ`                          | `UTC`                 | Time zone used to display dates, e.g. `Europe/Berlin`                                                |
+| `DJANGO_DEBUG`                | `false`               | Debug mode. Never enable it in production                                                            |
 
 If `KRAKEN_BASE_URL` is unset and `DJANGO_ALLOWED_HOSTS` is `*` or allows every host below a domain (`.example.com`),
 no emails are sent, as a forged host name could change their links.
