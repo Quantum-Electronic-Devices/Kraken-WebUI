@@ -7,7 +7,8 @@
  *
  * The sensor data database stores the data of a sensor by its uuid (the id of its document) and sid, not by its topic:
  * the data of a deleted sensor stays, but no longer has a config that names it. So for a sensor the dialog says so and,
- * while the sensor is enabled, offers to disable it instead.
+ * while the sensor is enabled, offers to disable it instead. For a host it says so while one of its sensors is checked
+ * to be deleted as well.
  */
 import { plural } from "../lib/format.js";
 import { naturalCompare } from "../lib/sort.js";
@@ -56,12 +57,14 @@ export function hostDeleteEffects(graph, hostId, devices = []) {
 /** The value of the checkbox of a sensor: "<collection>/<id>". */
 export const sensorValue = (ref) => `${ref.collection}/${ref.id}`;
 
-/** What happens to the stored data of a deleted sensor. */
-export const SENSOR_DATA_NOTE = "Deleting the sensor config will not delete the sensor data.";
+/** What happens to the stored data of a deleted sensor, and how to keep the data with its config. */
+const dataNote = (advice) =>
+  `Deleting the sensor config will not delete the sensor data. To prevent orphaned data, ${advice}.`;
 
 /**
  * The content of the dialog before deleting the document `title`: {title, text, groups}, with a group of checkboxes
- * for each kind of sensor that stops if it is a host. For a sensor (`sensor`: {enabled}) also a `note` about its
+ * for each kind of sensor that stops if it is a host, and a `checkedNote` about the stored data of the sensors that is
+ * shown while one of them is checked. For a sensor (`sensor`: {enabled}) also a `note` about its
  * stored data and, if it is enabled, the label of the button that disables it instead (`alternative`). Whether data
  * was stored for it is not known, a channel may have stored data before "Store data in database" was switched off:
  * the note is always shown.
@@ -87,15 +90,14 @@ export function deleteDialog(title, effects = NONE, sensor = null) {
     });
   }
   const content = { title: `Delete "${title}"?`, text: "This cannot be undone.", groups };
+  if (groups.length) {
+    content.checkedNote = dataNote("keep the sensors");
+  }
   if (!sensor) {
     return content;
   }
   if (!sensor.enabled) {
-    return { ...content, note: `${SENSOR_DATA_NOTE} To prevent orphaned data, keep the sensor disabled.` };
+    return { ...content, note: dataNote("keep the disabled sensor") };
   }
-  return {
-    ...content,
-    note: `${SENSOR_DATA_NOTE} To prevent orphaned data, disable the sensor.`,
-    alternative: "Disable sensor",
-  };
+  return { ...content, note: dataNote("disable the sensor"), alternative: "Disable sensor" };
 }

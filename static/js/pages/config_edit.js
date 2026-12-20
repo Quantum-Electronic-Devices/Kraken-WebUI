@@ -871,13 +871,45 @@ export async function mount(
 
   // A sensor: the dialog warns about its stored data, and offers to disable it instead while it is enabled
   const isSensor = hasDataDbField(collection.form);
-  /** Disable the sensor instead of deleting it: switch "Enabled" off and save, like the user would. */
+  /**
+   * Disable the sensor instead of deleting it: save only "Enabled" as off. The other edits of the form stay unsaved
+   * edits; those of the raw JSON move into the form and back, with the sensor disabled.
+   */
   const disable = async () => {
-    if (state.raw && !setRaw(false)) {
+    const raw = state.raw;
+    if (raw && !setRaw(false)) {
       return false;
     }
-    state.form.replace("enabled", false);
-    await save();
+    resetMessages();
+    live.saving = true;
+    refresh();
+    let saved = null;
+    let stale = false;
+    try {
+      saved = await sendJSON(docUrl, "PATCH", { enabled: false }, { fetchFn, doc, headers: revisionHeader() });
+    } catch (error) {
+      stale = error instanceof ApiError && error.status === 412;
+      handleSaveError(error);
+    }
+    live.saving = false;
+    if (saved) {
+      // Only "Enabled" changed: the version the other edits started from is the same, with the sensor disabled and
+      // the new revision
+      state.doc = keepDataDb(saved, state.doc);
+      live.base = { ...live.base, enabled: false };
+      detachConflict("enabled");
+      state.form.replace("enabled", false);
+      panelSlot.replaceChildren(documentPanel(collection, state.doc));
+      banner.hidden ||= live.conflicts.size === 0;
+      if (raw) {
+        setRaw(true);
+      }
+    }
+    refresh();
+    if (saved) {
+      setStatus("Sensor disabled");
+    }
+    flushQueue(stale);
     return false;
   };
 

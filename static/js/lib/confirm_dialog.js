@@ -2,7 +2,8 @@
  * A modal dialog that asks before a change that cannot be undone, centered over the page in the style of the password
  * dialog (lib/password_dialog.js), e.g. before a configuration is deleted (pages/config_edit.js). Optional checkboxes,
  * unchecked by default, offer more of the same, e.g. the sensors of a host to delete as well. An optional warning note
- * and a button for an alternative to the change, e.g. disabling a sensor instead of deleting it.
+ * (always, or while a checkbox is checked) and a button for an alternative to the change, e.g. disabling a sensor
+ * instead of deleting it.
  */
 
 import { alertBox, closeButton, closeModal, h, openModal } from "./dom.js";
@@ -14,16 +15,17 @@ let dialogs = 0;
 
 /**
  * Ask with a dialog appended to the body of `doc`. `groups` are [{text, options: [{value, label}]}]: a text and
- * a checkbox per option. `note` is a warning below the text, `alternative` the label of a button between Cancel and
- * the confirm button. Resolves with the values of the checked options when confirmed, ALTERNATIVE when the
- * alternative was chosen, or null when cancelled (the Cancel button, the cross or Esc). The dialog is removed when it
- * closes.
+ * a checkbox per option. `note` is a warning below the text, `checkedNote` one below the checkboxes that is only shown
+ * while one of them is checked, `alternative` the label of a button between Cancel and the confirm button. Resolves
+ * with the values of the checked options when confirmed, ALTERNATIVE when the alternative was chosen, or null when
+ * cancelled (the Cancel button, the cross or Esc). The dialog is removed when it closes.
  */
 export function confirmDialog({
   title,
   text,
   groups = [],
   note = null,
+  checkedNote = null,
   alternative = null,
   confirmLabel = "Delete",
   doc = globalThis.document,
@@ -77,6 +79,16 @@ export function confirmDialog({
     const alternativeButton = alternative
       ? h("button", { type: "button", class: "button confirm-dialog__alternative", on: { click: choose } }, alternative)
       : null;
+    // Read out when it appears: it is about the option that was just checked
+    const checkedNoteEl = checkedNote
+      ? alertBox("warning", "warning", checkedNote, { role: "status", class: "confirm-dialog__note" })
+      : null;
+    const showCheckedNote = () => {
+      if (checkedNoteEl) {
+        checkedNoteEl.hidden = !boxes.some((box) => box.checked);
+      }
+    };
+    showCheckedNote();
     const el = h(
       "dialog",
       { class: "card card--accent confirm-dialog", aria: { labelledby: titleId } },
@@ -86,6 +98,7 @@ export function confirmDialog({
           class: "confirm-dialog__form",
           method: "dialog",
           on: {
+            change: showCheckedNote,
             submit: (event) => {
               event.preventDefault();
               result = boxes.filter((box) => box.checked).map((box) => box.value);
@@ -98,6 +111,7 @@ export function confirmDialog({
         h("p", { class: "confirm-dialog__text" }, text),
         note ? alertBox("warning", "warning", note, { class: "confirm-dialog__note" }) : null,
         groups.map(groupEl),
+        checkedNoteEl,
         h("div", { class: "confirm-dialog__actions" }, cancelButton, alternativeButton, confirmButton),
       ),
     );
