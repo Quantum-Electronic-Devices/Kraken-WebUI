@@ -4,6 +4,10 @@
  * that use the host keep a reference to a host that is gone, and the Tinkerforge or LabNode sensors are no longer
  * found: those that only this host finds now (the live devices of GET /api/live/devices/), and all of a driver if no
  * other host of the driver is left. The sensors come from the topology graph (topology/graph.py).
+ *
+ * The sensor data database stores the data of a sensor by its uuid (the id of its document) and sid, not by its topic:
+ * the data of a deleted sensor stays, but no longer has a config that names it. So for a sensor the dialog says so and,
+ * while the sensor is enabled, offers to disable it instead, which keeps the config and its data together.
  */
 import { plural } from "../lib/format.js";
 import { naturalCompare } from "../lib/sort.js";
@@ -52,11 +56,19 @@ export function hostDeleteEffects(graph, hostId, devices = []) {
 /** The value of the checkbox of a sensor: "<collection>/<id>". */
 export const sensorValue = (ref) => `${ref.collection}/${ref.id}`;
 
+/** What happens to the stored data of a deleted sensor. */
+export const SENSOR_DATA_NOTE =
+  "Data stored for this sensor stays in the sensor data database, but can no longer be shown by the sensor's name or " +
+  "topics once its config is deleted.";
+
 /**
  * The content of the dialog before deleting the document `title`: {title, text, groups}, with a group of checkboxes
- * for each kind of sensor that stops if it is a host.
+ * for each kind of sensor that stops if it is a host. For a sensor (`sensor`: {enabled}) also a `note` about its
+ * stored data and, if it is enabled, the label of the button that disables it instead (`alternative`). Whether data
+ * was stored for it is not known, a channel may have stored data before "Store data in database" was switched off:
+ * the note is always shown.
  */
-export function deleteDialog(title, effects = NONE) {
+export function deleteDialog(title, effects = NONE, sensor = null) {
   const options = (sensors) => sensors.map((s) => ({ value: sensorValue(s.ref), label: s.label }));
   const groups = [];
   const { generic, discovered } = effects;
@@ -76,5 +88,16 @@ export function deleteDialog(title, effects = NONE) {
       options: options(discovered),
     });
   }
-  return { title: `Delete "${title}"?`, text: "This cannot be undone.", groups };
+  const content = { title: `Delete "${title}"?`, text: "This cannot be undone.", groups };
+  if (!sensor) {
+    return content;
+  }
+  if (!sensor.enabled) {
+    return { ...content, note: `${SENSOR_DATA_NOTE} Keep it disabled to keep the config and its data together.` };
+  }
+  return {
+    ...content,
+    note: `${SENSOR_DATA_NOTE} Disable the sensor instead to keep the config and its data together.`,
+    alternative: "Disable instead",
+  };
 }

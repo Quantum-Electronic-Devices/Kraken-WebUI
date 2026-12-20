@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 
 import { deleteDialog, hostDeleteEffects, sensorValue } from "../config/delete_question.js";
-import { confirmDialog } from "../lib/confirm_dialog.js";
+import { ALTERNATIVE, confirmDialog } from "../lib/confirm_dialog.js";
 
 const HOST = "6B1F0C9E-0000-4000-8000-000000000001";
 const OTHER = "6b1f0c9e-0000-4000-8000-000000000002";
@@ -118,6 +118,19 @@ describe("the dialog before deleting", () => {
     );
     assert.equal(sensorValue(ref("labnode", "x")), "labnode-sensors/x");
   });
+
+  it("warns that the data of a sensor stays, and offers to disable an enabled sensor instead", () => {
+    const enabled = deleteDialog("DMM", undefined, { enabled: true });
+    assert.deepEqual(enabled.groups, []);
+    assert.match(enabled.note, /stays in the sensor data database, but can no longer be shown by the sensor's name/);
+    assert.match(enabled.note, /Disable the sensor instead/);
+    assert.equal(enabled.alternative, "Disable instead");
+    // Already disabled: nothing to offer, but keeping it so keeps its data findable
+    const disabled = deleteDialog("DMM", undefined, { enabled: false });
+    assert.match(disabled.note, /stays in the sensor data database/);
+    assert.match(disabled.note, /Keep it disabled/);
+    assert.equal("alternative" in disabled, false);
+  });
 });
 
 describe("the confirm dialog", () => {
@@ -191,6 +204,29 @@ describe("the confirm dialog", () => {
       .querySelector("form")
       .dispatchEvent(new Event("submit", { cancelable: true }));
     assert.deepEqual(await plain, []);
+  });
+
+  it("shows a note and resolves with ALTERNATIVE when the alternative is chosen", async () => {
+    const answer = confirmDialog({ ...content, note: "Data stays.", alternative: "Disable instead", doc: document });
+    const el = dialog();
+    const note = el.querySelector(".confirm-dialog__note");
+    assert.equal(note.textContent, "Data stays.");
+    assert.ok(note.classList.contains("alert--warning"));
+    // Between Cancel and the dangerous button; the focus stays on Cancel
+    assert.deepEqual(
+      [...el.querySelectorAll(".confirm-dialog__actions .button")].map((button) => button.textContent),
+      ["Cancel", "Disable instead", "Delete"],
+    );
+    assert.equal(document.activeElement.textContent, "Cancel");
+    el.querySelector(".confirm-dialog__alternative").click();
+    assert.equal(await answer, ALTERNATIVE);
+    assert.equal(dialog(), null);
+    // Without them: neither is shown
+    const plain = confirmDialog({ ...content, doc: document });
+    assert.equal(dialog().querySelector(".confirm-dialog__note"), null);
+    assert.equal(dialog().querySelector(".confirm-dialog__alternative"), null);
+    dialog().querySelector(".close-button").click();
+    assert.equal(await plain, null);
   });
 
   it("resolves with null when cancelled, and uses the native modal where there is one", async () => {

@@ -46,7 +46,7 @@ import { formatUid } from "../topology/model.js";
 import { clockTime, openConfigStream } from "../config/stream.js";
 import { collectionUrl } from "../config/urls.js";
 import { deleteDialog, hostDeleteEffects } from "../config/delete_question.js";
-import { confirmDialog } from "../lib/confirm_dialog.js";
+import { ALTERNATIVE, confirmDialog } from "../lib/confirm_dialog.js";
 
 /**
  * The values of a new document given in the query of the page: `uid` (the uid of a device without a config) and `id`
@@ -869,8 +869,24 @@ export async function mount(
     return true;
   };
 
+  // A sensor: the dialog warns about its stored data, and offers to disable it instead while it is enabled
+  const isSensor = hasDataDbField(collection.form);
+  /** Disable the sensor instead of deleting it: switch "Enabled" off and save, like the user would. */
+  const disable = async () => {
+    if (state.raw && !setRaw(false)) {
+      return false;
+    }
+    state.form.replace("enabled", false);
+    await save();
+    return false;
+  };
+
   const remove = async () => {
-    const sensors = await confirmDelete(deleteDialog(title(), await deleteEffects()));
+    const sensor = isSensor ? { enabled: state.doc.enabled !== false } : null;
+    const sensors = await confirmDelete(deleteDialog(title(), await deleteEffects(), sensor));
+    if (sensors === ALTERNATIVE) {
+      return disable();
+    }
     if (sensors === null) {
       return false;
     }
