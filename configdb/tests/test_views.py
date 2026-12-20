@@ -347,6 +347,21 @@ class StoredDataViewTests(ApiTestCase):
         self.server.down = True
         self.assertEqual(self.ask(self.with_data).json(), {"stored": None, "reason": "connection refused"})
 
+    def test_reports_data_read(self):
+        """A refused lookup tells the monitor that sensor_data cannot be read, an answered one that it can."""
+        with mock.patch("service.datapool.report_data_read") as report:
+            self.server.reads_data = False
+            self.ask(self.with_data)
+            self.server.reads_data = True
+            self.ask(self.with_data)
+            self.assertEqual(report.call_args_list, [mock.call(False), mock.call(True)])
+            # Nothing was read, or it failed for another reason: nothing is known
+            report.reset_mock()
+            self.ask()
+            self.server.down = True
+            self.ask(self.with_data)
+            report.assert_not_called()
+
     def test_config_database_unavailable(self):
         """Without the repository, the answer is the error of the configuration database."""
         with mock.patch("configdb.views.get_repository", side_effect=DatabaseUnavailable("down")):

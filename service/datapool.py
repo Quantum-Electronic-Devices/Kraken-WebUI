@@ -22,7 +22,9 @@ Monitor
     :func:`write_problem`). If not, e.g. on a standby server or without the privileges, the database is ``read-only``:
     the rows can be read, but not saved. If only the table ``sensor_data`` cannot be read, the database is connected
     but ``limited``, with :data:`NO_DATA_READ_REASON`: everything works, but the configuration editor does not know
-    whether a sensor has stored data (see :mod:`configdb.datadb`).
+    whether a sensor has stored data (see :mod:`configdb.datadb`). The privilege may be granted or revoked while the
+    monitor is connected: whoever finds out, a connection test or a request that reads the table, tells the monitor
+    (:func:`report_data_read`).
 
 With several processes (not supported), every process has its own pool and monitor.
 """
@@ -214,6 +216,15 @@ class Monitor(BackgroundTask):
                 logger.warning("The sensor data database is limited: %s", reason)
             events.notify(events.DATA_DB)
 
+    def set_limited(self, limited: bool) -> None:
+        """
+        Change whether the connected database is limited, and push it to the pages. Nothing changes in the other
+        states: they are checked again when the monitor connects. Thread-safe.
+        """
+        status = self.status()
+        if status["state"] == CONNECTED and status["limited"] != limited:
+            self._set(CONNECTED, NO_DATA_READ_REASON if limited else None, limited=limited)
+
     def start(self) -> asyncio.Task[None]:
         """Start the monitor on the running event loop."""
         self._wake = asyncio.Event()
@@ -326,6 +337,16 @@ def get_status() -> dict[str, Any]:
     """
     monitor = _monitor.current
     return monitor.status() if monitor is not None else make_status(CONNECTING)
+
+
+def report_data_read(readable: bool) -> None:
+    """
+    Tell the monitor of this process, if any, whether the user of the effective settings may read the table
+    ``sensor_data``, as a connection test or a request just found out. See :meth:`Monitor.set_limited`. Thread-safe.
+    """
+    monitor = _monitor.current
+    if monitor is not None:
+        monitor.set_limited(not readable)
 
 
 _pool: ConnectionPool | None = None  # pylint: disable=invalid-name

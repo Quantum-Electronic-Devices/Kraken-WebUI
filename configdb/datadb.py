@@ -284,6 +284,15 @@ class DataDatabase:
         """
         if not uuids:
             return set()
-        return self._run(
-            lambda connection: {row[0] for row in connection.execute(WITH_DATA, (list(uuids),)).fetchall()}
-        )
+
+        def action(connection: Any) -> set[UUID]:
+            # Whether sensor_data can be read is news for the status of the database, see service.datapool
+            try:
+                rows = connection.execute(WITH_DATA, (list(uuids),)).fetchall()
+            except psycopg.errors.InsufficientPrivilege:
+                datapool.report_data_read(False)
+                raise
+            datapool.report_data_read(True)
+            return {row[0] for row in rows}
+
+        return self._run(action)

@@ -318,6 +318,27 @@ class MonitorTests(SimpleTestCase):
         finally:
             await monitor.stop()
 
+    async def test_reported_data_read(self):
+        """What a test or a request finds out about reading sensor_data changes a connected database and is pushed."""
+        monitor = self.monitor()
+        try:
+            monitor.set_limited(True)  # Not connected yet: checked when it connects
+            self.assertEqual(monitor.status()["state"], datapool.CONNECTING)
+            await wait_for(lambda: monitor.status()["connected"])
+            self.changes.clear()
+            with self.assertLogs("service.datapool", "WARNING"):
+                monitor.set_limited(True)
+            self.assertEqual(
+                monitor.status(), datapool.make_status(datapool.CONNECTED, datapool.NO_DATA_READ_REASON, limited=True)
+            )
+            monitor.set_limited(True)
+            self.assertEqual(self.changes, ["datadb"])
+            monitor.set_limited(False)
+            self.assertEqual(monitor.status(), datapool.make_status(datapool.CONNECTED))
+            self.assertEqual(self.changes, ["datadb", "datadb"])
+        finally:
+            await monitor.stop()
+
     async def test_write_problem(self):
         """Standby (with the primary if visible), read-only server, missing table, missing privileges."""
         connection = FakeAsyncConnection({})
@@ -382,6 +403,15 @@ class ProcessMonitorTests(SimpleTestCase):
         await datapool.stop_monitor()
         await datapool.stop_monitor()
         self.assertIsNot(datapool.ensure_monitor_started(), replacement)
+
+    async def test_report_data_read(self):
+        """The report reaches the monitor of the process; without one, nothing happens."""
+        datapool.report_data_read(False)
+        monitor = datapool.ensure_monitor_started()
+        with mock.patch.object(monitor, "set_limited") as set_limited:
+            datapool.report_data_read(False)
+            datapool.report_data_read(True)
+        self.assertEqual(set_limited.call_args_list, [mock.call(True), mock.call(False)])
 
     def test_needs_event_loop(self):
         """The monitor runs on the event loop of the server."""
