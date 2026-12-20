@@ -7,7 +7,7 @@
  *
  * The sensor data database stores the data of a sensor by its uuid (the id of its document) and sid, not by its topic:
  * the data of a deleted sensor stays, but no longer has a config that names it. So for a sensor the dialog says so and,
- * while the sensor is enabled, offers to disable it instead, which keeps the config and its data together.
+ * while the sensor is enabled, offers to disable it instead.
  */
 import { plural } from "../lib/format.js";
 import { naturalCompare } from "../lib/sort.js";
@@ -57,9 +57,7 @@ export function hostDeleteEffects(graph, hostId, devices = []) {
 export const sensorValue = (ref) => `${ref.collection}/${ref.id}`;
 
 /** What happens to the stored data of a deleted sensor. */
-export const SENSOR_DATA_NOTE =
-  "Data stored for this sensor stays in the sensor data database, but can no longer be shown by the sensor's name or " +
-  "topics once its config is deleted.";
+export const SENSOR_DATA_NOTE = "Deleting the sensor config will not delete the sensor data.";
 
 /**
  * The content of the dialog before deleting the document `title`: {title, text, groups}, with a group of checkboxes
@@ -93,11 +91,11 @@ export function deleteDialog(title, effects = NONE, sensor = null) {
     return content;
   }
   if (!sensor.enabled) {
-    return { ...content, note: `${SENSOR_DATA_NOTE} Keep it disabled to keep the config and its data together.` };
+    return { ...content, note: `${SENSOR_DATA_NOTE} To prevent orphaned data, keep the sensor disabled.` };
   }
   return {
     ...content,
-    note: `${SENSOR_DATA_NOTE} Disable the sensor instead to keep the config and its data together.`,
-    alternative: "Disable instead",
+    note: `${SENSOR_DATA_NOTE} To prevent orphaned data, disable the sensor.`,
+    alternative: "Disable sensor",
   };
 }

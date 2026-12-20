@@ -1399,8 +1399,8 @@ describe("config editor: sensor data database", () => {
     const confirmDelete = async (content) => questions.push(content) && answer;
     const state = await mount(page("tinkerforge-sensors", TF_ID), { fetchFn, location, document, confirmDelete });
     assert.equal(await state.remove(), false);
-    assert.equal(questions[0].alternative, "Disable instead");
-    assert.match(questions[0].note, /Disable the sensor instead/);
+    assert.equal(questions[0].alternative, "Disable sensor");
+    assert.match(questions[0].note, /disable the sensor\.$/);
     // Saved like switching "Enabled" off and saving: only the change, with the revision it started from
     const patches = fetchFn.calls.filter((call) => call.init.method === "PATCH");
     assert.deepEqual(
@@ -1419,7 +1419,7 @@ describe("config editor: sensor data database", () => {
     answer = null;
     assert.equal(await state.remove(), false);
     assert.equal("alternative" in questions[1], false);
-    assert.match(questions[1].note, /Keep it disabled/);
+    assert.match(questions[1].note, /keep the sensor disabled\.$/);
   });
 
   it("disables a sensor instead from the raw JSON, unless it cannot be parsed", async () => {

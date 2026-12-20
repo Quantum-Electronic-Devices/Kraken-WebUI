@@ -122,13 +122,17 @@ describe("the dialog before deleting", () => {
   it("warns that the data of a sensor stays, and offers to disable an enabled sensor instead", () => {
     const enabled = deleteDialog("DMM", undefined, { enabled: true });
     assert.deepEqual(enabled.groups, []);
-    assert.match(enabled.note, /stays in the sensor data database, but can no longer be shown by the sensor's name/);
-    assert.match(enabled.note, /Disable the sensor instead/);
-    assert.equal(enabled.alternative, "Disable instead");
+    assert.equal(
+      enabled.note,
+      "Deleting the sensor config will not delete the sensor data. To prevent orphaned data, disable the sensor.",
+    );
+    assert.equal(enabled.alternative, "Disable sensor");
     // Already disabled: nothing to offer, but keeping it so keeps its data findable
     const disabled = deleteDialog("DMM", undefined, { enabled: false });
-    assert.match(disabled.note, /stays in the sensor data database/);
-    assert.match(disabled.note, /Keep it disabled/);
+    assert.match(
+      disabled.note,
+      /will not delete the sensor data\. To prevent orphaned data, keep the sensor disabled\.$/,
+    );
     assert.equal("alternative" in disabled, false);
   });
 });
@@ -207,7 +211,7 @@ describe("the confirm dialog", () => {
   });
 
   it("shows a note and resolves with ALTERNATIVE when the alternative is chosen", async () => {
-    const answer = confirmDialog({ ...content, note: "Data stays.", alternative: "Disable instead", doc: document });
+    const answer = confirmDialog({ ...content, note: "Data stays.", alternative: "Disable sensor", doc: document });
     const el = dialog();
     const note = el.querySelector(".confirm-dialog__note");
     assert.equal(note.textContent, "Data stays.");
@@ -215,7 +219,7 @@ describe("the confirm dialog", () => {
     // Between Cancel and the dangerous button; the focus stays on Cancel
     assert.deepEqual(
       [...el.querySelectorAll(".confirm-dialog__actions .button")].map((button) => button.textContent),
-      ["Cancel", "Disable instead", "Delete"],
+      ["Cancel", "Disable sensor", "Delete"],
     );
     assert.equal(document.activeElement.textContent, "Cancel");
     el.querySelector(".confirm-dialog__alternative").click();
