@@ -28,6 +28,13 @@ SAMPLE_DOTENV = BASE_DIR / ".env.example"
 UVICORN_VARIABLES = ("UVICORN_PORT", "UVICORN_HOST", "FORWARDED_ALLOW_IPS")
 # Read from the environment, but not meant to be set by hand: set by "manage.py serve --reload"
 INTERNAL_VARIABLES = ("KRAKEN_SERVE_RELOAD",)
+# Shown in .env.example with the value the program ends up with, which is not the default of the field: the default
+# depends on other settings, is resolved elsewhere, or is that of uvicorn.
+COMPUTED_DEFAULTS = {
+    "DJANGO_SECURE_COOKIES": "true unless DJANGO_DEBUG is on",
+    "DJANGO_DATABASE_PATH": "data/webui.sqlite3 below the project directory",
+    "FORWARDED_ALLOW_IPS": "the default of uvicorn",
+}
 
 
 class DotenvLocationTests(SimpleTestCase):
@@ -63,6 +70,21 @@ class EnvModelsTests(SimpleTestCase):
             dockerfile = file.read()
         for name in UVICORN_VARIABLES:
             self.assertIn(name, dockerfile)
+
+    @skipUnless(SAMPLE_DOTENV.exists(), ".env.example is not part of the Docker image")
+    def test_sample_dotenv_values(self):
+        """The values .env.example shows are the defaults: read through the models, they give the default values."""
+        with open(SAMPLE_DOTENV, encoding="utf-8") as file:
+            shown = dict(re.findall(r"^#([A-Z][A-Z0-9_]+)=(.*)$", file.read(), flags=re.MULTILINE))
+        fields = {env_name(model, field): (model, field) for model in MODELS for field in model.model_fields}
+        for name, value in shown.items():
+            if name in COMPUTED_DEFAULTS:
+                continue
+            model, field = fields[name]
+            with self.subTest(name), mock.patch.dict(os.environ, {name: value}):
+                default = str(model.model_fields[field].get_default(call_default_factory=True))
+                self.assertEqual(str(getattr(read_settings(model), field)), default, f"{name}={value}")
+        self.assertLessEqual(set(COMPUTED_DEFAULTS), set(shown))
 
     def test_dotenv(self):
         """A .env file fills in missing variables, set variables win, and its values count as set."""
