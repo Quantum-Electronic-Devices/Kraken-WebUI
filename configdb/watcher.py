@@ -35,7 +35,7 @@ import pymongo
 import pymongo.errors
 from bson import Timestamp
 
-from core.subscription import cancel_task
+from core.subscription import BackgroundTask
 from service import effective
 from service.mongo_errors import error_message
 
@@ -238,7 +238,7 @@ def change_time(change: Mapping[str, Any]) -> datetime | None:
     return None
 
 
-class ChangeStreamWatcher:
+class ChangeStreamWatcher(BackgroundTask):
     """
     Watch the configuration database and publish the changes to the hub, see the module docstring.
 
@@ -250,12 +250,14 @@ class ChangeStreamWatcher:
         Opens the change streams. Tests pass a fake.
     """
 
+    task_name = "configdb-change-watcher"
+
     def __init__(self, hub: ChangeHub, source: ChangeSource) -> None:
+        super().__init__()
         self.hub = hub
         self.source = source
         self.resume_token: Mapping[str, Any] | None = None
         self._slugs = {spec.collection: spec.slug for spec in COLLECTIONS.values()}
-        self._task: asyncio.Task[None] | None = None
         self._opened = False
 
     @classmethod
@@ -277,28 +279,9 @@ class ChangeStreamWatcher:
         config = effective.config_database_settings()
         return cls(hub, MongoChangeSource(config["host"], config["database"], client_options(config)))
 
-    @property
-    def running(self) -> bool:
-        """Return True if the watcher task is running."""
-        return self._task is not None and not self._task.done()
-
-    def start(self) -> asyncio.Task[None]:
-        """
-        Start the watcher task on the running event loop. Starting a running watcher is a no-op.
-
-        Returns
-        -------
-        asyncio.Task
-            The watcher task.
-        """
-        if self._task is None or self._task.done():
-            self._task = asyncio.get_running_loop().create_task(self.run(), name="configdb-change-watcher")
-        return self._task
-
     async def stop(self) -> None:
         """Stop the watcher, wait until the task has finished and close the connections."""
-        task, self._task = self._task, None
-        await cancel_task(task)
+        await super().stop()
         self.hub.set_local_publishing(None)
         await self.source.close()
 
