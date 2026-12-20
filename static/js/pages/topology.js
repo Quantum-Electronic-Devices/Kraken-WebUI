@@ -18,7 +18,7 @@ import { connectionState, reportConnection } from "../lib/connection.js";
 import { clear, closeButton, errorAlert, h, icon } from "../lib/dom.js";
 import { RETRY_INTERVAL, isRetryable, loadWithRetry, unavailableMessage } from "../lib/retry.js";
 import { formatDateTime } from "../lib/format.js";
-import { findLiveLine, readLast, readStatus, showLive } from "../lib/live_line.js";
+import { findLiveLine, readLast, readStatus, showLive, showRendered } from "../lib/live_line.js";
 import { filterMenu } from "../lib/filter_menu.js";
 import { findInSearchField, replaceQuery } from "../lib/page.js";
 import { sharedSocket } from "../lib/socket.js";
@@ -224,6 +224,7 @@ export async function mount(
   // The "Live" line of the configuration under the title, rendered by the server with the current state
   // (components/live_line.html), like on the configuration lists: the change stream keeps it up to date
   const liveEl = findLiveLine(root.ownerDocument);
+  showRendered(liveEl);
   const liveLine = { status: readStatus(liveEl), last: readLast(liveEl) };
   const updateLiveLine = () => showLive(liveEl, liveLine.status, liveLine.last, LIVE_HINT);
   // Floats in the upper right corner of the graph while a node is selected.

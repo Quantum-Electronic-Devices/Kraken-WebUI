@@ -82,7 +82,10 @@ class AdminPageTests(TestCase):
         self.assertContains(response, 'title="Your profile">carol</a><span data-header-role> · admin</span>')
 
     def test_settings_page_live_line(self):
-        """The settings page is rendered with the "Live" line and the last change of the settings."""
+        """
+        The settings page is rendered with the "Live" line and the last change of the settings as data: the page adds
+        it to the text, with the time in the time zone of the browser.
+        """
         isolate_settings(self)
         self.client.force_login(self.admin)
         response = self.client.get(reverse("web:admin-settings"))
@@ -95,8 +98,7 @@ class AdminPageTests(TestCase):
         response = self.client.get(reverse("web:admin-settings"))
         self.assertContains(
             response,
-            'data-last-at="2026-12-07T13:02:00+00:00" data-last-user="carol">'
-            "Live · last change 2026-12-07 13:02 by carol</p>",
+            'data-last-at="2026-12-07T13:02:00+00:00" data-last-user="carol">Live</p>',
         )
 
     def test_users_page(self):

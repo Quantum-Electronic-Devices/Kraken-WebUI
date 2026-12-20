@@ -2,15 +2,12 @@
 The "Live" line under the title of the configuration lists and the service settings: whether the page follows the
 changes, and when and by whom the last change was made, e.g. "Live · last change 2026-12-07 14:02 by alice".
 
-The pages are rendered with it, so that it does not appear after the page has loaded and push the page down. The
-pages keep it up to date from then on, with the same text (static/js/lib/live_line.js).
+The pages are rendered with it, so that it does not appear after the page has loaded and push the page down. The last
+change is rendered as data only: the page adds it to the text and keeps the line up to date from then on
+(static/js/lib/live_line.js), as its time is shown in the time zone of the browser, which the server does not know.
 """
 
-from datetime import datetime
 from typing import Any
-
-from django.utils import timezone
-from django.utils.dateparse import parse_datetime
 
 from configdb import status as config_status
 from configdb.changes import stream_state
@@ -47,14 +44,6 @@ def last_change(at: str | None, user: str | None, *, outside: bool = False) -> d
     return {"at": at, "user": user, "outside": outside and user is None}
 
 
-def _local_time(value: str) -> str:
-    """Format an ISO 8601 time as "YYYY-MM-DD HH:MM" in the time zone of the server."""
-    parsed: datetime | None = parse_datetime(value)
-    if parsed is None:
-        return value
-    return timezone.localtime(parsed).strftime("%Y-%m-%d %H:%M")
-
-
 def live_line(live: bool, reason: str | None, last: dict[str, Any] | None, hint: str) -> dict[str, Any]:
     """
     Return the context of ``components/live_line.html``.
@@ -66,7 +55,7 @@ def live_line(live: bool, reason: str | None, last: dict[str, Any] | None, hint:
     reason: str or None
         Why it does not, the tooltip.
     last: dict or None
-        The last change, see :func:`last_change`.
+        The last change, see :func:`last_change`. The page adds it to the text.
     hint: str
         The tooltip while the page is live.
 
@@ -77,14 +66,7 @@ def live_line(live: bool, reason: str | None, last: dict[str, Any] | None, hint:
     """
     if not live:
         return {"ok": False, "text": UNAVAILABLE, "title": reason or "", "last": last}
-    text = "Live"
-    if last is not None:
-        text += f" · last change {_local_time(last['at'])}"
-        if last["user"]:
-            text += f" by {last['user']}"
-        elif last["outside"]:
-            text += " outside the web UI"
-    return {"ok": True, "text": text, "title": hint, "last": last}
+    return {"ok": True, "text": "Live", "title": hint, "last": last}
 
 
 def config_live_line() -> dict[str, Any]:
