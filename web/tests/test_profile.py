@@ -520,6 +520,18 @@ class ProfileApiTests(ProfileTestCase):
             "No changes to save",
         )
 
+    def test_fields_left_out_keep_their_value(self):
+        """A request with some of the profile fields changes only these: the others are not cleared."""
+        response = self.patch({"last_name": "Liddell", "first_name": None})
+        self.assertEqual(
+            response.json()["values"], {"first_name": "Alice", "last_name": "Liddell", "email": "alice@example.com"}
+        )
+        self.alice.refresh_from_db()
+        self.assertEqual(
+            (self.alice.first_name, self.alice.last_name, self.alice.email), ("Alice", "Liddell", "alice@example.com")
+        )
+        self.assertEqual(self.patch({}).json()["message"], "No changes to save")
+
     def test_change_password(self):
         """The password is changed and the session kept, with a new key."""
         key = self.client.session.session_key

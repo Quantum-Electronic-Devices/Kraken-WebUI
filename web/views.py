@@ -245,7 +245,8 @@ def profile_api(request: HttpRequest) -> HttpResponse:
     """
     ``PATCH api/profile/`` with the fields of the profile page as a JSON object (see :func:`save_profile`): the
     profile fields, the values the page was loaded with (``base_<field>``), the current password for a new email
-    address (``current_password``) and the password fields, all strings.
+    address (``current_password``) and the password fields, all strings. A profile field that is left out keeps its
+    value.
 
     Returns ``{"message": str, "values": {...}, "password_changed": bool}``: the text shown next to the save button,
     the current values of the profile fields, and whether the password was changed, which changes the session key.
@@ -257,7 +258,9 @@ def profile_api(request: HttpRequest) -> HttpResponse:
         body = parse_json_body(request)
     except ValueError as exc:
         return error_response(str(exc), status=400)
-    data = {name: value for name, value in body.items() if isinstance(value, str)}
+    # A profile field the request does not name keeps its value, as a PATCH promises: the form would clear it
+    stored = {name: getattr(request.user, name) for name in PROFILE_FIELDS}
+    data = stored | {name: value for name, value in body.items() if isinstance(value, str)}
     saved = save_profile(request, data)
     profile_form = saved.profile_form
     if saved.result is None:
