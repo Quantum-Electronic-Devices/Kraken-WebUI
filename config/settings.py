@@ -2,38 +2,35 @@
 
 import os
 import sys
-from pathlib import Path
 
 from django.core.management.utils import get_random_secret_key
 from django.utils.csp import CSP
 
-from config.env import env, optional_text, text, variable_source
-from core.urlprefix import url_prefix
+from config.env_models import BASE_DIR, load_environment, secret, variable_source
 
-BASE_DIR = Path(__file__).resolve().parent.parent
-
-# An optional .env file next to manage.py, e.g. for local development. Variables that are already set in the
-# environment take precedence over the file. Values from the file count as environment variables, so they lock the
-# corresponding fields on the admin settings page.
+# The variables are read from the environment, from Docker secret files (NAME_FILE) and from an optional .env file next
+# to manage.py, e.g. for local development, see config.env_models. Variables that are already set in the environment
+# take precedence over the file. Values from the file count as environment variables, so they lock the corresponding
+# fields on the admin settings page. An invalid value stops the program with a message naming the variable.
+django_env, config_database_env, data_database_env, mqtt_env, realtime_env, email_env, web_env = load_environment()
 # The variables of the environment itself, so that the startup log can tell where DJANGO_DEBUG came from
 ENVIRONMENT_VARIABLES = frozenset(os.environ)
-env.read_env(BASE_DIR / ".env")
 
-DEBUG = env.bool("DJANGO_DEBUG", default=False)
+DEBUG = django_env.django_debug
 # Where DJANGO_DEBUG is set, see core.banner. Only used in debug mode, which needs the variable.
 DEBUG_SOURCE = variable_source("DJANGO_DEBUG", ENVIRONMENT_VARIABLES)
 # The error pages of debug mode also hide the passwords in connection strings, e.g. in CONFIG_DATABASE_HOST
 DEFAULT_EXCEPTION_REPORTER_FILTER = "core.reporting.UrlCredentialsFilter"
 
 # Sessions are signed with this key. Without a fixed key every restart logs out all users.
-SECRET_KEY = env("DJANGO_SECRET_KEY", cast=text, default=None) or get_random_secret_key()
+SECRET_KEY = secret(django_env.django_secret_key) or get_random_secret_key()
 
-ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS", cast=str.strip, default=["localhost", "127.0.0.1"])
-CSRF_TRUSTED_ORIGINS = env.list("DJANGO_CSRF_TRUSTED_ORIGINS", cast=str.strip, default=[])
+ALLOWED_HOSTS = django_env.django_allowed_hosts
+CSRF_TRUSTED_ORIGINS = django_env.django_csrf_trusted_origins
 # The sub-path the web interface is served from behind a reverse proxy, e.g. /kraken for https://example.com/kraken/.
 # The links, redirects and static files start with it, and the proxy may forward the full path or strip the sub-path,
 # see core.urlprefix.
-FORCE_SCRIPT_NAME = env("KRAKEN_URL_PREFIX", cast=url_prefix, default="") or None
+FORCE_SCRIPT_NAME = django_env.kraken_url_prefix or None
 
 INSTALLED_APPS = [
     "django.contrib.auth",
@@ -101,7 +98,7 @@ ASGI_APPLICATION = "config.asgi.application"
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
-        "NAME": Path(env("DJANGO_DATABASE_PATH", cast=text, default=str(BASE_DIR / "data" / "webui.sqlite3"))),
+        "NAME": django_env.django_database_path,
     },
 }
 
@@ -134,24 +131,23 @@ PASSWORD_RESET_TIMEOUT = 30 * 60
 # setting that is not given explicitly in the environment on the admin settings page. The code reads the effective
 # values through service.effective, never these dicts directly.
 KRAKEN_CONFIG_DATABASE = {
-    "host": env("CONFIG_DATABASE_HOST", cast=text, default="mongodb://localhost:27017"),
-    "username": env("CONFIG_DATABASE_USER", cast=optional_text, default=None),
-    "password": env("CONFIG_DATABASE_PASSWORD", cast=optional_text, default=None),
-    "database": env("CONFIG_DATABASE_NAME", cast=text, default="sensor_config"),
+    "host": config_database_env.host,
+    "username": config_database_env.user,
+    "password": secret(config_database_env.password),
+    "database": config_database_env.name,
     # Server selection timeout in seconds
-    "timeout": env.float("CONFIG_DATABASE_TIMEOUT", default=2.0),
+    "timeout": config_database_env.timeout,
 }
 
 # The MQTT broker the Kraken sensor daemon publishes to. Same variable names as the daemon.
 KRAKEN_MQTT = {
-    "hosts": env("MQTT_HOST", cast=text, default="localhost"),
-    "username": env("MQTT_CLIENT_USER", cast=optional_text, default=None),
-    "password": env("MQTT_CLIENT_PASSWORD", cast=optional_text, default=None),
+    "hosts": mqtt_env.host,
+    "username": mqtt_env.client_user,
+    "password": secret(mqtt_env.client_password),
     # The daemon publishes to the topic configured per sensor, so by default everything is subscribed.
-    # Empty entries (e.g. of a trailing comma) are dropped, like on the settings page.
-    "topics": [topic for topic in env.list("MQTT_SUBSCRIBE_TOPICS", cast=str.strip, default=["#"]) if topic],
+    "topics": mqtt_env.subscribe_topics,
     # Number of data points kept per channel, so that a freshly opened plot is not empty.
-    "history_size": env.int("REALTIME_HISTORY_SIZE", default=1000),
+    "history_size": realtime_env.history_size,
 }
 
 # The sensor data database (PostgreSQL). Its table "sensors" holds a row for every channel of a sensor: whether its data
@@ -159,18 +155,18 @@ KRAKEN_MQTT = {
 KRAKEN_DATA_DATABASE = {
     # hostname or hostname:port (the default port is 5432), or a URL postgres://user:password@host:port/dbname,
     # see service.postgres.
-    "host": env("DATABASE_HOST", cast=optional_text, default=None),
-    "username": env("DATABASE_USER", cast=optional_text, default=None),
-    "password": env("DATABASE_PASSWORD", cast=optional_text, default=None),
-    "database": env("DATABASE_NAME", cast=text, default="sensors"),
+    "host": data_database_env.host,
+    "username": data_database_env.user,
+    "password": secret(data_database_env.password),
+    "database": data_database_env.name,
     # Timeout of the connection and of every statement in seconds.
-    "timeout": env.float("DATABASE_TIMEOUT", default=5.0),
+    "timeout": data_database_env.timeout,
 }
 
 # The web interface itself. Both can be overridden on the admin settings page, unless given in the environment.
 # Lifetime of a login with "keep me signed in". Without it, the session ends when the browser is closed.
-SESSION_DAYS = env.int("DJANGO_SESSION_DAYS", default=14)
-LOG_LEVEL = env.str("LOG_LEVEL", default="INFO").strip().upper()
+SESSION_DAYS = web_env.django_session_days
+LOG_LEVEL = web_env.log_level
 KRAKEN_WEB = {"session_days": SESSION_DAYS, "log_level": LOG_LEVEL}
 SESSION_COOKIE_AGE = SESSION_DAYS * 24 * 60 * 60
 
@@ -179,21 +175,21 @@ SESSION_COOKIE_AGE = SESSION_DAYS * 24 * 60 * 60
 # sends no emails.
 KRAKEN_EMAIL = {
     # A URL whose scheme selects the encryption: smtp://, smtp+tls:// or smtp+ssl://, see service.smtp_url
-    "host": env("SMTP_HOST", cast=optional_text, default=None),
-    "username": env("SMTP_HOST_USER", cast=optional_text, default=None),
-    "password": env("SMTP_HOST_PASSWORD", cast=optional_text, default=None),
+    "host": email_env.smtp_host,
+    "username": email_env.smtp_host_user,
+    "password": secret(email_env.smtp_host_password),
     # e.g. "Kraken <kraken@example.com>"
-    "sender": env("SMTP_FROM", cast=optional_text, default=None),
-    "timeout": env.float("SMTP_TIMEOUT", default=10.0),
+    "sender": email_env.smtp_from,
+    "timeout": email_env.smtp_timeout,
 }
 # The address of the web interface as the users open it, e.g. https://kraken.example.com or, with KRAKEN_URL_PREFIX,
 # https://example.com/kraken, for the links in emails.
 # Without it, the links use the host of the request, which is checked against ALLOWED_HOSTS. Set it behind a reverse
 # proxy that changes the host or the scheme.
-KRAKEN_BASE_URL = env("KRAKEN_BASE_URL", cast=optional_text, default=None)
+KRAKEN_BASE_URL = django_env.kraken_base_url
 
 LANGUAGE_CODE = "en"
-TIME_ZONE = env.str("TZ", default="UTC")
+TIME_ZONE = django_env.tz
 USE_I18N = True
 USE_TZ = True
 
@@ -206,7 +202,7 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 
 # Set by "python manage.py serve --reload" for the server it starts (see core.management.commands.serve): like in
 # debug mode, the static files are served from the source tree, so new and changed files work without collectstatic.
-SERVE_RELOAD = env.bool("KRAKEN_SERVE_RELOAD", default=False)
+SERVE_RELOAD = django_env.kraken_serve_reload
 # Without collectstatic: debug mode, serve --reload and the test runner, which must not depend on a prior collectstatic
 # run (hashed manifest)
 STATIC_FROM_SOURCE = DEBUG or SERVE_RELOAD or sys.argv[1:2] == ["test"]
@@ -257,7 +253,7 @@ TEST_RUNNER = "core.testrunner.QuietTestRunner"
 # Security
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "same-origin"
-SESSION_COOKIE_SECURE = env.bool("DJANGO_SECURE_COOKIES", default=not DEBUG)
+SESSION_COOKIE_SECURE = not DEBUG if django_env.django_secure_cookies is None else django_env.django_secure_cookies
 CSRF_COOKIE_SECURE = SESSION_COOKIE_SECURE
 SESSION_COOKIE_HTTPONLY = True
 # Own cookie names. Browsers share cookies between all ports of a host, so another Django site on the same host (e.g.

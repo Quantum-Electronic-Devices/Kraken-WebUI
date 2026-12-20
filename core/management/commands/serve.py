@@ -2,9 +2,11 @@
 ``python manage.py serve``: run the web interface with uvicorn, configured from the environment and ``.env``.
 
 Started directly (``uvicorn config.asgi:application``), uvicorn binds its port before the web interface is imported
-and has read ``.env``, so ``UVICORN_PORT`` and ``UVICORN_HOST`` in ``.env`` would have no effect. This command runs
-after the settings have loaded ``.env`` (see ``config/settings.py``) and reads both with django-environ, so the same
-rules apply as for every other setting: the real environment wins over ``.env``.
+and has read ``.env``, so ``UVICORN_PORT`` and ``UVICORN_HOST`` in ``.env`` would have no effect. This command reads
+both like every other setting (:class:`config.env_models.ServerSettings`), so the same rules apply: the real
+environment wins over ``.env``. So does ``FORWARDED_ALLOW_IPS``, which the command passes to uvicorn. The command sets
+``UVICORN_HOST`` and ``UVICORN_PORT`` in the environment of the server it starts, so that its startup log shows the
+address it listens on (see :mod:`core.banner`).
 
 The Docker image keeps starting uvicorn directly; there the variables come from the container environment. Both use
 the log config ``config/uvicorn_logging.json``, so the lines of uvicorn have the time and format of the application.
@@ -27,9 +29,10 @@ from pathlib import Path
 from typing import Any
 
 from django.conf import settings
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 
-from config.env import env
+from config.env_models import ServerSettings
+from config.settings_sources import SettingsError, load_settings
 
 APPLICATION = "config.asgi:application"
 # The log config of uvicorn, relative to the project directory (see core.logformat)
@@ -87,21 +90,27 @@ class Command(BaseCommand):
     def handle(self, *args: Any, **options: Any) -> None:
         import uvicorn  # pylint: disable=import-outside-toplevel  # only installed with the "prod" extra
 
-        host = options["host"] or env.str("UVICORN_HOST", default="127.0.0.1")
-        port = options["port"] or env.int("UVICORN_PORT", default=8000)
+        try:
+            (server,) = load_settings(ServerSettings)
+        except SettingsError as exc:
+            raise CommandError(str(exc)) from None
+        host = options["host"] or server.uvicorn_host
+        port = options["port"] or server.uvicorn_port
         self.stdout.write(f"Serving the web interface on http://{host}:{port}/")
+        # The server processes of uvicorn inherit the environment and load the settings again
+        os.environ["UVICORN_HOST"], os.environ["UVICORN_PORT"] = host, str(port)
         reload = options["reload"]
         if reload:
-            # The server processes of uvicorn inherit the environment and load the settings again
             os.environ[RELOAD_VARIABLE] = "true"
-        # The same options as the Docker image. FORWARDED_ALLOW_IPS is read by uvicorn from the environment, which
-        # includes the variables of .env at this point.
+        # The same options as the Docker image
         uvicorn.run(
             APPLICATION,
             host=host,
             port=port,
             workers=1,
             proxy_headers=True,
+            # None: uvicorn reads FORWARDED_ALLOW_IPS from the environment, else it trusts 127.0.0.1
+            forwarded_allow_ips=server.forwarded_allow_ips,
             server_header=False,
             timeout_graceful_shutdown=5,
             log_config=str(settings.BASE_DIR / LOG_CONFIG),

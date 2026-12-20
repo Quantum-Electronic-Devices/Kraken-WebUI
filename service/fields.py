@@ -12,8 +12,10 @@ from typing import Any, ClassVar
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
+from pydantic import SecretStr
 
-from config.env import optional_text, text
+from config.env_models import KrakenSettings
+from config.settings_sources import env_name
 from realtime.hosts import parse_hosts
 from realtime.topics import validate_topic_filter
 
@@ -40,8 +42,6 @@ GROUP_SETTINGS = {
     GROUP_WEB: "KRAKEN_WEB",
     GROUP_EMAIL: "KRAKEN_EMAIL",
 }
-
-LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 
 
 def _split_list(raw: str) -> list[str]:
@@ -71,8 +71,10 @@ class FieldSpec:  # pylint: disable=too-many-instance-attributes
     """
     A setting that can be overridden on the admin settings page: a text, the base class of all settings.
 
-    The subclasses change how the value is parsed from the environment (:meth:`from_env`), converted from and to the
-    stored value (:meth:`from_ui`, :meth:`display`), edited (:meth:`input_options`) and validated (:meth:`clean`).
+    The environment variable, its type and the built-in default are those of a field of a model of
+    :mod:`config.env_models`, which reads the variable. The subclasses change how the value read is converted
+    (:meth:`from_env`), converted from and to the stored value (:meth:`from_ui`, :meth:`display`), edited
+    (:meth:`input_options`) and validated (:meth:`clean`).
 
     Parameters
     ----------
@@ -82,12 +84,13 @@ class FieldSpec:  # pylint: disable=too-many-instance-attributes
         ``"config_db"``, ``"data_db"``, ``"mqtt"``, ``"web"`` or ``"email"``.
     label: str
         A human readable label.
-    env_var: str
-        The environment variable that locks the setting.
+    environment: type of KrakenSettings
+        The model that reads the environment variable, e.g. :class:`config.env_models.MqttSettings`.
+    env_field: str
+        The field of the model, e.g. ``"client_user"``. Its variable (:attr:`env_var`) locks the setting, its default
+        (:attr:`default`) is the built-in default.
     key: str
         The key in the settings dict of the group, e.g. ``settings.KRAKEN_MQTT``.
-    default: Any
-        The built-in default, used if the key is missing in the settings dict.
     help_text: str or None
         An explanation shown on the settings page.
     placeholder: str or None
@@ -101,12 +104,22 @@ class FieldSpec:  # pylint: disable=too-many-instance-attributes
     name: str
     group: str
     label: str
-    env_var: str
+    environment: type[KrakenSettings]
+    env_field: str
     key: str
-    default: Any = None
     help_text: str | None = None
     placeholder: str | None = None
     max_length: int = 255
+
+    @property
+    def env_var(self) -> str:
+        """Return the environment variable that locks the setting, e.g. ``"MQTT_CLIENT_USER"``."""
+        return env_name(self.environment, self.env_field)
+
+    @property
+    def default(self) -> Any:
+        """Return the built-in default, used if the key is missing in the settings dict."""
+        return self.environment.__pydantic_fields__[self.env_field].get_default(call_default_factory=True)
 
     @property
     def settings_dict(self) -> dict[str, Any]:
@@ -114,9 +127,9 @@ class FieldSpec:  # pylint: disable=too-many-instance-attributes
         result: dict[str, Any] = getattr(settings, GROUP_SETTINGS[self.group])
         return result
 
-    def from_env(self, raw: str) -> Any:
-        """Parse the environment variable into the value of the settings dict."""
-        return text(raw)
+    def from_env(self, current: Any) -> Any:
+        """Convert the value read from the environment (see :attr:`environment`) to the value of the settings dict."""
+        return current.get_secret_value() if isinstance(current, SecretStr) else current
 
     def check_env(self, current: Any) -> None:
         """
@@ -163,9 +176,6 @@ class FieldSpec:  # pylint: disable=too-many-instance-attributes
 class OptionalTextField(FieldSpec):
     """A text that may be unset. An empty environment variable (or secret file) means "not set"."""
 
-    def from_env(self, raw: str) -> str | None:
-        return optional_text(raw)
-
 
 @dataclass(frozen=True, kw_only=True)
 class UsernameField(OptionalTextField):
@@ -200,9 +210,6 @@ class PasswordField(FieldSpec):
 
     label: str = "Password"
 
-    def from_env(self, raw: str) -> str | None:
-        return optional_text(raw)
-
     def clean(self, raw: Any) -> str | None:
         return _string(raw, self.max_length, strip=False)
 
@@ -220,9 +227,6 @@ class NumberField(FieldSpec):
 
     min_value: float
     max_value: float
-
-    def from_env(self, raw: str) -> Any:
-        return float(raw)
 
     def check_env(self, current: Any) -> None:
         # The same bounds as on the settings page: e.g. a timeout of 0 would mean "no limit" to libpq and PostgreSQL
@@ -247,9 +251,6 @@ class NumberField(FieldSpec):
 class IntegerField(NumberField):
     """An integer between ``min_value`` and ``max_value`` (inclusive)."""
 
-    def from_env(self, raw: str) -> int:
-        return int(raw)
-
     def input_options(self) -> dict[str, Any]:
         return super().input_options() | {"type": "integer", "step": 1}
 
@@ -272,9 +273,6 @@ class ChoiceField(FieldSpec):
     """
 
     choices: tuple[str, ...]
-
-    def from_env(self, raw: str) -> str:
-        return raw.strip().upper()
 
     def input_options(self) -> dict[str, Any]:
         return super().input_options() | {"type": "choice", "choices": list(self.choices)}
@@ -341,9 +339,6 @@ class TopicsField(FieldSpec):
     """
 
     max_length: int = 4096
-
-    def from_env(self, raw: str) -> list[str]:
-        return _split_list(raw)
 
     def from_ui(self, stored: Any) -> Any:
         return _split_list(stored)

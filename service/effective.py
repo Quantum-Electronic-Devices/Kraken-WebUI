@@ -3,8 +3,9 @@ The effective connection settings: environment, admin settings page or built-in 
 
 Every setting is resolved in this order:
 
-1. An environment variable set explicitly to a non-empty value, or its ``_FILE`` secret (Docker secrets convention),
-   wins. The field is *locked*: it cannot be changed on the admin settings page.
+1. An environment variable set explicitly to a non-empty value (also in ``.env``), or its ``_FILE`` secret (Docker
+   secrets convention), wins. The field is *locked*: it cannot be changed on the admin settings page. The variables
+   are read by the models of :mod:`config.env_models` (each setting names its model and field), every time.
 2. Otherwise the value stored on the admin settings page (:class:`service.models.ServiceSettings`), if set.
 3. Otherwise the built-in default, i.e. ``settings.KRAKEN_CONFIG_DATABASE`` / ``settings.KRAKEN_DATA_DATABASE`` /
    ``settings.KRAKEN_MQTT`` / ``settings.KRAKEN_WEB`` / ``settings.KRAKEN_EMAIL``. As no environment variable is set at
@@ -82,7 +83,17 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal
 from django.contrib.auth import get_user_model
 from django.db import DatabaseError, connections
 
-from config.env import env, is_set, optional_text
+from config.env_models import (
+    LOG_LEVELS,
+    ConfigDatabaseSettings,
+    DataDatabaseSettings,
+    EmailSettings,
+    KrakenSettings,
+    MqttSettings,
+    RealtimeSettings,
+    WebSettings,
+)
+from config.settings_sources import is_set, read_settings
 from service import mongo_uri, postgres, smtp_url
 from service.fields import (  # pylint: disable=unused-import  # GROUPS and CONNECTION_GROUPS: effective.<name>
     CONNECTION_GROUPS,
@@ -93,7 +104,6 @@ from service.fields import (  # pylint: disable=unused-import  # GROUPS and CONN
     GROUP_MQTT,
     GROUP_WEB,
     GROUPS,
-    LOG_LEVELS,
     ChoiceField,
     DatabaseNameField,
     FieldSpec,
@@ -135,9 +145,8 @@ class HostField(FieldSpec):
     max_length: int = 2048
     replaces: dict[str, str]
 
-    def from_env(self, raw: str) -> str | None:
-        host = optional_text(raw)
-        return None if host is None else self.uris.encode_credentials(host)
+    def from_env(self, current: Any) -> str | None:
+        return None if current is None else self.uris.encode_credentials(current)
 
     def from_ui(self, stored: Any) -> Any:
         return self.uris.encode_credentials(stored)
@@ -239,77 +248,102 @@ FIELDS: tuple[FieldSpec, ...] = (
     MongoHostField(
         name="config_db_host",
         group=GROUP_CONFIG_DB,
-        env_var="CONFIG_DATABASE_HOST",
+        environment=ConfigDatabaseSettings,
+        env_field="host",
         key="host",
-        default="mongodb://localhost:27017",
         help_text="URL mongodb://user:password@host:port or mongodb+srv://user:password@host.",
         replaces={"username": "config_db_username", "password": "config_db_password"},
     ),
-    UsernameField(name="config_db_username", group=GROUP_CONFIG_DB, env_var="CONFIG_DATABASE_USER", key="username"),
-    PasswordField(name="config_db_password", group=GROUP_CONFIG_DB, env_var="CONFIG_DATABASE_PASSWORD", key="password"),
+    UsernameField(
+        name="config_db_username",
+        group=GROUP_CONFIG_DB,
+        environment=ConfigDatabaseSettings,
+        env_field="user",
+        key="username",
+    ),
+    PasswordField(
+        name="config_db_password",
+        group=GROUP_CONFIG_DB,
+        environment=ConfigDatabaseSettings,
+        env_field="password",
+        key="password",
+    ),
     MongoDatabaseNameField(
         name="config_db_name",
         group=GROUP_CONFIG_DB,
-        env_var="CONFIG_DATABASE_NAME",
+        environment=ConfigDatabaseSettings,
+        env_field="name",
         key="database",
-        default="sensor_config",
     ),
     TimeoutField(
         name="config_db_timeout",
         group=GROUP_CONFIG_DB,
-        env_var="CONFIG_DATABASE_TIMEOUT",
+        environment=ConfigDatabaseSettings,
+        env_field="timeout",
         key="timeout",
-        default=2.0,
         help_text="Server selection timeout of the configuration database in seconds.",
     ),
     PostgresHostField(
         name="data_db_host",
         group=GROUP_DATA_DB,
-        env_var="DATABASE_HOST",
+        environment=DataDatabaseSettings,
+        env_field="host",
         key="host",
         help_text="URL postgres://user:password@host:port/dbname or a hostname[:port].",
         replaces={"username": "data_db_username", "password": "data_db_password", "database": "data_db_name"},
     ),
-    UsernameField(name="data_db_username", group=GROUP_DATA_DB, env_var="DATABASE_USER", key="username"),
-    PasswordField(name="data_db_password", group=GROUP_DATA_DB, env_var="DATABASE_PASSWORD", key="password"),
+    UsernameField(
+        name="data_db_username", group=GROUP_DATA_DB, environment=DataDatabaseSettings, env_field="user", key="username"
+    ),
+    PasswordField(
+        name="data_db_password",
+        group=GROUP_DATA_DB,
+        environment=DataDatabaseSettings,
+        env_field="password",
+        key="password",
+    ),
     DatabaseNameField(
-        name="data_db_name", group=GROUP_DATA_DB, env_var="DATABASE_NAME", key="database", default="sensors"
+        name="data_db_name", group=GROUP_DATA_DB, environment=DataDatabaseSettings, env_field="name", key="database"
     ),
     TimeoutField(
         name="data_db_timeout",
         group=GROUP_DATA_DB,
-        env_var="DATABASE_TIMEOUT",
+        environment=DataDatabaseSettings,
+        env_field="timeout",
         key="timeout",
-        default=5.0,
         help_text="Timeout of the connection and of every statement in seconds.",
     ),
     MqttHostsField(
         name="mqtt_hosts",
         group=GROUP_MQTT,
         label="Brokers",
-        env_var="MQTT_HOST",
+        environment=MqttSettings,
+        env_field="host",
         key="hosts",
-        default="localhost",
         help_text="Comma-separated host[:port], tried in order. Default port 1883.",
     ),
-    UsernameField(name="mqtt_username", group=GROUP_MQTT, env_var="MQTT_CLIENT_USER", key="username"),
-    PasswordField(name="mqtt_password", group=GROUP_MQTT, env_var="MQTT_CLIENT_PASSWORD", key="password"),
+    UsernameField(
+        name="mqtt_username", group=GROUP_MQTT, environment=MqttSettings, env_field="client_user", key="username"
+    ),
+    PasswordField(
+        name="mqtt_password", group=GROUP_MQTT, environment=MqttSettings, env_field="client_password", key="password"
+    ),
     TopicsField(
         name="mqtt_topics",
         group=GROUP_MQTT,
         label="Subscribed topics",
-        env_var="MQTT_SUBSCRIBE_TOPICS",
+        environment=MqttSettings,
+        env_field="subscribe_topics",
         key="topics",
-        default=["#"],
         help_text="Comma-separated MQTT filters, + and # allowed.",
     ),
     IntegerField(
         name="realtime_history_size",
         group=GROUP_MQTT,
         label="History size",
-        env_var="REALTIME_HISTORY_SIZE",
+        environment=RealtimeSettings,
+        env_field="history_size",
         key="history_size",
-        default=1000,
         min_value=1,
         max_value=100_000,
         help_text="Number of data points kept in memory per channel.",
@@ -318,37 +352,47 @@ FIELDS: tuple[FieldSpec, ...] = (
         name="email_host",
         group=GROUP_EMAIL,
         label="SMTP server",
-        env_var="SMTP_HOST",
+        environment=EmailSettings,
+        env_field="smtp_host",
         key="host",
         placeholder=smtp_url.EXAMPLE,
         help_text="URL smtp+ssl://user:password@host:port, smtp+tls://… (STARTTLS) or smtp://… (unencrypted).",
         replaces={"username": "email_username", "password": "email_password"},
     ),
-    UsernameField(name="email_username", group=GROUP_EMAIL, env_var="SMTP_HOST_USER", key="username"),
-    PasswordField(name="email_password", group=GROUP_EMAIL, env_var="SMTP_HOST_PASSWORD", key="password"),
+    UsernameField(
+        name="email_username", group=GROUP_EMAIL, environment=EmailSettings, env_field="smtp_host_user", key="username"
+    ),
+    PasswordField(
+        name="email_password",
+        group=GROUP_EMAIL,
+        environment=EmailSettings,
+        env_field="smtp_host_password",
+        key="password",
+    ),
     SenderField(
         name="email_from",
         group=GROUP_EMAIL,
         label="Sender",
-        env_var="SMTP_FROM",
+        environment=EmailSettings,
+        env_field="smtp_from",
         key="sender",
         help_text="The sender of the emails, e.g. Kraken <kraken@example.com>.",
     ),
     TimeoutField(
         name="email_timeout",
         group=GROUP_EMAIL,
-        env_var="SMTP_TIMEOUT",
+        environment=EmailSettings,
+        env_field="smtp_timeout",
         key="timeout",
-        default=10.0,
         help_text="Timeout of the connection to the SMTP server in seconds.",
     ),
     IntegerField(
         name="session_days",
         group=GROUP_WEB,
         label="Session length (days)",
-        env_var="DJANGO_SESSION_DAYS",
+        environment=WebSettings,
+        env_field="django_session_days",
         key="session_days",
-        default=14,
         min_value=1,
         max_value=365,
         help_text=(
@@ -360,9 +404,9 @@ FIELDS: tuple[FieldSpec, ...] = (
         name="log_level",
         group=GROUP_WEB,
         label="Log level",
-        env_var="LOG_LEVEL",
+        environment=WebSettings,
+        env_field="log_level",
         key="log_level",
-        default="INFO",
         choices=LOG_LEVELS,
         help_text="Minimum level of the messages written to the log. Takes effect immediately.",
     ),
@@ -567,7 +611,38 @@ def invalidate() -> None:
         _cache = None
 
 
-def resolve(spec: FieldSpec, overrides: dict[str, Any] | None = None) -> tuple[Any, Source]:
+Environments = dict[type[KrakenSettings], KrakenSettings]
+
+
+def read_environments(specs: tuple[FieldSpec, ...] = FIELDS) -> Environments:
+    """
+    Read the environment of the settings: each model of :mod:`config.env_models` once, so that a group of settings is
+    read at the same time, and each secret file once.
+
+    Parameters
+    ----------
+    specs: tuple of FieldSpec, default=FIELDS
+        The settings.
+
+    Returns
+    -------
+    dict
+        The settings read from the environment, by model.
+    """
+    return {model: read_settings(model) for model in dict.fromkeys(spec.environment for spec in specs)}
+
+
+def _environment_value(spec: FieldSpec, environments: Environments) -> tuple[bool, Any]:
+    """Return whether the setting is given in the environment, and its value there, as in the settings dict."""
+    environment = environments[spec.environment]
+    if not is_set(environment, spec.env_field):
+        return False, None
+    return True, spec.from_env(getattr(environment, spec.env_field))
+
+
+def resolve(
+    spec: FieldSpec, overrides: dict[str, Any] | None = None, environments: Environments | None = None
+) -> tuple[Any, Source]:
     """
     Return the effective value of a setting and where it comes from.
 
@@ -578,14 +653,17 @@ def resolve(spec: FieldSpec, overrides: dict[str, Any] | None = None) -> tuple[A
     overrides: dict or None, default=None
         Stored values (not saved yet) that replace those of the settings page, e.g. to test a connection. A value of
         None clears the setting.
+    environments: dict or None, default=None
+        The environment as read by :func:`read_environments`, read again if None.
 
     Returns
     -------
     tuple
         The value, in the format of the settings dict, and the source: ``"environment"``, ``"ui"`` or ``"default"``.
     """
-    if is_set(spec.env_var):
-        return env(spec.env_var, cast=spec.from_env), "environment"
+    locked, current = _environment_value(spec, environments or read_environments((spec,)))
+    if locked:
+        return current, "environment"
     values = ui_values()
     if overrides is not None and spec.name in overrides:
         values = values | {spec.name: overrides[spec.name]}
@@ -608,10 +686,12 @@ def environment_errors() -> dict[str, str]:
         The error message by environment variable, empty if all are valid.
     """
     errors = {}
+    environments = read_environments()
     for spec in FIELDS:
-        if is_set(spec.env_var):
+        locked, current = _environment_value(spec, environments)
+        if locked:
             try:
-                spec.check_env(env(spec.env_var, cast=spec.from_env))
+                spec.check_env(current)
             except ValueError as exc:
                 errors[spec.env_var] = str(exc)
     return errors
@@ -636,11 +716,14 @@ def value(name: str) -> Any:
 
 def is_locked(name: str) -> bool:
     """Return True if the setting is given in the environment and cannot be changed on the settings page."""
-    return is_set(FIELDS_BY_NAME[name].env_var)
+    spec = FIELDS_BY_NAME[name]
+    return is_set(read_settings(spec.environment), spec.env_field)
 
 
 def _group_settings(group: str, overrides: dict[str, Any] | None) -> dict[str, Any]:
-    return {spec.key: resolve(spec, overrides)[0] for spec in FIELDS if spec.group == group}
+    specs = tuple(spec for spec in FIELDS if spec.group == group)
+    environments = read_environments(specs)
+    return {spec.key: resolve(spec, overrides, environments)[0] for spec in specs}
 
 
 def config_database_settings(overrides: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -829,8 +912,9 @@ def describe() -> list[dict[str, Any]]:
     """
     result = []
     overridden = overridden_fields()
+    environments = read_environments()
     for spec in FIELDS:
-        current, source = resolve(spec)
+        current, source = resolve(spec, environments=environments)
         default = spec.settings_dict.get(spec.key, spec.default)
         destinations = PASSWORD_DESTINATIONS.get(spec.name)
         result.append(

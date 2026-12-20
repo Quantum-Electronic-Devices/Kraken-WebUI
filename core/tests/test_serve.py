@@ -10,15 +10,20 @@ from unittest import mock
 
 from django.conf import settings
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.test import SimpleTestCase
 
 from config import settings as settings_module
-from config.env import env
+from config.env_models import ServerSettings
+from config.tests.helpers import ignore_dotenv
 from core.management.commands.serve import RELOAD_VARIABLE, reload_dirs, reload_excludes
 
 
 class ServeCommandTests(SimpleTestCase):
     """``python manage.py serve`` starts uvicorn on the configured host and port."""
+
+    def setUp(self):
+        ignore_dotenv(self)
 
     def serve(self, *args, environ=None):
         """Run the command with uvicorn mocked and return the arguments uvicorn was started with."""
@@ -42,26 +47,51 @@ class ServeCommandTests(SimpleTestCase):
         self.assertEqual(call.kwargs["log_config"], str(settings.BASE_DIR / "config" / "uvicorn_logging.json"))
         self.assertTrue(Path(call.kwargs["log_config"]).is_file())
         self.assertIn("http://127.0.0.1:8000/", out)
+        self.assertIsNone(call.kwargs["forwarded_allow_ips"])
 
     def test_environment(self):
-        """UVICORN_HOST and UVICORN_PORT are read with django-environ (as loaded from .env by the settings)."""
-        call, _ = self.serve("--reload", environ={"UVICORN_HOST": "0.0.0.0", "UVICORN_PORT": "8123"})
+        """UVICORN_HOST, UVICORN_PORT and FORWARDED_ALLOW_IPS are read like the other settings."""
+        environ = {"UVICORN_HOST": "0.0.0.0", "UVICORN_PORT": "8123", "FORWARDED_ALLOW_IPS": "192.0.2.7"}
+        call, _ = self.serve("--reload", environ=environ)
         self.assertEqual((call.kwargs["host"], call.kwargs["port"]), ("0.0.0.0", 8123))
+        self.assertEqual(call.kwargs["forwarded_allow_ips"], "192.0.2.7")
         self.assertTrue(call.kwargs["reload"])
         self.assertIn(str(settings.BASE_DIR / "realtime"), call.kwargs["reload_dirs"])
         self.assertIn(str(settings.BASE_DIR / "core" / "tests"), call.kwargs["reload_excludes"])
 
     def test_dotenv_file(self):
-        """A port in a .env file is used once the settings have read the file."""
+        """A port in the .env file is used. The server is told the address, for its startup log."""
         out = io.StringIO()
+        seen = []
+
+        def run(*_args, **kwargs):
+            seen.append((kwargs["port"], os.environ.get("UVICORN_HOST"), os.environ.get("UVICORN_PORT")))
+
         with tempfile.TemporaryDirectory() as tmp_dir:
             dotenv = os.path.join(tmp_dir, ".env")
             with open(dotenv, "w", encoding="utf-8") as file:
                 file.write("UVICORN_PORT=8456\n")
-            with mock.patch.dict(os.environ, {}, clear=True), mock.patch("uvicorn.run") as run:
-                env.read_env(dotenv)
+            with (
+                mock.patch.dict(ServerSettings.model_config, {"env_file": dotenv}),
+                mock.patch.dict(os.environ, {}, clear=True),
+                mock.patch("uvicorn.run", run),
+            ):
                 call_command("serve", stdout=out)
-        self.assertEqual(run.call_args.kwargs["port"], 8456)
+        self.assertEqual(seen, [(8456, "127.0.0.1", "8456")])
+
+    def test_invalid_environment(self):
+        """An invalid port stops the command with a message naming the variable, without its value."""
+        with (
+            mock.patch.dict(os.environ, {"UVICORN_PORT": "eighty"}, clear=True),
+            mock.patch("uvicorn.run") as run,
+            self.assertRaises(CommandError) as context,
+        ):
+            call_command("serve", stdout=io.StringIO())
+        run.assert_not_called()
+        self.assertEqual(
+            str(context.exception),
+            "Invalid settings:\n  UVICORN_PORT: Input should be a valid integer, unable to parse string as an integer",
+        )
 
     def test_reload_serves_static_files_from_source(self):
         """With --reload the started server is told to serve the static files from the source tree; without, not."""

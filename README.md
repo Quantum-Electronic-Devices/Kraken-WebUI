@@ -174,8 +174,8 @@ without the prefix, such as `/health/` from inside the container, are served as 
 
 A secret passed as a file (`..._FILE`) is read by the user of the container, `appuser` with the UID/GID `5556`, not
 by root. Docker Compose mounts a file-based secret (`secrets: file:`) as it is: the owner and the mode of the file on
-the host apply inside the container. A file the container cannot read stops it at the start with
-`PermissionError: [Errno 13] Permission denied` and the path of the file.
+the host apply inside the container. A file the container cannot read is ignored with a warning,
+`Ignoring NAME_FILE: cannot read <path> (Permission denied). Using NAME instead, if set.`
 
 Give the files to the UID `5556` with the group `root`, and keep them away from everyone else:
 
@@ -329,9 +329,22 @@ All secrets (marked with \*) can also be passed as a file, following the Docker 
 the name and pass the path of the file, e.g. `CONFIG_DATABASE_PASSWORD_FILE=/run/secrets/db_password`. The names
 of the daemon settings are the same as for the daemon, so both can share an environment file.
 
-The variables are read with [django-environ](https://django-environ.readthedocs.io/). A value starting with `$` refers
-to another variable, e.g. `MQTT_HOST=$BROKER`. To start a value with a literal dollar sign, e.g. a password, escape it
-as `\$`. A line break at the end of a secret file is ignored.
+The variables are read with [pydantic-settings](https://docs.pydantic.dev/latest/concepts/pydantic_settings/), the
+same way as by the daemon (`config/settings_sources.py` is shared with it). Values are taken as they are: a `$` has no
+special meaning (it may still have one to the shell or to Docker Compose). A line break at the end of a value or of a
+secret file is ignored, and an empty value, or an empty secret file, counts as not set: the default is used. A secret
+file is read again whenever the setting is read, so a changed file takes effect without a restart where the setting
+can also be changed on the admin settings page. A secret file that cannot be read is ignored with a warning in the
+log, and the variable without `_FILE`, or the default, is used instead. An invalid value, e.g. `DJANGO_DEBUG=maybe`
+or a log level that does not exist, stops the web interface at the start with a message naming the variable (never
+its value):
+
+```text
+ERROR:    Invalid settings:
+  DJANGO_DEBUG: Input should be a valid boolean, unable to interpret input
+```
+
+Booleans are `true`/`false`, `yes`/`no`, `on`/`off` or `1`/`0` (any case).
 
 Outside of Docker, e.g. for development, the variables can also be put in a `.env` file next to `manage.py`
 (`NAME=value`, one per line, `#` for comments). `.env.example` lists all of them with their defaults; copy it with
@@ -449,7 +462,8 @@ set up on the MongoDB server itself:
 | URL without a host (default of libpq)   | `postgres:///sensors`                                                                                                              |
 | URL with several hosts                  | `postgres://kraken@db1:5433,db2,[::1]/sensors?target_session_attrs=read-write`, `postgres://%2Fvar%2Frun%2Fpostgresql,db2/sensors` |
 
-The URL is parsed by django-environ: `scheme://[user[:password]@]host[:port][/dbname][?params]` with the scheme
+The URL is read like the database URLs of django-environ: `scheme://[user[:password]@]host[:port][/dbname][?params]`
+with the scheme
 `postgres`, `postgresql`, `psql`, `pgsql` or `postgis`, every part optional. With a socket, the last path segment is
 the database name. (The `postgres://path/dbname` of the django-environ documentation means such an absolute path, i.e.
 four slashes; `postgres://path/dbname` itself connects to the host `path`.)
@@ -468,8 +482,8 @@ automatically and masked like those of [the configuration database host](#creden
 The query parameters are passed to libpq, e.g. `sslmode`, `sslrootcert`, `target_session_attrs`,
 `load_balance_hosts` or `options`.
 Rejected are the parts of the URL itself (`host`, `port`, `dbname`, `user`, `password`), `sslpassword`,
-`connect_timeout` (set `DATABASE_TIMEOUT` instead) and the Django settings of django-environ such as
-`conn_max_age`.
+`connect_timeout` (set `DATABASE_TIMEOUT` instead) and the Django settings that django-environ reads from a database
+URL, such as `conn_max_age`.
 
 ##### Privileges of the database user
 
