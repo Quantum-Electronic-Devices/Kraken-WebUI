@@ -20,6 +20,7 @@
 
 import { h, icon } from "../lib/dom.js";
 import { markUpdated } from "../config/merge_ui.js";
+import { errorsSlot } from "./common.js";
 
 /** Titles of the known groups. Unknown groups are shown with their `group_label` (or name), so nothing is lost. */
 export const GROUPS = {
@@ -285,16 +286,6 @@ function labelRow(field, id) {
 
 function overrideNote(name) {
   return h("span", { class: "field__hint admin-override", hidden: true }, overrideNoteText(name));
-}
-
-function errorsSlot() {
-  const el = h("span", { class: "field__error", hidden: true });
-  const show = (control, messages) => {
-    el.hidden = messages.length === 0;
-    el.textContent = messages.join(" ");
-    control.setAttribute("aria-invalid", messages.length ? "true" : "false");
-  };
-  return { el, show };
 }
 
 /** The text of an empty input: the example of the field (e.g. the SMTP URL), else its default, else "Not set". */
