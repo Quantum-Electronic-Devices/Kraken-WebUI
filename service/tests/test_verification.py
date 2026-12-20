@@ -65,11 +65,26 @@ class VerificationTests(TestCase):
         self.user.email = ""
         self.user.save()
         self.assertIsNone(verification.confirm(token))
-        self.user.email = "alice@example.com"  # Another case of the same address
+        self.user.email = "Alice@example.com"  # The address of the link again
         self.user.is_active = False
         self.user.save()
         self.assertIsNone(verification.confirm(token))
         self.assertFalse(verification.is_verified(get_user_model().objects.get(pk=self.user.pk)))
+
+    def test_letter_case(self):
+        """A link only confirms the address it was made for, not one that differs in letter case."""
+        verification.set_verified(self.user, False)
+        mixed = verification.make_token(self.user)
+        self.user.email = "alice@example.com"
+        self.user.save()
+        lower = verification.make_token(self.user)
+        self.assertIsNone(verification.confirm(mixed))
+        self.assertFalse(verification.is_verified(get_user_model().objects.get(pk=self.user.pk)))
+        self.user.email = "Alice@example.com"
+        self.user.save()
+        self.assertIsNone(verification.confirm(lower))
+        self.assertFalse(verification.is_verified(get_user_model().objects.get(pk=self.user.pk)))
+        self.assertEqual(verification.confirm(mixed), self.user)
 
     def test_send_confirmation(self):
         """The link is mailed to the address, at most three times per hour."""
@@ -86,7 +101,7 @@ class VerificationTests(TestCase):
         assert link is not None
         self.assertEqual(
             signing.loads(link.group(1), salt=verification.SALT),
-            {"user": str(self.user.pk), "email": "alice@example.com"},
+            {"user": str(self.user.pk), "email": "Alice@example.com"},
         )
         self.assertIn("Open this link within 24 hours and press Confirm:\n", sent.body)  # Opening it confirms nothing
         self.assertTrue(verification.send_confirmation(request, self.user))
