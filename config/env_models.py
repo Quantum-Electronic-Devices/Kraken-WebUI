@@ -18,6 +18,7 @@ variables, without their values. The settings that can be overridden on the admi
 """
 
 import logging
+import zoneinfo
 from collections.abc import Collection
 from pathlib import Path
 from typing import Annotated, Any
@@ -91,6 +92,16 @@ class DjangoSettings(KrakenSettings):
     def split_lists(cls, value: Any) -> Any:
         """Split the comma-separated lists."""
         return _split_list(value)
+
+    @field_validator("tz")
+    @classmethod
+    def validate_time_zone(cls, value: str) -> str:
+        """A time zone of the IANA database, e.g. ``Europe/Berlin``: Django takes no other (``TIME_ZONE``)."""
+        try:
+            zoneinfo.ZoneInfo(value)
+        except (KeyError, ValueError, OSError):  # Unknown, no name of a time zone at all, or a directory of them
+            raise ValueError("Must be the name of a time zone, e.g. Europe/Berlin.") from None
+        return value
 
     @field_validator("kraken_url_prefix")
     @classmethod

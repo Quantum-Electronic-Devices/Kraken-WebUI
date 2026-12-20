@@ -134,6 +134,17 @@ class EnvModelsTests(SimpleTestCase):
             (django.django_debug, django.django_secure_cookies, django.kraken_url_prefix), (True, False, "/kraken")
         )
 
+    def test_time_zone(self):
+        """The time zone is one Django takes: an invalid one is reported like every other setting."""
+        os.environ["TZ"] = "Europe/Berlin"
+        self.assertEqual(DjangoSettings().tz, "Europe/Berlin")
+        # Unknown, a POSIX time zone (valid for the C library, not for Django), a directory, and a path
+        for invalid in ("Europe/Atlantis", "CET-1CEST", "Europe", "/etc/localtime"):
+            os.environ["TZ"] = invalid
+            with self.subTest(invalid), self.assertRaises(SettingsError) as context:
+                load_settings(DjangoSettings)
+            self.assertEqual(context.exception.errors, [("TZ", "Must be the name of a time zone, e.g. Europe/Berlin.")])
+
     def test_log_level(self):
         """The log level is one of the levels, in any case."""
         os.environ["LOG_LEVEL"] = " warning "
