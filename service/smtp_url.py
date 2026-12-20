@@ -1,5 +1,5 @@
 """
-The SMTP server as a URL, in the style of the email URLs of django-environ: the scheme selects the encryption.
+The SMTP server as a URL: the scheme selects the encryption.
 
 * ``smtp://host``: no encryption, port 25 by default.
 * ``smtp+tls://host``: a plain connection upgraded with STARTTLS, port 587 by default.
@@ -7,11 +7,10 @@ The SMTP server as a URL, in the style of the email URLs of django-environ: the 
 
 The host is a hostname or an IP address, an IPv6 address in brackets, optionally followed by ``:port``, e.g.
 ``smtp+tls://mail.example.com:2525`` or ``smtp+ssl://[2001:db8::25]``. It may be preceded by the credentials,
-``smtp+ssl://user:password@mail.example.com``, percent-decoded like django-environ does (``%40`` is ``@``). Each of
-them replaces its separate setting (the username or the password), like the parts of the URL of the sensor data
-database. The credentials are percent-encoded, masked and unmasked like those of the database hosts, see
-:mod:`service.uri_credentials`. A path, a query or a fragment is refused. django-environ also knows ``smtps://``,
-which it treats as STARTTLS, while elsewhere it means TLS from the start: it is refused as ambiguous.
+``smtp+ssl://user:password@mail.example.com``, percent-decoded (``%40`` is ``@``). Each of them replaces its separate
+setting (the username or the password), like the parts of the URL of the sensor data database. The credentials are
+percent-encoded, masked and unmasked like those of the database hosts, see :mod:`service.uri_credentials`. A path, a
+query or a fragment is refused. So is ``smtps://``: some tools read it as STARTTLS, others as TLS from the start.
 """
 
 import re

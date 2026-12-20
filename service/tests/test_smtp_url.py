@@ -16,7 +16,7 @@ SMTP_MASKED = "smtp+ssl://mailer:********@mail.example.com"
 
 @override_settings(KRAKEN_EMAIL=DEFAULT_EMAIL)
 class SmtpUrlCredentialsTests(TestCase):
-    """The user and the password in the URL of the SMTP server replace the separate settings, like django-environ."""
+    """The user and the password in the URL of the SMTP server replace the separate settings."""
 
     def setUp(self):
         isolate_settings(self)
