@@ -257,6 +257,16 @@ class FakeConnection:
                 (row for row in rows if row.uuid == uuid), key=lambda row: (row.sensor_sid, row.enabled, row.id)
             )
             return FakeCursor([(row.sensor_sid, row.label, row.enabled) for row in matches])
+        if statement.startswith("SELECT pg_advisory_xact_lock"):
+            return FakeCursor([])
+        if statement.startswith("SELECT label, uuid, sensor_sid FROM sensors"):
+            labels, uuid, kept = params
+            matches = [
+                row
+                for row in rows
+                if row.enabled and row.label in labels and not (row.uuid == uuid and row.sensor_sid not in kept)
+            ]
+            return FakeCursor([(row.label, row.uuid, row.sensor_sid) for row in matches])
         if statement.startswith("SELECT id, label, enabled FROM sensors"):
             uuid, sid = params
             matches = sorted(

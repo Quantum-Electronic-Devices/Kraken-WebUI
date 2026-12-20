@@ -283,7 +283,9 @@ directory of a UNIX socket is percent-encoded (`postgres://%2Fvar%2Frun%2Fpostgr
 are passed to libpq.
 
 The web interface uses the table `sensors` and, of the data in `sensor_data`, only asks whether a sensor has any
-before the sensor is deleted. For example, with the user `kraken-webui`, in the sensor data database:
+before the sensor is deleted. A label is unique among the enabled rows: the editor refuses to store the data of a
+channel with the label of another channel that stores its data. Labels are compared exactly (case-sensitive, without
+surrounding spaces). For example, with the user `kraken-webui`, in the sensor data database:
 
 ```sql
 CREATE ROLE "kraken-webui" LOGIN PASSWORD 'secret';

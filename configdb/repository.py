@@ -17,8 +17,9 @@ fail with :class:`RevisionMismatch` if the document was changed in the meantime.
 remembered and the writes are published to the change hub, see :mod:`configdb.changes`.
 
 The ``database`` sections of the channels of the sensors are the rows of the channels in the sensor data database, see
-:mod:`configdb.datadb`. They are read with a sensor and written after it was saved. The sensors returned by
-:meth:`ConfigRepository.get`, :meth:`ConfigRepository.create` and :meth:`ConfigRepository.update` carry the key
+:mod:`configdb.datadb`. They are read with a sensor and written after it was saved. A sensor whose channel would store
+its data with the label of another channel that does so is not saved (:class:`ValidationFailed`). The sensors returned
+by :meth:`ConfigRepository.get`, :meth:`ConfigRepository.create` and :meth:`ConfigRepository.update` carry the key
 ``"_data_db"``: ``{"available": bool, "configured": bool, "reason": str or None}``. If the sensor data database is not
 available, the sections are left out and the rows are not changed; the configuration is saved all the same.
 
@@ -56,6 +57,8 @@ from .datadb import (
     DataDatabase,
     DataDatabaseError,
     DataDatabaseNotConfigured,
+    DuplicateLabel,
+    duplicate_labels,
     has_channels,
     insert_states,
     requested_states,
@@ -70,6 +73,7 @@ from .errors import (  # pylint: disable=unused-import  # RepositoryError: from 
     UnknownCollection,
     ValidationFailed,
     database_error,
+    duplicate_label_error,
     json_safe_errors,
 )
 from .schema import COLLECTIONS, CollectionSpec, DeviceDocument, UniqueIndex
@@ -488,6 +492,8 @@ class ConfigRepository:
             message = f"The database cannot store the document: {exc}."
             raise ValidationFailed([{"type": "value_error", "loc": [], "msg": message, "input": None}]) from None
         result = self._read(spec, document)
+        states = requested_states(model)
+        self._check_labels(spec, model, states)
         # Remember the writer before writing: the change stream event can arrive before this method returns.
         remember_writer(spec.slug, result["id"], result["_revision"], user)
         try:
@@ -505,8 +511,55 @@ class ConfigRepository:
         except pymongo.errors.PyMongoError as exc:
             raise database_error(exc, self.database_name) from exc
         publish_local_change("insert" if stored is None else "update", spec.slug, result["id"], result)
-        states = requested_states(model)
         return self._with_rows(spec, result, lambda: self.data_database.write(model.id, states))
+
+    def _check_labels(
+        self, spec: CollectionSpec, model: DeviceDocument, states: dict[int, ChannelState | None]
+    ) -> None:
+        """
+        Refuse a sensor whose channel would store its data with the label of another channel that does so, before
+        anything is written. If the sensor data database is not available, only the channels of the sensor itself
+        are compared: its rows are not written then.
+
+        Raises
+        ------
+        ValidationFailed
+            With an error at the label of each such channel that names the channel that has the label.
+        """
+        conflicts = {sid: (model.id, other) for sid, other in duplicate_labels(states).items()}
+        if not conflicts:
+            try:
+                self.data_database.check(model.id, states)
+            except DuplicateLabel as exc:
+                conflicts = exc.conflicts
+            except DataDatabaseError:
+                return
+        if not conflicts:
+            return
+        sids = [channel.sid for channel in getattr(model, "channels")]
+        errors = []
+        for sid, (uuid, other) in conflicts.items():
+            used_by = (
+                f"channel {other} of this sensor" if uuid == model.id else self._describe_channel(spec, uuid, other)
+            )
+            label = states[sid].label  # type: ignore[union-attr]  # Only channels with a section conflict
+            errors.append(duplicate_label_error(["channels", sids.index(sid), "database", "label"], used_by, label))
+        raise ValidationFailed(errors)
+
+    def _describe_channel(self, spec: CollectionSpec, uuid: UUID, sid: int) -> str:
+        """
+        Return a channel of another sensor for a message, e.g. 'channel 1 of the Tinkerforge sensor "Bricklet"'.
+        `spec` is any spec of the sensors: they share their collection, the type of the document tells its kind.
+        """
+        try:
+            raw = self._collection(spec).find_one({"_id": Binary.from_uuid(uuid)}, ["label", "type"])
+        except pymongo.errors.PyMongoError as exc:
+            raise database_error(exc, self.database_name) from exc
+        if raw is None:
+            return f"channel {sid} of a sensor that is not in the configuration ({uuid})"
+        sensors = (other for other in COLLECTIONS.values() if has_channels(other.model))
+        item = next((other.item for other in sensors if in_scope(raw, other.filter)), "sensor")
+        return f'channel {sid} of the {item} "{raw.get("label") or uuid}"'
 
     def _find_raw(self, spec: CollectionSpec, doc_id: UUID) -> dict[str, Any]:
         try:

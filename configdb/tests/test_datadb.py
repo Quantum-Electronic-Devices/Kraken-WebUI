@@ -17,7 +17,7 @@ from configdb.datadb import (
     insert_states,
     requested_states,
 )
-from configdb.repository import ConfigRepository, DatabaseUnavailable, DuplicateKey
+from configdb.repository import ConfigRepository, DatabaseUnavailable, DuplicateKey, ValidationFailed
 from configdb.schema import DatabaseConfigModel, GenericSensor, TinkerforgeSensor
 from service.tests.fake_postgres import FakeServer
 
@@ -84,8 +84,8 @@ class LabelTests(SimpleTestCase):
         self.assertEqual(DatabaseConfigModel.model_validate({"label": " "}).label, "")
 
 
-class RowTests(TestCase):  # pylint: disable=too-many-public-methods
-    """Every channel of a sensor has a row; the sections are read from and written to the rows."""
+class RowTestCase(TestCase):
+    """A repository with a fake sensor data database."""
 
     def setUp(self):
         self.server = FakeServer()
@@ -104,6 +104,10 @@ class RowTests(TestCase):  # pylint: disable=too-many-public-methods
     def stored(self):
         """The stored Tinkerforge sensor."""
         return self.mongo["sensor_config"]["Sensor"].find_one()
+
+
+class RowTests(RowTestCase):  # pylint: disable=too-many-public-methods
+    """Every channel of a sensor has a row; the sections are read from and written to the rows."""
 
     def test_lifecycle(self):
         """Rows are inserted, relabelled, disabled and enabled again, never deleted. The uuid is the document id."""
@@ -280,3 +284,147 @@ class RowTests(TestCase):  # pylint: disable=too-many-public-methods
         self.server.add("Other", True, 0, uuid4())
         self.create(channel(store("T")))
         self.assertEqual(self.server.table(), [(1, "Other", True, 0), (2, "T", True, 0)])
+
+
+class UniqueLabelTests(RowTestCase):
+    """A label is unique among the enabled rows."""
+
+    def refused(self, save):
+        """Return the errors of a save that is refused, by the location of the field."""
+        rows, documents = self.server.table(), list(self.mongo["sensor_config"]["Sensor"].find())
+        with self.assertRaises(ValidationFailed) as context:
+            save()
+        # Neither the rows nor the configuration were written
+        self.assertEqual(self.server.table(), rows)
+        self.assertEqual(list(self.mongo["sensor_config"]["Sensor"].find()), documents)
+        self.assertEqual({error["type"] for error in context.exception.errors}, {"duplicate_label"})
+        return {".".join(map(str, error["loc"])): error["msg"] for error in context.exception.errors}
+
+    def other(self, *channels, **changes):
+        """Another Tinkerforge sensor."""
+        return tinkerforge_data(uid=2, label="Other", channels=list(channels)) | changes
+
+    def test_other_sensor(self):
+        """The label of an enabled channel of another sensor is refused, on create and on update."""
+        self.create(channel(), channel(store("lab101_pressure"), sid=1))
+        message = 'The database label is already used by channel 1 of the Tinkerforge sensor "Bricklet".'
+        channels = [channel(store("lab101_humidity"), sid=4), channel(store(" lab101_pressure "), sid=3)]
+        errors = self.refused(lambda: self.repository.create("tinkerforge-sensors", self.other(*channels)))
+        self.assertEqual(errors, {"channels.1.database.label": message})
+        sensor = self.repository.create("tinkerforge-sensors", self.other())
+        errors = self.refused(lambda: self.update(sensor, *channels))
+        self.assertEqual(errors, {"channels.1.database.label": message})
+
+    def test_generic_sensor(self):
+        """The sensors of all types share the labels: the sensor that has the label is named with its type."""
+        host = self.repository.create("hosts", host_data())["id"]
+        dmm = {"sid": 2, "topic": "sensors/dmm", "unit": "V", "database": store("lab101_pressure")}
+        self.repository.create("generic-sensors", generic_data(host, channels=[dmm]))
+        errors = self.refused(lambda: self.create(channel(store("lab101_pressure"))))
+        self.assertRegex(errors["channels.0.database.label"], 'channel 2 of the generic sensor "DMM"')
+        self.create(channel(store("lab101_humidity")))
+        data = generic_data(host, label="Other", channels=[dmm | {"database": store("lab101_humidity")}])
+        errors = self.refused(lambda: self.repository.create("generic-sensors", data))
+        self.assertRegex(errors["channels.0.database.label"], 'channel 0 of the Tinkerforge sensor "Bricklet"')
+
+    def test_same_sensor(self):
+        """Two channels of a sensor cannot store their data with the same label: both are marked."""
+        channels = [channel(store("T")), channel(store("T "), sid=1), channel(store("t"), sid=2)]
+        errors = self.refused(lambda: self.create(*channels))
+        self.assertEqual(
+            errors,
+            {
+                "channels.0.database.label": "The database label is already used by channel 1 of this sensor.",
+                "channels.1.database.label": "The database label is already used by channel 0 of this sensor.",
+            },
+        )
+
+    def test_same_sensor_without_data_database(self):
+        """The channels of the sensor itself are compared even if the sensor data database is down."""
+        self.server.down = True
+        self.refused(lambda: self.create(channel(store("T")), channel(store("T"), sid=1)))
+
+    def test_kept_row(self):
+        """The row of a channel that is saved without its section keeps its label, which no other channel can take."""
+        sensor = self.create(channel(store("T")), channel(sid=1))
+        errors = self.refused(lambda: self.update(sensor, channel(), channel(store("T"), sid=1)))
+        self.assertEqual(
+            errors, {"channels.1.database.label": "The database label is already used by channel 0 of this sensor."}
+        )
+
+    def test_allowed(self):
+        """Labels are compared as stored. Disabled rows and the rows that the save replaces do not count."""
+        sensor = self.create(channel(store("T")), channel(store("H"), sid=1), channel(store("P"), sid=2))
+        # The channel itself; two channels that swap their labels; the label of a removed channel
+        sensor = self.update(sensor, channel(store("H")), channel(store("T"), sid=1), channel(store("P"), sid=3))
+        sensor = self.update(sensor, channel({"enabled": False, "label": "H"}), channel(store("T"), sid=1))
+        channels = [
+            channel(store("H"), topic="sensors/o0"),
+            channel(store("t"), sid=1, topic="sensors/o1"),
+            channel({"enabled": False, "label": "T"}, sid=2, topic="sensors/o2"),
+        ]
+        self.repository.create("tinkerforge-sensors", self.other(*channels))
+        labels = sorted(row.label for row in self.server.rows if row.enabled)
+        self.assertEqual(labels, ["H", "T", "t"])
+
+    def test_unnamed_and_unknown_sensor(self):
+        """A sensor without a label and a row without a sensor are named by their uuid."""
+        unnamed = self.repository.create(
+            "tinkerforge-sensors", self.other(channel(store("T"), topic="sensors/o0"), label=None)
+        )
+        unknown = uuid4()
+        self.server.add("H", True, 5, unknown)
+        errors = self.refused(lambda: self.create(channel(store("T")), channel(store("H"), sid=1)))
+        self.assertRegex(errors["channels.0.database.label"], f'channel 0 of the Tinkerforge sensor "{unnamed["id"]}"')
+        self.assertRegex(
+            errors["channels.1.database.label"],
+            f"channel 5 of a sensor that is not in the configuration \\({unknown}\\)",
+        )
+
+    def test_sensor_of_another_program(self):
+        """A sensor of a type that the web interface does not know is named all the same."""
+        foreign = uuid4()
+        document = {"_id": Binary.from_uuid(foreign), "type": "modbus", "label": "PLC"}
+        self.mongo["sensor_config"]["Sensor"].insert_one(document)
+        self.server.add("T", True, 7, foreign)
+        errors = self.refused(lambda: self.create(channel(store("T"))))
+        self.assertRegex(errors["channels.0.database.label"], 'channel 7 of the sensor "PLC"')
+
+    def test_configuration_database_fails(self):
+        """An error of the configuration database while the sensor is looked up is reported as such."""
+        self.server.add("T", True, 0, uuid4())
+        collection = type(self.mongo["sensor_config"]["Sensor"])
+        error = pymongo.errors.ServerSelectionTimeoutError("No servers found")
+        with mock.patch.object(collection, "find_one", side_effect=error):
+            with self.assertRaises(DatabaseUnavailable):
+                self.create(channel(store("T")))
+
+    def test_enabled_in_the_meantime(self):
+        """
+        A label that another save enables between the check and the write is refused in the transaction of the
+        write, under the lock: the configuration is saved without the rows.
+        """
+        other = uuid4()
+
+        def check(*_args):
+            self.server.add("T", True, 0, other)
+
+        with mock.patch.object(self.repository.data_database, "check", side_effect=check):
+            with self.assertLogs("configdb.repository", "WARNING"):
+                sensor = self.create(channel(store("T")), channel(sid=1))
+        self.assertEqual(self.server.table(), [(1, "T", True, 0)])
+        self.assertEqual(sensor["_data_db"]["reason"], "Another enabled row has the database label of channel 0.")
+        self.assertIsNotNone(self.stored())
+        statements = self.server.statements
+        self.assertLess(
+            statements.index("SELECT pg_advisory_xact_lock(118139004872046)"),
+            next(index for index, statement in enumerate(statements) if statement.startswith("SELECT label, uuid")),
+        )
+
+    def test_no_check_without_labels(self):
+        """A sensor that stores no data is saved without the check and the lock."""
+        self.create(channel({"enabled": False, "label": "T"}), channel(sid=1))
+        self.assertEqual(len(self.server.connections), 1)
+        self.assertFalse(
+            [statement for statement in self.server.statements if "lock" in statement or "label = ANY" in statement]
+        )

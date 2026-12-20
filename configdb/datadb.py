@@ -19,6 +19,12 @@ a sensor is read, and written to the row when the sensor is saved:
 * The rows of channels the sensor no longer has, and all rows of a deleted sensor, are disabled. Rows are never
   deleted, the stored data references them.
 
+A label is unique among the enabled rows, compared as stored: stripped (see the model) and case-sensitive. A sensor
+whose channel would store its data with the label of another enabled row is refused before anything is written
+(:meth:`DataDatabase.check`). The rows are checked again in the transaction that writes them, under an advisory lock
+(:data:`LOCK_LABELS`), so that two saves at the same time cannot both enable the same label. The lock only holds
+among web interfaces: other writers are only stopped by a unique index in the schema of the database.
+
 The configuration database is written first. If the sensor data database is not configured, cannot be reached or
 refuses the write, the configuration is saved all the same and the rows are left as they are; saving the sensor again
 later creates the missing rows.
@@ -53,6 +59,7 @@ __all__ = [
     "DataDatabase",
     "DataDatabaseError",
     "DataDatabaseNotConfigured",
+    "DuplicateLabel",
     "document_channels",
     "has_channels",
     "insert_states",
@@ -79,6 +86,22 @@ class ChannelState:
 
 # The state of a channel without a row
 DEFAULT_STATE = ChannelState()
+
+
+class DuplicateLabel(DataDatabaseError):
+    """
+    Channels would store their data with a label that another enabled row has.
+
+    Parameters
+    ----------
+    conflicts: dict
+        By the sid of each refused channel: the uuid and the sid of the row that has its label.
+    """
+
+    def __init__(self, conflicts: dict[int, tuple[UUID, int]]) -> None:
+        sids = ", ".join(str(sid) for sid in conflicts)
+        super().__init__(f"Another enabled row has the database label of channel {sids}.")
+        self.conflicts = conflicts
 
 
 def has_channels(model: type[BaseModel]) -> bool:
@@ -126,6 +149,17 @@ def insert_states(document: dict[str, Any], states: Mapping[int, ChannelState]) 
         channel[SECTION] = asdict(states.get(sid, DEFAULT_STATE))
 
 
+# Serializes the writes that enable a label, until the end of the transaction. The key is "kraken" in ASCII.
+LOCK_LABELS = "SELECT pg_advisory_xact_lock(118139004872046)"
+
+# The enabled rows with one of the labels (%s), except the rows of the sensor (%s) that the write replaces or
+# disables: all but those of the channels that keep their row (%s).
+FIND_LABELS = """
+    SELECT label, uuid, sensor_sid FROM sensors
+    WHERE enabled AND label = ANY(%s) AND NOT (uuid = %s AND NOT (sensor_sid = ANY(%s)))
+    ORDER BY id
+"""
+
 # The rows of a sensor. Of several rows of a channel the last one counts: the enabled one, otherwise the newest.
 READ_ROWS = "SELECT sensor_sid, label, enabled FROM sensors WHERE uuid = %s ORDER BY sensor_sid, enabled, id"
 
@@ -156,6 +190,51 @@ def read_rows(connection: Any, uuid: UUID) -> dict[int, ChannelState]:
     return {sid: ChannelState(enabled, label) for sid, label, enabled in rows}
 
 
+def duplicate_labels(states: Mapping[int, ChannelState | None]) -> dict[int, int]:
+    """
+    Return the channels of a document that store their data with the same label.
+
+    Returns
+    -------
+    dict
+        By the sid of each such channel: the sid of another channel with its label.
+    """
+    by_label: dict[str, list[int]] = {}
+    for sid, state in states.items():
+        if state is not None and state.enabled:
+            by_label.setdefault(state.label, []).append(sid)
+    return {
+        sid: next(other for other in sids if other != sid)
+        for sids in by_label.values()
+        if len(sids) > 1
+        for sid in sids
+    }
+
+
+def check_labels(connection: Any, uuid: UUID, states: Mapping[int, ChannelState | None]) -> None:
+    """
+    Check that no other enabled row has the label of a channel that stores its data.
+
+    Parameters
+    ----------
+    connection: psycopg.Connection
+        The connection.
+    uuid: UUID
+        The uuid of the sensor.
+    states: Mapping
+        The result of :func:`requested_states`.
+
+    Raises
+    ------
+    DuplicateLabel
+    """
+    labels = {state.label: sid for sid, state in states.items() if state is not None and state.enabled}
+    kept = [sid for sid, state in states.items() if state is None]
+    rows = connection.execute(FIND_LABELS, (list(labels), uuid, kept)).fetchall()
+    if rows:
+        raise DuplicateLabel({labels[label]: (other, sid) for label, other, sid in reversed(rows)})  # Oldest row
+
+
 def write_rows(connection: Any, uuid: UUID, states: Mapping[int, ChannelState | None]) -> None:
     """
     Write the rows of a sensor in the current transaction of ``connection``.
@@ -168,7 +247,15 @@ def write_rows(connection: Any, uuid: UUID, states: Mapping[int, ChannelState | 
         The id of the configuration document, the uuid of the sensor.
     states: Mapping
         The result of :func:`requested_states`. The rows of the other channels are disabled.
+
+    Raises
+    ------
+    DuplicateLabel
+        If another enabled row has the label of a channel that stores its data. Nothing is written.
     """
+    if any(state is not None and state.enabled for state in states.values()):
+        connection.execute(LOCK_LABELS)
+        check_labels(connection, uuid, states)
     for sid, state in states.items():
         row = connection.execute(FIND_ROW, (uuid, sid)).fetchone()
         if row is None:
@@ -225,12 +312,27 @@ class DataDatabase:
         """
         return self._run(lambda connection: read_rows(connection, uuid))
 
+    def check(self, uuid: UUID, states: Mapping[int, ChannelState | None]) -> None:
+        """
+        Check the labels before a sensor is saved, see :func:`check_labels`. No connection is opened if no channel
+        stores its data.
+
+        Raises
+        ------
+        DuplicateLabel
+        DataDatabaseError
+        """
+        if any(state is not None and state.enabled for state in states.values()):
+            self._run(lambda connection: check_labels(connection, uuid, states))
+
     def write(self, uuid: UUID, states: Mapping[int, ChannelState | None]) -> dict[int, ChannelState]:
         """
         Write the rows of a sensor, see :func:`write_rows`, and return their state by sid.
 
         Raises
         ------
+        DuplicateLabel
+            If a label was enabled elsewhere since :meth:`check`.
         DataDatabaseError
         """
 
