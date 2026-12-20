@@ -72,7 +72,7 @@ repos:
             "channels",
             "django",
             "django-stubs[compatible-mypy]",
-            "kraken-config-models @ https://github.com/PatrickBaus/sensorDaemon/archive/refs/tags/5.4.3.tar.gz#subdirectory=models",
+            "kraken-config-models @ https://github.com/PatrickBaus/sensorDaemon/archive/refs/tags/5.4.6.tar.gz#subdirectory=models",
             "labnode-async",
             "mongomock",
             "psycopg[binary,pool]",
