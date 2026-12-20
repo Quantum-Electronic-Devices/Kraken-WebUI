@@ -7,12 +7,12 @@ from uuid import uuid4
 
 import pymongo.errors
 from django.contrib.auth import get_user_model
-from django.test import TestCase, override_settings
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
 from configdb.changes import lookup_writer, reset_change_hub
 from configdb.datadb import DataDatabase
-from configdb.repository import reset_repository
+from configdb.repository import DatabaseUnavailable, reset_repository
 from configdb.schema import COLLECTIONS
 from service.tests.fake_postgres import FakeServer
 from service.tests.helpers import DEFAULT_CONFIG_DATABASE, isolate_settings
@@ -321,7 +321,7 @@ class StoredDataViewTests(ApiTestCase):
 
     def ask(self, *ids):
         """Ask for the sensors `ids`."""
-        return self.client.get(self.url, {"id": [str(value) for value in ids]})
+        return self.send("post", self.url, {"ids": [str(value) for value in ids]})
 
     def test_stored(self):
         """One answer per sensor, in one query; a sensor without rows has no data."""
@@ -347,15 +347,33 @@ class StoredDataViewTests(ApiTestCase):
         self.server.down = True
         self.assertEqual(self.ask(self.with_data).json(), {"stored": None, "reason": "connection refused"})
 
+    def test_config_database_unavailable(self):
+        """Without the repository, the answer is the error of the configuration database."""
+        with mock.patch("configdb.views.get_repository", side_effect=DatabaseUnavailable("down")):
+            self.assertEqual(self.ask(self.with_data).status_code, 503)
+
     def test_errors(self):
-        """Ids must be uuids; only GET; for editors and admins only."""
-        self.assertEqual(self.client.get(self.url, {"id": "x"}).status_code, 400)
-        self.assertEqual(self.client.post(self.url).status_code, 405)
+        """The body must be an object with a list of uuids; only POST; for editors and admins only."""
+        for body in ({}, {"ids": "x"}, {"ids": ["x"]}, {"ids": [5]}, {"ids": [None]}):
+            with self.subTest(body=body):
+                response = self.send("post", self.url, body)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json(), {"error": '"ids" must be a list of uuids.'})
+        self.assertEqual(self.send("post", self.url, raw="[").status_code, 400)
+        response = self.client.get(self.url)
+        self.assertEqual((response.status_code, response["Allow"]), (405, "POST"))
         self.user.is_staff = False
         self.user.save()
         self.assertEqual(self.ask(self.with_data).status_code, 403)
         self.client.logout()
         self.assertEqual(self.ask(self.with_data).status_code, 401)
+
+    def test_csrf(self):
+        """The CSRF token is required, like for the other writes."""
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.user)
+        response = client.post(self.url, data="{}", content_type="application/json")
+        self.assertEqual(response.status_code, 403)
 
 
 class InvalidHostTests(TestCase):

@@ -938,7 +938,7 @@ describe("config editor: deleting", () => {
     const confirmDelete = async (content) => questions.push(content) && null;
     const state = await mount(page("hosts", HOST_ID), { fetchFn, document, confirmDelete });
     await state.remove();
-    assert.equal(fetchFn.calls.at(-1).url, `${stored}?id=${GENERIC_ID}`);
+    assert.deepEqual(JSON.parse(fetchFn.calls.at(-1).init.body), { ids: [GENERIC_ID] });
     assert.deepEqual(questions[0].groups[0].options, [
       { value: `generic-sensors/${GENERIC_ID}`, label: "DMM lab 101 voltage", quiet: true },
     ]);
@@ -1466,7 +1466,8 @@ describe("config editor: sensor data database", () => {
       const fetchFn = fakeFetch(patchRoutes({ ...sensor(), _revision: "r1" }, { [stored]: answer }));
       const state = await mount(page("tinkerforge-sensors", TF_ID), { fetchFn, document, confirmDelete });
       await state.remove();
-      assert.equal(fetchFn.calls.at(-1).url, `${stored}?id=${TF_ID}`);
+      const call = fetchFn.calls.at(-1);
+      assert.deepEqual([call.url, call.init.method, JSON.parse(call.init.body)], [stored, "POST", { ids: [TF_ID] }]);
     }
     // Without data: no warning and nothing to disable. With data, or not known: both
     assert.deepEqual(

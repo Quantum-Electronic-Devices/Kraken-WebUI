@@ -876,8 +876,8 @@ export async function mount(
       return null;
     }
     try {
-      const query = new URLSearchParams(ids.map((id) => ["id", id]));
-      return (await getJSON(`${root.dataset.storedDataUrl}?${query}`, { fetchFn })).stored;
+      // POST: a host may have more sensors than fit into a URL
+      return (await sendJSON(root.dataset.storedDataUrl, "POST", { ids }, { fetchFn, doc })).stored;
     } catch {
       return null;
     }
