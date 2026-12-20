@@ -208,8 +208,15 @@ def _url_config(url: str) -> dict[str, Any]:
 
 
 def _number(value: str) -> Any:
-    """Return a parameter of digits as a number, like django-environ."""
-    return int(value) if value.isascii() and value.isdigit() else value
+    """
+    Return a parameter of digits as a number, like django-environ. Like django-environ, reject a value that Python
+    counts as digits but that are not 0-9 (e.g. "²" or "1²"): int() cannot read it.
+    """
+    if not value.isdigit():
+        return value
+    if not value.isascii():
+        raise ValueError("Not a number of the digits 0-9")
+    return int(value)
 
 
 def _host_list(hostinfo: str) -> tuple[tuple[str, int | None], ...]:

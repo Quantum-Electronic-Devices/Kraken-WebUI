@@ -125,6 +125,9 @@ class ParseTests(SimpleTestCase):
             "postgres://db:65536/x",
             "postgres://db:port/x",
             "postgres://[::1/x",
+            # Digits that are not 0-9, rejected like django-environ did
+            "postgres://db/x?sslmode=²",
+            "postgres://db/x?application_name=1²",
         ):
             with self.assertRaisesRegex(ValueError, "^Must be a hostname or hostname:port, or a URL postgres://"):
                 postgres.parse_host(host)
