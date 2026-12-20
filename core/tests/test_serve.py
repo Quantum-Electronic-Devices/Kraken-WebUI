@@ -93,6 +93,30 @@ class ServeCommandTests(SimpleTestCase):
             "Invalid settings:\n  UVICORN_PORT: Input should be a valid integer, unable to parse string as an integer",
         )
 
+    def test_port_out_of_range(self):
+        """A port outside 1 to 65535 stops the command like any other invalid setting."""
+        cases = {
+            "0": "Input should be greater than or equal to 1",
+            "65536": "Input should be less than or equal to 65535",
+        }
+        for port, message in cases.items():
+            with (
+                self.subTest(port=port),
+                mock.patch.dict(os.environ, {"UVICORN_PORT": port}, clear=True),
+                mock.patch("uvicorn.run") as run,
+                self.assertRaises(CommandError) as context,
+            ):
+                call_command("serve", stdout=io.StringIO())
+            run.assert_not_called()
+            self.assertEqual(str(context.exception), f"Invalid settings:\n  UVICORN_PORT: {message}")
+
+    def test_port_limits(self):
+        """The first and the last port are accepted."""
+        for port in (1, 65535):
+            with self.subTest(port=port):
+                call, _ = self.serve(environ={"UVICORN_PORT": str(port)})
+                self.assertEqual(call.kwargs["port"], port)
+
     def test_reload_serves_static_files_from_source(self):
         """With --reload the started server is told to serve the static files from the source tree; without, not."""
         seen = []

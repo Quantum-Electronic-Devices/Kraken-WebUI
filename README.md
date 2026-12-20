@@ -394,7 +394,7 @@ is ignored by git and not copied into the Docker image; with Docker Compose use 
 | `KRAKEN_URL_PREFIX`           | (none)                      | The path the web interface is served below, e.g. `/kraken`, see [Serving from a sub-path](#serving-from-a-sub-path)                           |
 | `TZ`\*                        | `UTC`                       | Time zone used to display dates                                                                                                               |
 | `FORWARDED_ALLOW_IPS`         | `127.0.0.1`                 | Read by uvicorn: comma-separated addresses of reverse proxies whose `X-Forwarded-*` headers are trusted                                       |
-| `UVICORN_PORT`                | `8000`                      | Read by uvicorn: the port the web interface listens on inside the container. The health check follows it                                      |
+| `UVICORN_PORT`                | `8000`                      | Read by uvicorn: the port the web interface listens on inside the container (1 to 65535). The health check follows it                         |
 | `UVICORN_HOST`                | `0.0.0.0`                   | Read by uvicorn: the address the web interface listens on inside the container                                                                |
 
 #### Credentials in the database host
