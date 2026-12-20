@@ -149,8 +149,8 @@ def prepare(request: HttpRequest, user: Any, password: str | None) -> Welcome | 
         The email to send, or the result (see :func:`result`) if it cannot be sent, e.g. without an SMTP server.
     """
     config = effective.email_settings()
-    if mail.is_mail_links_unsafe():
-        return result(False, f"The welcome email was not sent. {mail.MAIL_LINKS_UNSAFE}")
+    if (unsafe := mail.mail_links_unsafe()) is not None:
+        return result(False, f"The welcome email was not sent. {unsafe}")
     if not mail.is_configured(config):
         return result(False, NOT_SENT.format(reason=NOT_CONFIGURED))
     if not verification.allow_mail(user.email):

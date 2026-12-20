@@ -328,9 +328,9 @@ the page before they are saved.
 The links in the emails start with `KRAKEN_BASE_URL`, e.g. `https://kraken.example.com`. Without it, they use the host
 of the request, which must be one of `DJANGO_ALLOWED_HOSTS`. Set it behind a reverse proxy that changes the host or
 the scheme.
-If `KRAKEN_BASE_URL` is unset and `DJANGO_ALLOWED_HOSTS` is `*`, a forged host could make the links point to another
-server, so the web interface sends no emails at all (and does not offer "Forgot your password?"); it logs an error
-when it starts.
+If `KRAKEN_BASE_URL` is unset and `DJANGO_ALLOWED_HOSTS` is `*` or allows every host below a domain (`.example.com`),
+a forged host could make the links point to another server, so the web interface sends no emails at all (and does not
+offer "Forgot your password?"); it logs an error when it starts.
 
 ### Environment Variables
 

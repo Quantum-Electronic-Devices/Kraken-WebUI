@@ -57,6 +57,22 @@ class MailTests(TestCase):
         with override_settings(KRAKEN_BASE_URL=None, ALLOWED_HOSTS=["kraken.example.com"]):
             self.assertIsNone(mail.link_host_error())
 
+    def test_subdomains_turn_emails_off(self):
+        """Every host below a domain allowed: another host of the domain could forge the links, so no email is sent."""
+        with override_settings(KRAKEN_BASE_URL=None, ALLOWED_HOSTS=["kraken.example.com", ".example.com"]):
+            reason = mail.MAIL_LINKS_UNSAFE_SUBDOMAINS.format(domain=".example.com")
+            self.assertEqual(mail.link_host_error(), reason)
+            self.assertFalse(mail.is_configured())
+            with self.assertLogs("service.mail", "ERROR") as logs:
+                self.assertFalse(mail.send("bob@example.com", "Subject", "Body"))
+            self.assertEqual(logs.records[0].getMessage(), f"Cannot send the email 'Subject'. {reason}")
+            with self.assertRaisesMessage(ValueError, reason):
+                mail.send_now("bob@example.com", "Subject", "Body")
+            self.assertEqual(django_mail.outbox, [])
+        with override_settings(KRAKEN_BASE_URL="https://kraken.example.com", ALLOWED_HOSTS=[".example.com"]):
+            self.assertIsNone(mail.link_host_error())
+            self.assertTrue(mail.is_configured())
+
     def test_missing_sender_warning(self):
         """An SMTP server without a sender is warned about; without a server, or with a sender, it is not."""
         with override_settings(KRAKEN_EMAIL=DEFAULT_EMAIL | {"host": "smtp://smtp.example.com"}):
