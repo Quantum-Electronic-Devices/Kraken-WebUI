@@ -2,11 +2,12 @@
 
 import importlib
 import json
+from typing import Any
 from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
-from django.http import HttpResponse
+from django.http import HttpResponse, JsonResponse
 from django.test import RequestFactory, SimpleTestCase, TestCase
 from django.urls import reverse
 
@@ -14,8 +15,10 @@ from core.api import (
     admin_required,
     api_login_required,
     async_admin_required,
+    async_json_body,
     csrf_failure,
     error_response,
+    json_body,
     parse_json_body,
     staff_required_for_writes,
 )
@@ -142,6 +145,25 @@ class ApiHelperTests(TestCase):
             request = self.factory.post("/", data=body, content_type="application/json")
             with self.assertRaises(ValueError):
                 parse_json_body(request)
+
+    async def test_json_body(self):
+        """The decorators pass the JSON object to the function and answer an invalid body themselves."""
+
+        @json_body
+        def sync_view(request, data, name):
+            return JsonResponse({name: data})
+
+        @async_json_body
+        async def async_view(request, data, name):
+            return JsonResponse({name: data})
+
+        responses: list[Any] = []
+        for body in (b'{"a": 1}', b"[1]"):
+            request = self.factory.post("/", data=body, content_type="application/json")
+            responses += [sync_view(request, name="body"), await async_view(request, name="body")]
+        results = [(response.status_code, json.loads(response.content)) for response in responses]
+        invalid = (400, {"error": "The request body must be a JSON object."})
+        self.assertEqual(results, [(200, {"body": {"a": 1}})] * 2 + [invalid] * 2)
 
 
 class AsgiTests(SimpleTestCase):
