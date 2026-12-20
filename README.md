@@ -223,32 +223,33 @@ The container runs as the user `appuser` with the UID/GID `5556`: a bind mount f
 
 ### Local
 
-1. Prerequisites: Python 3.13 or newer, git and a GitHub token with read access to the private repository
-   [Quantum-Electronic-Devices/Logos](https://github.com/Quantum-Electronic-Devices/Logos), either in `GITHUB_TOKEN`
-   or from the [GitHub CLI](https://cli.github.com/) (`gh auth login`). Node is not needed.
+Run the steps in a clone of this repository, with Python 3.13 or newer. Node is not needed.
 
-2. Get the code:
+1. Prerequisite: read access to the private repository
+   [Quantum-Electronic-Devices/Logos](https://github.com/Quantum-Electronic-Devices/Logos), either with a token in
+   `GITHUB_TOKEN` or from the [GitHub CLI](https://cli.github.com/) (`gh auth login`). Alternatively, download
+   `logo_small_dark.svg` and `logo_small.svg` from its
+   [latest release](https://github.com/Quantum-Electronic-Devices/Logos/releases/latest).
 
-   ```bash
-   git clone https://github.com/Quantum-Electronic-Devices/Kraken-WebUI.git
-   cd Kraken-WebUI
-   ```
-
-3. Create a virtual environment and install the pinned dependencies:
+2. Create a virtual environment and install the pinned dependencies, then the web interface itself, which gives it
+   its version:
 
    ```bash
    python3 -m venv .venv
    . .venv/bin/activate
    python -m pip install --require-hashes -r requirements.txt
+   python -m pip install --no-deps .
    ```
 
-4. Download the QED logos. The pages do not work without them:
+3. Download the QED logos into `static/`. The pages do not work without them:
 
    ```bash
-   python -m core.git_assets
+   sync-git-assets
    ```
 
-5. Create `.env` from [`.env.example`](.env.example) and set the key that signs the sessions:
+   Alternatively, put the two downloaded files into `static/`.
+
+4. Create `.env` from [`.env.example`](.env.example) and set the key that signs the sessions:
 
    ```bash
    cp .env.example .env
@@ -258,7 +259,7 @@ The container runs as the user `appuser` with the UID/GID `5556`: a bind mount f
    The defaults expect MongoDB and the MQTT broker on `localhost`. Uncomment and change the other variables in `.env`
    as needed, see [Configuration](#configuration).
 
-6. Collect the static files, create the user database and the first admin:
+5. Collect the static files, create the user database and the first admin:
 
    ```bash
    python manage.py collectstatic --noinput
@@ -266,13 +267,13 @@ The container runs as the user `appuser` with the UID/GID `5556`: a bind mount f
    python manage.py createsuperuser
    ```
 
-7. Start the server and open <http://localhost:8000>:
+6. Start the server and open <http://localhost:8000>:
 
    ```bash
    python manage.py serve
    ```
 
-After an update (`git pull`), repeat the steps 3, 4 and 6 (without `createsuperuser`) and restart the server.
+After an update (`git pull`), repeat the steps 2, 3 and 5 (without `createsuperuser`) and restart the server.
 
 `serve` listens on `127.0.0.1` only. For other machines, put a reverse proxy with TLS in front of it as described
 under [Docker](#docker), and set `DJANGO_ALLOWED_HOSTS` and `DJANGO_CSRF_TRUSTED_ORIGINS`.
