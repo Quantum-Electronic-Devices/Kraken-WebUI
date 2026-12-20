@@ -14,8 +14,9 @@
  *
  * `onState(listener)` reports the connection: "open", "lost" (closed, reconnecting with backoff) or "expired" (the
  * server closed it with UNAUTHORIZED: the session is gone, no reconnect); it returns a function that removes the
- * listener. After a reconnect the streams are subscribed again, so the server sends their current state again. `reconnect()` connects at once, e.g. when the browser is
- * online again; it also tries an expired connection again, as the user may have logged in again in another tab.
+ * listener. After a reconnect the streams are subscribed again, so the server sends their current state again.
+ * `reconnect()` connects at once, e.g. when the browser is online again; it also tries an expired connection again, as
+ * the user may have logged in again in another tab.
  * `renew()` replaces the connection at once, e.g. when the session key changed.
  *
  * The first message of the server names the user of the connection ("hello"). The session cookie is shared by the tabs
@@ -127,7 +128,8 @@ export class LiveSocket {
   }
 
   connect() {
-    const { clearTimeoutFn, setTimeoutFn } = this.deps; // plain calls: the browser's timers throw "Illegal invocation" as methods
+    // plain calls: the browser's timers throw "Illegal invocation" as methods
+    const { clearTimeoutFn, setTimeoutFn } = this.deps;
     clearTimeoutFn(this.timer);
     this.timer = null;
     this.state = "connecting";

@@ -23,7 +23,8 @@ function setup() {
   const cleared = [];
   const live = new LiveSocket("ws://h/ws/live/", {
     WebSocketClass: FakeWebSocket,
-    // Called as plain functions: the browser's timers throw "Illegal invocation" when called as methods of another object
+    // Called as plain functions: the browser's timers throw "Illegal invocation" when called as methods of another
+    // object
     setTimeoutFn: function (fn, ms) {
       assert.equal(this, undefined);
       timers.push({ fn, ms });

@@ -83,12 +83,16 @@ export function displayValue(value) {
 /** The second sentence of the "changed while you were editing" banner. */
 export function bannerSummary(name, { conflicts = 0, taken = 0, raw = false } = {}) {
   if (raw) {
-    return "Your raw JSON could not be parsed, so your changes could not be compared. Fix it and go back to the form, or discard your changes.";
+    return (
+      "Your raw JSON could not be parsed, so your changes could not be compared. " +
+      "Fix it and go back to the form, or discard your changes."
+    );
   }
   const parts = [];
   if (conflicts) {
     parts.push(
-      `${plural(conflicts, "field")} you changed ${conflicts === 1 ? "was" : "were"} also changed by ${name}. Pick a value for each before saving.`,
+      `${plural(conflicts, "field")} you changed ${conflicts === 1 ? "was" : "were"} also changed ` +
+        `by ${name}. Pick a value for each before saving.`,
     );
   }
   if (taken) {

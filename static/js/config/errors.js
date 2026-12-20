@@ -12,7 +12,9 @@ function isTag(segment, index, loc) {
   );
 }
 
-/** A location without union tags, as text: ["on_connect", "list[FunctionCall]", 0, "timeout"] -> "on_connect.0.timeout". */
+/**
+ * A location without union tags, as text: ["on_connect", "list[FunctionCall]", 0, "timeout"] -> "on_connect.0.timeout".
+ */
 export function locText(loc) {
   const parts = loc.filter((segment, index) => !isTag(segment, index, loc));
   return parts.length ? parts.join(".") : "document";

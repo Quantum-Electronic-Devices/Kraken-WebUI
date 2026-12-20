@@ -125,7 +125,8 @@ export function trunkX(a, columns = COLUMNS) {
  */
 export function edgeTrunks(edges, positions, parents, columns = COLUMNS) {
   const middle = (id) => positions[id].y + positions[id].height / 2;
-  const gaps = new Map(); // per column gap (x of the sources): the cross edges of each source {source, edges, top, bottom}
+  // per column gap (x of the sources): the cross edges of each source {source, edges, top, bottom}
+  const gaps = new Map();
   const trunks = edges.map((edge, index) => {
     const source = positions[edge.source];
     const cross = parents[edge.target] !== undefined && parents[edge.target] !== edge.source;

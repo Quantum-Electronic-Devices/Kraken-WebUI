@@ -687,7 +687,11 @@ describe("admin settings page", () => {
       assert.equal(banner.hidden, false);
       assert.match(
         banner.textContent,
-        /^bob changed the settings at \d\d:\d\d:\d\d while you were editing\. 1 field you changed was also changed by bob\. Pick a value for each before saving\. 1 field you did not touch was updated to the new value\./,
+        new RegExp(
+          "^bob changed the settings at \\d\\d:\\d\\d:\\d\\d while you were editing\\. " +
+            "1 field you changed was also changed by bob\\. Pick a value for each before saving\\. " +
+            "1 field you did not touch was updated to the new value\\.",
+        ),
       );
       assert.equal(root.querySelector(".admin-dismiss").hidden, true);
       root.querySelector(".admin-review").dispatchEvent(new Event("click"));

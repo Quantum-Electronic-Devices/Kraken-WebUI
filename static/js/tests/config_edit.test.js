@@ -291,7 +291,8 @@ describe("config editor: loading", () => {
     await flush();
     assert.equal(
       root.querySelector(".alert--error").textContent,
-      "The configuration database is unavailable. The configuration is shown again as soon as the database is reachable.",
+      "The configuration database is unavailable. The configuration is shown again as soon as the " +
+        "database is reachable.",
     );
     assert.ok(root.querySelector(".alert--error .icon--cross"));
     assert.equal(timers.at(-1).delay, 5000);
@@ -495,7 +496,7 @@ describe("config editor: saving", () => {
     assert.deepEqual(location.replaced, [`/config/labnode-sensors/${id}/`]);
   });
 
-  it("lists the LabNodes without a config for a new LabNode config, and takes the UID from the chosen one", async () => {
+  it("lists the LabNodes without a config for a new LabNode config and takes the UID from the chosen one", async () => {
     const [found, other] = ["7c2e1d4a-3b5f-4a6c-9d8e-0f1a2b3c4d66", "1d2e3f4a-5b6c-4d7e-8f90-a1b2c3d4e5f6"];
     const gateway = { host_uuid: "11111111-2222-4333-8444-555555555555", driver: "labnode", label: "LabNode bus" };
     const devices = (uuids) => ({
@@ -1592,7 +1593,8 @@ describe("config editor: sensor data database", () => {
     assert.equal(state.dbAlert.hidden, false);
     assert.equal(
       state.dbAlert.textContent,
-      "The sensor data database is read-only: Connected to a standby server. Updating it is locked; the other changes can still be saved.",
+      "The sensor data database is read-only: Connected to a standby server. Updating it is locked; " +
+        "the other changes can still be saved.",
     );
     assert.ok(sections(root).every((el) => el.disabled));
     assert.ok(notes(root).every((text) => text === "The sensor data database is read-only. Updating it is locked."));
@@ -1620,7 +1622,8 @@ describe("config editor: sensor data database", () => {
     assert.equal(state.configDbAlert.hidden, false);
     assert.equal(
       state.configDbAlert.textContent,
-      "The configuration database is read-only: Connected to a secondary member of a replica set. Changes cannot be saved.",
+      "The configuration database is read-only: Connected to a secondary member of a replica set. " +
+        "Changes cannot be saved.",
     );
     socket.update("configdb", { state: "connected", connected: true, reason: null });
     assert.equal(state.configDbAlert.hidden, true);

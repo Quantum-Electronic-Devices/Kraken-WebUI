@@ -817,7 +817,8 @@ describe("live page data flow", () => {
     assert.equal(error.hidden, false);
     assert.equal(
       error.textContent,
-      "Could not load the history: Invalid query parameter. 'lab/V+' is not a valid topic filter. '+' must occupy an entire level.",
+      "Could not load the history: Invalid query parameter. 'lab/V+' is not a valid topic filter. " +
+        "'+' must occupy an entire level.",
     );
   });
 
@@ -1182,7 +1183,8 @@ describe("live page with several SIDs per topic", () => {
       { topic: "lab3/wavemeter", timestamp: NOW, value: 3.7e14, unit: "Hz", sid: 2 },
       { topic: "lab9/other", timestamp: NOW, value: 1, unit: "" }, // not plotted
     ]);
-    source.emit("data", [{ topic: "lab3/wavemeter", timestamp: NOW + 0.5, value: 1.8e14, unit: "Hz" }]); // no sid: SID 0
+    // no sid: SID 0
+    source.emit("data", [{ topic: "lab3/wavemeter", timestamp: NOW + 0.5, value: 1.8e14, unit: "Hz" }]);
     flush();
     assert.ok(chart.destroyed);
     const rebuilt = FakeUPlot.instances.at(-1);

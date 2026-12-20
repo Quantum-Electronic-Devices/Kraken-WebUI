@@ -898,7 +898,7 @@ describe("admin users page", () => {
         assert.equal(state.unsaved.textContent, "");
       });
 
-      it("saves mine after Keep mine based on their version; a change it does not tell is by someone else", async () => {
+      it("saves mine after Keep mine, based on theirs; a change it does not tell is by someone else", async () => {
         const fetchFn = api({
           [`PATCH ${USERS_URL}${VIEWER_ID}/`]: () => jsonResponse({ ...carol(), role: "admin", revision: "rev-10" }),
         });

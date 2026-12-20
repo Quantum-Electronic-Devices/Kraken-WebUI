@@ -5,7 +5,8 @@
  *
  *     {
  *       el,                    // the element to insert
- *       read(errors, path),    // the current value; client-side problems are pushed to `errors` as {path, message, control}
+ *       read(errors, path),    // the current value; client-side problems are pushed to `errors` as
+ *                              // {path, message, control}
  *       locate(loc),           // the control matching a (pydantic) error location below this control
  *       invalid(message),      // mark the control as invalid
  *       focus(),
@@ -184,7 +185,8 @@ function referenceText(desc, doc) {
   if (desc.reference !== "hosts" || !doc.hostname) {
     return name;
   }
-  return `${name} · ${doc.port === null || doc.port === undefined ? doc.hostname : hostAddress(doc.hostname, doc.port)}`;
+  const address = doc.port === null || doc.port === undefined ? doc.hostname : hostAddress(doc.hostname, doc.port);
+  return `${name} · ${address}`;
 }
 
 /**

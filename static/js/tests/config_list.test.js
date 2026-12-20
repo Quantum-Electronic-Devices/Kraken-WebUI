@@ -136,7 +136,11 @@ describe("config list page", () => {
     const banner = root.querySelector(".alert--warning");
     assert.match(
       banner.textContent,
-      /^1 document of LabNode sensors in the database does not match the current schema \(LabNode lab 102: config\.0\.interval: Input should be greater than or equal to 0\)\. It is listed, but the daemon skips it until fixed\.$/,
+      new RegExp(
+        "^1 document of LabNode sensors in the database does not match the current schema " +
+          "\\(LabNode lab 102: config\\.0\\.interval: Input should be greater than or equal to 0\\)\\. " +
+          "It is listed, but the daemon skips it until fixed\\.$",
+      ),
     );
     const invalid = rows(root).find((row) => row.classList.contains("config-row--invalid"));
     assert.match(invalid.querySelector(".warning-icon").title, /^Does not match the schema: config\.0\.interval/);
@@ -150,7 +154,11 @@ describe("config list page", () => {
     await mount(root, { fetchFn: fakeFetch(routes({ "/api/config/labnode-sensors/": fixture })), document });
     assert.match(
       root.querySelector(".alert--warning").textContent,
-      /^2 documents .* do not match the current schema \(5a8c3e1f-7b2d-4c9a-9e0f-3b6d8a2c1e55: does not match the schema; LabNode lab 102: .*They are listed, but the daemon skips them until fixed\.$/,
+      new RegExp(
+        "^2 documents .* do not match the current schema " +
+          "\\(5a8c3e1f-7b2d-4c9a-9e0f-3b6d8a2c1e55: does not match the schema; LabNode lab 102: " +
+          ".*They are listed, but the daemon skips them until fixed\\.$",
+      ),
     );
   });
 
@@ -647,7 +655,8 @@ describe("config list page", () => {
     await flush();
     assert.equal(
       root.querySelector(".alert--error").textContent,
-      "The configuration database is unavailable. The configuration is shown again as soon as the database is reachable.",
+      "The configuration database is unavailable. The configuration is shown again as soon as the " +
+        "database is reachable.",
     );
     assert.ok(root.querySelector(".alert--error .icon--cross"));
     assert.equal(timers.at(-1).delay, 5000);
@@ -765,7 +774,8 @@ describe("clickable rows", () => {
     const calls = [];
     const tbody = document.createElement("tbody");
     tbody.innerHTML =
-      '<tr data-href="/config/hosts/1/"><td><a href="/config/hosts/1/">Label</a></td><td><span>cell</span></td><td><a href="/?id=1">Show in graph</a></td></tr><tr><td>empty</td></tr>';
+      '<tr data-href="/config/hosts/1/"><td><a href="/config/hosts/1/">Label</a></td><td><span>cell</span></td>' +
+      '<td><a href="/?id=1">Show in graph</a></td></tr><tr><td>empty</td></tr>';
     document.body.append(tbody);
     linkRows(tbody, {
       location: { assign: (url) => calls.push(["navigate", url]) },

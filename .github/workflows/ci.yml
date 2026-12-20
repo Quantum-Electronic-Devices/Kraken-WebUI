@@ -194,6 +194,11 @@ jobs:
       run: |
         npx --no-install prettier --check .
 
+    - name: Check the line length
+      # Prettier wraps the code, but not comments and strings
+      run: |
+        node scripts/check-line-length.mjs
+
   js-tests:
     name: Run JavaScript tests
     needs: changes

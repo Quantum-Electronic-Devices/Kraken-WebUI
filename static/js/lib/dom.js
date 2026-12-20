@@ -173,8 +173,9 @@ export function warningIcon(title) {
 }
 
 /**
- * An alert box (.alert of kraken.css): the icon `iconName` and `message`, a text or nodes. `kind` is "warning", "error",
- * "info" or "note", `role` "note" (an explanation), "status" or "alert" (read out at once); `class` adds classes.
+ * An alert box (.alert of kraken.css): the icon `iconName` and `message`, a text or nodes. `kind` is "warning",
+ * "error", "info" or "note", `role` "note" (an explanation), "status" or "alert" (read out at once); `class` adds
+ * classes.
  */
 export function alertBox(kind, iconName, message, { role = "note", class: extra = null } = {}) {
   return h("div", { class: ["alert", `alert--${kind}`, extra], role }, icon(iconName), h("span", {}, message));

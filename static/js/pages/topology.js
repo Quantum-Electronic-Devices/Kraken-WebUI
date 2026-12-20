@@ -121,7 +121,8 @@ function emptyState(urls) {
     h(
       "p",
       { class: "muted" },
-      "The topology is built from the configuration database. Add a sensor host first, then the sensors connected to it.",
+      "The topology is built from the configuration database. " +
+        "Add a sensor host first, then the sensors connected to it.",
     ),
     h("a", { class: "button button--primary", href: `${urls.configUrl}hosts/new/` }, "Add a host"),
   );
@@ -478,7 +479,10 @@ export async function mount(
   };
   root.ownerDocument.addEventListener("keydown", onKeydown);
 
-  /** Show the logs of the Kraken node in the logs section. They are rendered again only if they changed, so that open tracebacks stay open. */
+  /**
+   * Show the logs of the Kraken node in the logs section. They are rendered again only if they changed, so that open
+   * tracebacks stay open.
+   */
   const showLogsData = (node, section, logs) => {
     const online = onlineState(node);
     const key = JSON.stringify([LOG_LEVELS.map(([kind]) => logs[kind]), online]);
@@ -489,7 +493,10 @@ export async function mount(
     section.replaceChildren(...renderLogs(logs, online).filter(Boolean));
   };
 
-  /** Load the logs of the Kraken node. If they cannot be loaded, the logs shown are kept; without logs, the error is shown. */
+  /**
+   * Load the logs of the Kraken node. If they cannot be loaded, the logs shown are kept; without logs, the error is
+   * shown.
+   */
   const loadLogs = async (node, section) => {
     let logs;
     try {
@@ -672,7 +679,9 @@ export async function mount(
     filters.stop();
   };
 
-  /** Apply the devices, Kraken nodes and hosts {devices, nodes, hosts}; the graph is drawn again only if they changed. */
+  /**
+   * Apply the devices, Kraken nodes and hosts {devices, nodes, hosts}; the graph is drawn again only if they changed.
+   */
   const applyDevices = async (devices) => {
     if (devicesKey(devices) === devicesKey(current())) {
       return;

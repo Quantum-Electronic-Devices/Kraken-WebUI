@@ -357,7 +357,10 @@ class LivePage {
     await this.onBrokerStatus(status);
   }
 
-  /** Apply a state of the MQTT listener (the status document of the API). Starts the page the first time it is connected. */
+  /**
+   * Apply a state of the MQTT listener (the status document of the API). Starts the page the first time it is
+   * connected.
+   */
   async onBrokerStatus(status) {
     this.setBrokerState(status.connected ? null : status.state);
     if (status.connected && !this.started) {
@@ -423,7 +426,8 @@ class LivePage {
     this.setSelection(readSelectedTopics(this.deps.doc));
     this.applyFilter(); // the plotted channels are shown even if a filter hides them
     this.subscribe("channels", (channels) => this.onChannels(channels));
-    const { setIntervalFn, win } = this.deps; // a plain call: setInterval throws "Illegal invocation" as a method of deps
+    // a plain call: setInterval throws "Illegal invocation" as a method of deps
+    const { setIntervalFn, win } = this.deps;
     this.timers.push(setIntervalFn(() => this.tick(), TICK_INTERVAL));
     win.addEventListener("resize", this.onResize);
     this.deps.doc.addEventListener("keydown", this.onKeydown);
@@ -475,7 +479,9 @@ class LivePage {
     return added;
   }
 
-  /** Apply the channel list pushed by the server: new topics appear in the sidebar, the values and rates are updated. */
+  /**
+   * Apply the channel list pushed by the server: new topics appear in the sidebar, the values and rates are updated.
+   */
   onChannels(channels) {
     this.showAlert(this.errorAlert, "");
     if (this.updateMeta(channels)) {
@@ -774,7 +780,8 @@ class LivePage {
     this.showAlert(
       this.limitAlert,
       unique.length > next.length
-        ? `Plotting the first ${MAX_PLOTTED} of ${unique.length} channels. At most ${MAX_PLOTTED} channels can be plotted at once.`
+        ? `Plotting the first ${MAX_PLOTTED} of ${unique.length} channels. ` +
+            `At most ${MAX_PLOTTED} channels can be plotted at once.`
         : "",
     );
     for (const topic of this.selected) {
@@ -989,7 +996,9 @@ class LivePage {
       class: "live-chart__plot",
       role: "img",
       aria: {
-        label: `Plot of ${group.lines.map((line) => line.label).join(", ")}. The statistics table below summarises the visible values.`,
+        label:
+          `Plot of ${group.lines.map((line) => line.label).join(", ")}. ` +
+          "The statistics table below summarises the visible values.",
       },
     });
     const overlay = h(

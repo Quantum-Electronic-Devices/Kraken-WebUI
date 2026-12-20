@@ -1199,7 +1199,8 @@ describe("config form: database section", () => {
     const unreachable = buildControl(DATABASE, undefined, ctx({ dataDb: UNREACHABLE }));
     assert.equal(
       note(unreachable).textContent,
-      "The sensor data database is unavailable (OperationalError: connection refused). The database settings cannot be changed now.",
+      "The sensor data database is unavailable (OperationalError: connection refused). The database " +
+        "settings cannot be changed now.",
     );
     assert.equal(
       note(buildControl(DATABASE, undefined, ctx({ dataDb: { ...UNREACHABLE, reason: null } }))).textContent,

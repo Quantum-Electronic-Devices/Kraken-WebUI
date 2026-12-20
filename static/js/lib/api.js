@@ -1,8 +1,8 @@
 /**
  * Small wrapper around fetch() for the Kraken JSON API.
  *
- * Errors of the API are returned as {"error": message, "details": ...}; they are raised as ApiError. A 401 means
- * the session expired: callers may use `handleAuthError()` or `loginRedirect()` to send the user back to the login page.
+ * Errors of the API are returned as {"error": message, "details": ...}; they are raised as ApiError. A 401 means the
+ * session expired: callers may use `handleAuthError()` or `loginRedirect()` to send the user back to the login page.
  */
 
 export class ApiError extends Error {
