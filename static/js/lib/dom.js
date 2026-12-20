@@ -196,3 +196,22 @@ export function closeButton(label, onClick) {
     icon("close"),
   );
 }
+
+/** Open a <dialog> as a modal one. Without the dialog API (old browsers, tests) it only gets its `open` attribute. */
+export function openModal(dialog) {
+  if (typeof dialog.showModal === "function") {
+    dialog.showModal();
+  } else {
+    dialog.setAttribute("open", "");
+  }
+}
+
+/** Close a <dialog> opened with openModal(); its "close" event follows in either case. */
+export function closeModal(dialog) {
+  if (typeof dialog.close === "function") {
+    dialog.close();
+  } else {
+    dialog.removeAttribute("open");
+    dialog.dispatchEvent(new Event("close"));
+  }
+}

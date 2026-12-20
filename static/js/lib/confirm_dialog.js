@@ -4,7 +4,7 @@
  * unchecked by default, offer more of the same, e.g. the sensors of a host to delete as well.
  */
 
-import { closeButton, h } from "./dom.js";
+import { closeButton, closeModal, h, openModal } from "./dom.js";
 
 let dialogs = 0;
 
@@ -53,7 +53,7 @@ export function confirmDialog({ title, text, groups = [], confirmLabel = "Delete
   };
   return new Promise((resolve) => {
     let result = null;
-    const close = () => (typeof el.close === "function" ? el.close() : el.dispatchEvent(new Event("close")));
+    const close = () => closeModal(el);
     const confirmButton = h("button", { type: "submit", class: "button button--danger" }, confirmLabel);
     const cancelButton = h("button", { type: "button", class: "button", on: { click: close } }, "Cancel");
     const el = h(
@@ -84,11 +84,7 @@ export function confirmDialog({ title, text, groups = [], confirmLabel = "Delete
       resolve(result);
     });
     doc.body.append(el);
-    if (typeof el.showModal === "function") {
-      el.showModal();
-    } else {
-      el.setAttribute("open", "");
-    }
+    openModal(el);
     // Not the dangerous button: Enter right away cancels
     cancelButton.focus();
   });
