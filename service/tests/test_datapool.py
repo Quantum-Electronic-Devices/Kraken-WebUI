@@ -319,25 +319,34 @@ class MonitorTests(SimpleTestCase):
             await monitor.stop()
 
     async def test_reported_data_read(self):
-        """What a test or a request finds out about reading sensor_data changes a connected database and is pushed."""
+        """
+        What a test or a request finds out about reading sensor_data changes a connected database and is pushed. The
+        reports come from threads (views run in sync_to_async); the change is made on the event loop.
+        """
+        datapool.Monitor().set_limited(True)  # Not started: nothing to change
         monitor = self.monitor()
         try:
-            monitor.set_limited(True)  # Not connected yet: checked when it connects
+            # Not connected yet: checked when it connects
+            monitor._apply_limited(True)  # pylint: disable=protected-access
             self.assertEqual(monitor.status()["state"], datapool.CONNECTING)
             await wait_for(lambda: monitor.status()["connected"])
             self.changes.clear()
             with self.assertLogs("service.datapool", "WARNING"):
-                monitor.set_limited(True)
+                await asyncio.to_thread(monitor.set_limited, True)
+                await wait_for(lambda: monitor.status()["limited"])
             self.assertEqual(
                 monitor.status(), datapool.make_status(datapool.CONNECTED, datapool.NO_DATA_READ_REASON, limited=True)
             )
-            monitor.set_limited(True)
+            await asyncio.to_thread(monitor.set_limited, True)
+            await asyncio.sleep(0)
             self.assertEqual(self.changes, ["datadb"])
-            monitor.set_limited(False)
+            await asyncio.to_thread(monitor.set_limited, False)
+            await wait_for(lambda: not monitor.status()["limited"])
             self.assertEqual(monitor.status(), datapool.make_status(datapool.CONNECTED))
             self.assertEqual(self.changes, ["datadb", "datadb"])
         finally:
             await monitor.stop()
+        monitor.set_limited(True)  # Stopped on a closed loop or a finished task: no error
 
     async def test_write_problem(self):
         """Standby (with the primary if visible), read-only server, missing table, missing privileges."""

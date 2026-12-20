@@ -219,8 +219,15 @@ class Monitor(BackgroundTask):
     def set_limited(self, limited: bool) -> None:
         """
         Change whether the connected database is limited, and push it to the pages. Nothing changes in the other
-        states: they are checked again when the monitor connects. Thread-safe.
+        states: they are checked again when the monitor connects. Thread-safe: the change is made on the event loop
+        of the monitor, where the pages are told (:func:`realtime.events.notify` runs there only).
         """
+        task = self._task
+        if task is not None and not task.get_loop().is_closed():
+            task.get_loop().call_soon_threadsafe(self._apply_limited, limited)
+
+    def _apply_limited(self, limited: bool) -> None:
+        """See :meth:`set_limited`. Runs on the event loop of the monitor."""
         status = self.status()
         if status["state"] == CONNECTED and status["limited"] != limited:
             self._set(CONNECTED, NO_DATA_READ_REASON if limited else None, limited=limited)
