@@ -7,6 +7,7 @@ import { copyButton } from "../lib/clipboard.js";
 import { alertBox, h, stateBadge } from "../lib/dom.js";
 import { formatDateTime } from "../lib/format.js";
 import { generatePassword, passwordBox } from "../lib/password.js";
+import { errorsSlot } from "./common.js";
 
 export const ROLES = [
   {
@@ -302,13 +303,8 @@ export function detailRow(user, ...content) {
 export function passwordForm(user, { onSubmit, onCancel }) {
   const id = `password-${user.id}`;
   const input = h("input", { id, class: "input", type: "password", autocomplete: "new-password" });
-  const error = h("span", { class: "field__error", hidden: true });
-  const submit = async () => {
-    const messages = await onSubmit(input.value);
-    error.hidden = messages.length === 0;
-    error.textContent = messages.join(" ");
-    input.setAttribute("aria-invalid", messages.length ? "true" : "false");
-  };
+  const errors = errorsSlot();
+  const submit = async () => errors.show(input, await onSubmit(input.value));
   const form = h(
     "form",
     {
@@ -326,12 +322,12 @@ export function passwordForm(user, { onSubmit, onCancel }) {
       `New password for ${user.username}`,
       h("span", { class: "field__hint" }, PASSWORD_HINT),
       input,
-      error,
+      errors.el,
     ),
     h("button", { type: "submit", class: "button button--primary button--small" }, "Set password"),
     h("button", { type: "button", class: "button button--small", on: { click: onCancel } }, "Cancel"),
   );
-  return { el: form, input, error, submit };
+  return { el: form, input, error: errors.el, submit };
 }
 
 /** The values of the edit form of a user: {username, name, email}. */

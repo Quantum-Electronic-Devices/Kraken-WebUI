@@ -9,6 +9,20 @@ export function setAlert(el, message) {
 }
 
 /**
+ * The line of the error messages below a control, hidden while there are none: {el, show(control, messages)}. `show`
+ * also marks the control as invalid for screen readers.
+ */
+export function errorsSlot() {
+  const el = h("span", { class: "field__error", hidden: true });
+  const show = (control, messages) => {
+    el.hidden = messages.length === 0;
+    el.textContent = messages.join(" ");
+    control.setAttribute("aria-invalid", messages.length ? "true" : "false");
+  };
+  return { el, show };
+}
+
+/**
  * The tab row of the admin pages with an action area at its right end.
  *
  * Returns {el, actions, setCount}: `actions` is the container of the page's save controls, `setCount(n)` updates the
