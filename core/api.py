@@ -232,3 +232,50 @@ def parse_json_body(request: HttpRequest) -> dict[str, Any]:
     if not isinstance(data, dict):
         raise ValueError("The request body must be a JSON object.")
     return data
+
+
+def _body_or_error(request: HttpRequest) -> dict[str, Any] | JsonResponse:
+    """Return the JSON object of the request body, or the ``400`` response for a body that is none."""
+    try:
+        return parse_json_body(request)
+    except ValueError as exc:
+        return error_response(str(exc), status=400)
+
+
+def json_body(view: Callable[..., HttpResponse]) -> Callable[..., HttpResponse]:
+    """
+    Pass the JSON object of the request body to a sync view as its second argument, after the request. A body that
+    :func:`parse_json_body` refuses is answered with ``400`` and the reason, without calling the view.
+
+    Parameters
+    ----------
+    view: callable
+        A sync function that takes the request and the body first: a view or a helper of one.
+
+    Returns
+    -------
+    callable
+        The wrapped function, called without the body.
+    """
+
+    @wraps(view)
+    def wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponse:
+        data = _body_or_error(request)
+        if isinstance(data, JsonResponse):
+            return data
+        return view(request, data, *args, **kwargs)
+
+    return wrapper
+
+
+def async_json_body(view: AsyncView) -> AsyncView:
+    """The async version of :func:`json_body`."""
+
+    @wraps(view)
+    async def wrapper(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
+        data = _body_or_error(request)
+        if isinstance(data, JsonResponse):
+            return data
+        return await view(request, data, *args, **kwargs)
+
+    return wrapper

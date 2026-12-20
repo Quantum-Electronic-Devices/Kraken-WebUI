@@ -35,7 +35,14 @@ from django.views.decorators.http import require_http_methods, require_POST
 from config.env_models import DjangoSettings
 from config.settings_sources import is_set, read_settings
 from configdb.repository import parse_revision
-from core.api import ADMIN_REQUIRED_MESSAGE, admin_required, async_admin_required, error_response, parse_json_body
+from core.api import (
+    ADMIN_REQUIRED_MESSAGE,
+    admin_required,
+    async_admin_required,
+    async_json_body,
+    error_response,
+    json_body,
+)
 from core.version import app_version
 from realtime import events
 from service import effective, mail, verification, welcome
@@ -172,6 +179,26 @@ def _settings_error(exc: Exception) -> JsonResponse:
     return error_response(str(exc), status=422, details=exc.errors)
 
 
+@async_json_body
+async def _save_settings(request: HttpRequest, data: dict[str, Any]) -> HttpResponseBase:
+    """Store and apply the values of a ``PATCH`` of :func:`settings_view`, return the new ``GET`` body or the error."""
+    user = await request.auser()
+    revision = parse_revision(request.headers.get("If-Match", "")) or None
+    loop = asyncio.get_running_loop()
+    async with _save_queues.setdefault(loop, asyncio.Lock()):
+        try:
+            changed = await update_settings(data, user, revision)
+        except StaleSettingsError as exc:
+            return error_response(str(exc), status=412, details=await settings_body())
+        except (LockedFieldsError, InvalidValuesError) as exc:
+            return _settings_error(exc)
+        if changed:
+            logger.info("service: %s changed %s", user.get_username(), ", ".join(changed))
+            await apply_settings(changed)
+            events.notify(events.SETTINGS)  # the "Live" line of the other settings pages
+    return JsonResponse(await settings_body())
+
+
 @require_http_methods(["GET", "PATCH"])
 @async_admin_required
 async def settings_view(request: HttpRequest) -> HttpResponseBase:
@@ -196,30 +223,14 @@ async def settings_view(request: HttpRequest) -> HttpResponseBase:
     the same moment is checked against the first.
     """
     if request.method == "PATCH":
-        try:
-            data = parse_json_body(request)
-        except ValueError as exc:
-            return error_response(str(exc), status=400)
-        user = await request.auser()
-        revision = parse_revision(request.headers.get("If-Match", "")) or None
-        loop = asyncio.get_running_loop()
-        async with _save_queues.setdefault(loop, asyncio.Lock()):
-            try:
-                changed = await update_settings(data, user, revision)
-            except StaleSettingsError as exc:
-                return error_response(str(exc), status=412, details=await settings_body())
-            except (LockedFieldsError, InvalidValuesError) as exc:
-                return _settings_error(exc)
-            if changed:
-                logger.info("service: %s changed %s", user.get_username(), ", ".join(changed))
-                await apply_settings(changed)
-                events.notify(events.SETTINGS)  # the "Live" line of the other settings pages
+        return await _save_settings(request)
     return JsonResponse(await settings_body())
 
 
 @require_POST
 @async_admin_required
-async def test_connection(request: HttpRequest) -> HttpResponseBase:
+@async_json_body
+async def test_connection(request: HttpRequest, data: dict[str, Any]) -> HttpResponseBase:
     """
     Test the connection to the configuration database, the sensor data database, the MQTT broker or the SMTP server.
 
@@ -228,10 +239,6 @@ async def test_connection(request: HttpRequest) -> HttpResponseBase:
     the stored values for this test only. Returns ``{"ok": bool, "message": str, "latency_ms": float | null}``, also
     if the connection fails.
     """
-    try:
-        data = parse_json_body(request)
-    except ValueError as exc:
-        return error_response(str(exc), status=400)
     target = data.get("target")
     errors = {}
     if target not in effective.CONNECTION_GROUPS:
@@ -302,7 +309,8 @@ def _send_test_email(user: Any, config: dict[str, Any]) -> dict[str, Any]:
 
 @require_POST
 @async_admin_required
-async def test_email(request: HttpRequest) -> HttpResponseBase:
+@async_json_body
+async def test_email(request: HttpRequest, data: dict[str, Any]) -> HttpResponseBase:
     """
     Send a test email to the address of the admin.
 
@@ -310,10 +318,6 @@ async def test_email(request: HttpRequest) -> HttpResponseBase:
     :func:`test_connection`. Returns ``{"ok": bool, "message": str, "latency_ms": float | null}``, also if sending
     fails.
     """
-    try:
-        data = parse_json_body(request)
-    except ValueError as exc:
-        return error_response(str(exc), status=400)
     cleaned = _test_overrides(data, ("overrides",))
     if isinstance(cleaned, JsonResponse):
         return cleaned
@@ -344,11 +348,8 @@ def _password_errors(password: str, user: Any) -> JsonResponse | None:
     return None
 
 
-def _create_user(request: HttpRequest) -> HttpResponse:
-    try:
-        data = parse_json_body(request)
-    except ValueError as exc:
-        return error_response(str(exc), status=400)
+@json_body
+def _create_user(request: HttpRequest, data: dict[str, Any]) -> HttpResponse:
     cleaned, errors = clean_user_data(data)
     for name in ("username", "password"):
         if name not in data:
@@ -436,11 +437,8 @@ def _refusal(request: HttpRequest, user: Any, cleaned: dict[str, Any], current_p
 
 
 @sensitive_variables("data", "cleaned", "password")
-def _update_user(request: HttpRequest, user: Any) -> HttpResponse:
-    try:
-        data = parse_json_body(request)
-    except ValueError as exc:
-        return error_response(str(exc), status=400)
+@json_body
+def _update_user(request: HttpRequest, data: dict[str, Any], user: Any) -> HttpResponse:
     # The current password is only needed to demote the own account, see user_detail(); ignored otherwise
     cleaned, errors = clean_user_data({k: v for k, v in data.items() if k != "current_password"})
     if "email" in cleaned and (message := email_in_use(cleaned["email"], exclude=user)) is not None:
@@ -589,7 +587,8 @@ async def _welcome(request: HttpRequest, user_id: uuid.UUID, data: dict[str, Any
 
 @require_POST
 @async_admin_required
-async def user_welcome(request: HttpRequest, user_id: uuid.UUID) -> HttpResponseBase:
+@async_json_body
+async def user_welcome(request: HttpRequest, data: dict[str, Any], user_id: uuid.UUID) -> HttpResponseBase:
     """
     Send the welcome email of a user, given by its UUID (404 for an unknown one), see :mod:`service.welcome`.
 
@@ -602,10 +601,6 @@ async def user_welcome(request: HttpRequest, user_id: uuid.UUID) -> HttpResponse
     The email is sent while the admin waits, in a thread of its own. If the admin leaves the page meanwhile, the ASGI
     server cancels the view, but not the email: it is prepared and sent to the end, and its result is logged.
     """
-    try:
-        data = parse_json_body(request)
-    except ValueError as exc:
-        return error_response(str(exc), status=400)
     task = asyncio.ensure_future(_welcome(request, user_id, data))
     _unfinished_welcomes.add(task)
     task.add_done_callback(_unfinished_welcomes.discard)
