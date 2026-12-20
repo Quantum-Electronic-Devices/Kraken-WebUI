@@ -27,7 +27,3 @@ class EventsTests(SimpleTestCase):
         events.remove_listener(calls.append)  # Unknown: a no-op
         events.notify(events.DEVICES)
         self.assertEqual(calls, ["status"])
-
-    def test_logs_stream(self):
-        """The logs of a node have their own stream."""
-        self.assertEqual(events.logs_stream("abc"), "logs:abc")

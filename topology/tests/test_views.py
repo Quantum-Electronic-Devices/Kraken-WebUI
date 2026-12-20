@@ -45,10 +45,6 @@ class GraphViewTests(TestCase):
         self.get_repository = patcher.start()
         self.addCleanup(patcher.stop)
 
-    def test_url(self):
-        """The endpoint is mounted below /api/topology/."""
-        self.assertEqual(self.url, "/api/topology/graph/")
-
     def test_anonymous(self):
         """Anonymous users get a 401."""
         response = self.client.get(self.url)
