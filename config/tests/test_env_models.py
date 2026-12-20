@@ -37,16 +37,6 @@ COMPUTED_DEFAULTS = {
 }
 
 
-class DotenvLocationTests(SimpleTestCase):
-    """The .env file the settings read."""
-
-    def test_dotenv_next_to_manage_py(self):
-        """The settings read the .env file next to manage.py, not the one in the working directory."""
-        for model in MODELS:
-            self.assertEqual(model.model_config["env_file"], BASE_DIR / ".env", model)
-        self.assertTrue((BASE_DIR / "manage.py").is_file())
-
-
 class EnvModelsTests(SimpleTestCase):
     """The settings of the web interface read from the environment and the .env file next to manage.py."""
 

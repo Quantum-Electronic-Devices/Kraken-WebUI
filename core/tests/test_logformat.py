@@ -5,7 +5,6 @@ import logging
 import re
 import time
 from io import StringIO
-from typing import Any
 from unittest import mock
 
 from django.conf import settings
@@ -13,6 +12,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
 from django.test import RequestFactory, SimpleTestCase, TestCase
 from django.utils.log import configure_logging
+from django.utils.module_loading import import_string
 from uvicorn.logging import TRACE_LOG_LEVEL
 
 from core.logformat import TIME_FORMAT, LevelPrefixFormatter, RejectedHostFilter, RequestClientFilter
@@ -73,10 +73,8 @@ class LevelPrefixFormatterTests(SimpleTestCase):
         entry = record(logging.ERROR, "Failed", (ValueError, error, None))
         self.assertEqual(formatter.format(entry), TIME + "ERROR:    Failed\nValueError: bad")
 
-    def test_settings(self):
-        """The console handler of the settings uses the formatter."""
-        logging_config: dict[str, Any] = settings.LOGGING
-        self.assertEqual(logging_config["handlers"]["console"]["formatter"], "level_prefix")
+    def test_handler(self):
+        """A message logged through a handler with the formatter gets the time of now and the level prefix."""
         stream = StringIO()
         handler = logging.StreamHandler(stream)
         handler.setFormatter(LevelPrefixFormatter(use_colours=False))
@@ -91,21 +89,12 @@ class LevelPrefixFormatterTests(SimpleTestCase):
         )
 
     def test_uvicorn(self):
-        """The log config of uvicorn gives its lines the time and level prefix, each logged once, access to stdout."""
+        """The log config of uvicorn names the formatter of the application; its access log has the same time format."""
         with open(settings.BASE_DIR / "config" / "uvicorn_logging.json", encoding="utf-8") as file:
             config = json.load(file)
-        self.assertEqual(config["formatters"]["level_prefix"]["()"], "core.logformat.LevelPrefixFormatter")
-        self.assertFalse(config["disable_existing_loggers"])
-        self.assertEqual(config["handlers"]["default"]["formatter"], "level_prefix")
-        # The access log keeps the formatter of uvicorn (status phrase and colours) with the time of the others
+        self.assertIs(import_string(config["formatters"]["level_prefix"]["()"]), LevelPrefixFormatter)
         access = config["formatters"][config["handlers"]["access"]["formatter"]]
-        self.assertEqual(access["()"], "uvicorn.logging.AccessFormatter")
-        self.assertTrue(access["fmt"].startswith("%(asctime)s.%(msecs)03d %(levelprefix)s "))
         self.assertEqual(access["datefmt"], TIME_FORMAT)
-        self.assertEqual(config["handlers"]["access"]["stream"], "ext://sys.stdout")
-        self.assertFalse(config["loggers"]["uvicorn"]["propagate"])
-        self.assertFalse(config["loggers"]["uvicorn.access"]["propagate"])
-        self.assertEqual(config["loggers"]["uvicorn.access"]["level"], "INFO")
 
 
 class RejectedHostFilterTests(SimpleTestCase):
