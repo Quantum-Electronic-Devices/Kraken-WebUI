@@ -876,7 +876,7 @@ describe("admin users helpers", () => {
   it("joins and splits names", () => {
     assert.equal(fullName(userBy("alice")), "Alice Adams");
     assert.equal(fullName(userBy("dave")), "");
-    assert.deepEqual(splitName(" Ada  King Lovelace "), { first_name: "Ada", last_name: "King Lovelace" });
+    assert.deepEqual(splitName(" Alice  Mary Smith "), { first_name: "Alice", last_name: "Mary Smith" });
     assert.deepEqual(splitName("Ada"), { first_name: "Ada", last_name: "" });
     assert.deepEqual(splitName(""), { first_name: "", last_name: "" });
   });

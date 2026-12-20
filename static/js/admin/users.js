@@ -55,7 +55,7 @@ export function fullName(user) {
   return [user.first_name, user.last_name].filter(Boolean).join(" ");
 }
 
-/** Split a full name into the first and last name of the Django user: "Ada King Lovelace" -> ["Ada", "King Lovelace"]. */
+/** Split a full name into the first and last name of the Django user: "Alice Mary Smith" -> ["Alice", "Mary Smith"]. */
 export function splitName(text) {
   const [first = "", ...rest] = text.trim().split(/\s+/);
   return { first_name: first, last_name: rest.join(" ") };
