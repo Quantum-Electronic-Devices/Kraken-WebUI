@@ -2,13 +2,10 @@
 
 import os
 import tempfile
-import threading
-from datetime import UTC, datetime
 from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
-from django.db import OperationalError
 from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings
 
 from service import effective
@@ -398,111 +395,6 @@ class PrecedenceTests(TestCase):
         self.assertEqual({field["group"] for field in fields.values()}, set(effective.GROUPS))
         self.assertNotIn("ui-pw", str(fields))
         self.assertNotIn("env-pw", str(fields))
-
-
-class CacheTests(TestCase):
-    """The values of the settings page are cached and the cache follows the saved row."""
-
-    def setUp(self):
-        isolate_settings(self)
-
-    def test_cached(self):
-        """The row is read once; saving and deleting update the cache without another query."""
-        with self.assertNumQueries(1):
-            self.assertEqual(effective.ui_values(), {})
-            self.assertEqual(effective.ui_values(), {})
-        instance = ServiceSettings.load()
-        instance.mqtt_hosts = "broker"
-        instance.save()
-        with self.assertNumQueries(0):
-            self.assertEqual(effective.ui_values(), {"mqtt_hosts": "broker"})
-        instance.delete()
-        with self.assertNumQueries(1):
-            self.assertEqual(effective.ui_values(), {})
-
-    def test_last_change(self):
-        """When the settings were last changed is cached with the values; the user by its id, see below."""
-        self.assertEqual(effective.last_change(), {"updated_at": None, "updated_by": None})
-        user = get_user_model().objects.create_user("bob")
-        instance = ServiceSettings.load()
-        instance.updated_at = datetime(2026, 12, 7, 9, 30, tzinfo=UTC)
-        instance.updated_by = user
-        instance.save()
-        effective.invalidate()
-        self.assertEqual(effective.last_change(), {"updated_at": "2026-12-07T09:30:00+00:00", "updated_by": "bob"})
-        instance.mqtt_hosts = "broker"
-        instance.save()
-        # Only the name is read: the row is not
-        with self.assertNumQueries(1):
-            self.assertEqual(effective.last_change()["updated_by"], "bob")
-        with mock.patch.object(effective, "_load", return_value=None):
-            effective.invalidate()
-            self.assertEqual(effective.last_change(), {"updated_at": None, "updated_by": None})
-
-    def test_read_from_database(self):
-        """An empty cache is filled from the stored row."""
-        ServiceSettings.objects.create(mqtt_topics="a/#", realtime_history_size=7)
-        effective.invalidate()
-        self.assertEqual(effective.ui_values(), {"mqtt_topics": "a/#", "realtime_history_size": 7})
-
-    def test_missing_table(self):
-        """If the table does not exist (before migrate), the environment and defaults are used and nothing cached."""
-        with mock.patch.object(
-            ServiceSettings.objects, "filter", side_effect=OperationalError("no such table: service_servicesettings")
-        ):
-            with self.assertLogs("service.effective", level="DEBUG") as logs:
-                self.assertEqual(effective.ui_values(), {})
-            self.assertIn("no such table", logs.output[0])
-            with override_settings(KRAKEN_MQTT=DEFAULT_MQTT):
-                self.assertEqual(effective.value("mqtt_hosts"), "default-broker")
-        self.assertIsNone(effective._cache)  # pylint: disable=protected-access
-
-    def test_concurrent_save(self):
-        """Values saved while the cache is being filled are not overwritten with older ones."""
-        instance = ServiceSettings(mqtt_hosts="newer")
-
-        def load():
-            effective.store(instance)
-            return {"mqtt_hosts": "older"}, effective.change_of(None)
-
-        with mock.patch.object(effective, "_load", side_effect=load):
-            self.assertEqual(effective.ui_values(), {"mqtt_hosts": "newer"})
-
-    def test_model(self):
-        """There is only one row."""
-        first = ServiceSettings.load()
-        self.assertEqual(first.pk, 1)
-        second = ServiceSettings(mqtt_hosts="x")
-        second.save()
-        self.assertEqual(second.pk, 1)
-        self.assertEqual(ServiceSettings.objects.count(), 1)
-        self.assertEqual(ServiceSettings.load().mqtt_hosts, "x")
-        self.assertEqual(str(first), "Service settings")
-
-
-class EventLoopTests(SimpleTestCase):
-    """On the event loop, the row is read in a helper thread."""
-
-    databases = {"default"}
-
-    def setUp(self):
-        isolate_settings(self)
-
-    async def test_read_in_thread(self):
-        """The ORM is not used on the event loop thread."""
-        threads = []
-
-        def query():
-            threads.append(threading.current_thread())
-            return {"mqtt_hosts": "broker"}, effective.change_of(None)
-
-        with mock.patch.object(effective, "_query", side_effect=query):
-            self.assertEqual(effective.ui_values(), {"mqtt_hosts": "broker"})
-        self.assertIsNot(threads[0], threading.current_thread())
-
-    async def test_query_in_thread(self):
-        """A real query works from the event loop, too."""
-        self.assertEqual(effective.ui_values(), {})
 
 
 class ValidationTests(TestCase):

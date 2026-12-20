@@ -1,4 +1,4 @@
-"""Keep the cache of :mod:`service.effective` in sync with the database, and the password flag in the session."""
+"""Keep the cache of :mod:`service.stored` in sync with the database, and the password flag in the session."""
 
 from typing import Any
 
