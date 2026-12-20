@@ -10,7 +10,7 @@
  * whenever it closes, and nothing of the password is kept.
  */
 
-import { closeButton, h } from "./dom.js";
+import { closeButton, closeModal, h, openModal } from "./dom.js";
 
 /** The title of the dialog. */
 export const PASSWORD_TITLE = "Password required";
@@ -86,20 +86,11 @@ export function passwordDialog({ onConfirm, onClose = () => {}, doc = globalThis
   function open() {
     passwordInput.value = "";
     showError(null);
-    if (typeof el.showModal === "function") {
-      el.showModal();
-    } else {
-      el.setAttribute("open", "");
-    }
+    openModal(el);
     passwordInput.focus();
   }
   function close() {
-    if (typeof el.close === "function") {
-      el.close();
-    } else {
-      el.removeAttribute("open");
-      el.dispatchEvent(new Event("close"));
-    }
+    closeModal(el);
   }
   async function confirm(event) {
     event.preventDefault(); // Not the browser's own closing of a method="dialog" form
