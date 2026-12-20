@@ -91,6 +91,19 @@ class PasswordResetTests(TestCase):
             self.client.get(self.link(), follow=True), "This link is invalid, has expired or was used already."
         )
 
+    @override_settings(KRAKEN_BASE_URL=None, ALLOWED_HOSTS=[".example.com"])
+    def test_forged_subdomain(self):
+        """
+        Without KRAKEN_BASE_URL the link would use the host of the request. With every host below a domain allowed,
+        another host of the domain could ask for a link that points to itself: no email is sent then.
+        """
+        response = self.ask(HTTP_HOST="evil.example.com")
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(mail.outbox, [])
+        with override_settings(ALLOWED_HOSTS=["kraken.example.com"]):
+            self.assertRedirects(self.ask(HTTP_HOST="kraken.example.com"), reverse("password-reset-done"))
+        self.assertIn("http://kraken.example.com/accounts/reset/", mail.outbox[0].body)
+
     def test_expired_link(self):
         """The link is void after 30 minutes."""
         self.ask()

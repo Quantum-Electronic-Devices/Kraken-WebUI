@@ -30,22 +30,45 @@ from service import effective
 logger = logging.getLogger(__name__)
 
 
-# Why no email is sent while the links in them could point to another server, see is_mail_links_unsafe()
+# Why no email is sent while the links in them could point to another server, see mail_links_unsafe()
 MAIL_LINKS_UNSAFE = (
     "Sending emails is turned off: the links in emails would use the host of the request, and DJANGO_ALLOWED_HOSTS "
     "accepts any host, so a forged host could make them point to another server. Set KRAKEN_BASE_URL to the address "
     "of the web interface, or DJANGO_ALLOWED_HOSTS to its host names."
 )
+# The same for a domain with all its subdomains, e.g. ".example.com"
+MAIL_LINKS_UNSAFE_SUBDOMAINS = (
+    "Sending emails is turned off: the links in emails would use the host of the request, and DJANGO_ALLOWED_HOSTS "
+    "accepts every host below {domain}, so a forged host could make them point to another server of that domain. Set "
+    "KRAKEN_BASE_URL to the address of the web interface, or DJANGO_ALLOWED_HOSTS to its host names."
+)
+
+
+def mail_links_unsafe() -> str | None:
+    """
+    Tell why the links in emails could point to another server, None if they cannot.
+
+    Without ``KRAKEN_BASE_URL`` the links use the host a request claims. If ``ALLOWED_HOSTS`` accepts any host (``*``)
+    or every host below a domain (``.example.com``), somebody could ask for a password reset with a forged ``Host``
+    header and have the link of the email point to their own server, for a domain to any other host in it. No email is
+    sent then, see :func:`is_configured`.
+
+    Returns
+    -------
+    str or None
+        The reason, :data:`MAIL_LINKS_UNSAFE` or :data:`MAIL_LINKS_UNSAFE_SUBDOMAINS` with the domain.
+    """
+    if settings.KRAKEN_BASE_URL:
+        return None
+    if "*" in settings.ALLOWED_HOSTS:
+        return MAIL_LINKS_UNSAFE
+    domains = [host for host in settings.ALLOWED_HOSTS if host.startswith(".")]
+    return MAIL_LINKS_UNSAFE_SUBDOMAINS.format(domain=domains[0]) if domains else None
 
 
 def is_mail_links_unsafe() -> bool:
-    """
-    Return whether the links in emails could point to another server: ``KRAKEN_BASE_URL`` is unset and
-    ``ALLOWED_HOSTS`` accepts any host (``*``), so the links use the host a request claims. A password reset asked for
-    with a forged ``Host`` header would then link to the server of the attacker. No email is sent then, see
-    :func:`is_configured`.
-    """
-    return not settings.KRAKEN_BASE_URL and "*" in settings.ALLOWED_HOSTS
+    """Return whether the links in emails could point to another server, see :func:`mail_links_unsafe`."""
+    return mail_links_unsafe() is not None
 
 
 def is_configured(config: dict[str, Any] | None = None) -> bool:
@@ -97,8 +120,8 @@ def send_now(to: str, subject: str, body: str, config: dict[str, Any] | None = N
         Whatever the SMTP backend raises, e.g. :class:`smtplib.SMTPException` or :class:`OSError`.
     """
     config = effective.email_settings() if config is None else config
-    if is_mail_links_unsafe():
-        raise ValueError(MAIL_LINKS_UNSAFE)
+    if (unsafe := mail_links_unsafe()) is not None:
+        raise ValueError(unsafe)
     if not is_configured(config):
         raise ValueError("Set the SMTP server and the sender first.")
     _message(config, to, subject, body).send()
@@ -176,8 +199,8 @@ def send(to: str, subject: str, body: str) -> bool:
         server. Whether the email reached the server is only logged.
     """
     config = effective.email_settings()
-    if is_mail_links_unsafe():
-        logger.error("Cannot send the email %r. %s", subject, MAIL_LINKS_UNSAFE)
+    if (unsafe := mail_links_unsafe()) is not None:
+        logger.error("Cannot send the email %r. %s", subject, unsafe)
         return False
     if not is_configured(config):
         logger.warning("Cannot send the email %r: no SMTP server or no sender is set.", subject)
@@ -214,9 +237,9 @@ def link_host_error() -> str | None:
         The error message, None if emails are not set up or the links are safe.
     """
     config = effective.email_settings()
-    if not (config["host"] and config["sender"]) or not is_mail_links_unsafe():
+    if not (config["host"] and config["sender"]):
         return None
-    return MAIL_LINKS_UNSAFE
+    return mail_links_unsafe()
 
 
 def missing_sender_warning() -> str | None:
