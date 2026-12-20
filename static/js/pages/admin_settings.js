@@ -24,13 +24,11 @@
  *
  * A password is only sent to the server it was stored for. If a setting of that server changes (e.g. the host of a
  * database), "Save changes", "Test connection" and "Send test email" first ask for the password in a dialog
- * (lib/password_dialog.js, see admin/fields.js `passwordsToEnter`) and send it in `confirm_passwords` ({password
- * field: password}): the server compares it with the stored password or the one set in the environment and keeps that
- * one for the new server. A new password typed into the password field is sent as its value and stored, without the
- * dialog. The field of the dialog names the server (PASSWORD_LABELS), e.g. "SMTP server password", and several
- * passwords are asked for one after another. An error of an entered password (e.g. a wrong one) is shown in the
- * dialog, which stays open; other errors close it and are shown on the page. The passwords are kept for the automatic
- * save again after a 412, never after the dialog closed.
+ * (lib/password_dialog.js, see admin/fields.js `passwordsToEnter`), labelled with the server (PASSWORD_LABELS), and
+ * send it in `confirm_passwords` ({password field: password}); several passwords are asked for one after another. A
+ * new password typed into the password field needs no dialog. An error of an entered password is shown in the dialog,
+ * which stays open; other errors close it and are shown on the page. The passwords are kept for the automatic save
+ * again after a 412, never after the dialog closed.
  */
 
 import { ApiError, getJSON, handleAuthError, ifMatch, sendJSON } from "../lib/api.js";

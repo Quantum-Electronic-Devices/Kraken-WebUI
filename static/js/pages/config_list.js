@@ -309,10 +309,11 @@ export function newestModification(store) {
 }
 
 /**
- * Load and render the page. Then follow the changes over the WebSocket of the page (`socket`, config/stream.js): changes of any loaded collection update
- * the table, the references and the tab counts, changed rows flash, and a reset reloads everything. The Kraken nodes
- * of the hosts follow the stream "devices" of the WebSocket (`socket`): a node that comes online, goes offline or
- * changes its label is shown at once. Resolves to the collection, or null if loading failed.
+ * Load and render the page. Then follow the changes over the WebSocket of the page (`socket`, config/stream.js):
+ * changes of any loaded collection update the table, the references and the tab counts, changed rows flash, and a reset
+ * reloads everything. The Kraken nodes of the hosts follow the stream "devices" of the WebSocket (`socket`): a node
+ * that comes online, goes offline or changes its label is shown at once. Resolves to the collection, or null if loading
+ * failed.
  */
 
 export async function mount(
@@ -328,7 +329,8 @@ export async function mount(
   } = {},
 ) {
   const { slug } = root.dataset;
-  // The order and the search of the table, kept in the URL (?sort=, ?q=), so that they survive the back button and can be shared
+  // The order and the search of the table, kept in the URL (?sort=, ?q=), so that they survive the back button and can
+  // be shared
   let sort = parseSort(location.search);
   let query = parseSearch(location.search);
   const keepInUrl = () => win?.history?.replaceState(null, "", `${location.pathname}${listQuery(sort, query)}`);

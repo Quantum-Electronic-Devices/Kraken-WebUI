@@ -289,8 +289,8 @@ export async function mount(
     dataDb: dataDbOf(documentData),
     dataDbLive: null,
   };
-  // base: the form value of state.doc (the version the edits started from); conflicts: field name -> {value, name, box};
-  // pending: a change that arrived while the raw JSON could not be parsed; queue: events received while saving;
+  // base: the form value of state.doc (the version the edits started from); conflicts: field name -> {value, name,
+  // box}; pending: a change that arrived while the raw JSON could not be parsed; queue: events received while saving;
   // leaving: the own save or deletion leaves the page, nothing is lost.
   const live = {
     base: null,
@@ -357,7 +357,8 @@ export async function mount(
   const configDbAlert = h("div", { class: "alert alert--warning config-configdb-alert", role: "alert", hidden: true });
   let configDbState = null;
   const onConfigDb = (status) => {
-    // The error of a failed save or delete (read-only or offline database) is outdated once the database is writable again
+    // The error of a failed save or delete (read-only or offline database) is outdated once the database is writable
+    // again
     if (status.state === "connected" && configDbState !== "connected") {
       alert.hidden = true;
     }

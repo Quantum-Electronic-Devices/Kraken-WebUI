@@ -7,11 +7,12 @@
  * script, the form is posted to the page.
  *
  * The page follows the stream "profile" of the WebSocket: the name and the email address of the user, sent whenever
- * someone, e.g. an admin, saves them. The username and the role shown under "Account" follow it too. The new values are merged three-way (config/merge.js) with the values the page was
- * loaded with (the hidden `base_<field>` inputs) and the inputs: fields the user did not touch take the new value,
- * fields only the user changed keep theirs, and fields both changed to different values are conflicts: the user picks
- * "Use theirs" or "Keep mine" for each before saving. The base inputs then hold the new values, so that the server
- * keeps the values of the form (see web.forms.ProfileForm, which merges the same way if the page was not live).
+ * someone, e.g. an admin, saves them. The username and the role shown under "Account" follow it too. The new values are
+ * merged three-way (config/merge.js) with the values the page was loaded with (the hidden `base_<field>` inputs) and
+ * the inputs: fields the user did not touch take the new value, fields only the user changed keep theirs, and fields
+ * both changed to different values are conflicts: the user picks "Use theirs" or "Keep mine" for each before saving.
+ * The base inputs then hold the new values, so that the server keeps the values of the form (see web.forms.ProfileForm,
+ * which merges the same way if the page was not live).
  *
  * A user who must change the password an admin set (service/password_change.py) sees a notice above the form; it is
  * removed once the password is changed, and the other pages can be opened again.

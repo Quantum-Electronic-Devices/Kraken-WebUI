@@ -1,12 +1,12 @@
 /**
  * The topology page: Kraken nodes -> hosts -> sensors -> channels, with live values and a detail panel.
  *
- * The mount element (#topology) carries the URLs in data-* attributes: graphUrl, channelsUrl, historyUrl, devicesUrl (the
- * devices the hosts of the Kraken nodes see: runtime-matched sensors are linked to these hosts only), liveUrl,
- * configUrl (the configuration pages), nodeLogsUrl (the logs of the Kraken node with the zero UUID; the page puts in the id
- * of the selected node), documentUrl (the configdb JSON API, used for the "Modified" date), schemaUrl (the schema of the
- * collections, for the names of the channels of the device types, see config/channels.js) and canEdit ("true" if the
- * user may create configs, e.g. for a device without one).
+ * The mount element (#topology) carries the URLs in data-* attributes: graphUrl, channelsUrl, historyUrl, devicesUrl
+ * (the devices the hosts of the Kraken nodes see: runtime-matched sensors are linked to these hosts only), liveUrl,
+ * configUrl (the configuration pages), nodeLogsUrl (the logs of the Kraken node with the zero UUID; the page puts in
+ * the id of the selected node), documentUrl (the configdb JSON API, used for the "Modified" date), schemaUrl (the
+ * schema of the collections, for the names of the channels of the device types, see config/channels.js) and canEdit
+ * ("true" if the user may create configs, e.g. for a device without one).
  *
  * The live values, the devices and the Kraken nodes, and the logs of the node in the panel are loaded once and then
  * pushed by the server over the WebSocket of the page (lib/socket.js) whenever they change. So are the changes of the
@@ -72,8 +72,8 @@ export const EXCLUSIVE_FILTERS = Object.freeze({
   hideUnconfigured: "unconfiguredOnly",
 });
 /**
- * The search text (?search=) and the filters (?<filter>=1 or 0) of the query string `search`. Missing and invalid values
- * give the defaults; of two filters that exclude each other, the one changed from its default wins.
+ * The search text (?search=) and the filters (?<filter>=1 or 0) of the query string `search`. Missing and invalid
+ * values give the defaults; of two filters that exclude each other, the one changed from its default wins.
  */
 export function readView(search) {
   const params = new URLSearchParams(search);
@@ -100,8 +100,8 @@ export function viewParams(state) {
 }
 
 /**
- * The time the pointer has to rest on a node (`on`), or off the nodes (`off`), before the highlighted lineage follows it
- * (ms). Leaving the nodes waits longer, so that crossing the gap between two nodes does not fade the graph back.
+ * The time the pointer has to rest on a node (`on`), or off the nodes (`off`), before the highlighted lineage follows
+ * it (ms). Leaving the nodes waits longer, so that crossing the gap between two nodes does not fade the graph back.
  */
 export const HOVER_DELAY = Object.freeze({ on: 10, off: 250 });
 
@@ -131,15 +131,13 @@ function emptyState(urls) {
  * Render the page into `root`, load the graph and the live values, then follow the updates of the live values, the
  * devices and the node logs pushed over `socket` (a LiveSocket, default: the socket of the page; null: no updates).
  *
- * `query` (default: location.search) may preselect a node with ?collection=<slug>&id=<document id>, and gives the search
- * text and the filters. Their changes replace the query string with `history` (see replaceQuery), so they survive a
- * reload.
- * `now` (ms) is the clock of the value tooltips ("Last value 3 h ago").
- * If the config database or the server is unavailable, the error is shown and the graph is loaded again every
- * RETRY_INTERVAL ms, as long as `root` is in the document.
- * Changes of the configuration database (over `socket`) reload the graph, debounced by RELOAD_DELAY ms.
- * Resolves to a controller {state, select(id), refresh(), stop(), reloadGraph()} once the graph is shown, or to null if there
- * is no graph to show.
+ * `query` (default: location.search) may preselect a node with ?collection=<slug>&id=<document id>, and gives the
+ * search text and the filters. Their changes replace the query string with `history` (see replaceQuery), so they
+ * survive a reload. `now` (ms) is the clock of the value tooltips ("Last value 3 h ago"). If the config database or the
+ * server is unavailable, the error is shown and the graph is loaded again every RETRY_INTERVAL ms, as long as `root` is
+ * in the document. Changes of the configuration database (over `socket`) reload the graph, debounced by RELOAD_DELAY
+ * ms. Resolves to a controller {state, select(id), refresh(), stop(), reloadGraph()} once the graph is shown, or to
+ * null if there is no graph to show.
  */
 export async function mount(
   root,
@@ -587,8 +585,8 @@ export async function mount(
   };
 
   /**
-   * Draw the graph with the filters of the toolbar. The search is applied on every redraw (a change of the configuration
-   * or of the devices too): only the branches with a hit are drawn.
+   * Draw the graph with the filters of the toolbar. The search is applied on every redraw (a change of the
+   * configuration or of the devices too): only the branches with a hit are drawn.
    */
   const renderStage = () => {
     const filtered = filterGraph(state.prepared, {
