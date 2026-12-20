@@ -85,7 +85,7 @@ function inputText(value) {
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // ---- Scalar widgets: each returns {input, read() -> [value, error or null]} and optionally wrapper, extra, target(),
-// wide (spans two cells in a list item or map entry) and bindLabel(label) (the widget points the label to its input) ----
+// wide (spans two cells in a list item or map entry) and bindLabel(label) (the widget points the label to its input)
 
 const PARSERS = {
   integer: (text) => (/^[-+]?\d+$/.test(text) ? [Number(text), null] : [text, "Not an integer"]),
@@ -97,8 +97,8 @@ const PARSERS = {
 };
 
 /**
- * A unit in the input box: "in <name>" as the placeholder while it is empty, the symbol behind the value otherwise (CSS,
- * see .input-unit).
+ * A unit in the input box: "in <name>" as the placeholder while it is empty, the symbol behind the value otherwise
+ * (CSS, see .input-unit).
  */
 function withUnit(widget, unit) {
   widget.input.setAttribute("placeholder", `in ${unit.name}`);
@@ -616,8 +616,8 @@ export const DATA_DB_AVAILABLE = Object.freeze({ available: true, configured: tr
 
 /**
  * Shown in the database section of a channel while the sensor data database is unavailable (`status`, see
- * DATA_DB_AVAILABLE, with an optional `text` that replaces the default, and an optional `tooltip` of the locked section). Without a host, admins get a link to the
- * settings page (`settingsUrl`, null for other users).
+ * DATA_DB_AVAILABLE, with an optional `text` that replaces the default, and an optional `tooltip` of the locked
+ * section). Without a host, admins get a link to the settings page (`settingsUrl`, null for other users).
  */
 export function dataDbNote(status, settingsUrl) {
   if (status.text) {
@@ -1058,7 +1058,10 @@ export function buildControl(desc, value, ctx, { topLevel = false, parent = null
   );
 }
 
-/** The order of the top level fields in the "General" fieldset: FIRST_FIELDS, then the schema order, wide fields and checkboxes last. */
+/**
+ * The order of the top level fields in the "General" fieldset: FIRST_FIELDS, then the schema order, wide fields and
+ * checkboxes last.
+ */
 function generalRank(field) {
   const first = FIRST_FIELDS.indexOf(field.name);
   if (first >= 0) {

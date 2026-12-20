@@ -10,8 +10,9 @@
  * database are added as well: they serve no configured host, so they are inactive unless they report to serve a host
  * while they run (see filterGraph()).
  *
- * The nodes also publish whether they are connected to each host they serve (`nodes/<node_id>/hosts/<host_uuid>/online`,
- * GET /api/live/devices/, `hosts`). A host is shown as offline if no node is connected to it.
+ * The nodes also publish whether they are connected to each host they serve
+ * (`nodes/<node_id>/hosts/<host_uuid>/online`, GET /api/live/devices/, `hosts`). A host is shown as offline if no node
+ * is connected to it.
  *
  * A Kraken node of the configuration database that never published its status is shown as offline (`unseen`).
  *
@@ -82,12 +83,12 @@ export function reportedHostCounts(hosts) {
  * `devices` is the `devices` list of GET /api/live/devices/: [{host_uuid, device_uuid, ...}]. Returns {nodes, edges}.
  * Each node gains `order` (its index: the API order, but the Kraken nodes sorted by name), `column`, `runtime` (the
  * driver if it is matched at runtime, else null), `noHosts` (no host can discover it), `notFound` (matched at runtime,
- * but no host sees it), `hostCount` (Kraken nodes only: the hosts the configuration assigns to it), `reportedHosts` (the
- * number of hosts a running Kraken node reports to serve, see reportedHostCounts(); null unless the node is online),
- * `mqttOnly` (Kraken nodes only known from MQTT), `unseen` (Kraken nodes of the configuration database that did not
- * publish their status), `online` (hosts only: true or false if a Kraken node published whether it is connected, see
- * hostConnections(), else null), `publisherNames` (channels: the label of each publishing sensor, with the sid if it
- * has one) and `channelName` (channels: the name of the channel of the first publisher with its sid, e.g.
+ * but no host sees it), `hostCount` (Kraken nodes only: the hosts the configuration assigns to it), `reportedHosts`
+ * (the number of hosts a running Kraken node reports to serve, see reportedHostCounts(); null unless the node is
+ * online), `mqttOnly` (Kraken nodes only known from MQTT), `unseen` (Kraken nodes of the configuration database that
+ * did not publish their status), `online` (hosts only: true or false if a Kraken node published whether it is
+ * connected, see hostConnections(), else null), `publisherNames` (channels: the label of each publishing sensor, with
+ * the sid if it has one) and `channelName` (channels: the name of the channel of the first publisher with its sid, e.g.
  * "get_temperature (0)", while the type of its device is known, else null).
  *
  * `mqttNodeIds` are the ids of the Kraken nodes seen on MQTT (see `knownNodeIds()` of config/nodes.js). Those missing
@@ -430,8 +431,8 @@ export function matchesQuery(node, query) {
 /**
  * Keep only the branches with a hit of the search `query` (see matchesQuery): the matching nodes, everything above them
  * (the path up to the Kraken node) and everything below them (e.g. the channels of a matching sensor). Every branch
- * without a hit is dropped, with the edges touching it. Returns {nodes, edges, matched}: `matched` is the set of the ids
- * of the matching nodes, null for an empty query (then the graph is returned as it is).
+ * without a hit is dropped, with the edges touching it. Returns {nodes, edges, matched}: `matched` is the set of the
+ * ids of the matching nodes, null for an empty query (then the graph is returned as it is).
  */
 export function searchGraph({ nodes, edges }, query) {
   if (!query.trim()) {

@@ -63,8 +63,8 @@ export const NO_CHANGES = "No changes to save";
 
 /**
  * The top level fields of `mine` that differ from `base`, the version the edits started from, for a partial update
- * (`PATCH`): {changes: {field: value of mine}, removed: [fields of base that mine no longer has]}. A partial update keeps
- * the fields it does not name, so it cannot remove fields.
+ * (`PATCH`): {changes: {field: value of mine}, removed: [fields of base that mine no longer has]}. A partial update
+ * keeps the fields it does not name, so it cannot remove fields.
  */
 export function changedFields(base, mine) {
   const changes = Object.fromEntries(Object.entries(mine).filter(([key, value]) => !sameValue(value, base[key])));

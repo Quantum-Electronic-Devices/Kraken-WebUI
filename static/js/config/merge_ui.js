@@ -5,8 +5,9 @@
  * Used by the configuration editor (pages/config_edit.js), the service settings (pages/admin_settings.js), the users
  * (pages/admin_users.js) and the profile (pages/profile.js).
  *
- * The elements are styled by the classes `merge-…` of css/kraken.css. Each also gets the class `<prefix>-…` of its page,
- * with the `prefix` "config" or "admin": for what a page styles differently (css/pages/admin.css) and for its tests.
+ * The elements are styled by the classes `merge-…` of css/kraken.css. Each also gets the class `<prefix>-…` of its
+ * page, with the `prefix` "config" or "admin": for what a page styles differently (css/pages/admin.css) and for its
+ * tests.
  */
 
 import { h } from "../lib/dom.js";
