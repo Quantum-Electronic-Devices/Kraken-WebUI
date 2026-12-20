@@ -35,36 +35,15 @@ def _result(ok: bool, message: str, start: float | None) -> dict[str, Any]:
 
 def success(message: str, start: float) -> dict[str, Any]:
     """
-    Return the result of a test that succeeded, as the settings page shows it.
-
-    Parameters
-    ----------
-    message: str
-        What was reached.
-    start: float
-        The time the test started at, see :func:`time.monotonic`.
-
-    Returns
-    -------
-    dict
-        ``ok`` (True), ``message`` (str) and ``latency_ms`` (float), the time since `start`.
+    Return the result of a test that succeeded: ``ok`` (True), ``message`` (what was reached) and ``latency_ms``, the
+    time since `start` (:func:`time.monotonic`).
     """
     return _result(True, message, start)
 
 
 def failure(message: str) -> dict[str, Any]:
     """
-    Return the result of a test that failed, as the settings page shows it.
-
-    Parameters
-    ----------
-    message: str
-        Why it failed.
-
-    Returns
-    -------
-    dict
-        ``ok`` (False), ``message`` (str) and ``latency_ms`` (None).
+    Return the result of a test that failed: ``ok`` (False), ``message`` (why it failed) and ``latency_ms`` (None).
     """
     return _result(False, message, None)
 

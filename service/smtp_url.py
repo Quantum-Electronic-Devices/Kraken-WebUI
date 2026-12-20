@@ -98,11 +98,6 @@ def parse(url: str) -> SmtpServer:
         The URL, e.g. ``"smtp+ssl://example.com"``, ``"smtp+tls://mail.example.com:2525"`` or
         ``"smtp+ssl://mailer:s%40cret@mail.example.com"``.
 
-    Returns
-    -------
-    SmtpServer
-        The host, the port, the encryption and the credentials.
-
     Raises
     ------
     ValueError

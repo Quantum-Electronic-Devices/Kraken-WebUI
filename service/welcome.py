@@ -7,10 +7,10 @@ password at the first sign-in: an admin set the password, so the user must chang
 :mod:`service.password_change`). It contains the password only if the admin asks for it.
 
 Unlike the emails a user asks for (the links of "Forgot your password?" and of a new address), the welcome email is
-sent at once, while the admin waits: the admin is told whether it reached the SMTP server. The page asks for it once
-the user is created (see :func:`service.views.users`), so that creating the user does not wait for the email. The SMTP
-server is contacted in a thread of its own (:func:`send`), so that other requests do not wait for it. The password is
-never logged.
+sent while the admin waits, who is told whether it reached the SMTP server. The page asks for it once the user is
+created (see :func:`service.views.users`), so that creating the user does not wait for the email. The SMTP server is
+contacted in a thread of its own (:func:`send`), so that other requests do not wait for it. The password is never
+logged.
 """
 
 import logging
@@ -108,11 +108,6 @@ def body(request: HttpRequest, user: Any, password: str | None) -> str:
         The new user.
     password: str or None
         The password to include, None to leave it out.
-
-    Returns
-    -------
-    str
-        The plain text.
     """
     return BODY.format(
         name=user.first_name or user.get_username(),

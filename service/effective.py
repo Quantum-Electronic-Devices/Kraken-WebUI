@@ -41,36 +41,22 @@ The settings are grouped: ``config_db`` (the sensor configuration database), ``d
         "sent_to": None,                   # passwords: the settings naming their server, see below
     }
 
-A choice field, e.g. ``log_level``, has ``"type": "choice"``, ``"choices": ["DEBUG", "INFO", "WARNING", "ERROR",
-"CRITICAL"]`` and ``None`` for ``min``, ``max`` and ``step``. The bounds are the ones enforced by
-:meth:`FieldSpec.clean`.
+The bounds are the ones enforced by :meth:`FieldSpec.clean`.
 
-Credentials in the host of the configuration database (``mongodb://user:password@host``, see
-:mod:`service.mongo_uri`) take precedence over the username and password settings: these are ignored (and described
-with ``"overridden_by": "config_db_host"``), and the client gets the credentials from the URI only. The password in the
-host is never returned: the host is described with the password replaced by ``********``.
-
-The host of the sensor data database may be a URL (``postgres://user:password@host:port/dbname``, see
-:mod:`service.postgres`). Each part it gives (user, password, database name) replaces its separate setting, which is
-described with ``"overridden_by": "data_db_host"``; the parts it leaves out are taken from the separate settings. Its
-password is masked like that of the configuration database.
-
-The SMTP server is a URL, too (``smtp+ssl://user:password@host:port``, see :mod:`service.smtp_url`). Its user and its
-password replace the username and the password settings each, like the parts of the URL of the sensor data database
-(``"overridden_by": "email_host"``), and its password is masked the same way.
+A host may be a URL with credentials: ``mongodb://user:password@host`` (:mod:`service.mongo_uri`),
+``postgres://user:password@host:port/dbname`` (:mod:`service.postgres`) and ``smtp+ssl://user:password@host:port``
+(:mod:`service.smtp_url`). Each part the URL gives replaces its separate setting, which is described with
+``"overridden_by": "<name of the host field>"``; the credentials of a MongoDB URI replace both the username and the
+password, as pymongo accepts only one source. A password in a host is never returned: it is described as ``********``.
 
 A password is only sent to the server it was stored for. The settings that name that server are listed in
-:data:`PASSWORD_DESTINATIONS` (described as ``"sent_to"`` of the password): a change of them on the settings page, also
-for a connection test, requires the current password (stored on the page or set in the environment) to be entered to
-confirm the change, unless a new password is set with it (see :func:`service.validation.clean_values`); the page asks
-for it in a dialog. The entered password is only compared with the current one, never stored.
+:data:`PASSWORD_DESTINATIONS` (``"sent_to"`` of the password): changing one of them, also for a connection test,
+requires the current password or a new one (see :func:`service.validation.clean_values`). The entered password is only
+compared with the current one, never stored.
 
-The values of the settings page are cached in the process. The cache is replaced when the row is saved (see
-:mod:`service.signals`), so reading the settings is cheap. If the table does not exist yet (before ``migrate``) or
-the database cannot be read, the environment and the defaults are used.
-
-The settings are read from the event loop of the ASGI server, too (the MQTT listener), where the ORM must not be used.
-If the cache is empty there, the row is read once in a helper thread.
+The values of the settings page are cached in the process and replaced when the row is saved (see
+:mod:`service.signals`). If the database cannot be read (e.g. before ``migrate``), the environment and the defaults are
+used. On an event loop (the MQTT listener), where the ORM must not be used, the row is read in a helper thread.
 """
 
 import asyncio
@@ -430,17 +416,7 @@ _cache_lock = threading.Lock()
 
 def values_of(instance: "ServiceSettings") -> dict[str, Any]:
     """
-    Return the fields set on the settings page.
-
-    Parameters
-    ----------
-    instance: ServiceSettings
-        The stored settings.
-
-    Returns
-    -------
-    dict
-        The field names and stored values of all fields that are not None.
+    Return the names and values of the fields set on the settings page: those of `instance` that are not None.
     """
     values = {spec.name: getattr(instance, spec.name) for spec in FIELDS}
     return {name: value for name, value in values.items() if value is not None}
@@ -592,12 +568,7 @@ def _stored() -> tuple[dict[str, Any], dict[str, Any]] | None:
 
 def store(instance: "ServiceSettings") -> None:
     """
-    Replace the cached values and the last change with those of the saved settings.
-
-    Parameters
-    ----------
-    instance: ServiceSettings
-        The settings just saved.
+    Replace the cached values and the last change with those of the settings just saved.
     """
     global _cache  # pylint: disable=global-statement
     with _cache_lock:
@@ -618,11 +589,6 @@ def read_environments(specs: tuple[FieldSpec, ...] = FIELDS) -> Environments:
     """
     Read the environment of the settings: each model of :mod:`config.env_models` once, so that a group of settings is
     read at the same time, and each secret file once.
-
-    Parameters
-    ----------
-    specs: tuple of FieldSpec, default=FIELDS
-        The settings.
 
     Returns
     -------
@@ -699,17 +665,8 @@ def environment_errors() -> dict[str, str]:
 
 def value(name: str) -> Any:
     """
-    Return the effective value of a single setting.
-
-    Parameters
-    ----------
-    name: str
-        The name of the setting, e.g. ``"realtime_history_size"``.
-
-    Returns
-    -------
-    Any
-        The value in the format of the settings dict.
+    Return the effective value of the setting `name`, e.g. ``"realtime_history_size"``, in the format of the settings
+    dict.
     """
     return resolve(FIELDS_BY_NAME[name])[0]
 
@@ -746,10 +703,8 @@ def config_database_settings(overrides: dict[str, Any] | None = None) -> dict[st
 
 def config_database_credentials(config: dict[str, Any]) -> dict[str, Any]:
     """
-    Return the credential options of the MongoDB client of the configuration database.
-
-    Credentials in the host URI take precedence: then the separate username and password are ignored, as passing both
-    to pymongo would conflict.
+    Return the credential options of the MongoDB client of the configuration database. Credentials in the host URI
+    win: passing the separate username and password as well would conflict in pymongo.
 
     Parameters
     ----------
@@ -792,9 +747,7 @@ def overridden_fields() -> dict[str, str]:
     Returns
     -------
     dict
-        The names of the replaced settings and of the host field replacing them: the username and password of the
-        configuration database if its host contains credentials, the username, password and database name of the
-        sensor data database that its URL gives, and the username and password of the SMTP server that its URL gives.
+        The name of the host field by the name of each setting it replaces, see :attr:`HostField.replaces`.
     """
     result: dict[str, str] = {}
     for host in HOST_FIELDS:
@@ -805,9 +758,7 @@ def overridden_fields() -> dict[str, str]:
 
 def warn_ignored_credentials() -> None:
     """
-    Warn if a host replaces settings that are set, too: the username or password of the configuration database by
-    credentials in its host, the username, password or database name of the sensor data database by its URL, or the
-    username or password of the SMTP server by its URL.
+    Warn if a host replaces settings that are set, too, see :func:`overridden_fields`.
     """
     for spec in HOST_FIELDS:
         host = value(spec.name)
@@ -903,12 +854,7 @@ def describe() -> list[dict[str, Any]]:
     Returns
     -------
     list of dict
-        One dict per setting with the keys ``name``, ``group``, ``group_label``, ``label``, ``help``, ``placeholder``,
-        ``type``, ``min``, ``max``, ``step``, ``choices``, ``value`` (None for secrets), ``default`` (None for
-        secrets), ``is_secret``, ``is_set`` (whether the effective value is not empty), ``source`` (``"environment"``,
-        ``"ui"`` or ``"default"``), ``locked``, ``overridden_by`` (the host field that replaces the setting, see
-        :func:`overridden_fields`, else None), ``env_var`` and ``sent_to`` (the settings naming the server a password
-        is sent to, see :data:`PASSWORD_DESTINATIONS`, else None). See the module docstring for an example.
+        One dict per setting, see the example in the module docstring.
     """
     result = []
     overridden = overridden_fields()

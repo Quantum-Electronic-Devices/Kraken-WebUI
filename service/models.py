@@ -81,11 +81,6 @@ class ServiceSettings(models.Model):
     def load(cls) -> "ServiceSettings":
         """
         Return the stored settings, creating the (empty) row if it does not exist yet.
-
-        Returns
-        -------
-        ServiceSettings
-            The singleton.
         """
         instance, _ = cls.objects.select_related("updated_by").get_or_create(pk=SINGLETON_PK)
         return instance

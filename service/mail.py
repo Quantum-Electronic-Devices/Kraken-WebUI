@@ -6,8 +6,8 @@ backend). The settings are read for every email, so a change on the admin settin
 
 :func:`send` sends in a thread of its own: a request never waits for the SMTP server, and it takes about as long
 whether an email is sent or not, which does not tell whether an account exists. Failures are logged as errors,
-explained by :func:`describe_error`.
-:func:`send_now` sends at once and raises, for the test email of the settings page.
+explained by :func:`describe_error`. :func:`send_now` sends at once and raises, for the test email of the settings
+page.
 
 The links in the emails start with ``settings.KRAKEN_BASE_URL`` (see :func:`absolute_url`).
 """
@@ -41,9 +41,9 @@ MAIL_LINKS_UNSAFE = (
 def is_mail_links_unsafe() -> bool:
     """
     Return whether the links in emails could point to another server: ``KRAKEN_BASE_URL`` is unset and
-    ``ALLOWED_HOSTS`` accepts any host (``*``), so the links use the host a request claims, and somebody could ask for a
-    password reset with a forged ``Host`` header and have the link of the email point to their own server. No email is
-    sent then, see :func:`is_configured`.
+    ``ALLOWED_HOSTS`` accepts any host (``*``), so the links use the host a request claims. A password reset asked for
+    with a forged ``Host`` header would then link to the server of the attacker. No email is sent then, see
+    :func:`is_configured`.
     """
     return not settings.KRAKEN_BASE_URL and "*" in settings.ALLOWED_HOSTS
 
@@ -172,9 +172,8 @@ def send(to: str, subject: str, body: str) -> bool:
     Returns
     -------
     bool
-        False if no SMTP server or no sender is set, or the links in emails could point to another server, so that
-        nothing is sent. Whether the email reached the server is
-        only logged.
+        False if nothing is sent: no SMTP server or no sender is set, or the links in emails could point to another
+        server. Whether the email reached the server is only logged.
     """
     config = effective.email_settings()
     if is_mail_links_unsafe():
@@ -251,11 +250,6 @@ def absolute_url(request: HttpRequest, path: str) -> str:
     path: str
         An absolute path, e.g. from :func:`django.urls.reverse`. It starts with the sub-path the web interface is served
         from (``KRAKEN_URL_PREFIX``), if any.
-
-    Returns
-    -------
-    str
-        The URL.
     """
     base: str | None = settings.KRAKEN_BASE_URL
     if not base:

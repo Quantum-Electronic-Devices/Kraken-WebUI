@@ -32,17 +32,8 @@ class UsernameOrEmailBackend(ModelBackend):
 
     def find_user(self, login: str) -> Any:
         """
-        Find the user for the input of the login form.
-
-        Parameters
-        ----------
-        login: str
-            The username or the email address.
-
-        Returns
-        -------
-        User or None
-            The user with this username, else the only user that may sign in with this email address, else None.
+        Find the user for the input of the login form: the user with this username, else the only user that may sign
+        in with this email address, else None.
         """
         manager = UserModel._default_manager  # pylint: disable=protected-access
         try:
@@ -65,7 +56,7 @@ class UsernameOrEmailBackend(ModelBackend):
         Parameters
         ----------
         request: HttpRequest or None
-            The request.
+            Unused.
         username: str or None
             The input of the login form: the username or the email address.
         password: str or None

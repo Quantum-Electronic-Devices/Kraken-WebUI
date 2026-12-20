@@ -14,17 +14,8 @@ ROLES: tuple[Role, ...] = ("viewer", "editor", "admin")
 
 def role_of(user: Any) -> Role:
     """
-    Return the role of a user.
-
-    Parameters
-    ----------
-    user: User or AnonymousUser
-        The user.
-
-    Returns
-    -------
-    str
-        ``"admin"`` for superusers, ``"editor"`` for staff users and ``"viewer"`` otherwise.
+    Return the role of a user: ``"admin"`` for superusers, ``"editor"`` for staff users and ``"viewer"`` otherwise,
+    also for an anonymous user.
     """
     if user.is_superuser:
         return "admin"
@@ -35,14 +26,8 @@ def role_of(user: Any) -> Role:
 
 def set_role(user: Any, role: str) -> None:
     """
-    Set the flags of a user according to a role. The user is not saved.
-
-    Parameters
-    ----------
-    user: User
-        The user.
-    role: str
-        One of :data:`ROLES`. An admin is always staff, too.
+    Set the flags of a user according to a role, one of :data:`ROLES`; an admin is always staff, too. The user is not
+    saved.
 
     Raises
     ------

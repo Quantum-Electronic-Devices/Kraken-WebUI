@@ -3,22 +3,20 @@ Credentials embedded in a connection string (``scheme://user:password@host/...``
 
 The helpers are shared by the MongoDB connection string of the configuration database (:mod:`service.mongo_uri`),
 the PostgreSQL URL of the sensor data database (:mod:`service.postgres`) and the URL of the SMTP server
-(:mod:`service.smtp_url`). Each module creates a
-:class:`UriCredentials` for its schemes; the schemes are matched case-insensitively.
+(:mod:`service.smtp_url`). Each module creates a :class:`UriCredentials` for its schemes; the schemes are matched
+case-insensitively.
 
 The user information (``user[:password]@``) is found defensively: it ends at the last ``@`` before the query string
 (``?``), so a password with an unescaped ``/`` or ``@`` (which the URL parsers misread) is found as well. URIs without
-a query string (the SMTP URL) end it at the last ``@``.
-:meth:`UriCredentials.encode_credentials` percent-encodes it, so that the clients read it as typed. A ``@`` in the
-rest of the URI (e.g. a database name) must therefore be percent-encoded as ``%40``. The masked password is always
-:data:`MASK`, whatever its length.
+a query string (the SMTP URL) end it at the last ``@``. :meth:`UriCredentials.encode_credentials` percent-encodes it,
+so that the clients read it as typed. A ``@`` in the rest of the URI (e.g. a database name) must therefore be
+percent-encoded as ``%40``. The masked password is always :data:`MASK`, whatever its length.
 
-The masking round trip of the admin settings page: the page shows the host masked. When a host with the masked
-password is sent back, :meth:`UriCredentials.unmask` puts the current password in again, but only if the URI is
-otherwise exactly the current one (same user, hosts, database and options). The masked password with any other change
-is rejected, so a stored password is never sent to another server or used for another account: whoever changes the URI
-has to enter the password again. Any other password replaces the current one. A password that really is
-``********`` has to be percent-encoded, e.g. ``%2A%2A%2A%2A%2A%2A%2A%2A``.
+The settings page shows the host masked. When a host with the masked password is sent back,
+:meth:`UriCredentials.unmask` puts the current password in again, but only if the URI is otherwise exactly the current
+one (same user, hosts, database and options): a stored password is never sent to another server or used for another
+account. Any other password replaces the current one. A password that really is ``********`` has to be
+percent-encoded, e.g. ``%2A%2A%2A%2A%2A%2A%2A%2A``.
 """
 
 import re
@@ -121,17 +119,7 @@ class UriCredentials:
 
     def mask(self, uri: str | None) -> str | None:
         """
-        Replace the password of a URI with :data:`MASK`.
-
-        Parameters
-        ----------
-        uri: str or None
-            The connection string.
-
-        Returns
-        -------
-        str or None
-            The URI with the password masked. URIs without a password are returned unchanged.
+        Replace the password of a URI with :data:`MASK`. URIs without a password are returned unchanged.
         """
         span = None if uri is None else self._password_span(uri)
         if span is None or span[1] == span[2]:
@@ -179,18 +167,8 @@ class UriCredentials:
         """
         Hide the passwords of the connection strings in free text, e.g. an error message of a client.
 
-        Only the password part of a connection string is replaced. The password is deliberately not searched for
-        anywhere else: if parts of the text can be chosen by an attacker (e.g. a host or database name echoed in an
-        error), a replaced word would confirm a guessed password.
-
-        Parameters
-        ----------
-        text: str
-            The text.
-
-        Returns
-        -------
-        str
-            The text with the password of every connection string replaced with :data:`MASK`.
+        Only the password part of every connection string is replaced with :data:`MASK`. The password is deliberately
+        not searched for anywhere else: if parts of the text can be chosen by an attacker (e.g. a host or database
+        name echoed in an error), a replaced word would confirm a guessed password.
         """
         return self.uri_in_text.sub(lambda match: str(self.mask(match.group(0))), text)
