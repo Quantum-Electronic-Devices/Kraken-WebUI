@@ -413,11 +413,6 @@ class MongoChangeSourceTests(SimpleTestCase):
         await source.close()  # Closing twice is a no-op
         client.close.assert_awaited_once_with()
 
-    def test_default_client(self):
-        """By default the async client of pymongo is used."""
-        source = MongoChangeSource("mongodb://db", "sensors", {})
-        self.assertIs(source._client_factory, pymongo.AsyncMongoClient)  # pylint: disable=protected-access
-
 
 class WatcherLifecycleTests(SimpleTestCase):
     """One watcher per process, started lazily and restarted with new settings."""

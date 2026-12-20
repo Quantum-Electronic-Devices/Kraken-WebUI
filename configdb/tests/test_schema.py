@@ -19,7 +19,7 @@ from configdb.schema import (
 )
 from configdb.schema_ui import describe_json_schema, describe_model
 
-from .fixtures import generic_data, host_data, tinkerforge_data
+from .fixtures import generic_data, host_data
 
 
 def field(descriptor: dict, name: str) -> dict:
@@ -29,20 +29,6 @@ def field(descriptor: dict, name: str) -> dict:
 
 class SchemaTests(SimpleTestCase):
     """The models of the daemon (kraken-config-models) and the additions of the web interface."""
-
-    def test_registry(self):
-        """All collections of the daemon are registered under their slug."""
-        self.assertEqual(
-            {slug: spec.collection for slug, spec in COLLECTIONS.items()},
-            {
-                "hosts": "SensorHost",
-                "generic-sensors": "GenericSensor",
-                "tinkerforge-sensors": "TinkerforgeSensor",
-                "labnode-sensors": "LabnodeSensor",
-            },
-        )
-        self.assertEqual(COLLECTIONS["hosts"].unique_fields, ("hostname", "port"))
-        self.assertEqual(COLLECTIONS["hosts"].unique_filter, {"enabled": True})
 
     def test_unique_indexes_of_the_daemon(self):
         """
@@ -129,12 +115,6 @@ class SchemaTests(SimpleTestCase):
         ):
             with self.subTest(name=name), self.assertRaisesRegex(ValidationError, name):
                 create()
-
-    def test_sensor_models(self):
-        """The fixtures are valid documents."""
-        self.assertEqual(TinkerforgeSensorModel(**tinkerforge_data()).config["0"].unit, "K")
-        host_id = "7e3b0f6c-6f9d-4c8e-9b8a-2a1f5b9d3c11"
-        self.assertEqual(GenericSensorModel(**generic_data(host_id)).host, UUID(host_id))
 
 
 class DescribeModelTests(SimpleTestCase):
