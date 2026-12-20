@@ -42,7 +42,7 @@ class GadgetSettings(EnvSettings):
 
     model_config = SettingsConfigDict(title="GADGET_*")
 
-    gadget_name: str = Field(default="gadget", validation_alias="GADGET_LABEL")
+    gadget_name: str = Field(default="gadget", validation_alias="GADGET_LABEL", max_length=100)
     gadget_size: int = 1
     gadget_limit: int = 10
 
@@ -272,6 +272,15 @@ class SettingsSourcesTests(SimpleTestCase):
         )
         self.assertEqual(str(error.exception).splitlines()[:2], ["Invalid settings:", "  BROKER_HOST: not set"])
         self.assertNotIn("hidden-pw", str(error.exception))
+
+    def test_an_invalid_value_of_an_alias_is_reported_by_its_variable(self):
+        """pydantic reports an error of a field with an alias by the alias. It is the name of the variable."""
+        os.environ["GADGET_LABEL"] = "x" * 101
+
+        with self.assertRaises(SettingsError) as error:
+            load_settings(GadgetSettings)
+
+        self.assertEqual(error.exception.errors, [("GADGET_LABEL", "String should have at most 100 characters")])
 
     def test_plain_settings_of_pydantic_can_be_loaded(self):
         """load_settings() also takes settings, that are not derived from EnvSettings."""
