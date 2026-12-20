@@ -46,6 +46,8 @@ def _split_list(value: Any) -> Any:
 
 # A comma-separated list in a variable, e.g. "a, b,c" (not JSON, as pydantic-settings expects by default)
 CommaSeparated = Annotated[list[str], NoDecode]
+# A port a server can listen on. 0 would let the system pick a port that the health check does not know.
+Port = Annotated[int, Field(ge=1, le=65535)]
 
 
 class KrakenSettings(EnvSettings):
@@ -197,11 +199,14 @@ class WebSettings(KrakenSettings):
 
 
 class ServerSettings(KrakenSettings):
-    """The server started by ``python manage.py serve``, see core.management.commands.serve."""
+    """
+    The server: uvicorn, started by ``python manage.py serve`` (see core.management.commands.serve) or directly, as in
+    the Docker image. Started directly, uvicorn reads the variables itself, from the environment only; they are
+    validated here all the same, so that an invalid port is reported like any other invalid setting.
+    """
 
     uvicorn_host: str = "127.0.0.1"
-    # 0 would let the system pick a port that the health check does not know
-    uvicorn_port: int = Field(default=8000, ge=1, le=65535)
+    uvicorn_port: Port = 8000
     # The reverse proxies whose X-Forwarded-* headers are trusted. None: the default of uvicorn
     forwarded_allow_ips: str | None = None
 
@@ -215,6 +220,7 @@ SETTINGS = (
     RealtimeSettings,
     EmailSettings,
     WebSettings,
+    ServerSettings,
 )
 
 

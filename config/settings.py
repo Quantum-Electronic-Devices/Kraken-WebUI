@@ -12,7 +12,8 @@ from config.env_models import BASE_DIR, load_environment, secret, variable_sourc
 # to manage.py, e.g. for local development, see config.env_models. Variables that are already set in the environment
 # take precedence over the file. Values from the file count as environment variables, so they lock the corresponding
 # fields on the admin settings page. An invalid value stops the program with a message naming the variable.
-django_env, config_database_env, data_database_env, mqtt_env, realtime_env, email_env, web_env = load_environment()
+# The last group, the settings of the server, is only validated here: uvicorn or "manage.py serve" reads them.
+django_env, config_database_env, data_database_env, mqtt_env, realtime_env, email_env, web_env, _ = load_environment()
 # The variables of the environment itself, so that the startup log can tell where DJANGO_DEBUG came from
 ENVIRONMENT_VARIABLES = frozenset(os.environ)
 

@@ -152,6 +152,30 @@ class ServeCommandTests(SimpleTestCase):
         call, _ = self.serve("--host", "::1", "--port", "9000", environ={"UVICORN_PORT": "8123"})
         self.assertEqual((call.kwargs["host"], call.kwargs["port"]), ("::1", 9000))
 
+    def test_port_option_out_of_range(self):
+        """--port outside 1 to 65535 stops the command; 0 does not fall back to UVICORN_PORT."""
+        cases = {
+            "0": "Input should be greater than or equal to 1",
+            "65536": "Input should be less than or equal to 65535",
+        }
+        for port, message in cases.items():
+            with (
+                self.subTest(port=port),
+                mock.patch.dict(os.environ, {"UVICORN_PORT": "8123"}, clear=True),
+                mock.patch("uvicorn.run") as run,
+                self.assertRaises(CommandError) as context,
+            ):
+                call_command("serve", "--port", port, stdout=io.StringIO())
+            run.assert_not_called()
+            self.assertEqual(str(context.exception), f"Invalid settings:\n  --port: {message}")
+
+    def test_port_option_limits(self):
+        """The first and the last port are accepted with --port."""
+        for port in (1, 65535):
+            with self.subTest(port=port):
+                call, _ = self.serve("--port", str(port))
+                self.assertEqual(call.kwargs["port"], port)
+
     def test_reload_dirs(self):
         """Only the top-level Python packages are watched, not a virtual environment or node_modules next to them."""
         with tempfile.TemporaryDirectory() as tmp_dir:

@@ -2,10 +2,10 @@
 
 from unittest import mock
 
-from config.env_models import SETTINGS, ServerSettings
+from config.env_models import SETTINGS
 
 # All models of config.env_models
-MODELS = (*SETTINGS, ServerSettings)
+MODELS = SETTINGS
 
 
 def ignore_dotenv(test_case):
