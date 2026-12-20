@@ -17,6 +17,7 @@ from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
 from core.ratelimit import PASSWORD_CHECKS_PER_USER
+from core.sorting import natural_sorted
 from service.effective import change_of
 from service.models import SINGLETON_PK, AccountsChange, UserProfile
 from service.password_change import must_change_password
@@ -76,6 +77,20 @@ def user_dict(user: AbstractUser) -> dict[str, Any]:
         "role_changed_at": role_change.role_changed_at.isoformat() if role_change.role_changed_at else None,
         "role_changed_by": role_change.role_changed_by.get_username() if role_change.role_changed_by else None,
     }
+
+
+def user_dicts() -> list[dict[str, Any]]:
+    """
+    Serialize all users, see :func:`user_dict`.
+
+    Returns
+    -------
+    list of dict
+        The users in the natural order of their usernames ("user2" before "User10"), see
+        :func:`core.sorting.natural_sorted`.
+    """
+    users = get_user_model().objects.select_related("kraken_profile__role_changed_by")
+    return [user_dict(user) for user in natural_sorted(users, key=lambda user: user.get_username())]
 
 
 def _role_change(user: Any) -> UserProfile:

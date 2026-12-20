@@ -36,7 +36,6 @@ from config.env_models import DjangoSettings
 from config.settings_sources import is_set, read_settings
 from configdb.repository import parse_revision
 from core.api import ADMIN_REQUIRED_MESSAGE, admin_required, async_admin_required, error_response, parse_json_body
-from core.sorting import natural_sorted
 from core.version import app_version
 from realtime import events
 from service import effective, mail, verification, welcome
@@ -63,6 +62,7 @@ from service.users import (
     record_change,
     record_role_change,
     user_dict,
+    user_dicts,
     user_revision,
     username_in_use,
 )
@@ -398,10 +398,7 @@ def users(request: HttpRequest) -> HttpResponse:
     """
     if request.method == "POST":
         return _create_user(request)
-    accounts = natural_sorted(
-        User.objects.select_related("kraken_profile__role_changed_by"), key=lambda user: user.get_username()
-    )
-    return JsonResponse([user_dict(user) for user in accounts], safe=False)
+    return JsonResponse(user_dicts(), safe=False)
 
 
 # The error of a change based on an older revision of the user (If-Match), see user_detail()

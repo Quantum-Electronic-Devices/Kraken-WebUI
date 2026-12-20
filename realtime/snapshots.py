@@ -9,13 +9,12 @@ from typing import Any
 from django.contrib.auth import get_user_model
 
 from configdb import status as config_status
-from core.sorting import natural_sorted
 from realtime.hub import get_hub
 from realtime.mqtt import get_listener_status, get_presence
 from realtime.presence import LOG_KINDS
 from service import datapool, effective
 from service.users import last_change as users_last_change
-from service.users import user_dict
+from service.users import user_dict, user_dicts
 
 
 def status() -> dict[str, Any]:
@@ -97,10 +96,7 @@ def users(user_pk: Any = None) -> dict[str, Any]:  # pylint: disable=unused-argu
         (see :func:`service.users.user_dict`), and when and by whom they were last changed (see
         :func:`service.users.last_change`).
     """
-    users_and_profiles = get_user_model().objects.select_related("kraken_profile__role_changed_by")
-    ordered = natural_sorted(users_and_profiles, key=lambda user: user.get_username())
-    accounts = [user_dict(user) for user in ordered]
-    return {"users": accounts} | users_last_change()
+    return {"users": user_dicts()} | users_last_change()
 
 
 def channels(topic_filters: Iterable[str] = ()) -> list[dict[str, Any]]:
