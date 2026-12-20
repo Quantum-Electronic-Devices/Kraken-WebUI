@@ -992,17 +992,21 @@ input[type="checkbox"] {
   padding: 8px;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
 }
-.filters__option {
+/* A checkbox with its label: an option of the "Filters" dropdown or of the confirm dialog */
+.filters__option,
+.confirm-dialog__option {
   display: flex;
   align-items: flex-start;
   gap: 10px;
   padding: 8px;
   cursor: pointer;
 }
-.filters__option:hover {
+.filters__option:hover,
+.confirm-dialog__option:hover {
   background: var(--surface-raised);
 }
-.filters__option input[type="checkbox"] {
+.filters__option input[type="checkbox"],
+.confirm-dialog__option input[type="checkbox"] {
   flex: none;
   width: 15px;
   height: 15px;
@@ -1018,32 +1022,46 @@ input[type="checkbox"] {
   color: var(--text);
 }
 
-/* ---- The dialog before a change that cannot be undone (js/lib/confirm_dialog.js), like the password dialog ---- */
-.confirm-dialog {
-  width: min(480px, calc(100vw - 32px));
+/* ---- The dialogs centered over the page: the one before a change that cannot be undone (js/lib/confirm_dialog.js)
+   and the one that asks for the current password before a sensitive change (js/lib/password_dialog.js) ---- */
+.confirm-dialog,
+.password-dialog {
   margin: auto;
   padding: 24px;
   color: var(--text);
   /* The accent gradient is translucent: over the page it needs a solid ground */
   background: var(--accent-panel-bg), var(--surface);
 }
-.confirm-dialog::backdrop {
+.confirm-dialog {
+  width: min(480px, calc(100vw - 32px));
+}
+.password-dialog {
+  width: min(440px, calc(100vw - 32px));
+}
+.confirm-dialog::backdrop,
+.password-dialog::backdrop {
   background: rgba(0, 0, 0, 0.6);
 }
-.confirm-dialog__form {
+.confirm-dialog__form,
+.password-dialog__form {
   display: flex;
   flex-direction: column;
   gap: 14px;
 }
-.confirm-dialog h2 {
+.confirm-dialog h2,
+.password-dialog h2 {
   margin: 0;
   padding-right: 28px;
   font-size: 1.15rem;
-  overflow-wrap: anywhere;
 }
-.confirm-dialog__text {
+.confirm-dialog__text,
+.password-dialog__text {
   margin: 0;
   color: var(--muted);
+}
+.confirm-dialog h2,
+.password-dialog__text {
+  overflow-wrap: anywhere;
 }
 .confirm-dialog__group {
   display: flex;
@@ -1053,22 +1071,6 @@ input[type="checkbox"] {
 .confirm-dialog__group .confirm-dialog__text {
   margin-bottom: 4px;
   color: var(--text-soft);
-}
-.confirm-dialog__option {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 8px;
-  cursor: pointer;
-}
-.confirm-dialog__option:hover {
-  background: var(--surface-raised);
-}
-.confirm-dialog__option input[type="checkbox"] {
-  flex: none;
-  width: 15px;
-  height: 15px;
-  margin: 2px 0 0;
 }
 /* A long list of options scrolls within the dialog, so that its title and buttons stay in view */
 .confirm-dialog__options {
@@ -1086,7 +1088,16 @@ input[type="checkbox"] {
   font-size: 0.875rem;
   color: var(--text);
 }
-.confirm-dialog__actions {
+.password-dialog .field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.password-dialog .field__error[hidden] {
+  display: none;
+}
+.confirm-dialog__actions,
+.password-dialog__actions {
   display: flex;
   justify-content: flex-end;
   gap: 10px;
