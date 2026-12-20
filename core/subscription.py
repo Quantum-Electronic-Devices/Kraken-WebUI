@@ -29,8 +29,7 @@ class BufferedSubscription(Generic[T]):
     """
     The receiving end of a hub subscription: a buffer of items and a way to wait for them.
 
-    Subclasses add the items with :meth:`_append`. The subscription should be closed when it is no longer needed,
-    either explicitly using :meth:`close` or by using it as a context manager.
+    Subclasses add the items with :meth:`_append`. Close it with :meth:`close` or use it as a context manager.
 
     Parameters
     ----------
@@ -56,14 +55,7 @@ class BufferedSubscription(Generic[T]):
         return len(self._buffer)
 
     def drain(self) -> list[T]:
-        """
-        Remove and return all buffered items.
-
-        Returns
-        -------
-        list
-            The buffered items, oldest first.
-        """
+        """Remove and return all buffered items, oldest first."""
         items = list(self._buffer)
         self._buffer.clear()
         if not self.closed:

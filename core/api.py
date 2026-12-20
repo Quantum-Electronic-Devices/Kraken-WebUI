@@ -33,26 +33,17 @@ def error_response(message: str, status: int, details: Any = None) -> JsonRespon
 
 def is_api_request(request: HttpRequest) -> bool:
     """
-    Return whether ``request`` is for the JSON API. The path is taken below the sub-path the web interface may be
-    served from (``KRAKEN_URL_PREFIX``).
-
-    Parameters
-    ----------
-    request: HttpRequest
-        The request.
-
-    Returns
-    -------
-    bool
-        True if the path starts with ``/api/``.
+    Return whether the path of ``request`` starts with ``/api/``, below the sub-path the web interface may be served
+    from (``KRAKEN_URL_PREFIX``).
     """
     return request.path_info.startswith(API_PREFIX)
 
 
 def csrf_failure(request: HttpRequest, reason: str = "") -> HttpResponse:
     """
-    Report a failed CSRF check. API requests get a JSON error that names the reason, other requests a page like the
-    login page, which tells that the form is stale and links to the page of the form again. Django logs the reason.
+    Report a failed CSRF check with ``403``. API requests get a JSON error that names the reason, other requests a
+    page like the login page, which tells that the form is stale and links to the page of the form again. Django logs
+    the reason.
 
     Parameters
     ----------
@@ -60,11 +51,6 @@ def csrf_failure(request: HttpRequest, reason: str = "") -> HttpResponse:
         The rejected request.
     reason: str, default=""
         Why Django rejected the request, e.g. "CSRF token from the 'X-Csrftoken' HTTP header incorrect."
-
-    Returns
-    -------
-    HttpResponse
-        A ``403`` response.
     """
     if is_api_request(request):
         return error_response(
@@ -89,18 +75,6 @@ def page_not_found(request: HttpRequest, exception: Exception) -> HttpResponse: 
 
     The message of the :class:`~django.http.Http404` is not shown: it is meant for the log, and if no URL matched, it
     names the URL patterns tried.
-
-    Parameters
-    ----------
-    request: HttpRequest
-        The request.
-    exception: Exception
-        The :class:`~django.http.Http404` raised.
-
-    Returns
-    -------
-    HttpResponse
-        A ``404`` response.
     """
     if is_api_request(request):
         return error_response("Not found.", status=404)
@@ -155,54 +129,17 @@ def api_login_required(view: Callable[..., HttpResponse]) -> Callable[..., HttpR
 
 
 def async_api_login_required(view: AsyncView) -> AsyncView:
-    """
-    Return 401 instead of redirecting to the login page for anonymous API requests. The async version of
-    :func:`api_login_required`.
-
-    Parameters
-    ----------
-    view: callable
-        An async view.
-
-    Returns
-    -------
-    callable
-        The wrapped async view.
-    """
+    """The async version of :func:`api_login_required`."""
     return _async_restricted(view, admin=False)
 
 
 def admin_required(view: Callable[..., HttpResponse]) -> Callable[..., HttpResponse]:
-    """
-    Restrict a sync API view to superusers: anonymous requests get 401, other users 403.
-
-    Parameters
-    ----------
-    view: callable
-        A sync view.
-
-    Returns
-    -------
-    callable
-        The wrapped view.
-    """
+    """Restrict a sync API view to superusers: anonymous requests get 401, other users 403."""
     return _restricted(view, admin=True)
 
 
 def async_admin_required(view: AsyncView) -> AsyncView:
-    """
-    Restrict an async API view to superusers. The async version of :func:`admin_required`.
-
-    Parameters
-    ----------
-    view: callable
-        An async view.
-
-    Returns
-    -------
-    callable
-        The wrapped async view.
-    """
+    """The async version of :func:`admin_required`."""
     return _async_restricted(view, admin=True)
 
 

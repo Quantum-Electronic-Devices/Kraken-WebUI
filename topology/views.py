@@ -15,11 +15,6 @@ def graph(request: HttpRequest) -> JsonResponse:  # pylint: disable=unused-argum
     """
     Return the topology graph built from the configuration database.
 
-    Parameters
-    ----------
-    request: HttpRequest
-        The request.
-
     Returns
     -------
     JsonResponse
