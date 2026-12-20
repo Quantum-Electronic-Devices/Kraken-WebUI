@@ -320,7 +320,8 @@
 .live .u-legend th {
   font-weight: 500;
 }
-/* The same symbol as .live-swatch--on: a 12 x 3 px line in the series colour. uPlot sets the colour as an inline border. */
+/* The same symbol as .live-swatch--on: a 12 x 3 px line in the series colour. uPlot sets the colour as an inline
+   border. */
 .live .u-legend .u-marker {
   width: 12px;
   height: 0;
