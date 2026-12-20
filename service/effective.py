@@ -62,6 +62,7 @@ used. On an event loop (the MQTT listener), where the ORM must not be used, the 
 import asyncio
 import logging
 import threading
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
@@ -477,46 +478,40 @@ def _username_of(user_id: Any) -> str | None:
     return get_user_model().objects.filter(pk=user_id).values_list("username", flat=True).first()
 
 
-def _username_in_thread(user_id: Any) -> str | None:
-    """Run :func:`_username_of` in this (helper) thread and close the database connection of the thread afterwards."""
+def _off_loop[T](read: Callable[[], T]) -> T:
+    """
+    Run a function that uses the ORM: directly, or in a helper thread if called from an event loop, where the ORM must
+    not be used. The database connection of the helper thread is closed afterwards.
+    """
     try:
-        return _username_of(user_id)
-    finally:
-        connections.close_all()
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return read()
+
+    def in_thread() -> T:
+        try:
+            return read()
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="service-settings") as executor:
+        return executor.submit(in_thread).result()
 
 
 def _current_username(user_id: Any) -> str | None:
-    """:func:`_username_of`, in a helper thread if called from an event loop, where the ORM must not be used."""
+    """:func:`_username_of`, None if there is no user id or the name cannot be read. See :func:`_off_loop`."""
     if user_id is None:
         return None
     try:
-        asyncio.get_running_loop()
-    except RuntimeError:
-        try:
-            return _username_of(user_id)
-        except DatabaseError as exc:
-            logger.debug("Cannot read the user who last changed the settings: %s", exc)
-            return None
-    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="service-settings") as executor:
-        return executor.submit(_username_in_thread, user_id).result()
-
-
-def _query_in_thread() -> tuple[dict[str, Any], dict[str, Any]] | None:
-    """Run :func:`_query` in this (helper) thread and close the database connection of the thread afterwards."""
-    try:
-        return _query()
-    finally:
-        connections.close_all()
+        return _off_loop(lambda: _username_of(user_id))
+    except DatabaseError as exc:
+        logger.debug("Cannot read the user who last changed the settings: %s", exc)
+        return None
 
 
 def _load() -> tuple[dict[str, Any], dict[str, Any]] | None:
-    """Read the stored values, in a helper thread if called from an event loop, where the ORM must not be used."""
-    try:
-        asyncio.get_running_loop()
-    except RuntimeError:
-        return _query()
-    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="service-settings") as executor:
-        return executor.submit(_query_in_thread).result()
+    """Read the stored values with :func:`_query`, see :func:`_off_loop`."""
+    return _off_loop(_query)
 
 
 def ui_values() -> dict[str, Any]:
