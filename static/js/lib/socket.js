@@ -3,8 +3,8 @@
  * not poll the JSON API. One connection per page is shared by the header and the page (`sharedSocket()`).
  *
  * `subscribe(stream, onUpdate)` calls `onUpdate(data)` with the current state of the stream at once (once the socket is
- * open) and again whenever it changes. The data is the document of the JSON API: "status" (/api/live/status/),
- * "devices" (/api/live/devices/), "channels" (/api/live/channels/) and "logs:<node_id>" (/api/live/nodes/<id>/logs/).
+ * open) and again whenever it changes. The data is the document of the JSON API, e.g. "status" (/api/live/status/) or
+ * "logs:<node_id>" (/api/live/nodes/<id>/logs/); realtime/consumers.py lists the streams.
  *
  * `listen(stream, onEvent, params)` follows an event stream: "config-changes" (the changes of the configuration
  * database) or "data" (the live data points, `params` {topics: [MQTT topic filters]}). `onEvent(event, data)` is called
@@ -226,8 +226,7 @@ let shared = null;
 
 /**
  * The socket of the page, created on the first call from the URL in the data-socket-url attribute (the header), for the
- * user in its data-user attribute.
- * Returns null on pages without it, e.g. the login page.
+ * user in its data-user attribute. Returns null on pages without it, e.g. the login page.
  */
 export function sharedSocket(doc = globalThis.document, options = {}) {
   if (!shared) {
