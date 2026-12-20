@@ -364,6 +364,7 @@ def _password_errors(password: str, user: Any) -> JsonResponse | None:
     return None
 
 
+@sensitive_variables("data", "cleaned", "password")
 @json_body
 def _create_user(request: HttpRequest, data: dict[str, Any]) -> HttpResponse:
     cleaned, errors = clean_user_data(data)
