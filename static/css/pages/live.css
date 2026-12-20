@@ -305,15 +305,16 @@
   display: none;
 }
 
-/* The warning sign in the upper right corner of a chart (live/unplotted.js): channels with values that are not
+/* The warning sign in the head of a chart, left of its note (live/unplotted.js): channels with values that are not
    plotted. Its text is shown below it on hover and focus, in the box of the tooltip of the chart. */
-.live-chart__warning {
-  position: absolute;
-  top: 4px;
-  right: 6px;
-  z-index: 11;
+.live-chart__notes {
   display: flex;
-  padding: 4px;
+  align-items: center;
+  gap: 6px;
+}
+.live-chart__warning {
+  position: relative;
+  display: flex;
   color: var(--secondary);
   cursor: help;
 }
@@ -321,11 +322,11 @@
   display: none;
 }
 .live-chart__warning svg {
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
 }
 .live-chart__warning .live-chart__warning-text {
-  top: 100%;
+  top: calc(100% + 6px);
   left: auto;
   right: 0;
   display: none;

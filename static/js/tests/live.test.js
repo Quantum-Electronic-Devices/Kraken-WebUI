@@ -1443,6 +1443,7 @@ describe("live page time window", () => {
       "Values not plotted: lab9/none: no values received",
     ]);
     const [sign] = signs;
+    assert.equal(sign.nextElementSibling.textContent, "auto-scale", "in the head of the chart, left of its note");
     assert.equal(sign.getAttribute("role"), "img");
     assert.equal(sign.getAttribute("tabindex"), "0", "the text is also shown on focus");
     assert.ok(sign.querySelector("svg.icon--warning"));

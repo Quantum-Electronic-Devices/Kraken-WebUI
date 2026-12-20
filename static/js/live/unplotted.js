@@ -41,7 +41,7 @@ export function unplottedReason(newest, start, clock) {
 }
 
 /**
- * The warning sign in the corner of a chart, hidden at first. It can be focused; its text is shown on hover and focus.
+ * The warning sign in the head of a chart, hidden at first. It can be focused; its text is shown on hover and focus.
  * Returns {el, show(messages)}: `messages` are the sentences of the channels with values that are not plotted, none
  * hides the sign.
  */

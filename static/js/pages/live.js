@@ -1029,8 +1029,13 @@ class LivePage {
     const card = h(
       "div",
       { class: "card live-chart" },
-      h("div", { class: "live-chart__head" }, h("span", { class: "live-chart__title" }, title), note),
-      h("div", { class: "live-chart__body" }, plot, overlay, warning.el),
+      h(
+        "div",
+        { class: "live-chart__head" },
+        h("span", { class: "live-chart__title" }, title),
+        h("div", { class: "live-chart__notes" }, warning.el, note),
+      ),
+      h("div", { class: "live-chart__body" }, plot, overlay),
     );
     this.plotsEl.append(card);
     const chart = new this.deps.uPlot(this.chartOptions(group), data, plot);
