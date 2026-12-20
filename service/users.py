@@ -23,9 +23,6 @@ from service.password_change import must_change_password
 from service.roles import ROLES, role_of
 from service.verification import is_verified
 
-USER_FIELDS = ("username", "password", "role", "first_name", "last_name", "email", "is_active")
-CREATE_FIELDS = frozenset(USER_FIELDS)
-UPDATE_FIELDS = frozenset(USER_FIELDS)
 # The fields of a user that the revision covers, see :func:`user_revision`
 REVISION_FIELDS = ("role", "username", "is_active", "first_name", "last_name", "email")
 
@@ -265,9 +262,12 @@ CLEANERS = {
     "email": _email,
     "is_active": _is_active,
 }
+USER_FIELDS = frozenset(CLEANERS)
 
 
-def clean_user_data(data: dict[str, Any], allowed: frozenset[str]) -> tuple[dict[str, Any], dict[str, list[str]]]:
+def clean_user_data(
+    data: dict[str, Any], allowed: frozenset[str] = USER_FIELDS
+) -> tuple[dict[str, Any], dict[str, list[str]]]:
     """
     Validate the fields of a user sent by the users page, for a new user and for a change alike. Surrounding whitespace
     is removed; a username is also normalized like the login form reads it (NFKC), see :func:`username_in_use`.
@@ -276,8 +276,8 @@ def clean_user_data(data: dict[str, Any], allowed: frozenset[str]) -> tuple[dict
     ----------
     data: dict
         The fields.
-    allowed: frozenset of str
-        The fields that may be given, :data:`CREATE_FIELDS` or :data:`UPDATE_FIELDS`.
+    allowed: frozenset of str, default=USER_FIELDS
+        The fields that may be given, all by default.
 
     Returns
     -------
