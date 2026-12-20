@@ -10,9 +10,10 @@ that runs the ASGI application.
 from __future__ import annotations
 
 import asyncio
+from abc import ABC, abstractmethod
 from collections import deque
 from types import TracebackType
-from typing import Any, Generic, Protocol, Self, TypeVar
+from typing import Any, ClassVar, Generic, Protocol, Self, TypeVar
 
 T = TypeVar("T")
 
@@ -125,3 +126,43 @@ async def cancel_task(task: asyncio.Task[Any] | None) -> None:
             await task
         except asyncio.CancelledError:
             pass
+
+
+class BackgroundTask(ABC):
+    """
+    A service that runs as one task of the event loop, e.g. the MQTT listener (:mod:`realtime.mqtt`) and the watcher of
+    the configuration database (:mod:`configdb.watcher`). Subclasses implement :meth:`run` and set :attr:`task_name`.
+    """
+
+    # The name of the task
+    task_name: ClassVar[str]
+
+    def __init__(self) -> None:
+        self._task: asyncio.Task[None] | None = None
+
+    @abstractmethod
+    async def run(self) -> None:
+        """Do the work of the service forever. Cancelled by :meth:`stop`."""
+
+    @property
+    def running(self) -> bool:
+        """Return True if the task is running."""
+        return self._task is not None and not self._task.done()
+
+    def start(self) -> asyncio.Task[None]:
+        """
+        Start the task on the running event loop. Starting a running service is a no-op.
+
+        Returns
+        -------
+        asyncio.Task
+            The task.
+        """
+        if self._task is None or self._task.done():
+            self._task = asyncio.get_running_loop().create_task(self.run(), name=self.task_name)
+        return self._task
+
+    async def stop(self) -> None:
+        """Stop the service and wait until the task has finished."""
+        task, self._task = self._task, None
+        await cancel_task(task)

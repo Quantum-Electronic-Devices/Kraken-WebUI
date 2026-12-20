@@ -32,7 +32,7 @@ from uuid import uuid4
 
 import aiomqtt
 
-from core.subscription import cancel_task
+from core.subscription import BackgroundTask
 from realtime import events
 from realtime.hosts import format_host, parse_hosts
 from realtime.hub import DataPoint, LiveDataHub, get_hub, is_finite_number, validate_topic_filter
@@ -126,7 +126,7 @@ def parse_payload(topic: str, payload: Any) -> DataPoint:
     return DataPoint(topic=topic, timestamp=float(timestamp), value=value, unit=unit, uuid=uuid, sid=sid)
 
 
-class MqttListener:  # pylint: disable=too-many-instance-attributes
+class MqttListener(BackgroundTask):  # pylint: disable=too-many-instance-attributes
     """
     Subscribe to the MQTT broker and publish the received data points to the hub.
 
@@ -152,6 +152,8 @@ class MqttListener:  # pylint: disable=too-many-instance-attributes
         Creates the MQTT client. Defaults to :class:`aiomqtt.Client`. Replaced by tests.
     """
 
+    task_name = "realtime-mqtt-listener"
+
     def __init__(  # pylint: disable=too-many-arguments
         self,
         hub: LiveDataHub,
@@ -176,7 +178,7 @@ class MqttListener:  # pylint: disable=too-many-instance-attributes
         self._password = password or None
         self._client_factory = client_factory
         self._identifier = f"kraken-webui-{uuid4().hex[:12]}"
-        self._task: asyncio.Task[None] | None = None
+        super().__init__()
         self.state = ListenerState.STOPPED
         self.broker: tuple[str, int] | None = None
         self.last_error: str | None = None
@@ -236,28 +238,9 @@ class MqttListener:  # pylint: disable=too-many-instance-attributes
             return list(self.topics)
         return [*self.topics, PRESENCE_TOPIC_FILTER]
 
-    @property
-    def running(self) -> bool:
-        """Return True if the listener task is running."""
-        return self._task is not None and not self._task.done()
-
-    def start(self) -> asyncio.Task[None]:
-        """
-        Start the listener task on the running event loop. Starting a running listener is a no-op.
-
-        Returns
-        -------
-        asyncio.Task
-            The listener task.
-        """
-        if self._task is None or self._task.done():
-            self._task = asyncio.get_running_loop().create_task(self.run(), name="realtime-mqtt-listener")
-        return self._task
-
     async def stop(self) -> None:
         """Stop the listener and wait until the task has finished."""
-        task, self._task = self._task, None
-        await cancel_task(task)
+        await super().stop()
         self.state = ListenerState.STOPPED
         self.broker = None
 
