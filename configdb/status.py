@@ -14,11 +14,11 @@ registered with that client and turns these reports into a status (see :func:`ma
     The configuration can be read, but not saved: the client is connected directly to a member of a replica set that
     does not accept writes (e.g. a secondary with ``directConnection=true`` in the host), or the user may not change
     the database. The reason tells why.
+``disconnected``
+    No server accepts writes, with the error of the driver as the reason, e.g. the server is down.
 
 The privileges of the user are checked after every (re)connection with the check of the monitor (see
 :func:`new_monitor`), in a thread of its own: the driver must not wait for the server in its reports.
-``disconnected``
-    No server accepts writes, with the error of the driver as the reason, e.g. the server is down.
 
 Each change is pushed to the pages (the ``configdb`` stream, see :mod:`realtime.events`). The driver reports from its
 own threads, while the listeners of the changes run on the event loop of the ASGI server: :func:`bind_loop` (called by
@@ -46,9 +46,8 @@ logger = logging.getLogger(__name__)
 # The reason if no server accepts writes, but the driver reported no error, e.g. a replica set without a primary.
 NO_PRIMARY_REASON = "No server of the configuration database accepts writes."
 
-# The reason if connected directly to a secondary member of a replica set, e.g. with directConnection=true in the host,
-# while the primary is not known (e.g. during an election), and if it is
-# (the secondary names it). Formatted with the name of the replica set.
+# The reasons if connected directly to a secondary member of a replica set, e.g. with directConnection=true in the host:
+# READ_ONLY_REASON while the primary is not known (e.g. during an election), PRIMARY_REASON once the secondary names it.
 READ_ONLY_REASON = (
     "Connected to a secondary member of a replica set. Connect to the whole replica set instead: "
     "add ?replicaSet={replica_set} to the host and remove directConnection=true."
@@ -139,14 +138,8 @@ def _set(monitor: TopologyMonitor | None, state: str, reason: str | None = None,
 
 def report_error(monitor: TopologyMonitor, reason: str) -> None:
     """
-    The client of `monitor` could not be created, e.g. the host is not a valid MongoDB URI.
-
-    Parameters
-    ----------
-    monitor: TopologyMonitor
-        The monitor of the client, see :func:`new_monitor`.
-    reason: str
-        The error.
+    Set the status to disconnected with `reason`: the client of `monitor` (see :func:`new_monitor`) could not be
+    created, e.g. the host is not a valid MongoDB URI.
     """
     _set(monitor, DISCONNECTED, reason)
 

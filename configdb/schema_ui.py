@@ -1,10 +1,9 @@
 """
-Automatic form generation for the configuration database.
+The form descriptors of the configuration database.
 
-The forms of the web interface are not written by hand. Instead, a tree of *field descriptors* is derived from the JSON
-schema of the pydantic models in :mod:`configdb.schema` (``model.model_json_schema()``). A change of the daemon schema
-therefore flows through to the user interface automatically. The only knowledge about individual fields is kept in
-:data:`READ_ONLY_FIELDS` and :data:`FIELD_ANNOTATIONS`.
+The forms are generated from a tree of *field descriptors*, derived from the JSON schema of the pydantic models in
+:mod:`configdb.schema` (``model.model_json_schema()``), so a change of the daemon schema reaches the user interface by
+itself. Only :data:`READ_ONLY_FIELDS` and :data:`FIELD_ANNOTATIONS` know individual fields.
 
 Descriptor format
 -----------------
@@ -172,7 +171,7 @@ class _SchemaWalker:
         # The title of a referenced definition is the name of the model, prefer the name of the field.
         title = schema.get("title") or (name.replace("_", " ").title() if name else None)
         # The description of a referenced definition is the docstring of the model, written for developers: a field of
-        # a nested model keeps only its own description and names the model instead
+        # a nested model keeps only its own description and names the model instead.
         own_description = schema.get("description")
         model = self._model_name(schema)
         schema = self.resolve(schema)
