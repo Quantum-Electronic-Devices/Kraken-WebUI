@@ -26,11 +26,6 @@ def mqtt_status(request: HttpRequest) -> dict[str, Any]:
     Without it, the header would show a placeholder until the WebSocket of the page reports the state, i.e. on every
     page change. The header keeps updating it from the WebSocket (static/js/pages/header.js).
 
-    Parameters
-    ----------
-    request: HttpRequest
-        The request.
-
     Returns
     -------
     dict
@@ -47,11 +42,6 @@ def data_db_status(request: HttpRequest) -> dict[str, Any]:
     """
     Expose the state of the sensor data database as ``data_db_state`` and why it is disconnected or read-only as
     ``data_db_reason``, so that the site header is rendered with them, like :func:`mqtt_status`.
-
-    Parameters
-    ----------
-    request: HttpRequest
-        The request.
 
     Returns
     -------
@@ -70,11 +60,6 @@ def config_db_status(request: HttpRequest) -> dict[str, Any]:
     Expose the state of the configuration database as ``config_db_state`` and why it is disconnected or read-only as
     ``config_db_reason``, so that the site header is rendered with them, like :func:`mqtt_status`. Creates the client
     of the shared repository, which reports the state, if no request has done so yet.
-
-    Parameters
-    ----------
-    request: HttpRequest
-        The request.
 
     Returns
     -------

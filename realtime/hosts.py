@@ -164,18 +164,6 @@ def parse_hosts(value: str) -> list[tuple[str, int]]:
 
 
 def format_host(host: tuple[str, int]) -> str:
-    """
-    Format a host as "hostname:port", enclosing IPv6 addresses in brackets.
-
-    Parameters
-    ----------
-    host: tuple of str and int
-        The hostname and port.
-
-    Returns
-    -------
-    str
-        The formatted host.
-    """
+    """Format a host (hostname, port) as "hostname:port", enclosing IPv6 addresses in brackets."""
     hostname, port = host
     return f"[{hostname}]:{port}" if ":" in hostname else f"{hostname}:{port}"

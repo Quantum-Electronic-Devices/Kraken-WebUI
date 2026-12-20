@@ -31,11 +31,6 @@ def get_topic_filters(request: HttpRequest) -> tuple[str, ...]:
     """
     Return the topic filters passed as ``topic`` query parameters.
 
-    Parameters
-    ----------
-    request: HttpRequest
-        The request.
-
     Returns
     -------
     tuple of str
@@ -118,11 +113,6 @@ async def devices(request: HttpRequest) -> HttpResponseBase:  # pylint: disable=
     Return the Kraken nodes, the hosts they serve and the devices the hosts currently see, see
     :mod:`realtime.presence`.
 
-    Parameters
-    ----------
-    request: HttpRequest
-        The request.
-
     Returns
     -------
     HttpResponseBase
@@ -138,13 +128,6 @@ async def devices(request: HttpRequest) -> HttpResponseBase:  # pylint: disable=
 async def node_logs(request: HttpRequest, node_id: UUID) -> HttpResponseBase:  # pylint: disable=unused-argument
     """
     Return the last log entries a Kraken node published per log level, see :mod:`realtime.presence`.
-
-    Parameters
-    ----------
-    request: HttpRequest
-        The request.
-    node_id: UUID
-        The id of the node.
 
     Returns
     -------
@@ -162,11 +145,6 @@ async def node_logs(request: HttpRequest, node_id: UUID) -> HttpResponseBase:  #
 async def status(request: HttpRequest) -> HttpResponseBase:  # pylint: disable=unused-argument
     """
     Return the state of the MQTT listener.
-
-    Parameters
-    ----------
-    request: HttpRequest
-        The request.
 
     Returns
     -------

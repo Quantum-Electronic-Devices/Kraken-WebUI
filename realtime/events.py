@@ -64,14 +64,7 @@ def add_listener(listener: Listener) -> None:
 
 
 def remove_listener(listener: Listener) -> None:
-    """
-    Stop calling a listener. Removing an unknown listener is a no-op.
-
-    Parameters
-    ----------
-    listener: callable
-        A listener passed to :func:`add_listener`.
-    """
+    """Stop calling a listener of :func:`add_listener`. Removing an unknown listener is a no-op."""
     _listeners.discard(listener)
 
 
