@@ -278,6 +278,29 @@ class SettingsTests(ApiTestCase):
         self.assertNotContains(response, "s%40cret", status_code=response.status_code)
         self.assertNotContains(response, "s@cret", status_code=response.status_code)
 
+    def test_host_option_secrets_round_trip(self):
+        """A secret in the options of the MongoDB host is never returned or logged; the masked host keeps it."""
+        options = "authMechanism=MONGODB-AWS&authMechanismProperties=AWS_SESSION_TOKEN:"
+        host = f"mongodb://key:s%40cret@db/x?{options}t0ken%2Fx"
+        masked = f"mongodb://key:********@db/x?{options}********"
+        with self.assertLogs("service", level="INFO") as logs:
+            response = self.send("patch", SETTINGS_URL, {"config_db_host": host})
+        self.assertEqual(response.status_code, 200)
+        for page in (response, self.client.get(SETTINGS_URL)):
+            self.assert_hidden(page)
+            self.assertNotContains(page, "t0ken")
+        self.assertNotIn("t0ken", "\n".join(logs.output))
+        self.assertEqual(self.fields(response.json())["config_db_host"]["value"], masked)
+
+        self.apply_settings.reset_mock()
+        self.assertEqual(self.send("patch", SETTINGS_URL, {"config_db_host": masked}).status_code, 200)
+        self.apply_settings.assert_not_called()
+        self.assertEqual(ServiceSettings.objects.get().config_db_host, host)
+
+        response = self.send("patch", SETTINGS_URL, {"config_db_host": masked.replace("@db", "@db2")})
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(ServiceSettings.objects.get().config_db_host, host)
+
     def test_host_credentials_round_trip(self):
         """The password in the host is never returned; saving the masked host keeps it, a new one replaces it."""
         with self.assertLogs("service", level="INFO") as logs:

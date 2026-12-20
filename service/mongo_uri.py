@@ -10,7 +10,8 @@ Two views of the user information (``user[:password]@``) are used:
   helpers of :mod:`service.uri_credentials`, shared with the PostgreSQL URL of the sensor data database: the user
   information ends at the last ``@`` before the query string (``?``), so a password with an unescaped ``/`` or ``@``
   (which pymongo rejects) is found as well. :func:`encode_credentials` percent-encodes it, so that pymongo reads it as
-  typed. See that module for the masking round trip of the admin settings page.
+  typed. See that module for the masking round trip of the admin settings page. The secrets in the query string
+  (:data:`SECRET_OPTIONS`, :data:`SECRET_PROPERTIES`) are masked and redacted like the password.
 
 :func:`check` validates a connection string with the parser of pymongo, so that an invalid one is rejected when it is
 saved instead of leaving the configuration database disconnected.
@@ -27,7 +28,10 @@ __all__ = ["MASK", "SCHEMES", "check", "credentials", "encode_credentials", "is_
 
 SRV_SCHEME = "mongodb+srv://"
 SCHEMES = ("mongodb://", SRV_SCHEME)
-_URIS = UriCredentials(SCHEMES)
+# The options of the query string that hold a secret, and the secret items of ``authMechanismProperties``.
+SECRET_OPTIONS = ("tlsCertificateKeyFilePassword",)
+SECRET_PROPERTIES = ("AWS_SESSION_TOKEN",)
+_URIS = UriCredentials(SCHEMES, secret_options=SECRET_OPTIONS, secret_properties=SECRET_PROPERTIES)
 
 encode_credentials = _URIS.encode_credentials
 mask = _URIS.mask
