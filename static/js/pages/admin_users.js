@@ -47,7 +47,7 @@ import { ApiError, getJSON, handleAuthError, ifMatch, sendJSON } from "../lib/ap
 import { confirmDialog } from "../lib/confirm_dialog.js";
 import { clear, errorAlert, h } from "../lib/dom.js";
 import { capitalize, plural } from "../lib/format.js";
-import { followConnection, lastChange, newerChange, readLast, showLive } from "../lib/live_line.js";
+import { followConnection, lastChange, newerChange, readLast, showLive, showRendered } from "../lib/live_line.js";
 import { guardUnload } from "../lib/page.js";
 import { passwordDialog } from "../lib/password_dialog.js";
 import { naturalCompare } from "../lib/sort.js";
@@ -143,6 +143,7 @@ export async function mount(
     news: new Map(),
   };
   const liveEl = root.ownerDocument.getElementById("live-line");
+  showRendered(liveEl);
   // The last change the server rendered the line with
   state.last = readLast(liveEl);
   /** Show the connection and the last change on the "Live" line. */
