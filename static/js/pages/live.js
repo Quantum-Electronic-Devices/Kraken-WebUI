@@ -29,7 +29,7 @@ import { THEME, axisSize, groupCharts, joinSeries, nextColour, tickLabels, timeT
 import { computeStats, formatCount, formatLegend, formatStat, formatStd, statExponent } from "../live/stats.js";
 import { tooltipPlugin } from "../live/tooltip.js";
 
-export const WINDOWS = [
+const WINDOWS = [
   { label: "1 min", seconds: 60 },
   { label: "5 min", seconds: 300 },
   { label: "15 min", seconds: 900 },
@@ -120,7 +120,7 @@ function pauseIcon(paused) {
   );
 }
 
-export class LivePage {
+class LivePage {
   constructor(root, deps) {
     this.root = root;
     this.deps = deps;

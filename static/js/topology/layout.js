@@ -15,7 +15,7 @@ export const COLUMNS = [
   { x: 732, width: 250, height: 40, label: "Channels (MQTT topic)" },
 ];
 
-export const LAYOUT_DEFAULTS = { top: 44, gap: 20, rootGap: 28, padding: 24 };
+const LAYOUT_DEFAULTS = { top: 44, gap: 20, rootGap: 28, padding: 24 };
 
 /**
  * Lay out a forest of {id, column, children}.

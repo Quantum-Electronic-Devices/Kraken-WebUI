@@ -29,7 +29,7 @@ import { base58 } from "../lib/format.js";
 import { naturalCompare } from "../lib/sort.js";
 
 /** The column of each node kind: Kraken nodes, hosts, sensors, channels. */
-export const COLUMN_OF_KIND = { kraken: 0, host: 1, orphans: 1, sensor: 2, channel: 3 };
+const COLUMN_OF_KIND = { kraken: 0, host: 1, orphans: 1, sensor: 2, channel: 3 };
 
 /** The virtual root of the hosts without a Kraken node. */
 export const ANY_NODE_ID = "kraken:any";
@@ -277,7 +277,7 @@ function withMqttNodes(nodes, mqttNodeIds) {
 }
 
 /** The node kinds counted in the stat tiles of the page. */
-export const COUNTED_KINDS = ["kraken", "host", "sensor", "channel"];
+const COUNTED_KINDS = ["kraken", "host", "sensor", "channel"];
 
 /**
  * The number of nodes of each counted kind drawn and hidden (by the filters or the search): {kraken: {drawn, hidden},

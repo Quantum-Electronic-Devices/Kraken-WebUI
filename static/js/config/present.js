@@ -10,7 +10,7 @@ import { base58, capitalize } from "../lib/format.js";
 import { humanize } from "./descriptors.js";
 
 /** Field titles that read better than the ones derived from the field names. */
-export const FIELD_TITLES = {
+const FIELD_TITLES = {
   uid: "UID",
   id: "UUID",
   node_id: "Kraken node",

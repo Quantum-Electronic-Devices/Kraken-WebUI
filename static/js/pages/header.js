@@ -78,7 +78,7 @@ export function renderDataDb(el, state, reason = null, limited = false) {
 }
 
 /** Show the username of `profile` in the header (`userEl`, the link to the profile page). */
-export function renderUsername(userEl, profile) {
+function renderUsername(userEl, profile) {
   if (profile?.username) {
     userEl.textContent = profile.username;
   }

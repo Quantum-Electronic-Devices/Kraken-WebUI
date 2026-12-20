@@ -67,7 +67,7 @@ export const DEFAULT_FILTERS = Object.freeze({
   unconfiguredOnly: false,
 });
 /** Filters that exclude each other: checking one unchecks the other. */
-export const EXCLUSIVE_FILTERS = Object.freeze({
+const EXCLUSIVE_FILTERS = Object.freeze({
   unconfiguredOnly: "hideUnconfigured",
   hideUnconfigured: "unconfiguredOnly",
 });
