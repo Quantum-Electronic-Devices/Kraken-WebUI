@@ -4,9 +4,9 @@
  * Role changes are staged: a changed role select is marked and counted, "Save changes" sends one `PATCH` per changed
  * user. Creating a user, changing the username, name and email of a user, setting a password, (de)activating and
  * deleting act immediately. A new user gets a welcome email if the admin asks for it and the server can send emails
- * (`data-mail-configured`): it is asked for once the user is created (`POST users/<uuid>/welcome/`), so that the panel
- * shows the user as created at once, then whether the email was sent. Refusals of the server
- * (e.g. demoting the last admin, 409) are shown on the row of the user.
+ * (`data-mail-configured`): it is asked for once the user is created (`POST users/<uuid>/welcome/`), and the panel
+ * then shows whether it was sent. Refusals of the server (e.g. demoting the last admin, 409) are shown on the row of
+ * the user.
  *
  * The own role can be changed while another active admin is left. Demoting the own account cannot be undone from this
  * page, so "Save changes" first asks for the password in a dialog (lib/password_dialog.js) and saves the own role last,
@@ -37,10 +37,10 @@
  *
  * The other changes are based on a version of the user as well. The edit form saves based on the version it was opened
  * on or last merged; a 412 merges the current user into the form like a change of the stream, and the admin checks the
- * merged form and saves it again (based on the new version), after resolving its conflicts, if any. Activating, deactivating and deleting are based
- * on the version of the row that was clicked: a 412 shows the current user on the row with the refusal, unless the user
- * was already (de)activated like the admin wanted. A new password is no conflict and is set regardless. Without a
- * known revision, the changes are made regardless.
+ * merged form and saves it again, after resolving its conflicts, if any. Activating, deactivating and deleting are
+ * based on the version of the row that was clicked: a 412 shows the current user on the row with the refusal, unless
+ * the user was already (de)activated like the admin wanted. A new password is no conflict and is set regardless.
+ * Without a known revision, the changes are made regardless.
  */
 
 import { ApiError, getJSON, handleAuthError, sendJSON } from "../lib/api.js";

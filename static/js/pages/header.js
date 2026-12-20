@@ -61,8 +61,8 @@ export function renderConfigDb(el, state, reason = null) {
 }
 
 /**
- * Show the state of the sensor data database: grey if it is not configured, yellow if it is "read-only" (the rows can be
- * read, but not saved, see service/datapool.py), otherwise like the listener state.
+ * Show the state of the sensor data database: grey if it is not configured, yellow if it is "read-only" (the rows can
+ * be read, but not saved, see service/datapool.py), otherwise like the listener state.
  */
 export function renderDataDb(el, state, reason = null) {
   const configured = state !== "unconfigured";

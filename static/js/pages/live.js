@@ -2,10 +2,11 @@
  * Live data page: the channel sidebar, one uPlot chart per unit pair, the statistics table and the CSV export.
  *
  * Data flow: on every selection change the stream "data" of the WebSocket of the page (lib/socket.js) is subscribed
- * again, filtered to the selected topics, and then the ring buffers are pre-filled from the history API. Stream and history points are merged by timestamp, so the order
- * of arrival does not matter and nothing is duplicated. After a reconnect or an overflow the history is fetched again
- * with `since` = the oldest "newest point" of the buffers, which fills the gap. Redraws are throttled to one per
- * animation frame; while paused the buffers keep filling but the plots and the statistics are frozen.
+ * again, filtered to the selected topics, and then the ring buffers are pre-filled from the history API. Stream and
+ * history points are merged by timestamp, so the order of arrival does not matter and nothing is duplicated. After a
+ * reconnect or an overflow the history is fetched again with `since` = the oldest "newest point" of the buffers, which
+ * fills the gap. Redraws are throttled to one per animation frame; while paused the buffers keep filling but the plots
+ * and the statistics are frozen.
  *
  * A sensor may publish several readings with different SIDs and the same timestamp to one topic. Such a topic stays one
  * channel of the sidebar and the selection, but has a buffer per SID and is plotted as one line per SID.
