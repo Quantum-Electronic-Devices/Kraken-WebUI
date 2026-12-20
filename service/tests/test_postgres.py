@@ -19,7 +19,7 @@ class ParseTests(SimpleTestCase):
         self.assertEqual(postgres.parse_host("192.0.2.1:5433"), Target("192.0.2.1", 5433))
 
     def test_schemes(self):
-        """Every scheme of django-environ for PostgreSQL is accepted, in any letter case."""
+        """Every scheme for PostgreSQL is accepted, in any letter case."""
         for scheme in ("postgres", "postgresql", "psql", "pgsql", "postgis", "PostgreSQL"):
             self.assertEqual(postgres.parse_host(f"{scheme}://db/sensors"), Target("db", None, dbname="sensors"))
 
@@ -59,7 +59,7 @@ class ParseTests(SimpleTestCase):
             postgres.parse_host("postgres://kraken:pw@//var/run/postgresql/sensors"),
             Target("/var/run/postgresql", None, "kraken", "pw", "sensors"),
         )
-        # "postgres://path/dbname" of the django-environ documentation is a host named "path".
+        # "postgres://path/dbname" is a host named "path", not a socket directory.
         self.assertEqual(postgres.parse_host("postgres://path/dbname"), Target("path", None, dbname="dbname"))
 
     def test_several_hosts(self):
@@ -125,7 +125,7 @@ class ParseTests(SimpleTestCase):
             "postgres://db:65536/x",
             "postgres://db:port/x",
             "postgres://[::1/x",
-            # Digits that are not 0-9, rejected like django-environ did
+            # Digits that are not 0-9
             "postgres://db/x?sslmode=²",
             "postgres://db/x?application_name=1²",
         ):
