@@ -413,6 +413,22 @@ describe("live page sidebar", () => {
     assert.equal([...root.querySelectorAll(".live-channel")].filter((row) => !row.hidden).length, 2);
   });
 
+  it("says that no channel matches the filter text", async () => {
+    const { root } = await setup({ search: "?hideDisabled=0" });
+    const input = root.querySelector("input[type=search]");
+    const note = root.querySelector(".live-groups + .live-side__note");
+    assert.equal(note.hidden, true);
+    input.value = " no such topic ";
+    input.dispatchEvent(new Event("input"));
+    assert.equal([...root.querySelectorAll(".live-group")].filter((group) => !group.hidden).length, 0);
+    assert.equal(note.hidden, false);
+    assert.equal(note.textContent, "Nothing matches “no such topic”.");
+    input.value = "pid";
+    input.dispatchEvent(new Event("input"));
+    assert.equal(note.hidden, true);
+    assert.equal(note.textContent, "");
+  });
+
   it("folds and unfolds a group", async () => {
     const { root } = await setup();
     const group = groupOf(root, "Humidity bricklet");

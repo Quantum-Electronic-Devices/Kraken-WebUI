@@ -197,6 +197,7 @@ export class LivePage {
       (name, checked) => this.setFilter(name, checked),
     );
     this.groupsEl = h("div", { class: "live-groups" });
+    this.noMatchEl = h("p", { class: "live-side__note", role: "status", hidden: true });
     const aside = h(
       "aside",
       { class: "card live-side", aria: { label: "Channels" } },
@@ -210,6 +211,7 @@ export class LivePage {
       ),
       this.filterMenu.element,
       this.groupsEl,
+      this.noMatchEl,
       h(
         "p",
         { class: "live-side__note" },
@@ -694,6 +696,7 @@ export class LivePage {
       this.foldedWhileFiltering ??= new Set();
     }
     const foldedGroups = this.foldedGroups();
+    let matched = 0;
     for (const { el, group, toggle, channels } of this.groupEls) {
       let visible = 0;
       for (const topic of group.topics) {
@@ -702,12 +705,16 @@ export class LivePage {
         visible += show ? 1 : 0;
       }
       el.hidden = visible === 0;
+      matched += visible;
       const folded = foldedGroups.has(group.label);
       channels.hidden = folded;
       el.classList.toggle("is-folded", folded);
       toggle.setAttribute("aria-expanded", String(!folded));
       toggle.title = folded ? "Show the channels" : "Hide the channels";
     }
+    // Like the search of the topology and the configuration lists: say why the list is empty
+    this.noMatchEl.hidden = matched > 0 || !text.trim();
+    this.noMatchEl.textContent = this.noMatchEl.hidden ? "" : `Nothing matches “${text.trim()}”.`;
     this.updateGroupCounts();
   }
 
