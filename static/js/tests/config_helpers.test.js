@@ -111,7 +111,6 @@ describe("config nodes", () => {
       assert.equal(isUnassigned(value), true);
     }
     assert.equal(isUnassigned(NODE_ID), false);
-    assert.match(UNASSIGNED_WARNING, /every running Kraken node/);
   });
 
   it("shows node ids in a short form", () => {

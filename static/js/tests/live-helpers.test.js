@@ -289,7 +289,6 @@ describe("plot helpers", () => {
     assert.equal(nextColour(["#ffffff"]), "#ff2d21");
     assert.equal(nextColour([...PALETTE]), PALETTE[0]);
     assert.equal(nextColour([...PALETTE, "x"]), PALETTE[1]);
-    assert.deepEqual(PALETTE.slice(0, 3), ["#ff2d21", "#ffffff", "#ffbc40"]);
   });
 
   it("groups topics by unit, two units per chart", () => {

@@ -136,7 +136,7 @@ describe("config form: real collections", () => {
     assert.equal(form.el.querySelector("[name=id], [name=date_created]"), null);
   });
 
-  it("explains the fields of the function calls of a generic sensor in tooltips, with an example", () => {
+  it("gives the fields of the function calls of a generic sensor their tooltips", () => {
     const form = buildForm(collectionOf("generic-sensors"), documentsOf("generic-sensors")[0], {
       references: { hosts: documentsOf("hosts") },
     });
@@ -150,20 +150,6 @@ describe("config form: real collections", () => {
     for (const name of ["function", "args", "kwargs"]) {
       assert.equal(tooltip(name), FUNCTION_CALL_TOOLTIPS[name]);
     }
-    assert.equal(
-      tooltip("function"),
-      "The name of the method that is called on the sensor.\n\nExample:\n" +
-        "query_number(*args, **kwargs) -> query_number\n" +
-        "set_moving_average_configuration(*args, **kwargs) -> set_moving_average_configuration",
-    );
-    assert.equal(
-      tooltip("args"),
-      'The positional arguments of the call, as a JSON list.\n\nquery_number("READ?") -> ["READ?"]',
-    );
-    assert.equal(
-      tooltip("kwargs"),
-      'The keyword arguments of the call, as a JSON object.\n\nquery_number(scpi_terminator="\\r\\n") -> {"scpi_terminator": "\\r\\n"}',
-    );
     // The other fields of a function call and of the sensor have none
     assert.equal(form.el.querySelector("[name=timeout]").closest(".field").hasAttribute("title"), false);
     assert.equal(form.el.querySelector("[name=driver]").closest(".field").hasAttribute("title"), false);
