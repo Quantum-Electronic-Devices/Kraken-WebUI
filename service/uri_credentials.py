@@ -27,8 +27,13 @@ import re
 MASK = "********"
 # Characters that must be percent-encoded in the user name and password. "+" is included because pymongo decodes
 # the credentials with unquote_plus, which turns a literal "+" into a space. A "%" followed by two hex digits is an
-# escape that is already encoded.
-UNESCAPED = re.compile(r"[@:/?#\[\]+ ]|%(?![0-9A-Fa-f]{2})")
+# escape that is already encoded. Whitespace, quotes and angle brackets end a connection string in free text (see
+# REST_IN_TEXT): encoded, the connection string a client echoes in an error message is found to its end.
+UNESCAPED = re.compile(r"[@:/?#\[\]+\s'\"<>]|%(?![0-9A-Fa-f]{2})")
+# What follows the scheme of a connection string in free text, e.g. in an error message: it ends at whitespace, a quote
+# or an angle bracket. The user information (up to the last "@" before a "/") may contain quotes and angle brackets,
+# so that a password with one that was not encoded, e.g. in a setting shown as it was given, is found as well.
+REST_IN_TEXT = r"(?:[^\s/]*@)?[^\s'\"<>]*"
 
 
 def _escape(part: str) -> str:
@@ -54,7 +59,7 @@ class UriCredentials:
         self.query = query
         # A connection string in free text, e.g. in an error message.
         self.uri_in_text = re.compile(
-            "(?:" + "|".join(re.escape(scheme) for scheme in self.schemes) + r")[^\s'\"<>]+", re.IGNORECASE
+            "(?:" + "|".join(re.escape(scheme) for scheme in self.schemes) + ")" + REST_IN_TEXT, re.IGNORECASE
         )
 
     def scheme_length(self, uri: str) -> int | None:
@@ -98,8 +103,8 @@ class UriCredentials:
         Percent-encode special characters in the user name and password of a URI.
 
         The first ``:`` separates the user name from the password, so a user name cannot contain an unencoded ``:``.
-        ``@ : / ? # [ ] + %`` and spaces are encoded; a ``%`` followed by two hex digits is taken as an escape that is
-        already encoded, so encoding twice changes nothing.
+        ``@ : / ? # [ ] + % ' " < >`` and whitespace are encoded; a ``%`` followed by two hex digits is taken as an
+        escape that is already encoded, so encoding twice changes nothing.
 
         Parameters
         ----------

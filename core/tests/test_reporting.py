@@ -77,6 +77,14 @@ class FilterTests(SimpleTestCase):
             "a mongodb://u:********@h and http://example.com/a?b=c@d and smtps://u@h, 'x://y:********@w'",
         )
 
+    def test_redact_quoted_password(self):
+        """A password with a quote or an angle bracket is replaced as well, e.g. in a setting shown as it was given."""
+        self.assertEqual(redact_urls("mongodb://u:pa\"s's<w>d@h/x"), "mongodb://u:********@h/x")
+        self.assertEqual(
+            redact_urls("{'host': 'smtp://u:pa\"ss@h', 'url': 'http://example.com/', 'to': 'a@b'}"),
+            "{'host': 'smtp://u:********@h', 'url': 'http://example.com/', 'to': 'a@b'}",
+        )
+
     def test_unchanged_variables(self):
         """Variables without a password in a URL are passed on as they are, masked ones as their masked text."""
         value = ["no url"]
