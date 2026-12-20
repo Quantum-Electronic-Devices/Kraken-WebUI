@@ -58,7 +58,7 @@ export function threeWay(base, theirs, mine) {
   return result;
 }
 
-/** The status next to the save button when nothing changed: nothing is sent (pages/config_edit.js, pages/admin_settings.js). */
+/** The status next to the save button when nothing changed: nothing is sent (configuration, settings, profile). */
 export const NO_CHANGES = "No changes to save";
 
 /**

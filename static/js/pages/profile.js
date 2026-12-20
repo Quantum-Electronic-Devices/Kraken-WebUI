@@ -29,7 +29,7 @@ import { followConnection, showLive } from "../lib/live_line.js";
 import { guardUnload } from "../lib/page.js";
 import { passwordDialog as makePasswordDialog } from "../lib/password_dialog.js";
 import { sharedSocket } from "../lib/socket.js";
-import { sameValue, threeWay } from "../config/merge.js";
+import { NO_CHANGES, sameValue, threeWay } from "../config/merge.js";
 import { clearUpdated, conflictBox, markUpdated, mergeBanner, resolveText, statusSetter } from "../config/merge_ui.js";
 import { clockTime } from "../config/stream.js";
 
@@ -41,8 +41,6 @@ export const CONFIRMED_STATUS = "Your email address is confirmed";
 export const PASSWORDS = ["old_password", "new_password1", "new_password2"];
 /** The input of the current password, needed for a new email address; the script asks for it in a dialog. */
 export const CURRENT_PASSWORD = "current_password";
-/** The text next to the save button if nothing changed. */
-export const NO_CHANGES = "No changes to save";
 /** The tooltip of the "Live" line while it is green. */
 export const LIVE_HINT =
   "Changes saved elsewhere, e.g. by an admin, are merged into the form as soon as they are saved.";
