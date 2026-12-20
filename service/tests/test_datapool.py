@@ -144,7 +144,8 @@ class MonitorTests(SimpleTestCase):
             )
             self.assertTrue(monitor.running)
             self.assertEqual(
-                monitor.status(), {"state": "connected", "connected": True, "configured": True, "reason": None}
+                monitor.status(),
+                {"state": "connected", "connected": True, "configured": True, "reason": None, "limited": False},
             )
 
             connection.lose(psycopg.OperationalError("server closed the connection unexpectedly\nHint"))
@@ -201,6 +202,7 @@ class MonitorTests(SimpleTestCase):
                     "connected": False,
                     "configured": True,
                     "reason": 'connection to server at "pg", port 5433 failed: Connection refused',
+                    "limited": False,
                 },
             )
             self.assertEqual(monitor._delay, datapool.MAX_DELAY)  # pylint: disable=protected-access
@@ -223,7 +225,8 @@ class MonitorTests(SimpleTestCase):
         monitor = self.monitor(DEFAULT_DATA_DATABASE)
         await wait_for(lambda: monitor.status()["state"] == datapool.UNCONFIGURED)
         self.assertEqual(
-            monitor.status(), {"state": "unconfigured", "connected": False, "configured": False, "reason": None}
+            monitor.status(),
+            {"state": "unconfigured", "connected": False, "configured": False, "reason": None, "limited": False},
         )
         await asyncio.sleep(0.05)  # Longer than the delays of a reconnection
         self.assertTrue(monitor.running)
@@ -296,14 +299,22 @@ class MonitorTests(SimpleTestCase):
         finally:
             await monitor.stop()
 
-    async def test_data_not_readable(self):
-        """A user that may not read sensor_data is logged; the database stays connected."""
+    async def test_limited(self):
+        """Without SELECT on sensor_data the database is connected, but limited: logged and pushed."""
         self.connector.rows = {datapool.DATA_READ_CHECK: (False,)}
         monitor = self.monitor()
         try:
             with self.assertLogs("service.datapool", "WARNING") as logs:
                 await wait_for(lambda: monitor.status()["connected"])
-            self.assertIn("may not read the table sensor_data", logs.output[0])
+            limited = datapool.make_status(datapool.CONNECTED, datapool.NO_DATA_READ_REASON, limited=True)
+            self.assertEqual(monitor.status(), limited)
+            self.assertIn("is limited: The user lacks SELECT on the table sensor_data", logs.output[0])
+            self.assertEqual(self.changes, ["datadb"])
+            # Granted meanwhile: not limited after the reconnection
+            self.connector.rows = {}
+            self.connector.connections[0].lose()
+            await wait_for(lambda: len(self.connector.connections) == 2 and not monitor.status()["limited"])
+            await wait_for(lambda: monitor.status()["connected"])
         finally:
             await monitor.stop()
 
@@ -497,8 +508,14 @@ class StatusTests(SimpleTestCase):
         """Connected and configured follow from the state."""
         self.assertEqual(
             datapool.make_status(datapool.UNCONFIGURED),
-            {"state": "unconfigured", "connected": False, "configured": False, "reason": None},
+            {"state": "unconfigured", "connected": False, "configured": False, "reason": None, "limited": False},
         )
+        # Why it is limited is for admins only
+        limited = datapool.make_status(datapool.CONNECTED, "No SELECT.", limited=True)
+        self.assertEqual(datapool.for_user(limited, admin=True), limited)
+        self.assertEqual(datapool.for_user(limited, admin=False), limited | {"reason": None})
+        offline = datapool.make_status(datapool.DISCONNECTED, "x")
+        self.assertEqual(datapool.for_user(offline, admin=False), offline)
         self.assertEqual(datapool.make_status(datapool.DISCONNECTED, "x")["reason"], "x")
 
     def test_data_error(self):

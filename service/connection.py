@@ -19,7 +19,7 @@ import pymongo
 
 from realtime.hosts import format_host, parse_hosts
 from service import mail, mongo_uri, postgres
-from service.datapool import DATA_READ_PRIVILEGE
+from service.datapool import DATA_READ_PRIVILEGE, NO_DATA_READ_REASON
 from service.effective import config_database_credentials
 from service.mongo_errors import error_message
 
@@ -187,11 +187,6 @@ DATA_DATABASE_PRIVILEGES = f"""
                AND has_sequence_privilege(pg_get_serial_sequence('sensors', 'id'), 'USAGE'),
            {DATA_READ_PRIVILEGE}
 """
-# Not a failure: only the delete dialog of the configuration editor needs it.
-NO_DATA_READ = (
-    "The user lacks SELECT on the table sensor_data: deleting a sensor always warns about its stored data, whether it "
-    "has any or not."
-)
 
 
 def check_data_database(config: dict[str, Any], connection_factory: Callable[..., Any] | None = None) -> dict[str, Any]:
@@ -232,7 +227,7 @@ def check_data_database(config: dict[str, Any], connection_factory: Callable[...
             "Connected, but the user lacks SELECT, INSERT or UPDATE on the table sensors or USAGE on its id sequence."
         )
     connected = f"Connected to {' '.join(str(version).split()[:2])}."
-    return success(connected if reads_data else f"{connected} {NO_DATA_READ}", start, warning=not reads_data)
+    return success(connected if reads_data else f"{connected} {NO_DATA_READ_REASON}", start, warning=not reads_data)
 
 
 async def check_mqtt(

@@ -408,6 +408,13 @@ describe("header status", () => {
     renderDataDb(dot, "read-only", "No privileges.");
     assert.deepEqual([...dot.classList], ["status-dot--warning"], "yellow");
     assert.equal(dot.title, "PostgreSQL read-only\nNo privileges.");
+    // Connected, but something optional does not work: yellow; what, only if the server tells (admins)
+    renderDataDb(dot, "connected", "No SELECT.", true);
+    assert.deepEqual([...dot.classList], ["status-dot--warning"]);
+    assert.equal(dot.getAttribute("aria-label"), "PostgreSQL connected (limited)");
+    assert.equal(dot.title, "PostgreSQL connected (limited)\nNo SELECT.");
+    renderDataDb(dot, "connected", null, true);
+    assert.equal(dot.title, "PostgreSQL connected (limited)");
     renderDataDb(dot, "unconfigured");
     assert.equal(dot.getAttribute("aria-label"), "PostgreSQL not configured");
     assert.ok(!dot.classList.contains("status-dot--error"), "grey");

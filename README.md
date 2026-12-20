@@ -523,7 +523,8 @@ GRANT SELECT ON sensor_data TO "kraken-webui";
 
 Run it in the sensor data database. The user also needs `CONNECT` on the database and `USAGE` on the schema of
 `sensors`, which PostgreSQL grants to everyone for the schema `public` by default. The connection test on the admin
-settings page reports missing privileges; a missing `SELECT` on `sensor_data` does not fail it, but is named.
+settings page reports missing privileges. A missing `SELECT` on `sensor_data` does not fail it, but is shown as a
+warning, and the PostgreSQL dot of the header is yellow ("connected (limited)"; the tooltip tells admins why).
 
 ### Admin Settings
 

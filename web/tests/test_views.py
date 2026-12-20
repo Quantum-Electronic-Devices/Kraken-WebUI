@@ -102,7 +102,7 @@ class PageTests(TestCase):
             ("unconfigured", None, "status-dot ", "PostgreSQL not configured", ""),
         ):
             with self.subTest(state=state):
-                status = {"state": state, "reason": reason}
+                status = {"state": state, "reason": reason, "limited": False}
                 with mock.patch("service.datapool.get_status", return_value=status):
                     response = self.client.get(reverse("web:topology"))
                 self.assertContains(
@@ -110,6 +110,20 @@ class PageTests(TestCase):
                     f'<span class="{css}" data-status="datadb" title="{text}{title}" aria-label="{text}">'
                     "PostgreSQL</span>",
                 )
+
+    def test_header_data_db_limited(self):
+        """A limited sensor data database is a warning; only an admin is told what does not work."""
+        status = {"state": "connected", "reason": "No SELECT.", "limited": True}
+        dot = '<span class="status-dot status-dot--warning" data-status="datadb" title="PostgreSQL connected (limited)'
+        label = 'aria-label="PostgreSQL connected (limited)">PostgreSQL</span>'
+        for admin, title in ((False, ""), (True, "&#10;No SELECT.")):
+            with self.subTest(admin=admin):
+                self.user.is_superuser = admin
+                self.user.save()
+                self.client.force_login(self.user)
+                with mock.patch("service.datapool.get_status", return_value=status):
+                    response = self.client.get(reverse("web:topology"))
+                self.assertContains(response, f'{dot}{title}" {label}')
 
     def test_header_config_db_state(self):
         """The header is rendered with the state of the configuration database."""

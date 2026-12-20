@@ -62,13 +62,15 @@ export function renderConfigDb(el, state, reason = null) {
 
 /**
  * Show the state of the sensor data database: grey if it is not configured, yellow if it is "read-only" (the rows can
- * be read, but not saved, see service/datapool.py), otherwise like the listener state.
+ * be read, but not saved, see service/datapool.py) or `limited` (connected, but something optional does not work; the
+ * `reason` says what, to admins only), otherwise like the listener state.
  */
-export function renderDataDb(el, state, reason = null) {
+export function renderDataDb(el, state, reason = null, limited = false) {
   const configured = state !== "unconfigured";
-  const warning = state === "read-only";
-  showDot(el, "PostgreSQL", configured ? state : "not configured", {
-    ok: state === "connected",
+  const warning = state === "read-only" || limited;
+  const text = limited ? `${state} (limited)` : state;
+  showDot(el, "PostgreSQL", configured ? text : "not configured", {
+    ok: state === "connected" && !limited,
     warning,
     error: state !== "connected" && configured && !warning,
     reason,
@@ -219,7 +221,7 @@ export function mount(
   if (dataDb) {
     socket.subscribe("datadb", (status) => {
       dataDb.hidden = false;
-      renderDataDb(dataDb, status.state, status.reason);
+      renderDataDb(dataDb, status.state, status.reason, status.limited);
     });
   }
   if (role) {

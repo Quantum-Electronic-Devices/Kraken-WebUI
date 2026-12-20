@@ -45,8 +45,9 @@ def mqtt_status(request: HttpRequest) -> dict[str, Any]:
 
 def data_db_status(request: HttpRequest) -> dict[str, Any]:
     """
-    Expose the state of the sensor data database as ``data_db_state`` and why it is disconnected or read-only as
-    ``data_db_reason``, so that the site header is rendered with them, like :func:`mqtt_status`.
+    Expose the state of the sensor data database as ``data_db_state``, why it is disconnected, read-only or limited as
+    ``data_db_reason`` and whether it is limited as ``data_db_limited``, so that the site header is rendered with them,
+    like :func:`mqtt_status`. Why it is limited is for admins only, see :func:`service.datapool.for_user`.
 
     Parameters
     ----------
@@ -57,12 +58,18 @@ def data_db_status(request: HttpRequest) -> dict[str, Any]:
     -------
     dict
         ``{"data_db_state": "connected" | "connecting" | "read-only" | "disconnected" | "unconfigured",
-        "data_db_reason": str or None}``, see :mod:`service.datapool`, empty for a user who must change the password.
+        "data_db_reason": str or None, "data_db_limited": bool}``, see :mod:`service.datapool`, empty for a user who
+        must change the password.
     """
     if _hidden(request):
         return {}
-    status = datapool.get_status()
-    return {"data_db_state": status["state"], "data_db_reason": status["reason"]}
+    user = getattr(request, "user", None)  # None without the authentication middleware
+    status = datapool.for_user(datapool.get_status(), user is not None and user.is_superuser)
+    return {
+        "data_db_state": status["state"],
+        "data_db_reason": status["reason"],
+        "data_db_limited": status["limited"],
+    }
 
 
 def config_db_status(request: HttpRequest) -> dict[str, Any]:
