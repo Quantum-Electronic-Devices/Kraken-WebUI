@@ -217,17 +217,8 @@ class MongoChangeSource:
 
 def change_time(change: Mapping[str, Any]) -> datetime | None:
     """
-    Return the time of a change.
-
-    Parameters
-    ----------
-    change: Mapping
-        The change stream event.
-
-    Returns
-    -------
-    datetime or None
-        The ``wallTime`` (MongoDB 6 and later) or the ``clusterTime``. None if neither is known.
+    Return the time of a change stream event: its ``wallTime`` (MongoDB 6 and later) or its ``clusterTime``, None if
+    neither is known.
     """
     wall_time = change.get("wallTime")
     if isinstance(wall_time, datetime):
@@ -261,18 +252,8 @@ class ChangeStreamWatcher:
     @classmethod
     def from_settings(cls, hub: ChangeHub) -> ChangeStreamWatcher:
         """
-        Create a watcher of the database configured by the effective settings, see
+        Create a watcher, not started yet, of the database configured by the effective settings, see
         :func:`service.effective.config_database_settings`.
-
-        Parameters
-        ----------
-        hub: ChangeHub
-            The hub the events are published to.
-
-        Returns
-        -------
-        ChangeStreamWatcher
-            The new watcher, which is not started yet.
         """
         config = effective.config_database_settings()
         return cls(hub, MongoChangeSource(config["host"], config["database"], client_options(config)))
@@ -305,11 +286,6 @@ class ChangeStreamWatcher:
     async def handle_change(self, change: Mapping[str, Any]) -> None:
         """
         Publish a change stream event to the hub, if it concerns a collection of the configuration.
-
-        Parameters
-        ----------
-        change: Mapping
-            The change stream event.
         """
         operation = change.get("operationType")
         slug = self._slugs.get(change.get("ns", {}).get("coll"))

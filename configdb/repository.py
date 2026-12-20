@@ -255,12 +255,11 @@ def compute_revision(raw: Mapping[str, Any]) -> str:
     """
     Compute the revision of a document as stored in the database.
 
-    The revision is the start of the SHA-256 hash of a canonical JSON representation of the document: the document is
-    normalised with :func:`from_bson` (so that UUIDs read as :class:`uuid.UUID` or as BSON binaries of subtype 4, and
-    naive or timezone-aware UTC datetimes give the same result, whatever the options of the client), converted to
-    JSON-safe values and serialised with sorted keys. The revision is thus the same for a document read with
-    ``find()``, received from a change stream or just written, in every process, and it changes with any change of the
-    stored document, including changes made outside the web interface that do not touch ``date_modified``.
+    The revision is the start of the SHA-256 hash of the canonical JSON of the document: normalised with
+    :func:`from_bson`, so that it does not depend on the UUID and timezone options of the client, and serialised with
+    sorted keys. It is the same for a document read with ``find()``, received from a change stream or just written,
+    in every process, and changes with any change of the stored document, also one made outside the web interface
+    that does not touch ``date_modified``.
 
     Parameters
     ----------
@@ -303,26 +302,19 @@ def version_filter(raw: Mapping[str, Any]) -> dict[str, Any]:
     """
     Return a query that only matches the given version of a stored document.
 
-    Used for the compare-and-swap of conditional writes: ``replace_one`` and ``delete_one`` with this filter only
-    change the document if it is still exactly the one the revision was checked against, in a single atomic operation
-    of the server. If another writer changed the document in between, nothing matches and nothing is written.
+    The compare-and-swap of conditional writes: ``replace_one`` and ``delete_one`` with this filter change the
+    document only if it is still the one the revision was checked against, atomically on the server.
 
-    The filter compares the whole document (``$$ROOT``) with the version read before. This is exact, unlike a filter
-    on every top-level field, which would miss added fields and match arrays by their elements. The stored version is
-    wrapped in ``$literal``, so that strings starting with ``$`` in it are not taken as field paths. It does not
-    depend on a version field, which neither the daemon nor mongosh would update. The ``_id`` lets the server use the
-    index. Numbers of different BSON types but the same value (e.g. ``1`` and ``1.0``) compare equal; such a change,
-    made in the few milliseconds between the read and the write, would go unnoticed.
+    The filter compares the whole document (``$$ROOT``): a filter on every top-level field would miss added fields
+    and match arrays by their elements, and a version field would be updated neither by the daemon nor by mongosh.
+    ``$literal`` keeps strings that start with ``$`` from being taken as field paths, the ``_id`` lets the server use
+    the index. Numbers of different BSON types but the same value (``1`` and ``1.0``) compare equal, so such a change
+    between the read and the write goes unnoticed.
 
     Parameters
     ----------
     raw: Mapping
         The document as read from the database with the same client.
-
-    Returns
-    -------
-    dict
-        The query.
     """
     return {"_id": raw["_id"], "$expr": {"$eq": ["$$ROOT", {"$literal": dict(raw)}]}}
 
@@ -696,7 +688,7 @@ class ConfigRepository:
         if "date_created" in existing:
             data["date_created"] = existing["date_created"]
         data["date_modified"] = datetime.now(UTC)
-        # Without a revision, the document is replaced whatever happened since it was read above, like before.
+        # Without a revision, the document is replaced whatever happened since it was read above.
         replace_filter = version_filter(raw) if revision is not None else {"_id": raw["_id"]}
         return self._write(spec, self._validate(spec, data), user, replace_filter)
 

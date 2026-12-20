@@ -20,9 +20,11 @@ The hub also remembers which user of the web interface wrote which revision of a
 :func:`remember_writer`), so that the events can name the user. It remembers the id (UUID) of the user, not the
 username: the username is looked up when an event is sent or a page shows the last change (see :func:`writer_label`),
 so a user who was renamed since is shown with the new name, and a user who was deleted since as
-:data:`DELETED_WRITER`. If MongoDB does not support change streams (a
-standalone server instead of a replica set), the watcher enables the publishing of the writes made by this process
-(see :func:`publish_local_change`), so that the windows served by this process still stay in sync.
+:data:`DELETED_WRITER`.
+
+If MongoDB does not support change streams (a standalone server instead of a replica set), the watcher enables the
+publishing of the writes made by this process (see :func:`publish_local_change`), so that the windows served by this
+process still stay in sync.
 
 The hub is not thread-safe. It must only be used from the event loop that runs the ASGI application. The functions
 :func:`remember_writer` and :func:`lookup_writer` can be called from any thread, :func:`publish_local_change` and
@@ -176,8 +178,8 @@ class Subscription(BufferedSubscription[StreamEvent]):
     """
     The receiving end of a hub subscription. Create it with :meth:`ChangeHub.subscribe`.
 
-    The events are consumed with :meth:`wait` and :meth:`drain`. The subscription should be closed when it is no longer
-    needed, either explicitly using :meth:`close` or by using it as a context manager.
+    Consume the events with :meth:`wait` and :meth:`drain`. Close it with :meth:`close` or use it as a context
+    manager.
 
     Parameters
     ----------
@@ -196,13 +198,8 @@ class Subscription(BufferedSubscription[StreamEvent]):
         """
         Add an event to the buffer without blocking.
 
-        If the buffer is full, it is discarded and replaced by a ``reset`` event and the current ``status``, because
-        the client has missed events and must reload.
-
-        Parameters
-        ----------
-        event: StreamEvent
-            The event to add.
+        A full buffer is replaced by a ``reset`` event and the current ``status`` first: the client missed events and
+        must reload.
         """
         if len(self._buffer) >= self._maxsize:
             self._buffer.clear()
@@ -246,11 +243,6 @@ class ChangeHub:
 
         A ``status`` event is only published if it differs from the current status. The time and user of a
         ``change`` event are kept as :attr:`last_change`.
-
-        Parameters
-        ----------
-        event: StreamEvent
-            The event.
         """
         if event.name == STATUS:
             if event == self.status:
@@ -282,17 +274,12 @@ class ChangeHub:
     def unsubscribe(self, subscription: Subscription) -> None:
         """
         Remove a subscriber. Removing an unknown subscriber is a no-op.
-
-        Parameters
-        ----------
-        subscription: Subscription
-            The subscription to remove.
         """
         self._subscriptions.discard(subscription)
 
     def set_local_publishing(self, loop: asyncio.AbstractEventLoop | None) -> None:
         """
-        Enable or disable the publishing of the writes of this process, see :meth:`publish_threadsafe`.
+        Enable or disable the publishing of the writes of this process, see :meth:`publish_local`.
 
         Parameters
         ----------
@@ -311,11 +298,6 @@ class ChangeHub:
     def publish_local(self, event: StreamEvent) -> bool:
         """
         Publish an event caused by a write of this process, if local publishing is enabled. Thread-safe.
-
-        Parameters
-        ----------
-        event: StreamEvent
-            The event.
 
         Returns
         -------
@@ -446,11 +428,6 @@ _hub_lock = threading.Lock()
 def get_change_hub() -> ChangeHub:
     """
     Return the change hub of this process. It is created on first use.
-
-    Returns
-    -------
-    ChangeHub
-        The process-wide hub.
     """
     global _hub  # pylint: disable=global-statement
     with _hub_lock:
