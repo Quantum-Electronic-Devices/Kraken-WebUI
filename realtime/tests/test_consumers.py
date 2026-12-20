@@ -36,6 +36,7 @@ from service.models import User
 from service.users import record_change
 
 ORIGIN = (b"origin", b"http://localhost:8000")
+HOST = (b"host", b"localhost:8000")
 
 
 class SocketTestCase(TestCase):
@@ -108,7 +109,7 @@ class SocketTestCase(TestCase):
         await client.aforce_login(self.user)
         return client.cookies[settings.SESSION_COOKIE_NAME].value
 
-    async def connect(self, session_key=None, headers=(ORIGIN,)):
+    async def connect(self, session_key=None, headers=(ORIGIN, HOST)):
         """
         Open a connection, with the session cookie if a key is given, and receive the hello of a logged-in user. Returns
         the communicator.
@@ -155,7 +156,7 @@ class AuthTests(SocketTestCase):
         communicator = WebsocketCommunicator(
             application,
             "/ws/live/",
-            headers=[ORIGIN, (b"cookie", f"{settings.SESSION_COOKIE_NAME}={await self.session_key()}".encode())],
+            headers=[ORIGIN, HOST, (b"cookie", f"{settings.SESSION_COOKIE_NAME}={await self.session_key()}".encode())],
         )
         self.communicators.append(communicator)
         self.assertTrue(await communicator.connect())
@@ -175,7 +176,7 @@ class AuthTests(SocketTestCase):
                 ("/kraken/ws/live/", "/kraken"),
             ):
                 with self.subTest(path=path, root_path=root_path):
-                    communicator = WebsocketCommunicator(application, path, [ORIGIN, cookie], root_path)
+                    communicator = WebsocketCommunicator(application, path, [ORIGIN, HOST, cookie], root_path)
                     self.communicators.append(communicator)
                     self.assertTrue(await communicator.connect())
                     self.assertEqual(await self.receive(communicator), {"type": "hello", "user": str(self.user.pk)})
@@ -183,7 +184,11 @@ class AuthTests(SocketTestCase):
     async def test_origin(self):
         """Handshakes from other origins, or without an origin, are refused before the consumer sees them."""
         session_key = await self.session_key()
-        for headers in ([(b"origin", b"http://evil.example.com")], []):
+        for headers in (
+            [(b"origin", b"http://evil.example.com"), HOST],
+            [(b"origin", b"http://localhost:3000"), HOST],  # Another web application on the same host
+            [HOST],
+        ):
             headers.append((b"cookie", f"{settings.SESSION_COOKIE_NAME}={session_key}".encode()))
             communicator = WebsocketCommunicator(application, "/ws/live/", headers=headers)
             self.assertFalse(await communicator.connect(), headers)

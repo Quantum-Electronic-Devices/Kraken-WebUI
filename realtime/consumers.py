@@ -63,7 +63,7 @@ profile (``PASSWORD_CHANGE_STREAMS``). The other streams are refused with an ``e
 header shows: its dots keep the state the page was rendered with. Changing the password gives the session a new key,
 so the page opens a new connection, which may then subscribe to all streams.
 
-The origin of the handshake must be one of the ``ALLOWED_HOSTS`` (see :mod:`config.asgi`), so other web sites cannot
+The handshake must come from a page of the web interface itself (see :mod:`core.origin`), so other web sites cannot
 use the session cookie of a logged-in user to read the live data.
 """
 
