@@ -238,6 +238,11 @@ def missing_sender_warning() -> str | None:
     )
 
 
+def greeting_name(user: Any) -> str:
+    """Return the name every email greets `user` by: the full name, or the username of a user without a name."""
+    return user.get_full_name() or user.get_username()
+
+
 def absolute_url(request: HttpRequest, path: str) -> str:
     """
     Return the URL of a path of the web interface for an email.

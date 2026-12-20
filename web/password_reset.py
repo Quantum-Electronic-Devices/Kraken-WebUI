@@ -75,7 +75,7 @@ def send_link(request: HttpRequest, user: Any) -> bool:
         },
     )
     body = BODY.format(
-        name=user.get_full_name() or user.get_username(),
+        name=mail.greeting_name(user),
         username=user.get_username(),
         url=mail.absolute_url(request, path),
     )
