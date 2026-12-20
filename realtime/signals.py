@@ -39,7 +39,7 @@ def email_verification_changed(sender: Any, instance: Any, **kwargs: Any) -> Non
     """
     Send the profile of a user whose email address was confirmed (or not) to the connections of the user, and the
     users to the admins, also when the user must change the password or need no longer (see
-    :mod:`service.password_change`).
+    :mod:`service.password_change`), or the role was changed (see :func:`service.users.record_role_change`).
     """
     user_pk = instance.pk
 

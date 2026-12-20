@@ -58,6 +58,8 @@ class ListTests(UserApiTestCase):
                 "last_login",
                 "date_joined",
                 "revision",
+                "role_changed_at",
+                "role_changed_by",
             },
         )
         self.assertNotContains(response, "pbkdf2")
@@ -746,6 +748,53 @@ class LastChangeTests(UserApiTestCase):
         other.delete()
         self.assertIsNone(last_change()["updated_by"])
         self.assertIsNotNone(last_change()["updated_at"])
+
+
+class RoleChangeTests(UserApiTestCase):
+    """Each user tells when and by whom the role was last changed, for the users page of the other admins."""
+
+    def role_change(self, user):
+        """The `role_changed_at` and `role_changed_by` of the user in the list."""
+        listed = next(item for item in self.client.get(USERS_URL).json() if item["id"] == str(user.pk))
+        return listed["role_changed_at"], listed["role_changed_by"]
+
+    def test_unknown_before_the_first_change(self):
+        """A user whose role was never changed (with or without a profile) has neither."""
+        self.assertEqual(self.role_change(self.viewer), (None, None))
+        self.assertEqual(self.send("patch", user_url(self.viewer), {"email": "v@example.com"}).status_code, 200)
+        self.assertTrue(UserProfile.objects.filter(user=self.viewer).exists())
+        self.assertEqual(self.role_change(self.viewer), (None, None))
+
+    def test_change_of_the_role(self):
+        """Changing the role records the admin and the time; another change of the user keeps them."""
+        bob = User.objects.create_superuser("bob", password=PASSWORD)
+        self.client.force_login(bob)
+        response = self.send("patch", user_url(self.viewer), {"role": "editor"})
+        self.assertEqual(response.json()["role_changed_by"], "bob")
+        at, by = self.role_change(self.viewer)
+        self.assertEqual(by, "bob")
+        self.assertIsNotNone(at)
+        self.client.force_login(self.admin)
+        self.send("patch", user_url(self.viewer), {"first_name": "Vic", "role": "editor"})
+        self.assertEqual(self.role_change(self.viewer), (at, "bob"))
+        self.send("patch", user_url(self.viewer), {"role": "viewer"})
+        self.assertEqual(self.role_change(self.viewer)[1], "admin")
+        # The admin is renamed: the current name; deleted: unknown
+        bob.username = "robert"
+        bob.save()
+        self.client.force_login(bob)
+        self.send("patch", user_url(self.viewer), {"role": "admin"})
+        self.assertEqual(self.role_change(self.viewer)[1], "robert")
+        self.client.force_login(self.admin)
+        bob.delete()
+        at, by = self.role_change(self.viewer)
+        self.assertIsNone(by)
+        self.assertIsNotNone(at)
+
+    def test_refused_change(self):
+        """A refused change of the role records nothing."""
+        self.assertEqual(self.send("patch", user_url(self.admin), {"role": "viewer"}).status_code, 409)
+        self.assertEqual(self.role_change(self.admin), (None, None))
 
 
 class GuardTests(ApiTestCase):

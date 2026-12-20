@@ -18,7 +18,7 @@ from django.views.decorators.debug import sensitive_variables
 
 from core.ratelimit import PASSWORD_CHECKS_PER_USER
 from service.effective import change_of
-from service.models import SINGLETON_PK, AccountsChange
+from service.models import SINGLETON_PK, AccountsChange, UserProfile
 from service.password_change import must_change_password
 from service.roles import ROLES, role_of
 from service.verification import is_verified
@@ -70,8 +70,11 @@ def user_dict(user: AbstractUser) -> dict[str, Any]:
         label of the user), ``first_name``, ``last_name``, ``email``, ``email_verified`` (whether the user confirmed
         the address, see :mod:`service.verification`), ``must_change_password`` (whether the user must still change
         the password an admin set, see :mod:`service.password_change`), ``role``, ``is_active``, ``last_login`` and
-        ``date_joined`` (ISO 8601 or None) and ``revision`` (see :func:`user_revision`).
+        ``date_joined`` (ISO 8601 or None), ``revision`` (see :func:`user_revision`), and ``role_changed_at`` (ISO
+        8601) and ``role_changed_by`` (the username), when and by whom the role was last changed (see
+        :func:`record_role_change`), None if unknown.
     """
+    role_change = _role_change(user)
     return {
         "id": str(user.pk),
         "username": user.get_username(),
@@ -85,7 +88,34 @@ def user_dict(user: AbstractUser) -> dict[str, Any]:
         "last_login": user.last_login.isoformat() if user.last_login else None,
         "date_joined": user.date_joined.isoformat(),
         "revision": user_revision(user),
+        "role_changed_at": role_change.role_changed_at.isoformat() if role_change.role_changed_at else None,
+        "role_changed_by": role_change.role_changed_by.get_username() if role_change.role_changed_by else None,
     }
+
+
+def _role_change(user: Any) -> UserProfile:
+    """The profile of `user` that holds the last change of the role; an empty one if the user has no profile."""
+    try:
+        return user.kraken_profile
+    except UserProfile.DoesNotExist:
+        return UserProfile()
+
+
+def record_role_change(user: Any, by: Any) -> None:
+    """
+    Record that the role of a user was changed now, see :class:`service.models.UserProfile`. The users page tells who
+    changed a role meanwhile with it, also if several changes of the users arrive together. Call it in the transaction
+    of the change.
+
+    Parameters
+    ----------
+    user: User
+        The user whose role was changed.
+    by: User
+        The admin who changed it.
+    """
+    defaults = {"role_changed_at": timezone.now(), "role_changed_by": by}
+    user.kraken_profile, _ = UserProfile.objects.update_or_create(user=user, defaults=defaults)
 
 
 # The error of a name with a line break or another control character, see :func:`has_control_characters`

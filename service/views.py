@@ -61,6 +61,7 @@ from service.users import (
     email_in_use,
     guard_admin_change,
     record_change,
+    record_role_change,
     user_dict,
     user_revision,
     username_in_use,
@@ -397,7 +398,9 @@ def users(request: HttpRequest) -> HttpResponse:
     """
     if request.method == "POST":
         return _create_user(request)
-    accounts = natural_sorted(User.objects.select_related("kraken_profile"), key=lambda user: user.get_username())
+    accounts = natural_sorted(
+        User.objects.select_related("kraken_profile__role_changed_by"), key=lambda user: user.get_username()
+    )
     return JsonResponse([user_dict(user) for user in accounts], safe=False)
 
 
@@ -476,8 +479,6 @@ def _apply_user_changes(
     Set the cleaned values (and the new password) on `user` and save it, see :func:`_save_user`. Returns the error
     response of an invalid password or of a username taken meanwhile, or None once saved.
     """
-    # Only another address is set by the admin
-    new_email = "email" in changed
     if "role" in cleaned:
         set_role(user, cleaned.pop("role"))
     for name, value in cleaned.items():
@@ -487,7 +488,7 @@ def _apply_user_changes(
             return response
         user.set_password(password)
     try:
-        _save_user(request, user, new_email=new_email, new_password=password is not None)
+        _save_user(request, user, changed)
     except IntegrityError:
         # The username was taken meanwhile, e.g. by a user created at the same time
         message = f"A user named {user.get_username()!r} already exists."
@@ -495,13 +496,19 @@ def _apply_user_changes(
     return None
 
 
-def _save_user(request: HttpRequest, user: Any, new_email: bool, new_password: bool) -> None:
-    """Save a user changed by an admin, with a new email address or a new password set by the admin."""
+def _save_user(request: HttpRequest, user: Any, changed: list[str]) -> None:
+    """
+    Save a user changed by an admin; `changed` are the names of the fields with another value, and "password" for a
+    new password set by the admin.
+    """
     own = user.pk == request.user.pk
+    new_password = "password" in changed
     with transaction.atomic():
         user.save()
         record_change(request.user)
-        if new_email:
+        if "role" in changed:
+            record_role_change(user, request.user)  # Who changed it, for the users page of the other admins
+        if "email" in changed:  # Only another address is set by the admin
             verification.set_verified(user, True)  # An address set by an admin counts as confirmed
         if new_password and not own:
             set_must_change_password(user, True)  # The admin knows the password; their own they may keep

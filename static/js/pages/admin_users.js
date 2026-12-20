@@ -22,11 +22,18 @@
  * theirs" or "Keep mine". The changes of this page's own requests arrive as well; they are applied once the request
  * is done.
  *
- * A staged role is saved based on the `revision` of the user it was staged on (`If-Match`). If the user was changed
- * since, e.g. by another admin at the same moment, the server refuses it with 412 and the current user. If the role was
- * not changed, the role is saved again based on the new version; if it was changed to the staged one, nothing is left
- * to save; otherwise the staged role is a conflict: it stays staged and the banner tells that the user was changed,
- * until the admin picks a role again, saves it again (based on the new version) or discards it.
+ * A role someone else changed while the page is open is shown at once. An untouched role select takes it and is
+ * tagged "updated by bob" until the admin picks a role for that user. A staged role that differs from the new one is a
+ * conflict: the box below the row shows both ("Yours: Admin · bob's: Editor") with "Keep mine" and "Use bob's", the
+ * banner tells that the user was changed, and "Save changes" waits until the admin picks one (or a role again, or
+ * discards it). "Keep mine" saves the staged role based on the new version. Who changed the role and when are those of
+ * the user (`role_changed_by` and `role_changed_at`, see service.users.user_dict), also if several changes arrive
+ * together; "someone else" and the time the page noticed it if the user does not tell.
+ *
+ * A staged role is saved based on the `revision` of the user it was staged on or last resolved on (`If-Match`). If the
+ * user was changed since without the stream telling (e.g. while it was disconnected), the server refuses it with 412
+ * and the current user. If the role was not changed, the role is saved again based on the new version; if it was
+ * changed to the staged one, nothing is left to save; otherwise the staged role is a conflict like above.
  *
  * The other changes are based on a version of the user as well. The edit form saves based on the version it was opened
  * on or last merged; a 412 merges the current user into the form like a change of the stream, and the admin checks the
@@ -58,15 +65,17 @@ import {
   editValues,
   passwordForm,
   roleCards,
+  roleConflictBox,
   singleAdminNotice,
+  SOMEONE_ELSE,
   userRow,
 } from "../admin/users.js";
 
 /** The tooltip of the "Live" line while it is green. */
 export const LIVE_HINT =
   "Changes saved elsewhere, e.g. by another admin or on the profile page, are shown here at once.";
-/** Who changed a user, for the banner and the conflicts: the stream does not tell. */
-export const SOMEONE = "someone else";
+/** Who changed a user, for the banner and the conflicts, if not known. */
+export const SOMEONE = SOMEONE_ELSE;
 /** The labels of the fields of the edit form. */
 const EDIT_LABELS = { username: "the username", name: "the full name", email: "the email" };
 
@@ -132,6 +141,8 @@ export async function mount(
     // id -> {role, revision} of the user a staged role was staged on; the ids of the staged roles in conflict
     bases: new Map(),
     roleConflicts: new Set(),
+    // id -> {by, at}: who gave a user another role while this page was open and when, see roleNews()
+    news: new Map(),
   };
   const liveEl = root.ownerDocument.getElementById("live-line");
   // The last change the server rendered the line with
@@ -155,8 +166,8 @@ export async function mount(
   const mergeNote = mergeBanner("admin", {
     onReview: () => {
       const name = state.edit?.conflicts.keys().next().value;
-      const id = state.roleConflicts.values().next().value;
-      (name ? state.edit.form.inputs[name] : tbody.querySelector(`[id="role-${id}"]`)).focus();
+      // The first button of the box of a role, in the order of the rows
+      (name ? state.edit.form.inputs[name] : tbody.querySelector(".admin-role-conflict button")).focus();
     },
     onDiscard: () => discard(),
   });
@@ -174,7 +185,8 @@ export async function mount(
   };
   const updateCounts = () => {
     unsaved.textContent = state.staged.size ? plural(state.staged.size, "unsaved change") : "";
-    saveButton.disabled = state.staged.size === 0;
+    // A role both changed blocks saving until the admin keeps theirs or mine
+    saveButton.disabled = state.staged.size === 0 || state.roleConflicts.size > 0;
     tabs.setCount(state.users.length);
     noticeSlot.replaceChildren(...[singleAdminNotice(state.users, currentUserId)].filter(Boolean));
   };
@@ -236,9 +248,12 @@ export async function mount(
     const selection = active?.tagName === "INPUT" ? [active.selectionStart, active.selectionEnd] : null;
     const rows = [];
     for (const user of state.users) {
+      const staged = state.staged.get(user.id);
+      const news = state.news.get(user.id);
       rows.push(
         userRow(user, {
-          staged: state.staged.get(user.id),
+          staged,
+          updatedBy: news && staged === undefined ? news.by : null,
           isSelf: user.id === currentUserId,
           roleLocked: user.id === currentUserId && !canChangeOwnRole(state.users, currentUserId),
           onRole: (role) => stage(user, role),
@@ -250,6 +265,13 @@ export async function mount(
       );
       if (state.errors.has(user.id)) {
         rows.push(detailRow(user, errorAlert(state.errors.get(user.id))));
+      }
+      if (news && staged !== undefined && state.roleConflicts.has(user.id)) {
+        const box = roleConflictBox(
+          { mine: staged, theirs: user.role, by: news.by, at: news.at },
+          { onKeepMine: () => keepRole(user.id), onUseTheirs: () => useTheirRole(user.id) },
+        );
+        rows.push(detailRow(user, box));
       }
       if (state.editFor === user.id) {
         const edit = editOf(user);
@@ -297,6 +319,7 @@ export async function mount(
   };
 
   function stage(user, role) {
+    state.news.delete(user.id); // The admin decided again
     if (role === user.role) {
       unstage(user.id);
     } else {
@@ -467,17 +490,52 @@ export async function mount(
     }
   }
 
-  /** The user of a staged role was changed by someone else, also the role (412 with the current user). */
+  /**
+   * Who gave `user` another role than the one of `shown` (the version on the page) and when: those of the user if it
+   * tells a newer change than `shown`, else "someone else" now. Remembered for the tag and the conflict.
+   */
+  function roleNews(shown, user) {
+    const known = user.role_changed_by && user.role_changed_at !== shown.role_changed_at;
+    const news = {
+      by: known ? user.role_changed_by : SOMEONE,
+      at: clockTime(known ? user.role_changed_at : now().toISOString()),
+    };
+    state.news.set(user.id, news);
+    return news;
+  }
+
+  /**
+   * The user of a staged role was changed by someone else, also the role (412 with the current user): the stream
+   * missed it, e.g. while it was disconnected.
+   */
   function staleRole(user, role) {
+    const shown = state.users.find((item) => item.id === user.id);
     replaceUser(user);
     if (user.role === role) {
       unstage(user.id); // Nothing left to save
       return;
     }
+    roleConflict(user, roleNews(shown, user));
+  }
+
+  /** The role of `user` was changed by someone else (`news`) and differs from the staged one: a conflict. */
+  function roleConflict(user, news) {
     state.bases.set(user.id, { role: user.role, revision: user.revision });
     state.roleConflicts.add(user.id);
-    const title = `${user.username} was changed at ${clockTime(now().toISOString())} while you were editing.`;
-    mergeNote.show(title, SOMEONE, { conflicts: conflictCount() });
+    const title = `${user.username} was changed at ${news.at} while you were editing.`;
+    mergeNote.show(title, news.by, { conflicts: conflictCount() });
+  }
+
+  /** "Keep mine" of a role conflict: the staged role stays and is saved based on their version. */
+  function keepRole(id) {
+    resolveRole(id);
+    render();
+  }
+
+  /** "Use theirs" of a role conflict: the staged role is dropped. */
+  function useTheirRole(id) {
+    unstage(id);
+    render();
   }
 
   /**
@@ -485,6 +543,9 @@ export async function mount(
    * asks for it and nothing is saved yet. Returns the number of roles saved.
    */
   async function save(password = null) {
+    if (state.roleConflicts.size) {
+      return 0;
+    }
     const own = state.staged.get(currentUserId);
     if (own !== undefined && password === null) {
       ownDialog.open();
@@ -502,6 +563,7 @@ export async function mount(
       try {
         replaceUser(await sendRole(id, self ? { role, current_password: password } : { role }));
         unstage(id);
+        state.news.delete(id);
         state.errors.delete(id);
         saved += 1;
         if (self) {
@@ -679,8 +741,24 @@ export async function mount(
     }
   };
 
+  /**
+   * Remember the roles that someone else changed: the users of `next` whose role differs from the one shown, see
+   * roleNews(). The changes of this page's own requests are applied before (see `flush()`), so they are not noted.
+   */
+  function noteRoleChanges(next) {
+    const noted = [];
+    for (const user of next) {
+      const shown = state.users.find((item) => item.id === user.id);
+      if (shown && shown.role !== user.role) {
+        noted.push([user, roleNews(shown, user)]);
+      }
+    }
+    return noted;
+  }
+
   /** Show the users saved elsewhere, see the module docstring. */
   function merge(next) {
+    const noted = noteRoleChanges(next);
     const ids = new Set(next.map((user) => user.id));
     for (const user of state.users.filter((item) => !ids.has(item.id))) {
       unstage(user.id);
@@ -695,6 +773,11 @@ export async function mount(
     for (const [id, role] of [...state.staged]) {
       if (next.find((user) => user.id === id).role === role) {
         unstage(id);
+      }
+    }
+    for (const [user, news] of noted) {
+      if (state.staged.has(user.id)) {
+        roleConflict(user, news);
       }
     }
     if (!canChangeOwnRole(next, currentUserId)) {
