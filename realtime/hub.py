@@ -194,9 +194,13 @@ class Channel:  # pylint: disable=too-many-instance-attributes
         Returns
         -------
         float or None
-            The rate or None if it is unknown, because there were not enough points with increasing timestamps.
+            The rate or None if it is unknown, because there were not enough points with increasing timestamps, or
+            the timestamps are so close that the rate is no finite number (which is no JSON either).
         """
-        return None if self._mean_interval is None else 1 / self._mean_interval
+        if self._mean_interval is None:
+            return None
+        rate = 1 / self._mean_interval
+        return rate if math.isfinite(rate) else None
 
     def add(self, point: DataPoint) -> None:
         """
@@ -207,8 +211,9 @@ class Channel:  # pylint: disable=too-many-instance-attributes
         point: DataPoint
             The new data point.
         """
-        if self.last_timestamp is not None and point.timestamp > self.last_timestamp:
-            interval = point.timestamp - self.last_timestamp
+        # The difference of two finite timestamps may overflow, and the mean would never be finite again
+        interval = math.inf if self.last_timestamp is None else point.timestamp - self.last_timestamp
+        if 0 < interval < math.inf:
             if self._mean_interval is None:
                 self._mean_interval = interval
             else:
