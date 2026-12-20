@@ -638,9 +638,10 @@ input[type="radio"] {
 .admin-select--updated {
   background: var(--info-tint);
 }
-/* The tag "updated by bob" goes next to the select, so that the row keeps its height */
-.admin-role-cell {
-  white-space: nowrap;
+/* The tag "updated by bob" goes below the select */
+.admin-role-updated {
+  display: block;
+  margin: 4px 0 0;
 }
 .admin-role-conflict__values .merge-theirs__value {
   font-weight: 600;
