@@ -32,6 +32,9 @@ The ``data`` of an update is the document the JSON API returns for the stream:
     The last change of the settings (:func:`realtime.snapshots.settings`), and the list of
     ``GET /api/service/users/`` with its last change (:func:`realtime.snapshots.users`).
 
+Only admins get the names of the servers and the texts of the errors in ``status``, ``datadb`` and ``configdb`` (see
+:data:`realtime.snapshots.ADMIN_ONLY`); the other users get the state alone.
+
 On subscribe, the current state is sent at once; after that, an update follows whenever the state changes (see
 :mod:`realtime.events`), unless it would repeat the last one of its stream. The channels change with every data point,
 so they are sent at most once per ``CHANNELS_INTERVAL``; the other streams at most once per ``UPDATE_INTERVAL``, which
@@ -108,7 +111,7 @@ from realtime import events, snapshots
 from realtime.hub import get_hub
 from realtime.mqtt import ensure_listener_started
 from realtime.topics import parse_topic_filters
-from service.datapool import ensure_monitor_started, for_user
+from service.datapool import ensure_monitor_started
 from service.password_change import MUST_CHANGE_PASSWORD, session_requires_change
 
 logger = logging.getLogger(__name__)
@@ -618,11 +621,10 @@ class LiveConsumer(AsyncWebsocketConsumer):  # pylint: disable=too-many-instance
         """
         if name in DATABASE_STREAMS:
             return await database_sync_to_async(DATABASE_STREAMS[name])(self.user_pk)
-        state = snapshot(name)
-        if name == events.DATA_DB and state["limited"]:
-            # Why it is limited is for admins only. The role is read now: it may change while the connection is open
-            return for_user(state, await is_admin(self.user_pk))
-        return state
+        if name in snapshots.ADMIN_ONLY:
+            # The role is read again for every update: it may change while the connection is open, see allowed()
+            return snapshots.for_user(name, snapshot(name), await is_admin(self.user_pk))
+        return snapshot(name)
 
     async def push(self, name: str, force: bool = False) -> None:
         """

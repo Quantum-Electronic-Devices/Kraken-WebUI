@@ -24,7 +24,7 @@ class ApiTestCase(TestCase):
     """Logs in a staff user and replaces the database by an in-memory one."""
 
     def setUp(self):
-        self.user = get_user_model().objects.create_user("admin", password="password", is_staff=True)
+        self.user = get_user_model().objects.create_superuser("admin", password="password")
         self.client.force_login(self.user)
         self.repository = make_repository()
         patcher = mock.patch("configdb.views.get_repository", return_value=self.repository)
@@ -209,6 +209,27 @@ class CollectionViewTests(ApiTestCase):
         self.assertEqual(response.json(), {"error": "The configuration database is unavailable.", "details": "timeout"})
         self.assertEqual(logs.output, ["WARNING:configdb.views:The configuration database is unavailable: timeout"])
 
+    def test_database_errors_without_reason(self):
+        """Only admins get the reason of a 503 or a 502: it names servers and databases. It is logged for all."""
+        self.client.force_login(get_user_model().objects.create_user("erin", password="password", is_staff=True))
+        collection = self.repository.database = mock.MagicMock()
+        find = collection.__getitem__.return_value.find
+        find.side_effect = pymongo.errors.ServerSelectionTimeoutError("db.example.com:27017: timeout")
+        with self.assertLogs("configdb.views", "WARNING") as logs:
+            response = self.client.get(reverse("configdb:collection", args=["hosts"]))
+        self.assertEqual(response.status_code, 503)
+        unavailable = response.json()
+        self.assertEqual(list(unavailable), ["error"])
+        self.assertNotIn("db.example.com", unavailable["error"])
+        self.assertIn("db.example.com:27017: timeout", logs.output[0])
+
+        find.side_effect = pymongo.errors.OperationFailure("not authorized on sensor_config", 13, {"code": 13})
+        with self.assertLogs("configdb.views", "WARNING") as logs:
+            response = self.client.get(reverse("configdb:collection", args=["hosts"]))
+        self.assertEqual(response.status_code, 502)
+        self.assertEqual(response.json(), unavailable, "the same for every error")
+        self.assertIn("sensor_config", logs.output[0])
+
     def test_database_refused(self):
         """A request the database refuses results in 502 with the reason, e.g. a user who may not write."""
         message = 'not authorized on sensor_config to execute command { insert: "Host" }'
@@ -332,6 +353,23 @@ class DocumentViewTests(ApiTestCase):
         self.assertIsNone(response.json()["details"]["changed_by"])
         self.assertEqual(response.json()["details"]["document"]["label"], "mongosh")
 
+    def test_data_db_reason_for_admins_only(self):
+        """Why the sensor data database is unavailable is the error of the driver: only admins get it."""
+        unavailable = {"available": False, "configured": True, "reason": "pg.example.com:5432: connection refused"}
+        sensor = self.repository.create("tinkerforge-sensors", tinkerforge_data())
+        url = reverse("configdb:document", args=["tinkerforge-sensors", sensor["id"]])
+        with mock.patch.object(self.repository, "get", return_value=sensor | {"_data_db": unavailable}):
+            self.assertEqual(self.client.get(url).json()["_data_db"], unavailable)
+            self.client.force_login(get_user_model().objects.create_user("erin", password="password", is_staff=True))
+            data_db = self.client.get(url).json()["_data_db"]
+            self.assertIsNone(data_db["reason"])
+            self.assertTrue(data_db["message"])
+            self.assertNotIn("pg.example.com", data_db["message"])
+        # Without a sensor data database, nothing fails
+        unconfigured = {"available": False, "configured": False, "reason": None}
+        with mock.patch.object(self.repository, "get", return_value=sensor | {"_data_db": unconfigured}):
+            self.assertIsNone(self.client.get(url).json()["_data_db"]["message"])
+
     def test_not_found(self):
         """A missing document is reported as 404, even with a revision."""
         url = reverse("configdb:document", args=["hosts", uuid4()])
@@ -372,7 +410,7 @@ class StoredDataViewTests(ApiTestCase):
         self.assertEqual(self.server.statements, [])
 
     def test_unknown(self):
-        """Not known if the data may not be read or the database is unavailable; the reason is given."""
+        """Not known if the data may not be read or the database is unavailable; admins are told why."""
         self.server.reads_data = False
         self.assertEqual(
             self.ask(self.with_data).json(),
@@ -380,6 +418,8 @@ class StoredDataViewTests(ApiTestCase):
         )
         self.server.down = True
         self.assertEqual(self.ask(self.with_data).json(), {"stored": None, "reason": "connection refused"})
+        self.client.force_login(get_user_model().objects.create_user("erin", password="password", is_staff=True))
+        self.assertEqual(self.ask(self.with_data).json(), {"stored": None, "reason": None})
 
     def test_reports_data_read(self):
         """A refused lookup tells the monitor that sensor_data cannot be read, an answered one that it can."""
@@ -432,7 +472,7 @@ class InvalidHostTests(TestCase):
         """The requests are answered with 503 and the reason, like those to a database that is down."""
         isolate_settings(self)
         self.addCleanup(reset_repository)
-        self.client.force_login(get_user_model().objects.create_user("admin", password="password", is_staff=True))
+        self.client.force_login(get_user_model().objects.create_superuser("admin", password="password"))
         for host, reason in (
             ("mongodb://db.example.com/?replicaSet", "MongoDB URI options are key=value pairs"),
             ("mongodb://u:s%40cret@db.example.com:99999", "Port must be an integer between 0 and 65535"),

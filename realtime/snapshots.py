@@ -9,12 +9,56 @@ from typing import Any
 from django.contrib.auth import get_user_model
 
 from configdb import status as config_status
+from core import dbstate
+from realtime import events
 from realtime.hub import get_hub
 from realtime.mqtt import get_listener_status, get_presence
 from realtime.presence import LOG_KINDS
 from service import datapool, effective
 from service.users import last_change as users_last_change
 from service.users import user_dict, user_dicts
+
+# What only admins get of the states of the services: the names of the servers and the texts of the errors, which
+# describe the network of the server. The other users get the state and a ``message``, see :func:`for_user`.
+ADMIN_ONLY: dict[str, dict[str, Any]] = {
+    events.STATUS: {"broker": None, "brokers": [], "last_error": None},
+    events.DATA_DB: {"reason": None},
+    events.CONFIG_DB: {"reason": None},
+}
+
+MQTT_UNAVAILABLE = "MQTT unavailable"
+
+
+def message_of(stream: str, state: str) -> str | None:
+    """
+    The text shown to users who are no admins while a service of :data:`ADMIN_ONLY` is not connected, else None. A
+    database that is read-only is available, and one that is not configured does not fail.
+    """
+    if stream == events.STATUS:
+        return MQTT_UNAVAILABLE if state != "connected" else None
+    return dbstate.UNAVAILABLE_MESSAGE if state in (dbstate.CONNECTING, dbstate.DISCONNECTED) else None
+
+
+def for_user(stream: str, data: Any, admin: bool) -> Any:
+    """
+    Parameters
+    ----------
+    stream: str
+        The name of a stream, see :mod:`realtime.events`.
+    data: Any
+        The state of the stream.
+    admin: bool
+        Whether the user is an admin.
+
+    Returns
+    -------
+    Any
+        The state as the user may see it: unless the user is an admin, without the details of :data:`ADMIN_ONLY` and
+        with a ``message``, see :func:`message_of`.
+    """
+    if admin or stream not in ADMIN_ONLY:
+        return data
+    return data | ADMIN_ONLY[stream] | {"message": message_of(stream, data["state"])}
 
 
 def status() -> dict[str, Any]:

@@ -460,6 +460,14 @@ describe("header status", () => {
     assert.equal(dot.title, "PostgreSQL connected (limited)\nNo SELECT.");
     renderDataDb(dot, "connected", null, true);
     assert.equal(dot.title, "PostgreSQL connected (limited)");
+    // The text for users who are no admins
+    renderDataDb(dot, "disconnected", null, false, "Down.");
+    assert.equal(dot.title, "Down.");
+    assert.doesNotMatch(dot.getAttribute("aria-label"), /disconnected/);
+    renderConfigDb(dot, "disconnected", null, "Down.");
+    assert.equal(dot.title, "Down.");
+    renderStatus(dot, "disconnected", "Down.");
+    assert.equal(dot.title, "Down.");
     renderDataDb(dot, "unconfigured");
     assert.equal(dot.getAttribute("aria-label"), "PostgreSQL not configured");
     assert.ok(!dot.classList.contains("status-dot--error"), "grey");

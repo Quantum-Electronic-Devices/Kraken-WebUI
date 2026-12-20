@@ -30,5 +30,5 @@ def graph(request: HttpRequest) -> JsonResponse:  # pylint: disable=unused-argum
             repository.list("labnode-sensors"),
         )
     except (DatabaseRefused, DatabaseUnavailable) as exc:
-        return database_error_response(exc)
+        return database_error_response(exc, request.user.is_superuser)
     return JsonResponse(result)

@@ -160,6 +160,12 @@ async function loadReferences(collection, root, fetchFn) {
   return references;
 }
 
+/** That a database is read-only, with the reason if the server sends it: only admins get it. */
+const readOnlyText = (database, reason) => `The ${database} is read-only${reason ? `: ${reason}` : "."}`;
+
+/** That the sensor data database is offline: the server sends users who are no admins the `message` for it. */
+const offlineText = (status) => status?.message ?? "The sensor data database is offline.";
+
 /**
  * The Kraken nodes to choose from: the nodes of the hosts in the graph (`graphIds`) and the nodes that published their
  * status, e.g. a new node that serves no host yet. The node dropdown sorts them by name, see nodeInput() of
@@ -370,7 +376,7 @@ export async function mount(
     configDbAlert.hidden = status.state !== "read-only";
     configDbAlert.replaceChildren(
       icon("warning"),
-      h("span", {}, `The configuration database is read-only: ${status.reason} Changes cannot be saved.`),
+      h("span", {}, `${readOnlyText("configuration database", status.reason)} Changes cannot be saved.`),
     );
   };
   /** The status of the database sections, see buildForm(): locked while the database is offline. */
@@ -400,7 +406,7 @@ export async function mount(
       available: false,
       configured: true,
       reason: live.reason,
-      text: "The sensor data database is offline. Updating it is locked until it is back.",
+      text: `${offlineText(live)} Updating it is locked until it is back.`,
       tooltip: "Locked until the database comes back online",
     };
   };
@@ -419,10 +425,9 @@ export async function mount(
     dbAlert.hidden = !(state.dataDb.available && live && !live.connected);
     const text =
       live?.state === "read-only"
-        ? `The sensor data database is read-only: ${live.reason} ` +
+        ? `${readOnlyText("sensor data database", live.reason)} ` +
           "Updating it is locked; the other changes can still be saved."
-        : "The sensor data database is offline. " +
-          "Updating it is locked until it is back; the other changes can still be saved.";
+        : `${offlineText(live)} ` + "Updating it is locked until it is back; the other changes can still be saved.";
     dbAlert.replaceChildren(icon("warning"), h("span", {}, text));
   };
   /** The status of the sensor data database changed: lock or unlock the database sections, keeping their values. */
@@ -833,8 +838,9 @@ export async function mount(
     live.base = state.form.read().value;
     banner.hidden = true;
     showTitle();
+    const database = state.dataDb.message ? "database" : "sensor data database";
     setStatus(
-      lost ? "Saved without the database settings: the sensor data database is unavailable" : "Saved",
+      lost ? `Saved without the database settings: the ${database} is unavailable` : "Saved",
       lost ? "warning" : null,
     );
     flushQueue(false);

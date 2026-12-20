@@ -67,8 +67,13 @@ class ConfigLiveLineTests(SimpleTestCase):
         for state in ("connected", "connecting"):
             with mock.patch("configdb.status.get_status", return_value={"state": state, "reason": None}):
                 self.assertEqual(config_live_line(), {"ok": True, "text": "Live", "title": CONFIG_HINT, "last": None})
-        with mock.patch("configdb.status.get_status", return_value={"state": "disconnected", "reason": "down"}):
-            self.assertEqual(config_live_line(), {"ok": False, "text": UNAVAILABLE, "title": "down", "last": None})
+        # Not the error of the driver, which names the servers
+        down = {"state": "disconnected", "reason": "db.example.com:27017: refused"}
+        with mock.patch("configdb.status.get_status", return_value=down):
+            line = config_live_line()
+        self.assertFalse(line["ok"])
+        self.assertTrue(line["title"])
+        self.assertNotIn("db.example.com", line["title"])
 
     def test_stream(self):
         """The status and the last change of the stream."""

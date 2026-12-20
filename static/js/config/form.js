@@ -627,11 +627,8 @@ function dataDbNote(status, settingsUrl) {
   }
   if (status.configured) {
     const reason = status.reason ? ` (${status.reason})` : "";
-    return h(
-      "p",
-      { class: "field__hint config-group__note" },
-      `The sensor data database is unavailable${reason}. The database settings cannot be changed now.`,
-    );
+    const text = status.message ?? `The sensor data database is unavailable${reason}.`;
+    return h("p", { class: "field__hint config-group__note" }, `${text} The database settings cannot be changed now.`);
   }
   const page = settingsUrl ? h("a", { href: settingsUrl }, "admin settings page") : "admin settings page";
   const action = settingsUrl ? "Set its host on the " : "An admin can set its host on the ";

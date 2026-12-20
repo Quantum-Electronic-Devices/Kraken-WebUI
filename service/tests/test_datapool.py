@@ -549,12 +549,6 @@ class StatusTests(SimpleTestCase):
             datapool.make_status(datapool.UNCONFIGURED),
             {"state": "unconfigured", "connected": False, "configured": False, "reason": None, "limited": False},
         )
-        # Why it is limited is for admins only
-        limited = datapool.make_status(datapool.CONNECTED, "No SELECT.", limited=True)
-        self.assertEqual(datapool.for_user(limited, admin=True), limited)
-        self.assertEqual(datapool.for_user(limited, admin=False), limited | {"reason": None})
-        offline = datapool.make_status(datapool.DISCONNECTED, "x")
-        self.assertEqual(datapool.for_user(offline, admin=False), offline)
         self.assertEqual(datapool.make_status(datapool.DISCONNECTED, "x")["reason"], "x")
 
     def test_data_error(self):

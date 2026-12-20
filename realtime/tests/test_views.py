@@ -167,3 +167,20 @@ class JsonViewTests(ViewTestCase):
         self.assertEqual(data["state"], "stopped")
         self.assertFalse(data["connected"])
         self.assertEqual((data["channels"], data["subscribers"]), (2, 0))
+
+    async def test_status_details_for_admins_only(self):
+        """Only admins get the brokers and the last error; the other users get the state alone."""
+        await self.async_client.aforce_login(self.user)
+        details = {"broker": "broker.example.com:1883", "brokers": ["broker.example.com:1883"], "last_error": "refused"}
+        state = {"state": "disconnected", "connected": False, "topics": ["#"]}
+        with mock.patch.object(snapshots, "get_listener_status", return_value=state | details):
+            response = await self.async_client.get(reverse("realtime:status"))
+            data = response.json()
+            self.assertEqual((data["state"], data["broker"], data["brokers"]), ("disconnected", None, []))
+            self.assertIsNone(data["last_error"])
+            self.assertTrue(data["message"])
+            self.assertNotContains(response, "broker.example.com")
+            self.user.is_superuser = True
+            await self.user.asave()
+            response = await self.async_client.get(reverse("realtime:status"))
+            self.assertEqual(response.json(), state | details | {"channels": 0, "subscribers": 0})

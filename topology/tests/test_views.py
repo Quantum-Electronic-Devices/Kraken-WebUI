@@ -33,6 +33,7 @@ class GraphViewTests(TestCase):
 
     def setUp(self):
         self.user = get_user_model().objects.create_user("alice", password="secret")
+        self.admin = get_user_model().objects.create_superuser("carol", password="secret")
         self.repository = FakeRepository(
             {
                 "hosts": [{"id": HOST_ID, "label": "GPIB", "enabled": True, "driver": "linux_gpib", "node_id": None}],
@@ -72,8 +73,8 @@ class GraphViewTests(TestCase):
         self.assertEqual(body["stats"]["edges"], 3)
 
     def test_database_unavailable(self):
-        """A database outage is reported as 503."""
-        self.client.force_login(self.user)
+        """A database outage is reported as 503, to admins with the reason."""
+        self.client.force_login(self.admin)
         for exc, expected in (
             (
                 DatabaseUnavailable("timeout"),
@@ -93,19 +94,31 @@ class GraphViewTests(TestCase):
     def test_database_unavailable_hides_password(self):
         """The password in a URI echoed by pymongo is not returned; other text is left alone (no guessing oracle)."""
         isolate_settings(self)
-        self.client.force_login(self.user)
+        self.client.force_login(self.admin)
         self.get_repository.side_effect = DatabaseUnavailable("mongodb://u:s%40cret@db: s@cret")
         response = self.client.get(self.url)
         self.assertEqual(response.json()["details"], "mongodb://u:********@db: s@cret")
 
     def test_database_refused(self):
-        """A request the database refuses is reported as 502 with the reason."""
-        self.client.force_login(self.user)
-        refused = DatabaseRefused("The configuration database refused the request.")
+        """A request the database refuses is reported as 502, to admins with the reason."""
+        refused = DatabaseRefused("The configuration database refused the request: not primary.")
         self.enterContext(mock.patch.object(self.repository, "list", side_effect=refused))
-        response = self.client.get(self.url)
-        self.assertEqual(response.status_code, 502)
-        self.assertEqual(response.json(), {"error": "The configuration database refused the request."})
+        for user in (self.admin, self.user):
+            self.client.force_login(user)
+            with self.assertLogs("configdb.views", "WARNING") as logs:
+                response = self.client.get(self.url)
+            self.assertEqual(response.status_code, 502)
+            self.assertEqual("not primary" in response.json()["error"], user is self.admin)
+            self.assertEqual(logs.output, [f"WARNING:configdb.views:{refused}"])
+
+    def test_database_unavailable_without_reason(self):
+        """Users who are no admins do not get the reason of an outage: it names the servers."""
+        self.client.force_login(self.user)
+        self.get_repository.side_effect = DatabaseUnavailable("db.example.com:27017: timeout")
+        with self.assertLogs("configdb.views", "WARNING"):
+            response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 503)
+        self.assertNotContains(response, "db.example.com", status_code=503)
 
     def test_database_unavailable_while_listing(self):
         """An outage during a query is reported as 503 as well."""
@@ -126,7 +139,7 @@ class GraphViewTests(TestCase):
         reset_repository()
         self.addCleanup(reset_repository)
         self.enterContext(mock.patch("topology.views.get_repository", get_repository))
-        self.client.force_login(self.user)
+        self.client.force_login(self.admin)
         with self.assertLogs("configdb", "WARNING"):
             response = self.client.get(self.url)
         self.assertEqual(response.status_code, 503)
