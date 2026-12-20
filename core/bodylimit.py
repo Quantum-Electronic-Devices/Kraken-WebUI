@@ -60,16 +60,6 @@ def limit_request_body(app: WrappedApp) -> ASGIApp:
     """
     Wrap an ASGI application so that HTTP request bodies larger than ``DATA_UPLOAD_MAX_MEMORY_SIZE`` are refused with
     413. Other connections (WebSocket, lifespan) and a limit of None pass through unchanged.
-
-    Parameters
-    ----------
-    app: WrappedApp
-        The application to wrap, e.g. the ASGI handler of Django.
-
-    Returns
-    -------
-    ASGIApp
-        The wrapped application.
     """
 
     async def application(scope: Scope, receive: Receive, send: Send) -> None:

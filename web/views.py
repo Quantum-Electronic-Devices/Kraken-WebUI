@@ -129,12 +129,11 @@ def save_profile(request: HttpRequest, data: Any) -> ProfileSave:
     Save the profile of the signed-in user: the name and the email address, and a new password.
 
     The email address must not belong to another user, and a new address needs the current password (see
-    :class:`web.forms.ProfileForm`). A new address is not
-    confirmed until the user opens the link mailed to it (see :mod:`service.verification`). The password is only
-    changed if one of its fields is filled in: the new password needs the current one and must pass the password
-    validators; changing it keeps the user signed in, and the user need no longer change a password an admin set (see
-    :mod:`service.password_change`). Nothing is saved while a field is invalid, and only a save that would otherwise
-    succeed costs a check of the old or the current password.
+    :class:`web.forms.ProfileForm`). A new address is not confirmed until the user opens the link mailed to it (see
+    :mod:`service.verification`). The password is only changed if one of its fields is filled in: the new password
+    needs the current one and must pass the password validators; changing it keeps the user signed in, and the user
+    need no longer change a password an admin set (see :mod:`service.password_change`). Nothing is saved while a
+    field is invalid, and only a save that would otherwise succeed costs a check of the old or the current password.
 
     Parameters
     ----------

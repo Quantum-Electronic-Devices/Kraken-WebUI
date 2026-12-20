@@ -33,7 +33,7 @@ WrappedApplication = Callable[..., Awaitable[None]]
 
 def url_prefix(value: str) -> str:
     """
-    Cast for ``KRAKEN_URL_PREFIX``: the sub-path with one leading slash and no trailing slash.
+    Normalize ``KRAKEN_URL_PREFIX``: the sub-path with one leading slash and no trailing slash.
 
     Parameters
     ----------

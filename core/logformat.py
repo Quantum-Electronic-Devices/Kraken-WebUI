@@ -37,11 +37,6 @@ def configure(config: dict[str, Any]) -> None:
     """
     Set up the logging with ``settings.LOGGING`` (the setting ``LOGGING_CONFIG``), then remove the console handler
     Django added to the logger ``django`` before, see the module docstring.
-
-    Parameters
-    ----------
-    config: dict
-        The logging configuration, ``settings.LOGGING``.
     """
     logging.config.dictConfig(config)
     django_logger = logging.getLogger("django")

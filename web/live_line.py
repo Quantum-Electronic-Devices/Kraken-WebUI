@@ -74,11 +74,6 @@ def config_live_line() -> dict[str, Any]:
     Return the "Live" line of the configuration lists: the status of the change stream and its last change. Before the
     stream has started, the line follows the configuration database; while its client is still connecting (e.g. right
     after the start), it is live, as the stream reports a failure a moment later anyway.
-
-    Returns
-    -------
-    dict
-        See :func:`live_line`.
     """
     status, change = stream_state()
     if status is None:
@@ -89,38 +84,23 @@ def config_live_line() -> dict[str, Any]:
 
 
 def settings_live_line() -> dict[str, Any]:
-    """
-    Return the "Live" line of the service settings with their last change.
-
-    Returns
-    -------
-    dict
-        See :func:`live_line`.
-    """
+    """Return the "Live" line of the service settings with their last change, see :func:`live_line`."""
     change = effective.last_change()
     return live_line(True, None, last_change(change["updated_at"], change["updated_by"]), SETTINGS_HINT)
 
 
 def profile_live_line() -> dict[str, Any]:
     """
-    Return the "Live" line of the profile page, which merges the changes saved elsewhere into its form.
-
-    Returns
-    -------
-    dict
-        See :func:`live_line`.
+    Return the "Live" line of the profile page, which merges the changes saved elsewhere into its form, see
+    :func:`live_line`.
     """
     return live_line(True, None, None, PROFILE_HINT)
 
 
 def users_live_line() -> dict[str, Any]:
     """
-    Return the "Live" line of the user accounts, which follow the changes saved elsewhere, with their last change.
-
-    Returns
-    -------
-    dict
-        See :func:`live_line`.
+    Return the "Live" line of the user accounts, which follow the changes saved elsewhere, with their last change, see
+    :func:`live_line`.
     """
     change = users_last_change()
     return live_line(True, None, last_change(change["updated_at"], change["updated_by"]), USERS_HINT)

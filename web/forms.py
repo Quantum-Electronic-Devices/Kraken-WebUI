@@ -37,13 +37,11 @@ class ProfileForm(forms.Form):
     keeps the user's value, because the page then sends the current value as its base.
 
     A new email address (also the own one in another case, as the part before the @ is case-sensitive, RFC 5321; not an
-    empty one) needs the current password
-    (``current_password``), checked at most ``PASSWORD_CHECKS_PER_USER`` times per user and window
-    (:func:`service.users.check_current_password`). Only a save that would otherwise succeed costs a check: the format
-    of the address (pure syntax, it tells nothing about other users) and the other fields are validated first, and
-    while one of them is invalid the password is not checked. The password comes before everything else about the new
-    address: without the right one, the address is neither checked against those of the other users nor counted as an
-    email change (``EMAIL_CHANGES_PER_USER``), so a guess tells nothing about it.
+    empty one) needs the current password (``current_password``), checked at most ``PASSWORD_CHECKS_PER_USER`` times
+    per user and window (:func:`service.users.check_current_password`). Only a save that would otherwise succeed costs
+    a check: the format of the address and the other fields are validated first. Without the right password, the
+    address is neither checked against those of the other users nor counted as an email change
+    (``EMAIL_CHANGES_PER_USER``), so a guess tells nothing about it.
 
     With ``check_password=False`` the current password is not checked (and nothing about the new address that comes
     after it): the form only validates what costs no check, see :func:`web.views.save_profile`.
@@ -127,14 +125,7 @@ class ProfileForm(forms.Form):
             errors["current_password"] = [error]
 
     def save(self) -> list[str]:
-        """
-        Store the values. The form must be valid.
-
-        Returns
-        -------
-        list of str
-            The fields whose value changed.
-        """
+        """Store the values and return the fields whose value changed. The form must be valid."""
         changed = [name for name in PROFILE_FIELDS if getattr(self.user, name) != self.cleaned_data[name]]
         for name in changed:
             setattr(self.user, name, self.cleaned_data[name])
@@ -151,8 +142,8 @@ class LimitedPasswordChangeForm(PasswordChangeForm):
 
     The new password is checked first (both fields the same, the password validators, and another than the old one
     entered): the old password is only checked, and counted, once the new one is valid, so that a typo in the new
-    password costs no check. With
-    ``check_password=False`` the old password is not checked at all, see :func:`web.views.save_profile`.
+    password costs no check. With ``check_password=False`` the old password is not checked at all, see
+    :func:`web.views.save_profile`.
     """
 
     def __init__(self, user: Any, *args: Any, check_password: bool = True, **kwargs: Any) -> None:

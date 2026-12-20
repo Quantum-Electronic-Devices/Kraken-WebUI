@@ -40,10 +40,5 @@ def natural_sorted(items: Iterable[T], key: Callable[[T], str] = str) -> list[T]
         The items to sort.
     key: callable, default=str
         The text of an item to sort by. By default the items are the texts.
-
-    Returns
-    -------
-    list
-        The sorted items.
     """
     return sorted(items, key=lambda item: (natural_key(key(item)), key(item)))

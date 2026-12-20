@@ -13,16 +13,15 @@ the log config ``config/uvicorn_logging.json``, so the lines of uvicorn have the
 Either way the settings of Django validate the variables when they are loaded (:data:`config.env_models.SETTINGS`), so
 an invalid ``UVICORN_PORT`` stops the server with the message of an invalid setting. ``--port`` is checked here.
 
-With ``--reload`` only the Python packages of the project are watched, not the whole working directory. That
-directory may hold a virtual environment, ``node_modules`` or the data directory, and watching them keeps a CPU core
-busy, especially with uvicorn's fallback reloader (``StatReload``), which polls every file four times a second. The
-``dev`` dependency group installs ``watchfiles``, so that uvicorn waits for change notifications of the operating
-system instead. Changes of the tests (the ``tests`` packages and the test runner) do not restart the server: it does not
-run them.
+With ``--reload`` only the Python packages of the project are watched, not the whole working directory, which may hold
+a virtual environment, ``node_modules`` or the data directory: watching them keeps a CPU core busy, especially with
+uvicorn's fallback reloader (``StatReload``), which polls every file four times a second. The ``dev`` dependency group
+installs ``watchfiles``, which waits for change notifications of the operating system instead. The tests are not
+watched: the server does not run them.
 
-With ``--reload`` the static files are also served from the source tree, like in debug mode, also when debug mode is
-off: the pages then never use the list of hashed files written by ``collectstatic``, so a new or changed JavaScript or
-CSS file works at once. The command sets ``KRAKEN_SERVE_RELOAD`` for the server it starts, see ``config/settings.py``.
+With ``--reload`` the static files are served from the source tree, like in debug mode, so a new or changed JavaScript
+or CSS file works without ``collectstatic``. The command sets ``KRAKEN_SERVE_RELOAD`` for the server it starts, see
+``config/settings.py``.
 """
 
 import os

@@ -132,17 +132,8 @@ DISCOVERY_HOST_DRIVERS = {
 
 def _normalize_uuid(value: Any) -> str | None:
     """
-    Normalize a UUID given as string to its canonical form.
-
-    Parameters
-    ----------
-    value: Any
-        The value to normalize.
-
-    Returns
-    -------
-    str or None
-        The canonical lower-case UUID, the value as string if it is not a UUID, or None if the value is None or empty.
+    Normalize a UUID given as string: the canonical lower-case UUID, the value as string if it is not a UUID, or None
+    if the value is None or empty.
     """
     if value is None or value == "":
         return None
@@ -225,18 +216,7 @@ class _GraphBuilder:
         return node
 
     def add_edge(self, source: str, target: str, kind: str) -> None:
-        """
-        Add an edge, duplicates are merged.
-
-        Parameters
-        ----------
-        source: str
-            The id of the source node.
-        target: str
-            The id of the target node.
-        kind: str
-            The edge kind.
-        """
+        """Add an edge of `kind` between the nodes with the ids `source` and `target`; duplicates are merged."""
         edge_id = f"{kind}:{source}->{target}"
         self.edges[edge_id] = {"id": edge_id, "source": source, "target": target, "kind": kind}
 
@@ -314,14 +294,7 @@ class _Channels:
         )
 
     def build(self, graph: _GraphBuilder) -> None:
-        """
-        Add the channel nodes and publish edges to the graph.
-
-        Parameters
-        ----------
-        graph: _GraphBuilder
-            The graph to add the channels to.
-        """
+        """Add the channel nodes and publish edges to the graph."""
         for topic, publishers in self.publishers.items():
             publishers.sort(
                 key=lambda publisher: (
@@ -441,14 +414,7 @@ def _kraken_node(graph: _GraphBuilder, node_id: str | None) -> str:
 
 def _add_hosts(graph: _GraphBuilder, hosts: Iterable[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """
-    Add the kraken and host nodes.
-
-    Parameters
-    ----------
-    graph: _GraphBuilder
-        The graph to add the nodes to.
-    hosts: Iterable of dict
-        The SensorHost documents.
+    Add the kraken and host nodes of the SensorHost documents `hosts`.
 
     Returns
     -------

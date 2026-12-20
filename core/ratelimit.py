@@ -2,8 +2,8 @@
 A simple rate limit in memory, and all the limits of the web interface, so that they can be seen and changed in one
 place.
 
-The limits are kept per process and starts over when the web interface is restarted, which is good enough for the single
-process of the web interface: it only keeps somebody from flooding a mailbox or the SMTP server.
+The hits are counted per process and start over when the web interface is restarted, which is good enough for its
+single process: the limits keep somebody from flooding a mailbox or the SMTP server and from guessing a password.
 """
 
 import asyncio
