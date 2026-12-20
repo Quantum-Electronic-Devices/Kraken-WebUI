@@ -3,8 +3,8 @@ System checks of the service app.
 
 Users can sign in with their email address (see :mod:`service.backends`), which only works for an address that belongs
 to a single user. The web interface keeps the addresses unique, but users created otherwise (e.g. with
-``createsuperuser`` or before the addresses were checked) may share one. The check needs the database, so Django runs
-it with ``migrate`` (at every start of the Docker image) and ``check --database default``, not with every command.
+``createsuperuser``) may share one. The check needs the database, so Django runs it with ``migrate`` (at every start of
+the Docker image) and ``check --database default``, not with every command.
 """
 
 from collections import defaultdict

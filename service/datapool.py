@@ -276,12 +276,7 @@ _monitor_lock = threading.Lock()
 
 def ensure_monitor_started() -> Monitor:
     """
-    Start the monitor of this process on the running event loop, unless it is already running.
-
-    Returns
-    -------
-    Monitor
-        The monitor.
+    Start the monitor of this process on the running event loop, unless it is already running, and return it.
 
     Raises
     ------

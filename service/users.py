@@ -32,23 +32,13 @@ REVISION_FIELDS = ("role", "username", "is_active", "first_name", "last_name", "
 
 def user_revision(user: AbstractUser) -> str:
     """
-    Return the revision of a user: a hash of the fields an admin changes on the users page (role, username, active
-    flag, name and email address). A change based on another revision (``If-Match``, see
+    Return the revision of a user: 20 hexadecimal digits, a hash of the fields an admin changes on the users page
+    (:data:`REVISION_FIELDS`). A change based on another revision (``If-Match``, see
     :func:`service.views.user_detail`) is refused, so that two admins changing the same user at the same time do not
     overwrite each other unnoticed.
 
     The sign-in times, the password and the confirmation of the email address are not covered: they do not conflict
     with the changes of an admin.
-
-    Parameters
-    ----------
-    user: User
-        The user.
-
-    Returns
-    -------
-    str
-        The revision, 20 hexadecimal digits.
     """
     values = [role_of(user), *(getattr(user, name) for name in REVISION_FIELDS[1:])]
     return hashlib.sha256(json.dumps(values).encode()).hexdigest()[:20]
@@ -57,11 +47,6 @@ def user_revision(user: AbstractUser) -> str:
 def user_dict(user: AbstractUser) -> dict[str, Any]:
     """
     Serialize a user. The password hash is never returned.
-
-    Parameters
-    ----------
-    user: User
-        The user.
 
     Returns
     -------
@@ -134,16 +119,6 @@ def has_control_characters(value: str) -> bool:
 
     The other invisible formatting characters (Cf) are allowed: the zero-width (non-)joiner belongs to the spelling of
     names in some scripts, e.g. Persian, and to emoji.
-
-    Parameters
-    ----------
-    value: str
-        The text.
-
-    Returns
-    -------
-    bool
-        True if the text contains such a character.
     """
     return any(char in BIDI_CONTROLS or unicodedata.category(char) in ("Cc", "Zl", "Zp") for char in value)
 
@@ -151,7 +126,7 @@ def has_control_characters(value: str) -> bool:
 def _name(value: Any) -> str:
     if not isinstance(value, str):
         raise ValidationError("Must be a string.")
-    # Surrounding whitespace, e.g. a line break pasted with the name, is removed like before
+    # Surrounding whitespace, e.g. a line break pasted with the name, is removed, not refused
     value = value.strip()
     if len(value) > 150:
         raise ValidationError("At most 150 characters are allowed.")
@@ -402,13 +377,8 @@ def admin_change() -> Iterator[None]:
 
 def record_change(by: Any) -> None:
     """
-    Record that the user accounts were changed now, see :class:`service.models.AccountsChange`. Call it in the
-    transaction of the change, so that the admins get the list of users with the change (realtime.signals).
-
-    Parameters
-    ----------
-    by: User
-        The user who made the change.
+    Record that the user `by` changed the user accounts now, see :class:`service.models.AccountsChange`. Call it in
+    the transaction of the change, so that the admins get the list of users with the change (realtime.signals).
     """
     AccountsChange(updated_at=timezone.now(), updated_by=by).save()
 

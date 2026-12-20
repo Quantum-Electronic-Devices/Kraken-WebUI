@@ -94,9 +94,8 @@ def clean_values(data: dict[str, Any]) -> dict[str, Any]:
 
     If a setting naming the server of a password changes, the current password (stored on the page or set in the
     environment) has to be sent in ``confirm_passwords`` (:data:`CONFIRM_PASSWORDS`), ``{"<password field>":
-    "<password>"}``: it confirms the change of the server. It is compared with the current password and not returned,
-    so the current password stays as it is and is used for the new server. A new password sent as the value of the
-    password field is stored instead, without a confirmation.
+    "<password>"}``. It is only compared with the current password, which is then used for the new server. A new
+    password sent as the value of the password field needs no confirmation.
     """
     data = dict(data)
     confirmations = data.pop(CONFIRM_PASSWORDS, None)

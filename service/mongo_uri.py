@@ -48,17 +48,8 @@ def _userinfo(uri: str) -> str | None:
 
 def credentials(uri: str | None) -> tuple[str, str | None] | None:
     """
-    Return the credentials of a MongoDB URI, as pymongo reads them.
-
-    Parameters
-    ----------
-    uri: str or None
-        The connection string.
-
-    Returns
-    -------
-    tuple or None
-        The decoded username and password (None without ``:``), or None if the URI has no user information.
+    Return the credentials of a MongoDB URI, as pymongo reads them: the decoded username and password (None without
+    ``:``), or None if the URI has no user information.
     """
     userinfo = _userinfo(uri or "")
     if userinfo is None:

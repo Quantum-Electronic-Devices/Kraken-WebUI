@@ -12,9 +12,7 @@ The settings are those of :func:`service.effective.data_database_settings`. The 
 * A URL with the directory of a UNIX domain socket instead of the host name, either percent-encoded,
   ``postgres://%2Fvar%2Frun%2Fpostgresql:5433/sensors``, or as an absolute path after the ``//``,
   ``postgres:////var/run/postgresql/sensors`` and ``postgres://kraken:s%40cret@//var/run/postgresql/sensors``. The
-  last path segment is the database name. The "``postgres://path/dbname``" of the django-environ documentation means
-  this form: ``path`` is an absolute path, so the URL has four slashes; ``postgres://path/dbname`` itself connects to
-  the host named ``path``.
+  last path segment is the database name. ``postgres://path/dbname`` connects to the host named ``path``.
 * A URL with several hosts, as libpq takes them: ``postgres://kraken@db1:5433,db2,[::1]:5434/sensors`` or
   ``postgres://%2Fvar%2Frun%2Fpostgresql,db2/sensors?target_session_attrs=read-write``. Each host is a hostname, a
   bracketed IPv6 address or a percent-encoded socket directory with its own optional port (default 5432). libpq tries
@@ -121,17 +119,7 @@ def is_url(host: str | None) -> bool:
 
 def parse_host(host: str) -> Target:
     """
-    Parse the host, see the module docstring.
-
-    Parameters
-    ----------
-    host: str
-        ``hostname``, ``hostname:port`` or a PostgreSQL URL.
-
-    Returns
-    -------
-    Target
-        The parsed host.
+    Parse the host (``hostname``, ``hostname:port`` or a PostgreSQL URL), see the module docstring.
 
     Raises
     ------
@@ -188,7 +176,7 @@ def _parse_url(url: str) -> Target:
 def _url_config(url: str) -> dict[str, Any]:
     """
     Split a URL with one host into its host (as given, lower case), user, password, database name and query
-    parameters, the same way as the database URLs of django-environ (``Env.db_url_config``, used before): an
+    parameters, the same way as the database URLs of django-environ (``Env.db_url_config``): an
     absolute path after the host (``postgres:////var/run/postgresql/sensors``) is the directory of a socket and the
     database name. The parts that are left out are None (the host an empty string).
     """
@@ -209,8 +197,8 @@ def _url_config(url: str) -> dict[str, Any]:
 
 def _number(value: str) -> Any:
     """
-    Return a parameter of digits as a number, like django-environ. Like django-environ, reject a value that Python
-    counts as digits but that are not 0-9 (e.g. "²" or "1²"): int() cannot read it.
+    Return a parameter of digits as a number, like django-environ. A value that Python counts as digits but that are
+    not 0-9 (e.g. "²" or "1²") is rejected: int() cannot read it.
     """
     if not value.isdigit():
         return value
@@ -281,17 +269,7 @@ def _parameters(options: dict[str, Any]) -> dict[str, Any]:
 def url_parts(host: str | None) -> set[str]:
     """
     Return the settings that the host replaces: the keys ``username``, ``password`` and ``database`` of the settings
-    dict, for the user, the password and the database name given in the URL.
-
-    Parameters
-    ----------
-    host: str or None
-        The host.
-
-    Returns
-    -------
-    set of str
-        The replaced settings. Empty if the host is no URL or invalid.
+    dict, for the user, the password and the database name given in the URL. Empty if the host is no URL or invalid.
     """
     if not is_url(host):
         return set()

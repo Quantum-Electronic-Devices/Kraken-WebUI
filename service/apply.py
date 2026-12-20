@@ -5,27 +5,23 @@ The web interface runs as a single uvicorn process with one event loop, which ho
 data hub. The settings API view is async, so :func:`apply_settings` runs on that loop. Only what a changed setting is
 used by is restarted:
 
-* A change of the configuration database (group ``config_db``) closes the shared MongoDB client, so that a new one
-  connects with the new settings and the site header shows whether the new database is online (see
-  :mod:`configdb.status`), and restarts the watcher of the configuration database (change streams) with the new
-  settings, if it was running; the clients of the change stream are told to reload.
-* A change of the MQTT connection (the other fields of the group ``mqtt``) stops the MQTT listener and, if it was
-  running, starts it again with the new settings on the same loop.
-* A change of the history size of the live data (``realtime_history_size``) resizes the live data hub in place (the
-  oldest points are dropped when shrinking), without reconnecting anything.
-
-A change of the ``data_db`` group closes the connection pool of the sensor data database and restarts its monitor,
-if it was running (see :mod:`service.datapool`).
-A change of the ``web`` group sets the new log level (:func:`apply_log_level`). The session length needs no action:
-it is read at every login with "keep me signed in", existing sessions keep their expiry.
+* ``config_db``: the shared MongoDB client is closed and connects again, so that the site header shows whether the new
+  database is online (see :mod:`configdb.status`), and the watcher of the configuration database (change streams) is
+  restarted, if it was running; its clients are told to reload.
+* ``data_db``: the connection pool of the sensor data database is closed and its monitor restarted, if it was running
+  (see :mod:`service.datapool`).
+* ``mqtt``: the MQTT listener is restarted on the same loop, if it was running. A change of the history size of the
+  live data alone (``realtime_history_size``) resizes the live data hub in place (the oldest points are dropped when
+  shrinking), without reconnecting.
+* ``web``: the new log level is set (:func:`apply_log_level`). The session length needs no action: it is read at every
+  login with "keep me signed in", existing sessions keep their expiry.
 
 The effective log level is also applied when the ASGI application is created (:func:`apply_startup_settings`, called
-by :mod:`config.asgi`), because ``settings.LOGGING`` only knows the environment and the default. This is not done in
+by :mod:`config.asgi`), because ``settings.LOGGING`` only knows the environment and the default. Not in
 ``AppConfig.ready()``, where Django discourages database queries (and the test runner would read the production
 database).
 
-With several processes (not supported), only the process that handled the request would apply the change. The other
-processes keep their old settings until they are restarted.
+With several processes (not supported), only the process that handled the request applies the change.
 """
 
 import logging

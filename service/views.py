@@ -183,20 +183,19 @@ async def settings_view(request: HttpRequest) -> HttpResponseBase:
     ``GET`` returns ``{"fields": [...], "environment_only": {...}, "updated_at": ..., "updated_by": ...}``, see
     :func:`service.effective.describe` and :func:`environment_only`.
 
-    ``PATCH`` with ``{"<field>": <value>, ...}`` stores the values and applies them right away. A value sets the
-    field, null clears it (the default is used again), omitted fields are kept. Fields set in the environment cannot
-    be changed (409), invalid values are rejected with the errors per field (422). Returns the new ``GET`` body. A
+    ``PATCH`` with ``{"<field>": <value>, ...}`` stores the values, applies them right away and returns the new
+    ``GET`` body. A value sets the field, null clears it (the default is used again), omitted fields are kept. Fields
+    set in the environment cannot be changed (409), invalid values are rejected with the errors per field (422). A
     change of the server of a password needs the current password in ``"confirm_passwords": {"<password field>":
     "<password>"}``, see :func:`service.validation.clean_values`; it is only compared, never stored.
 
-    The header ``If-Match: "<revision>"`` (the ``revision`` of the ``GET`` body, the quotes are optional; a weak tag
-    ``W/"<revision>"`` counts like the strong one, see :func:`configdb.repository.parse_revision`) makes the
-    save depend on the settings it is based on: if another admin saved since, nothing is stored and the response is
+    With the header ``If-Match: "<revision>"`` (the ``revision`` of the ``GET`` body, parsed by
+    :func:`configdb.repository.parse_revision`) nothing is stored if another admin saved since: the response is
     ``412`` with the current ``GET`` body in ``details``, which the page merges with its edits. Without the header the
     values are stored regardless.
 
-    The saves are queued: each one is stored and applied before the next one starts, so two saves at the same moment
-    are applied in order, and the second one is checked against the first.
+    The saves are queued: each one is stored and applied before the next one starts, so the second of two saves at
+    the same moment is checked against the first.
     """
     if request.method == "PATCH":
         try:
@@ -388,11 +387,12 @@ def users(request: HttpRequest) -> HttpResponse:
     List the user accounts or create a new one.
 
     ``GET`` returns a list of users in the natural order of their usernames ("user2" before "User10"), see
-    :func:`service.users.user_dict`. ``POST`` with ``{"username": ...,
-    "password": ..., "role": "viewer" | "editor" | "admin", "first_name": ..., "last_name": ..., "email": ...,
-    "is_active": ...}`` creates a user (201). The username is read like the login form reads it (NFKC, e.g. full-width
-    letters, see :func:`service.users.clean_user_data`). The password must pass the password validators (422). A
-    duplicate username is rejected with 409, an email address of another user (ignoring the case) with 422. The user
+    :func:`service.users.user_dict`.
+
+    ``POST`` with ``{"username": ..., "password": ..., "role": "viewer" | "editor" | "admin", "first_name": ...,
+    "last_name": ..., "email": ..., "is_active": ...}`` creates a user (201). The username is read like the login form
+    reads it (NFKC, see :func:`service.users.clean_user_data`). The password must pass the password validators (422).
+    A duplicate username is rejected with 409, an email address of another user (ignoring the case) with 422. The user
     must change the password after signing in, see :mod:`service.password_change`. The page sends the welcome email
     afterwards, see :func:`user_welcome`.
     """
@@ -525,19 +525,18 @@ def user_detail(request: HttpRequest, user_id: uuid.UUID) -> HttpResponse:
     ``PATCH`` with any of ``username``, ``role``, ``is_active``, ``first_name``, ``last_name``, ``email`` and
     ``password`` returns the changed user. A new username is checked like one of a new user (see :func:`users`); the
     username of another user is rejected with 422, like an email address of another user (ignoring the case). A
-    renamed user stays signed in: the session and everything else that follows a user refer to it by its id, not by its
-    username. ``DELETE`` returns
-    204. An admin cannot deactivate or delete their own account, and the last active admin can never be demoted,
+    renamed user stays signed in: the session refers to the user by its id. ``DELETE`` returns 204.
+
+    An admin cannot deactivate or delete their own account, and the last active admin can never be demoted,
     deactivated or deleted (409). An admin may demote their own account while another active admin is left, with the
     current password in ``current_password`` (422 if it is missing or wrong, see
     :func:`service.users.check_current_password`). The changes are made one at a time, see
     :func:`service.users.admin_change`; an admin who was demoted meanwhile gets 403.
 
-    The header ``If-Match: "<revision>"`` (the ``revision`` of the user, see :func:`service.users.user_revision`; the
-    quotes are optional, a weak tag counts like the strong one) makes the ``PATCH`` and the ``DELETE`` conditional: if
-    the user was changed since, e.g. by another admin at the same moment, nothing is changed or deleted and the answer
-    is ``412`` with the current user in ``details``, before the guard rails (409). Without the header the change is
-    made regardless. Setting a password alone does not change the revision.
+    With the header ``If-Match: "<revision>"`` (see :func:`service.users.user_revision`) nothing is changed or deleted
+    if the user was changed since, e.g. by another admin at the same moment: the answer is ``412`` with the current
+    user in ``details``, before the guard rails (409). Without the header the change is made regardless. Setting a
+    password alone does not change the revision.
     """
     # One change at a time, each reading the users anew: two admins demoting each other at the same time must not
     # leave the web interface without an admin
@@ -599,8 +598,8 @@ async def user_welcome(request: HttpRequest, user_id: uuid.UUID) -> HttpResponse
     """
     Send the welcome email of a user, given by its UUID (404 for an unknown one), see :mod:`service.welcome`.
 
-    The page asks for it right after creating the user (see :func:`users`), so that the user is shown as created at
-    once. The body is ``{"include_password": bool, "password": str}``; the password is only needed, and only included,
+    The page asks for it right after creating the user (see :func:`users`). The body is
+    ``{"include_password": bool, "password": str}``; the password is only needed, and only included,
     if ``include_password`` is true, and must be the current password of the user (422 otherwise): the email cannot
     carry any other text. The user needs an email address (422). Returns ``{"sent": bool, "message": str}``, also if
     the email was not sent, e.g. without an SMTP server or after too many emails to the address.
