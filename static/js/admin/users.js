@@ -9,7 +9,7 @@ import { formatDateTime } from "../lib/format.js";
 import { generatePassword, passwordBox } from "../lib/password.js";
 import { errorsSlot } from "./common.js";
 
-export const ROLES = [
+const ROLES = [
   {
     value: "viewer",
     label: "Viewer",

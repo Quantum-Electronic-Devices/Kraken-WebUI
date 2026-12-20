@@ -39,7 +39,7 @@ export const MASK = "********";
  * The fields whose values are replaced by the parts of a host field, with the parser of the host: it returns the text
  * shown in each replaced field, or null for a field that is not replaced.
  */
-export const HOST_CREDENTIALS = {
+const HOST_CREDENTIALS = {
   // MongoDB: credentials in the host replace both the username and the password.
   config_db_host: {
     fields: { username: "config_db_username", password: "config_db_password" },

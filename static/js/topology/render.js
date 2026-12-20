@@ -11,7 +11,7 @@ import { ANY_NODE_ID, RUNTIME_DRIVERS, UNCONFIGURED_TEXT, formatUid } from "./mo
 
 export { ANY_NODE_ID };
 
-export const UNASSIGNED_TEXT = "Unassigned: every running Kraken node will serve this host";
+const UNASSIGNED_TEXT = "Unassigned: every running Kraken node will serve this host";
 
 /** The warnings of a node (amber triangle), each a sentence for the tooltip. */
 export function nodeWarnings(node) {
@@ -34,7 +34,7 @@ export function nodeWarnings(node) {
 }
 
 /** The state of a Kraken node of the configuration database that never published its status. */
-export const UNSEEN_TEXT = "Offline: never seen on MQTT";
+const UNSEEN_TEXT = "Offline: never seen on MQTT";
 
 /** The number of hosts a Kraken node shows: the hosts a running node reports to serve, else the configured ones. */
 function hostCountLabel(node) {

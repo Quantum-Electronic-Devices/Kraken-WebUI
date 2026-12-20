@@ -601,7 +601,7 @@ function objectFields(desc, value, grid, ctx, owner, call = false) {
 }
 
 /** The section of a channel that is its row in the sensor data database, see configdb.datadb. */
-export const DATA_DB_FIELD = "database";
+const DATA_DB_FIELD = "database";
 
 /** Whether a descriptor (e.g. `collection.form`) has a database section anywhere, i.e. describes a sensor. */
 export function hasDataDbField(desc) {
@@ -619,7 +619,7 @@ export const DATA_DB_AVAILABLE = Object.freeze({ available: true, configured: tr
  * DATA_DB_AVAILABLE, with an optional `text` that replaces the default, and an optional `tooltip` of the locked
  * section). Without a host, admins get a link to the settings page (`settingsUrl`, null for other users).
  */
-export function dataDbNote(status, settingsUrl) {
+function dataDbNote(status, settingsUrl) {
   if (status.text) {
     return h("p", { class: "field__hint config-group__note" }, status.text);
   }

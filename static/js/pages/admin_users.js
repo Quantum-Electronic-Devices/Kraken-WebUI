@@ -88,7 +88,7 @@ const staleUser = (error, id) =>
   error instanceof ApiError && error.status === 412 && error.details?.id === id ? error.details : null;
 
 /** The content of the dialog before deleting a user (lib/confirm_dialog.js), like before deleting a configuration. */
-export function deleteUserDialog(user) {
+function deleteUserDialog(user) {
   return { title: `Delete the user ${user.username}?`, text: "This cannot be undone." };
 }
 

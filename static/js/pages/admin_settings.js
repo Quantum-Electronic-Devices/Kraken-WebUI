@@ -52,7 +52,7 @@ export const LIVE_HINT = "Changes saved by other admins are shown here as soon a
 export const SOMEONE = "another admin";
 
 /** The label of the field of the password dialog, by password: it names the server the password is for. */
-export const PASSWORD_LABELS = Object.freeze({
+const PASSWORD_LABELS = Object.freeze({
   config_db_password: "Kraken config DB password",
   data_db_password: "Sensor data DB password",
   mqtt_password: "MQTT broker password",

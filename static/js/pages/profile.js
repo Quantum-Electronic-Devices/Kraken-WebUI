@@ -35,13 +35,13 @@ import { clearUpdated, conflictBox, markUpdated, mergeBanner, resolveText, statu
 import { clockTime } from "../config/stream.js";
 
 /** The fields that are merged, the inputs of the same names. */
-export const FIELDS = ["first_name", "last_name", "email"];
+const FIELDS = ["first_name", "last_name", "email"];
 /** The text next to the save button once the address that a link was sent to is confirmed, e.g. in another tab. */
 export const CONFIRMED_STATUS = "Your email address is confirmed";
 /** The fields of the password change, changed if filled in. */
-export const PASSWORDS = ["old_password", "new_password1", "new_password2"];
+const PASSWORDS = ["old_password", "new_password1", "new_password2"];
 /** The input of the current password, needed for a new email address; the script asks for it in a dialog. */
-export const CURRENT_PASSWORD = "current_password";
+const CURRENT_PASSWORD = "current_password";
 /** The tooltip of the "Live" line while it is green. */
 export const LIVE_HINT =
   "Changes saved elsewhere, e.g. by an admin, are merged into the form as soon as they are saved.";
