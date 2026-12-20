@@ -12,6 +12,7 @@ ENV/
 .idea/
 .vscode/
 README.md
+docs/
 /*.egg-info
 build
 .pre-commit-config.*
