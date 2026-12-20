@@ -97,7 +97,8 @@ def users(user_pk: Any = None) -> dict[str, Any]:  # pylint: disable=unused-argu
         (see :func:`service.users.user_dict`), and when and by whom they were last changed (see
         :func:`service.users.last_change`).
     """
-    ordered = natural_sorted(get_user_model().objects.all(), key=lambda user: user.get_username())
+    users_and_profiles = get_user_model().objects.select_related("kraken_profile__role_changed_by")
+    ordered = natural_sorted(users_and_profiles, key=lambda user: user.get_username())
     accounts = [user_dict(user) for user in ordered]
     return {"users": accounts} | users_last_change()
 

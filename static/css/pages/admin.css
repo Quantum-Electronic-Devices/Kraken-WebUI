@@ -633,3 +633,15 @@ input[type="radio"] {
   justify-content: flex-end;
   gap: 10px;
 }
+
+/* ---- A role changed by another admin while this page was open (pages/admin_users.js) ---- */
+.admin-select--updated {
+  background: var(--info-tint);
+}
+/* The tag "updated by bob" goes next to the select, so that the row keeps its height */
+.admin-role-cell {
+  white-space: nowrap;
+}
+.admin-role-conflict__values .merge-theirs__value {
+  font-weight: 600;
+}

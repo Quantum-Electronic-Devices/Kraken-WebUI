@@ -264,6 +264,13 @@ signed in.
 An admin can demote their own account there while another active admin is left, after entering their password
 (counted against the same five checks), but never deactivate or delete it.
 
+The users page shows the changes of other admins at once. A role another admin changed meanwhile is taken with the tag
+"updated by" and the name of that admin, unless the admin on the page picked another role for that user: then both
+roles are shown below the row, with "Keep mine" and "Use theirs", and "Save changes" waits until one is chosen. A role
+changed at the same moment, or while the page was not connected, is refused by the server when saving and shown the
+same way. The server keeps who last changed the role of each user and when, so that the page names the right admin
+even if several changes arrive together.
+
 A password an admin sets for another user, when creating the user or with "Reset password", must be changed by the
 user after signing in, as the admin knows it. Until then the user only gets the profile page: the other pages lead
 there, the API answers `403` and the WebSocket only sends the profile. The new password must differ

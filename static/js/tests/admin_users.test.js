@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { LIVE_HINT, autoMount, mount } from "../pages/admin_users.js";
+import { clockTime } from "../config/stream.js";
 import { formatDateTime } from "../lib/format.js";
 import { LOST_REASON } from "../lib/live_line.js";
 import { PASSWORD_EMPTY } from "../lib/password_dialog.js";
@@ -766,9 +767,9 @@ describe("admin users page", () => {
         assert.equal(select(root, VIEWER_ID).title, "Changed from Admin, not saved yet");
         assert.equal(select(root, OLD_ID).value, "editor");
         assert.doesNotMatch(select(root, OLD_ID).className, /changed/);
-        // "Review conflicts" goes to the role
+        // "Review conflicts" goes to the box of the role
         state.banner.querySelector(".admin-review").click();
-        assert.equal(document.activeElement, select(root, VIEWER_ID));
+        assert.equal(document.activeElement, detail(root, VIEWER_ID).querySelector(".admin-keep-mine"));
         // Opening and closing the edit form of another user keeps the banner
         state.openEdit(state.users.find((user) => user.id === EDITOR_ID));
         state.openEdit(null);
@@ -776,6 +777,14 @@ describe("admin users page", () => {
         // Another change of the stream keeps it, too
         await socket.update("users", stream(state.users.map((user) => ({ ...user, last_name: "x" }))));
         assert.equal(state.banner.hidden, false);
+        // The role shows both values below the row; saving waits for a choice
+        const box = detail(root, VIEWER_ID).querySelector(".admin-role-conflict");
+        assert.equal(box.querySelector(".admin-role-conflict__values").textContent, "Yours: Editor · Theirs: Admin");
+        assert.equal(box.querySelector(".admin-use-theirs").textContent, "Use theirs");
+        assert.equal(state.saveButton.disabled, true);
+        assert.equal(await state.save(), 0);
+        detail(root, VIEWER_ID).querySelector(".admin-keep-mine").click();
+        assert.equal(state.saveButton.disabled, false);
         // Saving again sends mine based on their version
         assert.equal(await state.save(), 1);
         assert.equal(patches(answer).at(-1).ifMatch, '"rev-2"');
@@ -811,6 +820,226 @@ describe("admin users page", () => {
         assert.equal(await state.save(), 0);
         assert.equal(detail(root, VIEWER_ID).textContent, "Precondition failed.");
         assert.equal(state.banner.hidden, true);
+      });
+    });
+
+    describe("a role changed by another admin while this page is open", () => {
+      const at = "2026-12-20T00:42:10+00:00";
+      const carol = () => data().users.find((user) => user.id === VIEWER_ID);
+      /** carol with the role `role` given by `by` at `when`, and `changes`. */
+      const byBob = (role, changes = {}, by = "bob", when = at, users = data().users) =>
+        changed(VIEWER_ID, { role, role_changed_by: by, role_changed_at: when, ...changes }, users);
+      const box = (root) => detail(root, VIEWER_ID).querySelector(".admin-role-conflict");
+      const patches = (fetchFn) => fetchFn.calls.filter((call) => call.method === "PATCH");
+
+      it("takes it into an untouched role with the tag of who changed it, until the admin picks again", async () => {
+        const { root, socket } = await live();
+        await socket.update("users", stream(byBob("editor")));
+        assert.equal(select(root, VIEWER_ID).value, "editor");
+        assert.match(select(root, VIEWER_ID).className, /admin-select--updated/);
+        // The tag goes next to the select, in its cell
+        const tag = row(root, VIEWER_ID).querySelector(".admin-role-updated");
+        assert.equal(tag.textContent, "updated by bob");
+        assert.equal(tag.previousSibling, select(root, VIEWER_ID));
+        // Another change of carol keeps it
+        await socket.update("users", stream(byBob("editor", { first_name: "Caz" })));
+        assert.equal(row(root, VIEWER_ID).querySelector(".admin-role-updated").textContent, "updated by bob");
+        choose(root, VIEWER_ID, "admin");
+        assert.equal(row(root, VIEWER_ID).querySelector(".admin-role-updated"), null);
+        assert.doesNotMatch(select(root, VIEWER_ID).className, /updated/);
+        // Back to their role: no change, and no tag
+        choose(root, VIEWER_ID, "editor");
+        assert.equal(row(root, VIEWER_ID).querySelector(".admin-role-updated"), null);
+      });
+
+      it("names who changed each role, also if two changes arrive together", async () => {
+        const { root, socket } = await live();
+        const users = changed(OLD_ID, { role: "admin", role_changed_by: "erin", role_changed_at: at }, byBob("editor"));
+        // The last change of the list is erin's: carol's role is still bob's
+        await socket.update("users", stream(users, at, "erin"));
+        assert.equal(row(root, VIEWER_ID).querySelector(".admin-role-updated").textContent, "updated by bob");
+        assert.equal(row(root, OLD_ID).querySelector(".admin-role-updated").textContent, "updated by erin");
+        // Unknown: someone else
+        await socket.update("users", stream(changed(VIEWER_ID, { role: "admin", role_changed_by: null }, users)));
+        assert.equal(row(root, VIEWER_ID).querySelector(".admin-role-updated").textContent, "updated by someone else");
+      });
+
+      it("shows a staged role that differs as a conflict at once: Use bob's drops mine", async () => {
+        const { root, state, socket } = await live();
+        choose(root, VIEWER_ID, "admin");
+        await socket.update("users", stream(byBob("editor", { revision: "rev-9" })));
+        assert.equal(
+          box(root).querySelector(".admin-role-conflict__values").textContent,
+          "Yours: Admin · bob's: Editor",
+        );
+        assert.equal(
+          box(root).querySelector(".admin-role-conflict .merge-theirs__who").textContent,
+          `Role changed by bob at ${clockTime(at)}`,
+        );
+        assert.equal(box(root).querySelector(".admin-use-theirs").textContent, "Use bob's");
+        assert.match(
+          state.banner.textContent,
+          new RegExp(`carol was changed at ${clockTime(at)} while you were editing`),
+        );
+        assert.match(state.banner.textContent, /also changed by bob/);
+        assert.equal(row(root, VIEWER_ID).querySelector(".admin-role-updated"), null, "no tag on a staged role");
+        assert.equal(state.saveButton.disabled, true);
+        // "Review conflicts" goes to the box
+        state.banner.querySelector(".admin-review").click();
+        assert.equal(document.activeElement, box(root).querySelector(".admin-keep-mine"));
+        box(root).querySelector(".admin-use-theirs").click();
+        assert.equal(select(root, VIEWER_ID).value, "editor");
+        assert.equal(state.unsaved.textContent, "");
+        assert.equal(state.banner.hidden, true);
+        // The same role as mine is no conflict
+        choose(root, VIEWER_ID, "admin");
+        await socket.update("users", stream(byBob("admin", { revision: "rev-10" })));
+        assert.equal(detail(root, VIEWER_ID), null);
+        assert.equal(state.unsaved.textContent, "");
+      });
+
+      it("saves mine after Keep mine based on their version; a change it does not tell is by someone else", async () => {
+        const fetchFn = api({
+          [`PATCH ${USERS_URL}${VIEWER_ID}/`]: () => jsonResponse({ ...carol(), role: "admin", revision: "rev-10" }),
+        });
+        const { root, state, socket } = await live({ fetchFn });
+        choose(root, VIEWER_ID, "admin");
+        await socket.update("users", stream(changed(VIEWER_ID, { role: "editor", revision: "rev-9" })));
+        assert.equal(
+          box(root).querySelector(".merge-theirs__who").textContent,
+          "Role changed by someone else at 13:05:00",
+        );
+        assert.equal(box(root).querySelector(".admin-use-theirs").textContent, "Use theirs");
+        assert.equal(await state.save(), 0, "Save waits for a choice");
+        assert.equal(patches(fetchFn).length, 0);
+        box(root).querySelector(".admin-keep-mine").click();
+        assert.equal(detail(root, VIEWER_ID), null);
+        assert.equal(state.saveButton.disabled, false);
+        assert.equal(state.banner.hidden, true);
+        assert.equal(await state.save(), 1);
+        assert.equal(patches(fetchFn).at(-1).ifMatch, '"rev-9"');
+        assert.equal(state.status.textContent, "1 role saved");
+      });
+
+      it("keeps the other staged roles of a conflict: they are saved with it", async () => {
+        const { root, state, socket, fetchFn } = await live();
+        choose(root, VIEWER_ID, "admin");
+        choose(root, OLD_ID, "editor");
+        await socket.update("users", stream(byBob("editor", { revision: "rev-9" })));
+        assert.equal(state.unsaved.textContent, "2 unsaved changes");
+        assert.equal(state.saveButton.disabled, true);
+        assert.equal(select(root, OLD_ID).value, "editor");
+        box(root).querySelector(".admin-keep-mine").click();
+        assert.equal(await state.save(), 2);
+        assert.deepEqual(
+          patches(fetchFn).map((call) => [call.url, call.body, call.ifMatch]),
+          [
+            [`${USERS_URL}${VIEWER_ID}/`, { role: "admin" }, '"rev-9"'],
+            [`${USERS_URL}${OLD_ID}/`, { role: "editor" }, `"${data().users[1].revision}"`],
+          ],
+        );
+        // Use bob's: the other role is saved alone
+        choose(root, VIEWER_ID, "viewer");
+        choose(root, OLD_ID, "viewer");
+        await socket.update(
+          "users",
+          stream(byBob("editor", { revision: "rev-11" }, "bob", "2026-12-20T00:43:00+00:00", state.users)),
+        );
+        box(root).querySelector(".admin-use-theirs").click();
+        assert.equal(await state.save(), 1);
+        assert.equal(patches(fetchFn).at(-1).url, `${USERS_URL}${OLD_ID}/`);
+      });
+
+      it("shows the refusal of the last admin after Keep mine on the row", async () => {
+        const fetchFn = api({
+          [`PATCH ${USERS_URL}${VIEWER_ID}/`]: conflict("Cannot demote 'carol': it is the last active administrator."),
+        });
+        const { root, state, socket } = await live({ fetchFn });
+        choose(root, VIEWER_ID, "editor");
+        await socket.update("users", stream(byBob("admin", { revision: "rev-9" })));
+        box(root).querySelector(".admin-keep-mine").click();
+        assert.equal(await state.save(), 0);
+        assert.equal(
+          detail(root, VIEWER_ID).textContent,
+          "Cannot demote 'carol': it is the last active administrator.",
+        );
+        assert.equal(detail(root, VIEWER_ID).querySelector(".admin-role-conflict"), null);
+        assert.equal(state.unsaved.textContent, "1 unsaved change");
+        assert.equal(state.saveButton.disabled, false);
+      });
+
+      it("asks for the password of the own demotion only once a conflict of another role is resolved", async () => {
+        const location = fakeLocation("/admin/users/");
+        // bob is an admin too: the own role can be changed
+        const users = data().users.map((user) => (user.id === EDITOR_ID ? { ...user, role: "admin" } : user));
+        const fetchFn = api({ [`GET ${USERS_URL}`]: jsonResponse(users) });
+        const root = page();
+        const socket = new FakeLiveSocket();
+        const state = await mount(root, deps(fetchFn, { location, socket, document }));
+        choose(root, ADMIN_ID, "editor");
+        choose(root, VIEWER_ID, "admin");
+        await socket.update("users", stream(byBob("editor", { revision: "rev-9" }, "bob", at, users)));
+        assert.equal(state.saveButton.disabled, true);
+        assert.equal(await state.save(), 0);
+        assert.equal(state.ownDialog.el.hasAttribute("open"), false, "no password before the conflict is resolved");
+        box(root).querySelector(".admin-keep-mine").click();
+        click(state.saveButton);
+        assert.ok(state.ownDialog.el.hasAttribute("open"));
+        state.ownDialog.input.value = "secret";
+        assert.equal(await state.ownDialog.confirm(new Event("submit")), 2);
+        assert.deepEqual(
+          patches(fetchFn).map((call) => [call.url, call.body, call.ifMatch]),
+          [
+            [`${USERS_URL}${VIEWER_ID}/`, { role: "admin" }, '"rev-9"'],
+            [`${USERS_URL}${ADMIN_ID}/`, { role: "editor", current_password: "secret" }, `"${users[2].revision}"`],
+          ],
+        );
+        assert.deepEqual(location.assigned, ["/"]);
+        delete document.body.dataset.leaving;
+      });
+
+      it("names who changed it after a 412 the stream missed, also after picking a role again", async () => {
+        const responses = [
+          jsonResponse(
+            {
+              error: "Changed.",
+              details: { ...carol(), role: "admin", revision: "rev-2", role_changed_by: "erin", role_changed_at: at },
+            },
+            412,
+          ),
+          jsonResponse(
+            {
+              error: "Changed.",
+              details: { ...carol(), role: "editor", revision: "rev-3", role_changed_by: "erin", role_changed_at: at },
+            },
+            412,
+          ),
+        ];
+        const fetchFn = api({ [`PATCH ${USERS_URL}${VIEWER_ID}/`]: () => responses.shift() });
+        const { root, state, socket } = await live({ fetchFn });
+        // bob changed it while the stream told; the admin picks a role again
+        choose(root, VIEWER_ID, "admin");
+        await socket.update(
+          "users",
+          stream(byBob("editor", { revision: "rev-1" }, "bob", "2026-12-20T00:40:00+00:00")),
+        );
+        choose(root, VIEWER_ID, "viewer");
+        assert.equal(detail(root, VIEWER_ID), null);
+        // erin changed it while the stream was disconnected
+        assert.equal(await state.save(), 0);
+        assert.equal(
+          box(root).querySelector(".merge-theirs__who").textContent,
+          `Role changed by erin at ${clockTime(at)}`,
+        );
+        assert.equal(
+          box(root).querySelector(".admin-role-conflict__values").textContent,
+          "Yours: Viewer · erin's: Admin",
+        );
+        assert.match(state.banner.textContent, /also changed by erin/);
+        // Again, the same change of erin (the same time): no newer change is known, so someone else
+        box(root).querySelector(".admin-keep-mine").click();
+        assert.equal(await state.save(), 0);
+        assert.match(box(root).textContent, /^Role changed by someone else at 13:05:00/);
       });
     });
 

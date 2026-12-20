@@ -573,7 +573,9 @@
       "is_active": true,
       "last_login": "2026-11-30T14:17:58.451051+00:00",
       "date_joined": "2026-12-02T14:17:58.253808+00:00",
-      "revision": "rev-bob-1"
+      "revision": "rev-bob-1",
+      "role_changed_at": null,
+      "role_changed_by": null
     },
     {
       "id": "0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d44",
@@ -585,7 +587,9 @@
       "is_active": false,
       "last_login": null,
       "date_joined": "2026-12-02T14:17:58.650495+00:00",
-      "revision": "rev-dave-1"
+      "revision": "rev-dave-1",
+      "role_changed_at": null,
+      "role_changed_by": null
     },
     {
       "id": "5f0c2a9e-7b1d-4c3e-9a8f-1e2d3c4b5a61",
@@ -597,7 +601,9 @@
       "is_active": true,
       "last_login": "2026-12-02T14:17:58.861465+00:00",
       "date_joined": "2026-12-02T14:17:58.054164+00:00",
-      "revision": "rev-alice-1"
+      "revision": "rev-alice-1",
+      "role_changed_at": null,
+      "role_changed_by": null
     },
     {
       "id": "c7d8e9f0-1a2b-4c3d-9e4f-5a6b7c8d9e03",
@@ -609,7 +615,9 @@
       "is_active": true,
       "last_login": null,
       "date_joined": "2026-12-02T14:17:58.452358+00:00",
-      "revision": "rev-carol-1"
+      "revision": "rev-carol-1",
+      "role_changed_at": null,
+      "role_changed_by": null
     }
   ],
   "create_422": {
@@ -641,7 +649,9 @@
     "is_active": true,
     "last_login": null,
     "date_joined": "2026-12-02T14:17:59.530399+00:00",
-    "revision": "rev-erin-1"
+    "revision": "rev-erin-1",
+    "role_changed_at": null,
+    "role_changed_by": null
   },
   "self_409": {
     "status": 409,

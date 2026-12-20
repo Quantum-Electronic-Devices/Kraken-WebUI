@@ -117,8 +117,8 @@ class AccountsChange(models.Model):
 
 class UserProfile(models.Model):
     """
-    What Kraken stores about a user next to Django's user model: whether the user confirmed the email address, and
-    whether the user must change the password an admin set.
+    What Kraken stores about a user next to Django's user model: whether the user confirmed the email address, whether
+    the user must change the password an admin set, and when and by whom the role was last changed.
 
     A user without a profile counts as confirmed: the addresses stored before the profiles existed and the addresses set
     by an admin are trusted. An address a user enters on the profile page is not, until the user opens the link mailed
@@ -131,6 +131,12 @@ class UserProfile(models.Model):
     )
     email_verified = models.BooleanField(default=True)
     must_change_password = models.BooleanField(default=False)
+    # The last change of the role by an admin, see service.users.record_role_change(); shown on the users page when
+    # another admin changed the role meanwhile. None before the first change, and the admin once deleted.
+    role_changed_at = models.DateTimeField(null=True, blank=True)
+    role_changed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
 
     def __str__(self) -> str:
         return f"Profile of {self.user}"

@@ -81,6 +81,44 @@ export function changedDetails(user, data) {
   return changes;
 }
 
+/**
+ * The box below the row of a user whose role both this admin and someone else changed: "Yours: Admin · bob's: Editor"
+ * with the buttons "Keep mine" and "Use bob's", styled like the conflicts of the three-way merge (config/merge_ui.js).
+ */
+export function roleConflictBox({ mine, theirs, by, at }, { onKeepMine, onUseTheirs }) {
+  const known = by !== SOMEONE_ELSE;
+  return h(
+    "div",
+    { class: "merge-theirs admin-theirs admin-role-conflict" },
+    h("strong", { class: "merge-theirs__who admin-theirs__who" }, `Role changed by ${by} at ${at}`),
+    h(
+      "span",
+      { class: "admin-role-conflict__values" },
+      "Yours: ",
+      h("code", { class: "merge-theirs__value" }, roleLabel(mine)),
+      known ? ` · ${by}'s: ` : " · Theirs: ",
+      h("code", { class: "merge-theirs__value" }, roleLabel(theirs)),
+    ),
+    h(
+      "span",
+      { class: "merge-theirs__actions admin-theirs__actions" },
+      h(
+        "button",
+        { type: "button", class: "button button--small admin-keep-mine", on: { click: onKeepMine } },
+        "Keep mine",
+      ),
+      h(
+        "button",
+        { type: "button", class: "button button--small admin-use-theirs", on: { click: onUseTheirs } },
+        known ? `Use ${by}'s` : "Use theirs",
+      ),
+    ),
+  );
+}
+
+/** Who changed something if the page does not know. */
+export const SOMEONE_ELSE = "someone else";
+
 /** The active admins of a user list. */
 export function activeAdmins(users) {
   return users.filter((user) => user.role === "admin" && user.is_active);
@@ -160,13 +198,20 @@ function actionButton(label, onClick, extra = null) {
  * (the own role while no other active admin is left). The callbacks: `onRole(role)`, `onEdit()` (name and email),
  * `onPassword()`, `onActive(active)` and `onDelete()`.
  */
-export function userRow(user, { staged, isSelf, roleLocked = false, onRole, onEdit, onPassword, onActive, onDelete }) {
+export function userRow(
+  user,
+  { staged, isSelf, roleLocked = false, updatedBy = null, onRole, onEdit, onPassword, onActive, onDelete },
+) {
   const role = staged ?? user.role;
   const select = h(
     "select",
     {
       id: `role-${user.id}`,
-      class: ["admin-select", staged !== undefined ? "admin-select--changed" : null],
+      class: [
+        "admin-select",
+        staged !== undefined ? "admin-select--changed" : null,
+        updatedBy !== null ? "admin-select--updated" : null,
+      ],
       disabled: roleLocked,
       title: roleLocked
         ? OWN_ROLE_LOCKED
@@ -222,7 +267,16 @@ export function userRow(user, { staged, isSelf, roleLocked = false, onRole, onEd
           )
         : null,
     ),
-    h("td", {}, h("label", { class: "visually-hidden", for: select.id }, `Role of ${user.username}`), select),
+    h(
+      "td",
+      { class: "admin-role-cell" },
+      h("label", { class: "visually-hidden", for: select.id }, `Role of ${user.username}`),
+      select,
+      // The role took a change of someone else
+      updatedBy !== null
+        ? h("span", { class: "merge-updated-tag admin-role-updated" }, `updated by ${updatedBy}`)
+        : null,
+    ),
     h(
       "td",
       {},
