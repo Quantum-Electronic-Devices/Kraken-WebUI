@@ -186,12 +186,12 @@
   font-weight: 400;
   color: var(--muted);
 }
-/* The database section of a channel without a sensor data database: greyed out, with a note */
 /* A value given by something else, e.g. the UID of the chosen LabNode (config/form.js lockDeviceUid) */
 .input--locked {
   opacity: 0.5;
   cursor: not-allowed;
 }
+/* The database section of a channel without a sensor data database: greyed out, with a note */
 .config-group--unavailable > legend,
 .config-group--unavailable > .form-grid {
   opacity: 0.5;
@@ -294,7 +294,8 @@
 .config-group-error {
   margin: 0;
 }
-/* The Kraken node of a host: the warning of an unassigned host sits inside the box, right-aligned (left of the arrow). */
+/* The Kraken node of a host: the warning of an unassigned host sits inside the box, right-aligned (left of the
+   arrow). */
 .config-node-field {
   position: relative;
   display: flex;
