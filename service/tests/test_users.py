@@ -1,5 +1,6 @@
 """Tests of the user management API and its guard rails."""
 
+import sys
 import threading
 import uuid
 from unittest import mock
@@ -8,6 +9,7 @@ from django.contrib.auth import get_user_model
 from django.db import IntegrityError, connection
 from django.test import Client, TransactionTestCase
 from django.urls import reverse
+from django.views.debug import SafeExceptionReporterFilter
 
 from core import ratelimit
 from service import verification, views
@@ -107,6 +109,25 @@ class CreateTests(UserApiTestCase):
         self.assertEqual(len(logs.output), 1)
         self.assertIn("service: admin changed user 'carol': created", logs.output[0])
         self.assertNotIn(PASSWORD, logs.output[0])
+
+    def test_password_hidden_in_error_reports(self):
+        """The new password is hidden in the variables that an error report of the view would show."""
+        seen: dict[str, object] = {}
+
+        def report_variables(*_args):
+            """Read the variables of the view as the error report would, while the view runs."""
+            frame = sys._getframe(1)  # pylint: disable=protected-access
+            while frame.f_code.co_name != "_create_user":
+                parent = frame.f_back
+                assert parent is not None
+                frame = parent
+            seen.update(SafeExceptionReporterFilter().get_traceback_frame_variables(None, frame))
+
+        with mock.patch.object(views, "set_must_change_password", side_effect=report_variables):
+            response = self.send("post", USERS_URL, {"username": "carol", "password": PASSWORD})
+        self.assertEqual(response.status_code, 201)
+        for name in ("data", "cleaned", "password"):
+            self.assertNotIn(PASSWORD, repr(seen[name]))
 
     def test_defaults(self):
         """Without a role a viewer is created."""
