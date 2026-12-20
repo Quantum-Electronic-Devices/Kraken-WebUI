@@ -72,6 +72,11 @@ export async function sendJSON(
   return parse(response);
 }
 
+/** The `If-Match` header of a change based on `revision`; none without a revision. */
+export function ifMatch(revision) {
+  return revision ? { "If-Match": `"${revision}"` } : {};
+}
+
 /**
  * The URL of the login page, returning to the current page afterwards. The page names it in `data-login-url` of
  * `<body>` (base.html), so that it includes the sub-path the web interface may be served from (KRAKEN_URL_PREFIX).

@@ -43,7 +43,7 @@
  * known revision, the changes are made regardless.
  */
 
-import { ApiError, getJSON, handleAuthError, sendJSON } from "../lib/api.js";
+import { ApiError, getJSON, handleAuthError, ifMatch, sendJSON } from "../lib/api.js";
 import { confirmDialog } from "../lib/confirm_dialog.js";
 import { clear, errorAlert, h } from "../lib/dom.js";
 import { capitalize, plural } from "../lib/format.js";
@@ -79,8 +79,6 @@ export const SOMEONE = SOMEONE_ELSE;
 /** The labels of the fields of the edit form. */
 const EDIT_LABELS = { username: "the username", name: "the full name", email: "the email" };
 
-/** The `If-Match` header of a change based on `revision`; none without a revision. */
-const ifMatch = (revision) => (revision ? { "If-Match": `"${revision}"` } : {});
 /** The edit form after a 412 without conflicts: the other changes were taken, the admin saves again. */
 export const MERGED_TEXT =
   "Changed by someone else meanwhile. Their changes were taken; check the form and save again.";

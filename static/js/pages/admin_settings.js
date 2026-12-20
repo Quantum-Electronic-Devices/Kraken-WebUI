@@ -33,7 +33,7 @@
  * save again after a 412, never after the dialog closed.
  */
 
-import { ApiError, getJSON, handleAuthError, sendJSON } from "../lib/api.js";
+import { ApiError, getJSON, handleAuthError, ifMatch, sendJSON } from "../lib/api.js";
 import { clear, errorAlert, h } from "../lib/dom.js";
 import { sentenceSubject } from "../lib/format.js";
 import { findLiveLine, followConnection, lastChange, newerChange, readLast, showLive } from "../lib/live_line.js";
@@ -305,7 +305,7 @@ export async function mount(
     let stale = null;
     const entered = passwordsFor(allControls(), passwords ?? {});
     try {
-      const headers = { "If-Match": `"${state.body.revision}"` };
+      const headers = ifMatch(state.body.revision);
       saved = await sendJSON(settingsUrl, "PATCH", confirmed(changes, entered), { fetchFn, doc, headers });
     } catch (error) {
       if (error instanceof ApiError && error.status === 412 && error.details?.fields) {

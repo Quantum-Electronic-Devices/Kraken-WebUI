@@ -17,7 +17,7 @@
  * shows it repaired. A new document is created with all its fields (`POST`).
  */
 
-import { ApiError, getJSON, handleAuthError, sendJSON } from "../lib/api.js";
+import { ApiError, getJSON, handleAuthError, ifMatch, sendJSON } from "../lib/api.js";
 import { copyButton, copyText } from "../lib/clipboard.js";
 import { clear, h, icon } from "../lib/dom.js";
 import { formatDateTime, plural, sentenceSubject } from "../lib/format.js";
@@ -750,7 +750,7 @@ export async function mount(
     }
   };
   /** If-Match with the revision the edits started from (none for documents without revision). */
-  const ifMatch = () => (state.doc?._revision ? { "If-Match": `"${state.doc._revision}"` } : {});
+  const revisionHeader = () => ifMatch(state.doc?._revision);
   /** Process the events that arrived while saving. After a 412 they may be older than the version shown: reload. */
   const flushQueue = (stale) => {
     const queued = live.queue.splice(0);
@@ -792,7 +792,7 @@ export async function mount(
     let stale = false;
     try {
       saved = update
-        ? await sendJSON(docUrl, update[0], update[1], { fetchFn, doc, headers: ifMatch() })
+        ? await sendJSON(docUrl, update[0], update[1], { fetchFn, doc, headers: revisionHeader() })
         : await sendJSON(root.dataset.collectionUrl, "POST", value, { fetchFn, doc });
     } catch (error) {
       live.saving = false;
@@ -883,7 +883,7 @@ export async function mount(
     live.saving = true;
     refresh();
     try {
-      await sendJSON(docUrl, "DELETE", undefined, { fetchFn, doc, headers: ifMatch() });
+      await sendJSON(docUrl, "DELETE", undefined, { fetchFn, doc, headers: revisionHeader() });
     } catch (error) {
       live.saving = false;
       refresh();
