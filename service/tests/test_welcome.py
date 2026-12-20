@@ -38,7 +38,8 @@ class WelcomeApiTests(ApiTestCase):
         ratelimit.reset_all()
         self.addCleanup(ratelimit.reset_all)
         django_mail.outbox.clear()
-        data = {"username": "bob", "password": PASSWORD, "first_name": "Bob", "email": "bob@example.com"}
+        name = {"first_name": "Bob", "last_name": "Baker"}
+        data = {"username": "bob", "password": PASSWORD, "email": "bob@example.com", **name}
         response = self.send("post", USERS_URL, data)
         self.assertEqual(response.status_code, 201)
         self.bob = User.objects.get(username="bob")
@@ -69,7 +70,7 @@ class WelcomeApiTests(ApiTestCase):
         )
         self.assertEqual(
             sent.body,
-            "Hello Bob,\n\n"
+            "Hello Bob Baker,\n\n"
             "an administrator created an account for you on the Kraken web interface.\n\n"
             "Username: bob\n"
             f"Password: {PASSWORD}\n\n"
@@ -81,8 +82,8 @@ class WelcomeApiTests(ApiTestCase):
         self.assertNotContains(response, PASSWORD)
 
     def test_without_password(self):
-        """Without the password the email tells who gives it; without a first name it greets the username."""
-        User.objects.filter(pk=self.bob.pk).update(first_name="")
+        """Without the password the email tells who gives it; without a name it greets the username."""
+        User.objects.filter(pk=self.bob.pk).update(first_name="", last_name="")
         for data in ({}, {"include_password": False, "password": "ignored"}):
             with self.subTest(data=data):
                 django_mail.outbox.clear()

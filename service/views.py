@@ -294,7 +294,7 @@ def _send_test_email(user: Any, config: dict[str, Any]) -> dict[str, Any]:
         mail.send_now(
             user.email,
             TEST_EMAIL_SUBJECT,
-            TEST_EMAIL_BODY.format(name=user.get_full_name() or user.get_username()),
+            TEST_EMAIL_BODY.format(name=mail.greeting_name(user)),
             config,
         )
     except ValueError as exc:
