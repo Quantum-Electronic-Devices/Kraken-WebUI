@@ -83,12 +83,6 @@
 html {
   scrollbar-gutter: stable;
 }
-/* No elastic scrolling: the page does not bounce past its ends and the browser does not navigate on overscroll. */
-html,
-body {
-  overscroll-behavior: none;
-}
-
 body {
   margin: 0;
   min-height: 100vh;
