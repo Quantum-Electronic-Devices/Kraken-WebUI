@@ -33,7 +33,7 @@ sync-git-assets = "core.git_assets:main"
 
 [project.optional-dependencies]
 prod = [
-    "uvicorn~=0.57.0",
+    "uvicorn~=0.58.0",
     # The WebSocket protocol implementation of uvicorn (pure Python, uses h11 like uvicorn's HTTP/1.1 server)
     "wsproto~=1.3.2",
 ]
