@@ -298,9 +298,6 @@ in the database, the connection test on the admin settings page shows a warning 
 is yellow ("connected (limited)"). The check looks up `sensor_data` by `sensor_id`, so the table needs an index that
 starts with that column, e.g. `CREATE INDEX ON sensor_data (sensor_id, time DESC);`.
 
-A label is unique among the enabled rows: the editor refuses to store the data of a channel with the label of another
-channel that stores its data. Labels are compared exactly (case-sensitive, without surrounding spaces).
-
 ### MQTT broker
 
 | Variable                | Default     | Description                                                                            |
