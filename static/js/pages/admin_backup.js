@@ -2,7 +2,8 @@
  * The backup page (templates/web/admin_backup.html), admins only: one card for the configuration database (MongoDB)
  * and one for the table `sensors` of the sensor data database (PostgreSQL).
  *
- * "Download backup" saves the backup of the server as a JSON file. "Restore from a file" sends the chosen file to the
+ * "Download backup" saves the backup of the server as a JSON file. The server makes no backup of a configuration with
+ * invalid documents and names them instead. "Restore from a file" sends the chosen file to the
  * server, which answers with a preview of what the restore would change and changes nothing. The preview is shown in
  * the card; "Restore" sends the file again with the token of the preview. If the database was changed in between, the
  * server refuses with 409 and the new preview, which replaces the one shown.
@@ -44,6 +45,18 @@ export function saveBlob(blob, filename, { doc = globalThis.document, urlApi = g
   link.click();
   link.remove();
   urlApi.revokeObjectURL(href);
+}
+
+/** The message of an error, with the documents the server names in its details ([{section, id, label, messages}]). */
+export function errorContent(error) {
+  if (!Array.isArray(error.details)) {
+    return error.message;
+  }
+  return [error.message, h("ul", { class: "admin-backup__errors" }, error.details.map(errorEntry))];
+}
+
+function errorEntry(error) {
+  return h("li", {}, `${error.section}, ${error.label || error.id}: ${error.messages.join(" ")}`);
 }
 
 function entry(item) {
@@ -92,17 +105,27 @@ export function previewPanel(preview, { name, note = null, confirmLabel, onConfi
     ? alertBox(
         "error",
         "cross",
-        [
-          "The backup cannot be restored:",
-          h(
-            "ul",
-            { class: "admin-backup__errors" },
-            preview.errors.map((error) =>
-              h("li", {}, `${error.section}, ${error.label || error.id}: ${error.messages.join(" ")}`),
-            ),
-          ),
-        ],
+        ["The backup cannot be restored:", h("ul", { class: "admin-backup__errors" }, preview.errors.map(errorEntry))],
         { role: "alert" },
+      )
+    : null;
+  const rows = preview.enabled_rows ?? { sensors: [], reason: null };
+  const names = rows.sensors.map((sensor) => sensor.label || sensor.id).join(", ");
+  const rowsNote = rows.sensors.length
+    ? alertBox(
+        "warning",
+        "warning",
+        `The restore removes ${plural(rows.sensors.length, "sensor")} whose rows in the sensor table stay enabled: ` +
+          `${names}. The restore does not change the sensor table.`,
+        { class: "admin-backup__rows" },
+      )
+    : null;
+  const rowsUnknown = rows.reason
+    ? alertBox(
+        "note",
+        "warning",
+        `Whether rows of the removed sensors stay enabled in the sensor table could not be checked: ${rows.reason}`,
+        { class: "admin-backup__rows" },
       )
     : null;
   const same =
@@ -122,6 +145,8 @@ export function previewPanel(preview, { name, note = null, confirmLabel, onConfi
     errors,
     same,
     preview.sections.map(sectionEl),
+    rowsNote,
+    rowsUnknown,
     h("div", { class: "admin-backup__buttons" }, cancelButton, confirmButton),
   );
   return { el, confirmButton, cancelButton };
@@ -153,7 +178,7 @@ export function backupCard(card, { fetchFn, location, maxFileSize, doc, urlApi }
     pending = request()
       .catch((error) => {
         if (!handleAuthError(error, location) && !onError(error)) {
-          show(errorAlert(error.message));
+          show(errorAlert(errorContent(error)));
         }
       })
       .finally(() => setBusy(false));
@@ -202,7 +227,8 @@ export function backupCard(card, { fetchFn, location, maxFileSize, doc, urlApi }
     run(async () => {
       show();
       if (maxFileSize && file.size > maxFileSize) {
-        throw new Error(`${file.name} is larger than the ${Math.floor(maxFileSize / 1024)} KiB the server accepts.`);
+        const megabytes = Number((maxFileSize / 1024 / 1024).toFixed(1));
+        throw new Error(`${file.name} is larger than the ${megabytes} MB the server accepts.`);
       }
       const text = await file.text();
       showPreview(await postText(card.restoreUrl, text, { fetchFn, doc }), file, text);

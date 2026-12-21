@@ -163,6 +163,45 @@ describe("backup helpers", () => {
   });
 });
 
+describe("backup notes", () => {
+  const panel = (enabledRows) =>
+    previewPanel(preview(enabledRows === undefined ? {} : { enabled_rows: enabledRows }), { name: "b.json" });
+  const notes = (el) => [...el.querySelectorAll(".admin-backup__rows")].map((note) => note.textContent);
+
+  it("names the removed sensors whose rows stay enabled", () => {
+    const sensors = [
+      { id: "s1", label: "Lab climate" },
+      { id: "s2", label: "" },
+    ];
+    const [note] = notes(panel({ sensors, reason: null }).el);
+    assert.match(note, /2 sensors/);
+    assert.match(note, /Lab climate, s2/);
+    assert.deepEqual(notes(panel({ sensors: [], reason: null }).el), []);
+    assert.deepEqual(notes(panel(undefined).el), []);
+  });
+
+  it("says why the rows could not be checked", () => {
+    const [note] = notes(panel({ sensors: [], reason: "connection refused" }).el);
+    assert.match(note, /connection refused/);
+  });
+
+  it("lists the documents an error names", () => {
+    const details = [{ section: "Sensors", id: "e1", label: "Bricklet", messages: ["uid: Field required"] }];
+    const { cards } = setup({
+      [CONFIG_URL]: () => jsonResponse({ error: "No backup was made.", details }, 422),
+      [SENSORS_URL]: () => jsonResponse({ error: "Unavailable.", details: "connection refused" }, 503),
+    });
+    click(cards.config.downloadButton);
+    click(cards.sensors.downloadButton);
+    return Promise.all([cards.config.busy(), cards.sensors.busy()]).then(() => {
+      const alert = cards.config.slot.querySelector(".alert--error");
+      assert.match(alert.textContent, /^No backup was made\./);
+      assert.equal(alert.querySelector("li").textContent, "Sensors, Bricklet: uid: Field required");
+      assert.equal(cards.sensors.slot.querySelector(".alert--error").textContent, "Unavailable.");
+    });
+  });
+});
+
 describe("backup page", () => {
   it("shows the tabs and a card per database", () => {
     const { tabs, cards } = setup({});

@@ -215,6 +215,7 @@ The web interface is configured with environment variables. Locally, they can al
 | `KRAKEN_BASE_URL`             | host of the request   | The address of the web interface for the links in emails, e.g. `https://kraken.example.com`          |
 | `DJANGO_SECURE_COOKIES`       | `true` unless debug   | Send the cookies only via HTTPS. Set to `false` to use plain HTTP on another host than `localhost`   |
 | `DJANGO_DATABASE_PATH`        | `data/webui.sqlite3`  | The SQLite database of the web interface. In the image: `/data/webui.sqlite3`                        |
+| `KRAKEN_RESTORE_MAX_MB`       | `20`                  | The largest backup file in MB (1 to 1024) that the backup page restores                              |
 | `DJANGO_SESSION_DAYS`         | `14`                  | Lifetime in days (1 to 365) of a login with "keep me signed in"                                      |
 | `LOG_LEVEL`                   | `INFO`                | `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`                                                    |
 | `TZ`                          | `UTC`                 | Time zone used to display dates, e.g. `Europe/Berlin`                                                |

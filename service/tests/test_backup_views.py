@@ -2,9 +2,10 @@
 
 import re
 from unittest import mock
+from uuid import uuid4
 
 import pymongo.errors
-from django.test import Client
+from django.test import Client, override_settings
 from django.urls import reverse
 
 from configdb.backup import ConfigBackup
@@ -82,10 +83,29 @@ class PermissionTests(BackupApiTestCase):
     def test_repository(self):
         """The configuration is backed up from the database of the effective settings."""
         mock.patch.stopall()
-        with mock.patch.object(backup_views, "get_repository", return_value=self.repository):
+        sensor = uuid4()
+        self.server.rows[0].uuid = sensor
+        with (
+            mock.patch.object(backup_views, "get_repository", return_value=self.repository),
+            mock.patch.object(backup_views, "SensorsBackup", self.sensors_backup),
+        ):
             backup = backup_views.config_backup()
         self.assertIs(backup.client, self.repository.client)
         self.assertEqual(backup.database_name, "sensor_config")
+        # It asks the sensor data database for the rows of the sensors a restore removes
+        assert backup.enabled_rows is not None
+        self.assertEqual(backup.enabled_rows([sensor, uuid4()]), {sensor})
+
+    @override_settings(DATA_UPLOAD_MAX_MEMORY_SIZE=100, RESTORE_MAX_SIZE=5000)
+    def test_file_size(self):
+        """A backup file may be larger than other requests, up to its own limit."""
+        body = self.client.get(CONFIG_URL).content
+        self.assertGreater(len(body), 100)
+        self.assertEqual(self.post(RESTORE_CONFIG_URL, body).status_code, 200)
+        for url in (RESTORE_CONFIG_URL, RESTORE_SENSORS_URL):
+            response = self.post(url, body + b" " * 5000)
+            self.assertEqual(response.status_code, 413)
+            self.assertTrue(response.json()["error"])
 
 
 class ConfigBackupTests(BackupApiTestCase):
@@ -103,6 +123,16 @@ class ConfigBackupTests(BackupApiTestCase):
             r'^attachment; filename="(kraken-config-\d{8}T\d{6}Z\.json)"$', response["Content-Disposition"]
         )
         self.assertEqual(name.replace("kraken-config-", "")[:8], data["created"][:10].replace("-", ""))
+
+    def test_invalid_database(self):
+        """No backup is made of a database with an invalid document: 422 names the document."""
+        self.repository.database["SensorHost"].update_one({}, {"$set": {"port": 70000}})
+        response = self.client.get(CONFIG_URL)
+        self.assertEqual(response.status_code, 422)
+        self.assertNotIn("Content-Disposition", response)
+        [error] = response.json()["details"]
+        self.assertEqual((error["section"], error["id"], error["label"]), ("Sensor hosts", self.host["id"], "Host"))
+        self.assertTrue(error["messages"])
 
     def test_preview_and_restore(self):
         """The file alone is previewed and changes nothing; with the token of the preview it is restored and logged."""

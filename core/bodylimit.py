@@ -11,12 +11,16 @@ uvicorn has no limit of its own.
 Django reads it: at once if the ``Content-Length`` says so, otherwise (a chunked body) as soon as more bytes arrive.
 The views of the application read their data with ``request.body`` or ``request.POST`` and there are no file uploads,
 so Django refuses larger bodies anyway, and the limit drops nothing that would have been accepted.
+
+The requests that restore a backup (:data:`RESTORE_PATHS`) carry a backup file, which may be as large as
+``RESTORE_MAX_SIZE``. Their views read it with :func:`read_file`.
 """
 
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 from django.conf import settings
+from django.http import HttpRequest
 
 Scope = dict[str, Any]
 Message = Mapping[str, Any]
@@ -27,6 +31,29 @@ ASGIApp = Callable[[Scope, Receive, Send], Awaitable[None]]
 WrappedApp = Callable[..., Awaitable[None]]
 
 TOO_LARGE_BODY = b"Request body too large."
+# The paths, below the sub-path the web interface is served from, of the requests that restore a backup
+RESTORE_PATHS = frozenset({"/api/service/backup/config/restore/", "/api/service/backup/sensors/restore/"})
+
+
+def body_limit(path: str) -> int | None:
+    """
+    Return the largest body in bytes of a request to `path` (with the sub-path the web interface is served from), None
+    for no limit.
+    """
+    limit: int | None = settings.DATA_UPLOAD_MAX_MEMORY_SIZE
+    if limit is not None and path.removeprefix(settings.FORCE_SCRIPT_NAME or "") in RESTORE_PATHS:
+        return max(limit, settings.RESTORE_MAX_SIZE)
+    return limit
+
+
+def read_file(request: HttpRequest) -> bytes | None:
+    """
+    Return the body of a request that restores a backup, None if it is larger than :func:`body_limit` allows.
+    ``request.body`` would refuse it above ``DATA_UPLOAD_MAX_MEMORY_SIZE``.
+    """
+    body = request.read()
+    limit = body_limit(request.path)
+    return None if limit is not None and len(body) > limit else body
 
 
 def _content_length(scope: Scope) -> int | None:
@@ -58,13 +85,13 @@ async def _send_too_large(send: Send) -> None:
 
 def limit_request_body(app: WrappedApp) -> ASGIApp:
     """
-    Wrap an ASGI application so that HTTP request bodies larger than ``DATA_UPLOAD_MAX_MEMORY_SIZE`` are refused with
-    413. Other connections (WebSocket, lifespan) and a limit of None pass through unchanged.
+    Wrap an ASGI application so that HTTP request bodies larger than :func:`body_limit` allows are refused with 413.
+    Other connections (WebSocket, lifespan) and a limit of None pass through unchanged.
     """
 
     async def application(scope: Scope, receive: Receive, send: Send) -> None:
-        limit = settings.DATA_UPLOAD_MAX_MEMORY_SIZE
-        if scope["type"] != "http" or limit is None:
+        limit = body_limit(scope["path"]) if scope["type"] == "http" else None
+        if limit is None:
             await app(scope, receive, send)
             return
         content_length = _content_length(scope)

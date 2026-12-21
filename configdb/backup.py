@@ -7,6 +7,9 @@ The backup is a JSON file::
     {"format": "kraken-config-backup", "version": 1, "created": "2026-01-01T12:00:00Z", "webui_version": "1.0.0",
      "schema_migration": "2026-01-01T120000Z_name", "collections": {"SensorHost": [...], "Sensor": [...]}}
 
+A backup is only made of a database whose documents are all valid (see below): a backup with an invalid document
+could not be restored. :meth:`ConfigBackup.export` raises :class:`InvalidDocuments` otherwise.
+
 The documents are written as stored, including ``_id``, in MongoDB Extended JSON v2 (canonical mode), which keeps
 every BSON type: a UUID is ``{"$binary": {"base64": "...", "subType": "04"}}``, a date ``{"$date": {"$numberLong":
 "<ms>"}}``, a number ``{"$numberInt": "1"}``. ``schema_migration`` is the schema of the database: the name of the
@@ -24,16 +27,18 @@ two requests with the same file, see :class:`ConfigBackup`:
   written in one transaction, which needs a replica set: whoever follows the database sees one consistent change.
 
 The rows of the sensors in the sensor data database are not changed, see :mod:`configdb.data_backup` for their backup.
+The preview names the sensors a restore removes whose rows stay enabled there (``"enabled_rows"``).
 """
 
 import hashlib
 import itertools
 import json
 import logging
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
+from uuid import UUID
 
 import bson
 import bson.errors
@@ -46,6 +51,7 @@ from pydantic_core import to_jsonable_python
 from core.version import app_version
 
 from .changes import remember_writer, restore_writer
+from .datadb import DataDatabaseError, DataDatabaseNotConfigured, has_channels
 from .errors import DuplicateKey, RepositoryError, database_error, json_safe_errors
 from .repository import compute_revision, field_values, from_bson, in_scope, to_bson
 from .schema import COLLECTIONS, CollectionSpec
@@ -63,10 +69,31 @@ logger = logging.getLogger(__name__)
 
 Documents = dict[str, dict[str, Any]]
 Transaction = Callable[[Any, Callable[[Any], Any]], Any]
+EnabledRows = Callable[[Collection[UUID]], set[UUID]]
 
 
 class BackupFileError(Exception):
     """The file is no backup that can be restored to this database. The message says why."""
+
+
+class InvalidDocuments(Exception):
+    """
+    The database has invalid documents, so no backup is made.
+
+    Parameters
+    ----------
+    errors: list[dict]
+        The documents and their errors: ``{"id", "label", "section", "messages"}``.
+    """
+
+    def __init__(self, errors: list[dict[str, Any]]) -> None:
+        count = len(errors)
+        super().__init__(
+            f"No backup was made: {count} document{'s' if count != 1 else ''} of the database "
+            f"{'are' if count != 1 else 'is'} invalid, so the backup could not be restored. Correct or delete "
+            f"{'them' if count != 1 else 'it'} first."
+        )
+        self.errors = errors
 
 
 class StaleRestore(Exception):
@@ -316,13 +343,23 @@ class ConfigBackup:
         The name of the database.
     transaction: callable, default=run_transaction
         Runs ``callback(session)`` in a transaction of the client.
+    enabled_rows: callable or None, default=None
+        Returns the sensors, of those given, with an enabled row in the sensor data database, see
+        :meth:`configdb.data_backup.SensorsBackup.enabled`. None: the previews do not look for them.
     """
 
-    def __init__(self, client: Any, database_name: str, transaction: Transaction = run_transaction) -> None:
+    def __init__(
+        self,
+        client: Any,
+        database_name: str,
+        transaction: Transaction = run_transaction,
+        enabled_rows: EnabledRows | None = None,
+    ) -> None:
         self.client = client
         self.database_name = database_name
         self.database = client[database_name]
         self.transaction = transaction
+        self.enabled_rows = enabled_rows
 
     def _read(self, session: Any) -> tuple[dict[str, Documents], str | None]:
         """Return the documents of the collections by key, and the schema migration the database is on."""
@@ -353,10 +390,14 @@ class ConfigBackup:
 
         Raises
         ------
+        InvalidDocuments
+            If a document is invalid, like in a backup that is restored. No backup is made.
         DatabaseUnavailable
         DatabaseRefused
         """
         stored, migration = self._run(self._read)
+        if errors := self._errors(stored):
+            raise InvalidDocuments(errors)
         collections = {
             name: [
                 json.loads(json_util.dumps(from_bson(document), json_options=JSON_OPTIONS))
@@ -392,10 +433,13 @@ class ConfigBackup:
         return data
 
     @staticmethod
-    def _errors(backup: dict[str, Any]) -> list[dict[str, Any]]:
-        """Return the errors of the documents of a backup: invalid documents and shared values of unique indexes."""
+    def _errors(collections: Mapping[str, Documents]) -> list[dict[str, Any]]:
+        """
+        Return the errors of the documents of a backup or of the database, by collection and key: invalid documents and
+        shared values of unique indexes.
+        """
         errors = []
-        for name, documents in backup["collections"].items():
+        for name, documents in collections.items():
             messages: dict[str, list[str]] = {}
             for key, document in documents.items():
                 spec = spec_of(name, document)
@@ -427,7 +471,7 @@ class ConfigBackup:
                 f"The backup has the schema {backup.get('schema_migration') or 'initial'}, the database the schema "
                 f"{migration or 'initial'}. A backup can only be restored to a database of its schema."
             )
-        plan = Plan(backup, state_of(stored, migration), stored=stored, errors=self._errors(backup))
+        plan = Plan(backup, state_of(stored, migration), stored=stored, errors=self._errors(backup["collections"]))
         for name, documents in backup["collections"].items():
             texts = {key: canonical(document) for key, document in stored[name].items()}
             plan.added[name] = [key for key in documents if key not in texts]
@@ -449,7 +493,9 @@ class ConfigBackup:
             "token": str or None}``. A section is ``{"title", "added", "changed", "removed", "kept", "unchanged"}`` of
             a collection: lists of ``{"id", "label"}`` (``"details"`` names the changed fields) and the number of
             unchanged documents. An error is ``{"id", "label", "section", "messages"}``. The token confirms the
-            restore; it is None if the backup has errors.
+            restore; it is None if the backup has errors. ``"enabled_rows"`` is ``{"sensors": [{"id", "label"}],
+            "reason": str or None}``: the sensors the restore removes whose rows in the sensor data database stay
+            enabled, or why that is not known.
 
         Raises
         ------
@@ -458,9 +504,29 @@ class ConfigBackup:
         DatabaseRefused
         """
         try:
-            return self._plan(body).preview()
+            return self._preview(self._plan(body))
         except pymongo.errors.PyMongoError as exc:
             raise database_error(exc, self.database_name) from exc
+
+    def _preview(self, plan: Plan) -> dict[str, Any]:
+        """Return the preview of a plan with the removed sensors whose rows stay enabled."""
+        removed = {}
+        for name, keys in plan.removed.items():
+            for document in (plan.stored[name][key] for key in keys):
+                spec, doc_id = spec_of(name, document), from_bson(document["_id"])
+                if spec is not None and has_channels(spec.model) and isinstance(doc_id, UUID):
+                    removed[doc_id] = document
+        enabled: set[UUID] = set()
+        reason = None
+        if removed and self.enabled_rows is not None:
+            try:
+                enabled = self.enabled_rows(list(removed))
+            except DataDatabaseNotConfigured:
+                pass  # No rows at all
+            except DataDatabaseError as exc:
+                reason = str(exc)
+        sensors = [describe(document) for doc_id, document in removed.items() if doc_id in enabled]
+        return plan.preview() | {"enabled_rows": {"sensors": sensors, "reason": reason}}
 
     def _apply(self, plan: Plan, session: Any) -> None:
         """Write the changes of a plan in the transaction of `session`, if the database is still as planned."""
@@ -538,7 +604,7 @@ class ConfigBackup:
         except pymongo.errors.PyMongoError as exc:
             raise database_error(exc, self.database_name) from exc
         if plan.token is None or plan.token != token:
-            raise StaleRestore(plan.preview())
+            raise StaleRestore(self._preview(plan))
         writers = self._writers(plan, user)
         try:
             self._run(lambda session: self._apply(plan, session))

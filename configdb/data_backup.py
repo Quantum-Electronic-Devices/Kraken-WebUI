@@ -21,7 +21,9 @@ writes the changes in one transaction, unless the table changed since.
 """
 
 import json
+from collections.abc import Collection
 from typing import Any
+from uuid import UUID
 
 from psycopg import sql
 from pydantic_core import to_jsonable_python
@@ -39,6 +41,8 @@ READ_TABLE = "SELECT * FROM sensors ORDER BY id"
 LOCK_TABLE = f"{READ_TABLE} FOR UPDATE"
 SEQUENCE = "SELECT pg_get_serial_sequence('sensors', 'id')"
 NEXT_VALUE = "SELECT nextval(%s::regclass)"
+# The sensors, of those given, with an enabled row
+ENABLED = "SELECT DISTINCT uuid FROM sensors WHERE uuid = ANY(%s) AND enabled"
 SKIP_VALUES = "SELECT max(nextval(%s::regclass)) FROM generate_series(1, %s)"
 
 
@@ -155,6 +159,17 @@ class SensorsBackup(DataDatabase):
         """
         columns, rows = self._run(read_table)
         return header(FORMAT, VERSION) | {"columns": columns, "rows": rows}
+
+    def enabled(self, uuids: Collection[UUID]) -> set[UUID]:
+        """
+        Return the sensors, of those given, that have an enabled row.
+
+        Raises
+        ------
+        DataDatabaseError
+        """
+        rows = self._run(lambda connection: connection.execute(ENABLED, (list(uuids),)).fetchall())
+        return {row[0] for row in rows}
 
     def preview(self, body: bytes) -> dict[str, Any]:
         """

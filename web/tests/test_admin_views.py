@@ -103,9 +103,10 @@ class AdminPageTests(TestCase):
 
     def test_backup_page(self):
         """The backup page carries the URLs of the backup API, the largest file and whether there is a data database."""
+        # pylint: disable=too-many-statements
         isolate_settings(self)
         self.client.force_login(self.admin)
-        with override_settings(DATA_UPLOAD_MAX_MEMORY_SIZE=4096):
+        with override_settings(RESTORE_MAX_SIZE=4096, DATA_UPLOAD_MAX_MEMORY_SIZE=1024):
             response = self.client.get(reverse("web:admin-backup"))
         self.assertContains(response, 'id="admin-backup"')
         self.assertContains(response, 'data-config-url="/api/service/backup/config/"')

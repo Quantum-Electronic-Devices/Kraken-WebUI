@@ -4,10 +4,11 @@ import asyncio
 import json
 from unittest import mock
 
-from django.test import SimpleTestCase, override_settings
+from django.test import RequestFactory, SimpleTestCase, override_settings
+from django.urls import reverse
 
 from config.asgi import application
-from core.bodylimit import TOO_LARGE_BODY, limit_request_body
+from core.bodylimit import RESTORE_PATHS, TOO_LARGE_BODY, body_limit, limit_request_body, read_file
 from realtime.tests.communicator import WebsocketCommunicator
 
 LIMIT = 1000
@@ -127,6 +128,41 @@ class BodyLimitTests(SimpleTestCase):
         """With DATA_UPLOAD_MAX_MEMORY_SIZE = None, bodies of any size pass, as in Django."""
         status, body, _ = await request(limit_request_body(echo), http_scope("/"), [b"x" * 600] * 5)
         self.assertEqual((status, len(body)), (200, 3000))
+
+    @override_settings(RESTORE_MAX_SIZE=3 * LIMIT)
+    async def test_restore(self):
+        """The requests that restore a backup may be as large as a backup file, also below a sub-path."""
+        echo_body = limit_request_body(echo)
+        for path in RESTORE_PATHS:
+            with self.subTest(path=path):
+                status, body, _ = await request(echo_body, http_scope(path), [b"x" * 600] * 5)
+                self.assertEqual((status, len(body)), (200, 3000))
+                too_large = http_scope(path, headers=[(b"content-length", b"3001")])
+                status, _, _ = await request(echo_body, too_large, [b"x" * 3001])
+                self.assertEqual(status, 413)
+                with override_settings(FORCE_SCRIPT_NAME="/kraken"):
+                    status, _, _ = await request(echo_body, http_scope(f"/kraken{path}"), [b"x" * 600] * 5)
+                self.assertEqual(status, 200)
+        other = http_scope("/api/service/backup/config/")
+        status, _, _ = await request(limit_request_body(read_all), other, [b"x" * 600] * 5)
+        self.assertEqual(status, 413)
+
+    def test_restore_paths(self):
+        """The larger limit is that of the views that restore a backup, and never smaller than the general one."""
+        self.assertEqual(RESTORE_PATHS, {reverse("service:restore-config"), reverse("service:restore-sensors")})
+        with override_settings(RESTORE_MAX_SIZE=10):
+            self.assertEqual(body_limit(reverse("service:restore-config")), LIMIT)
+        with override_settings(DATA_UPLOAD_MAX_MEMORY_SIZE=None):
+            self.assertIsNone(body_limit(reverse("service:restore-config")))
+
+    @override_settings(RESTORE_MAX_SIZE=3 * LIMIT)
+    def test_read_file(self):
+        """A view reads a backup file up to the larger limit, which request.body would refuse."""
+        path = reverse("service:restore-config")
+        post = RequestFactory().post
+        self.assertEqual(read_file(post(path, b"x" * 3000, content_type="application/json")), b"x" * 3000)
+        self.assertIsNone(read_file(post(path, b"x" * 3001, content_type="application/json")))
+        self.assertIsNone(read_file(post("/api/config/hosts/", b"x" * 1001, content_type="application/json")))
 
     async def test_websocket(self):
         """WebSocket connections are not affected: messages larger than the limit still arrive."""

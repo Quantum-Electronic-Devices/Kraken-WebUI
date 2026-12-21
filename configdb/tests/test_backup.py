@@ -14,6 +14,7 @@ from configdb.backup import (
     MIGRATIONS_LOG,
     BackupFileError,
     ConfigBackup,
+    InvalidDocuments,
     StaleRestore,
     filename,
     parse_file,
@@ -21,6 +22,7 @@ from configdb.backup import (
     timestamp,
 )
 from configdb.changes import lookup_writer, reset_change_hub
+from configdb.datadb import DataDatabaseError, DataDatabaseNotConfigured
 from configdb.repository import DatabaseRefused, DatabaseUnavailable, DocumentNotFound, compute_revision
 
 from .fixtures import generic_data, host_data, labnode_data, make_repository, tinkerforge_data
@@ -144,6 +146,24 @@ class ExportTests(BackupTestCase):
             ]
         )
         self.assertEqual(self.backup.export()["schema_migration"], "2026-02-01T000000Z_new")
+
+    def test_invalid_documents(self):
+        """No backup is made of a database with an invalid document: it could not be restored. The error names it."""
+        hosts = self.repository.database["SensorHost"]
+        hosts.update_one({"label": "Other"}, {"$set": {"port": 70000}})
+        with self.assertRaises(InvalidDocuments) as raised:
+            self.backup.export()
+        [error] = raised.exception.errors
+        self.assertEqual((error["section"], error["id"], error["label"]), ("Sensor hosts", self.other["id"], "Other"))
+        self.assertTrue(error["messages"][0].startswith("port: "))
+        self.assertIn("1 document ", str(raised.exception))
+        # Documents that share the value of a unique index are invalid as well
+        hosts.update_one({"label": "Other"}, {"$set": {"port": 1234, "hostname": "192.0.2.1"}})
+        self.repository.database["Sensor"].update_one({"label": "DMM"}, {"$set": {"type": "abacus"}})
+        with self.assertRaises(InvalidDocuments) as raised:
+            self.backup.export()
+        self.assertEqual({error["label"] for error in raised.exception.errors}, {"Other", "DMM"})
+        self.assertIn("2 documents ", str(raised.exception))
 
     def test_database_error(self):
         """An error of the database is classified."""
@@ -306,6 +326,60 @@ class PreviewTests(BackupTestCase):
                 self.backup.preview(self.body)
             with self.assertRaises(DatabaseUnavailable):
                 self.backup.restore(self.body, "token")
+
+
+class EnabledRowsTests(BackupTestCase):
+    """The sensors a restore removes whose rows in the sensor data database stay enabled."""
+
+    def setUp(self):
+        super().setUp()
+        self.asked = []
+        self.enabled = set()
+        self.backup.enabled_rows = self.rows
+        # Created after the backup: a restore removes them
+        self.first = self.repository.create("tinkerforge-sensors", tinkerforge_data(uid=1, label="First", channels=[]))
+        self.second = self.repository.create("labnode-sensors", labnode_data(uid=2, label="Second", channels=[]))
+        self.repository.create("hosts", host_data(port=5, label="New host"))
+
+    def rows(self, uuids):
+        """The sensors with enabled rows, of those asked for."""
+        self.asked.append({str(uuid) for uuid in uuids})
+        return {uuid for uuid in uuids if str(uuid) in self.enabled}
+
+    def note(self):
+        """The note of the preview."""
+        return self.backup.preview(self.body)["enabled_rows"]
+
+    def test_enabled_rows(self):
+        """The removed sensors with enabled rows are named; hosts and sensors that stay are not asked for."""
+        self.enabled = {self.second["id"], self.generic["id"]}
+        self.assertEqual(self.note(), {"sensors": [{"id": self.second["id"], "label": "Second"}], "reason": None})
+        self.assertEqual(self.asked, [{self.first["id"], self.second["id"]}])
+
+    def test_nothing_removed(self):
+        """Without removed sensors the sensor data database is not asked."""
+        self.repository.database["Sensor"].delete_many({"label": {"$in": ["First", "Second"]}})
+        self.repository.database["Sensor"].insert_one({"_id": "text", "type": "tinkerforge"})
+        self.repository.database["Sensor"].insert_one({"_id": Binary.from_uuid(uuid4()), "type": "abacus"})
+        self.assertEqual(self.note(), {"sensors": [], "reason": None})
+        self.assertEqual(self.asked, [])
+
+    def test_unavailable(self):
+        """If the sensor data database cannot be asked, the preview says why; without one there is nothing to say."""
+        self.backup.enabled_rows = mock.Mock(side_effect=DataDatabaseError("connection refused"))
+        self.assertEqual(self.note(), {"sensors": [], "reason": "connection refused"})
+        self.assertTrue(self.backup.preview(self.body)["token"])
+        self.backup.enabled_rows = mock.Mock(side_effect=DataDatabaseNotConfigured())
+        self.assertEqual(self.note(), {"sensors": [], "reason": None})
+        self.backup.enabled_rows = None
+        self.assertEqual(self.note(), {"sensors": [], "reason": None})
+
+    def test_stale_restore(self):
+        """The preview raised by a restore that is not confirmed carries the note as well."""
+        self.enabled = {self.first["id"]}
+        with self.assertRaises(StaleRestore) as raised:
+            self.backup.restore(self.body, "other")
+        self.assertEqual([sensor["label"] for sensor in raised.exception.preview["enabled_rows"]["sensors"]], ["First"])
 
 
 class RestoreTests(BackupTestCase):

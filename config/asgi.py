@@ -31,7 +31,7 @@ from service.apply import apply_startup_settings  # noqa: E402
 application = UrlPrefixMiddleware(
     ProtocolTypeRouter(
         {
-            # Request bodies larger than DATA_UPLOAD_MAX_MEMORY_SIZE are refused before Django spools them to disk
+            # Request bodies larger than core.bodylimit allows are refused before Django spools them to disk
             "http": limit_request_body(django_application),
             "websocket": SameOriginValidator(AuthMiddlewareStack(URLRouter(websocket_urlpatterns))),
             # Stops the background services on shutdown, see core.lifespan

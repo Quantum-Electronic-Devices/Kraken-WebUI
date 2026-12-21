@@ -11,7 +11,6 @@ from collections.abc import Callable
 from functools import wraps
 from typing import Any
 
-from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
@@ -20,6 +19,7 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.defaults import permission_denied
 
+from core.bodylimit import body_limit
 from service import effective, mail
 from web.live_line import settings_live_line, users_live_line
 
@@ -67,7 +67,7 @@ def backup_page(request: HttpRequest) -> HttpResponse:
     """
     context = _context("backup", "Backup") | {
         "data_database_configured": bool(effective.data_database_settings()["host"]),
-        "max_file_size": settings.DATA_UPLOAD_MAX_MEMORY_SIZE,
+        "max_file_size": body_limit(reverse("service:restore-config")),
     }
     return render(request, "web/admin_backup.html", context)
 

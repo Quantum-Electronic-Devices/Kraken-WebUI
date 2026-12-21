@@ -135,6 +135,16 @@ class EnvModelsTests(SimpleTestCase):
                 load_settings(DjangoSettings)
             self.assertEqual(context.exception.errors, [("TZ", "Must be the name of a time zone, e.g. Europe/Berlin.")])
 
+    def test_restore_size(self):
+        """The largest backup file is a whole number of MB, at least one."""
+        os.environ["KRAKEN_RESTORE_MAX_MB"] = "50"
+        self.assertEqual(DjangoSettings().kraken_restore_max_mb, 50)
+        for invalid in ("0", "2000", "1.5", "large"):
+            os.environ["KRAKEN_RESTORE_MAX_MB"] = invalid
+            with self.subTest(invalid), self.assertRaises(SettingsError) as context:
+                load_settings(DjangoSettings)
+            self.assertEqual([name for name, _ in context.exception.errors], ["KRAKEN_RESTORE_MAX_MB"])
+
     def test_log_level(self):
         """The log level is one of the levels, in any case."""
         os.environ["LOG_LEVEL"] = " warning "

@@ -151,6 +151,7 @@ class FakeConnection:
 
     def backup_statement(self, statement: str, params: tuple[Any, ...]) -> FakeCursor | None:
         """Run a statement of :mod:`configdb.data_backup`, None for another one."""
+        # pylint: disable=too-many-return-statements
         server = self.server
         if statement.startswith("SELECT * FROM sensors ORDER BY id"):
             rows = sorted(server.rows, key=lambda row: row.id)
@@ -165,6 +166,8 @@ class FakeConnection:
         if statement.startswith('INSERT INTO "sensors"'):
             server.insert(Row(**typed(QUOTED.findall(statement)[1:], params)))
             return FakeCursor([])
+        if statement.startswith("SELECT DISTINCT uuid FROM sensors"):
+            return FakeCursor(list({(row.uuid,) for row in server.rows if row.uuid in params[0] and row.enabled}))
         if statement.startswith("SELECT pg_get_serial_sequence"):
             return FakeCursor([(server.sequence_name,)])
         if "nextval" in statement:

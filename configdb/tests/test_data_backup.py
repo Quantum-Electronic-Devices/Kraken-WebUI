@@ -154,6 +154,13 @@ class DataBackupTests(SimpleTestCase):
             with self.subTest(index=index), self.assertRaises(BackupFileError):
                 self.backup.preview(self.edited(edit))
 
+    def test_enabled(self):
+        """The sensors with an enabled row, of those asked for."""
+        other = UUID("fd895d86-a583-449b-ac55-d2cf3d7609b8")
+        self.assertEqual(self.backup.enabled([FIRST, SECOND, other]), {FIRST})
+        self.server.rows[2].enabled = True
+        self.assertEqual(self.backup.enabled([SECOND, other]), {SECOND})
+
     def test_stale_token(self):
         """Without the token of the preview as it is now, nothing is restored and the new preview is raised."""
         token = self.backup.preview(self.body)["token"]
