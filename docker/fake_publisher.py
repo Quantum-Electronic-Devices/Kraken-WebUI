@@ -5,7 +5,8 @@ hardware. Used by the "fake-publisher" service (profile "demo") of docker-compos
 
 The messages look exactly like the ones published by the Kraken sensor daemon:
 ``{"timestamp": <unix time>, "uuid": "<sensor uuid>", "sid": <sensor id>, "value": <number>, "unit": "<unit>"}``
-on the topic configured for the sensor. The sensors are the ones created by docker/mongo/seed.js.
+on fixed sensor UUIDs and topics (``CHANNELS``). To see the data in the web interface, create sensors with these UUIDs
+and topics.
 
 Environment variables: MQTT_HOST (default "localhost", "host:port" is allowed), MQTT_CLIENT_USER,
 MQTT_CLIENT_PASSWORD, FAKE_PUBLISHER_INTERVAL (in seconds, default 1).
@@ -46,7 +47,7 @@ class FakeChannel:  # pylint: disable=too-many-instance-attributes
         return {"timestamp": timestamp, "uuid": self.uuid, "sid": self.sid, "value": round(value, 6), "unit": self.unit}
 
 
-# The sensors of docker/mongo/seed.js
+# Create sensors with these UUIDs and topics in the web interface to see the data
 CHANNELS = (
     FakeChannel(
         "0d2f6f7e-8a5b-4b8e-b0c1-7f3e2d1c9a01", 0, "sensors/lab101/dmm/voltage", "V", 9.99995, 0.00002, 600, 0.000002

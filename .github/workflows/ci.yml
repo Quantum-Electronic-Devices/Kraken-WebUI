@@ -84,7 +84,7 @@ jobs:
               # Formatting tooling, checked by the format job.
               .prettierrc.json|.prettierignore) ;;
               # The local development stack (docker-compose.yml) is not part of the image either.
-              docker-compose.yml|docker/mongo/*|docker/mosquitto/*|docker/fake_publisher.py) ;;
+              docker-compose.yml|docker/mosquitto/*|docker/fake_publisher.py) ;;
               *) code=true ;;
             esac
           done <<< "${files}"
