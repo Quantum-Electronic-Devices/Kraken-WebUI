@@ -6,22 +6,25 @@ The variables are read by :mod:`config.settings_sources`:
 * A variable set to a non-empty value wins over the ``.env`` file next to ``manage.py``, which wins over the default.
 * A secret can be passed as a file, following the Docker secrets convention: ``NAME_FILE`` names the file, e.g.
   ``CONFIG_DATABASE_PASSWORD_FILE=/run/secrets/db_password``. A line break at its end is dropped. A file that cannot
-  be read is ignored with a warning, and ``NAME`` or the default is used instead. The files are not cached.
+  be read is ignored with a warning, and ``NAME`` or the default is used instead.
 * An empty variable (or an empty secret file) means "not set".
 
 A line break at the end of a value is dropped (as of a value pasted from a secret file), and an optional value that is
 empty then is None.
 
-:func:`load_environment` reads all groups when the settings are loaded, and stops with a message naming the invalid
-variables, without their values. The settings that can be overridden on the admin settings page are read again by
-:mod:`service.effective`, which locks those given here (:func:`config.settings_sources.is_set`).
+:func:`load_environment` reads all groups once, when the settings of Django are loaded, and stops with a message naming
+the invalid variables, without their values. Nothing is read again while the server runs: a change of ``.env`` or of a
+secret file takes effect with the next start, for all settings alike (``python manage.py serve --reload`` restarts the
+server when ``.env`` changes). :func:`startup_settings` returns a group as it was read, e.g. for
+:mod:`service.effective`, which locks the settings given here (:func:`config.settings_sources.is_set`) on the admin
+settings page.
 """
 
 import logging
 import zoneinfo
 from collections.abc import Collection
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, TypeVar
 
 from pydantic import Field, SecretStr, ValidationInfo, field_validator
 from pydantic_settings import NoDecode, SettingsConfigDict
@@ -31,6 +34,8 @@ from core.logformat import LevelPrefixFormatter
 from core.urlprefix import url_prefix
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+# The optional file with variables, next to manage.py
+ENV_FILE = BASE_DIR / ".env"
 
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
 
@@ -56,7 +61,7 @@ class KrakenSettings(EnvSettings):
     the working directory, and a line break at the end of a value is dropped.
     """
 
-    model_config = SettingsConfigDict(env_file=BASE_DIR / ".env")
+    model_config = SettingsConfigDict(env_file=ENV_FILE)
 
     @field_validator("*", mode="before")
     @classmethod
@@ -224,9 +229,16 @@ SETTINGS = (
 )
 
 
+# The settings as load_environment() read them, by model
+_startup: dict[type[KrakenSettings], KrakenSettings] = {}
+
+KrakenSettingsT = TypeVar("KrakenSettingsT", bound=KrakenSettings)
+
+
 def load_environment() -> tuple[Any, ...]:
     """
-    Read the settings of :data:`SETTINGS`. Stop the program if one is invalid.
+    Read the settings of :data:`SETTINGS` and keep them for :func:`startup_settings`. Stop the program if one is
+    invalid.
 
     Returns
     -------
@@ -239,7 +251,7 @@ def load_environment() -> tuple[Any, ...]:
         With the code 1, if a setting is invalid, after logging the variables and the errors, without their values.
     """
     try:
-        return load_settings(*SETTINGS)
+        loaded = load_settings(*SETTINGS)
     except SettingsError as exc:
         # The logging is not set up yet: the message gets the format of the log of the application
         handler = logging.StreamHandler()
@@ -250,6 +262,29 @@ def load_environment() -> tuple[Any, ...]:
         finally:
             logger.removeHandler(handler)
         raise SystemExit(1) from None
+    _startup.update(zip(SETTINGS, loaded))
+    return loaded
+
+
+def startup_settings(model: type[KrakenSettingsT]) -> KrakenSettingsT:
+    """
+    Return a group of settings as it was read when the server started, see :func:`load_environment`. The environment,
+    ``.env`` and the secret files are not read again, so all users of a setting see the same value until the next
+    start.
+
+    Parameters
+    ----------
+    model: type of KrakenSettings
+        One of :data:`SETTINGS`.
+
+    Returns
+    -------
+    KrakenSettings
+        The settings of the group.
+    """
+    loaded = _startup[model]
+    assert isinstance(loaded, model)
+    return loaded
 
 
 def secret(value: SecretStr | None) -> str | None:

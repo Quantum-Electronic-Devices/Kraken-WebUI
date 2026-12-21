@@ -46,6 +46,8 @@ python manage.py serve --reload
 - `DJANGO_DEBUG=true` and `serve --reload` serve the static files from `static/`, so `collectstatic` is not needed.
 - `serve` listens on `UVICORN_HOST`:`UVICORN_PORT` (default `127.0.0.1:8000`); `--host` and `--port` override them.
 - A variable set in the environment (e.g. with `export`) wins over `.env`.
+- `serve --reload` restarts the server when the code or `.env` changes. `UVICORN_HOST` and `UVICORN_PORT` need a new
+  start of the command.
 
 ## Development stack (Docker Compose)
 

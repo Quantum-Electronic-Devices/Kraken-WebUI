@@ -33,15 +33,42 @@ class ServeCommandTests(SimpleTestCase):
         run.assert_called_once()
         return run.call_args, out.getvalue()
 
+    def serve_with_reload(self, *args, environ=None, at_start=lambda: None):
+        """
+        Run the command with ``--reload`` and uvicorn mocked.
+
+        Returns
+        -------
+        tuple
+            The arguments of the configuration of uvicorn, the mock of the function that creates the reloader, and
+            what ``at_start`` returned when the reloader was started.
+        """
+        seen = []
+        with (
+            mock.patch.dict(os.environ, environ or {}, clear=True),
+            mock.patch("uvicorn.run") as run,
+            mock.patch("uvicorn.Config") as config,
+            mock.patch("uvicorn.Server") as server,
+            mock.patch("core.reload.env_reloader") as env_reloader,
+        ):
+            env_reloader.return_value.run.side_effect = lambda: seen.append(at_start())
+            call_command("serve", "--reload", *args, stdout=io.StringIO())
+        run.assert_not_called()
+        server.assert_called_once_with(config.return_value)
+        env_reloader.return_value.run.assert_called_once_with()
+        self.assertEqual(
+            env_reloader.call_args.args[:3],
+            (config.return_value, server.return_value.run, [config.return_value.bind_socket.return_value]),
+        )
+        return config.call_args, env_reloader, seen[0]
+
     def test_defaults(self):
         """Without configuration the server listens on localhost:8000 without reloading."""
         call, out = self.serve()
         self.assertEqual(call.args, ("config.asgi:application",))
         self.assertEqual(call.kwargs["host"], "127.0.0.1")
         self.assertEqual(call.kwargs["port"], 8000)
-        self.assertFalse(call.kwargs["reload"])
-        self.assertIsNone(call.kwargs["reload_dirs"])
-        self.assertIsNone(call.kwargs["reload_excludes"])
+        self.assertNotIn("reload", call.kwargs)
         self.assertEqual(call.kwargs["workers"], 1)
         self.assertFalse(call.kwargs["server_header"])
         self.assertEqual(call.kwargs["log_config"], str(settings.BASE_DIR / "config" / "uvicorn_logging.json"))
@@ -52,12 +79,35 @@ class ServeCommandTests(SimpleTestCase):
     def test_environment(self):
         """UVICORN_HOST, UVICORN_PORT and FORWARDED_ALLOW_IPS are read like the other settings."""
         environ = {"UVICORN_HOST": "0.0.0.0", "UVICORN_PORT": "8123", "FORWARDED_ALLOW_IPS": "192.0.2.7"}
-        call, _ = self.serve("--reload", environ=environ)
+        call, _ = self.serve(environ=environ)
         self.assertEqual((call.kwargs["host"], call.kwargs["port"]), ("0.0.0.0", 8123))
         self.assertEqual(call.kwargs["forwarded_allow_ips"], "192.0.2.7")
+
+    def test_reload(self):
+        """With --reload the server gets the same options, and is restarted for the code and the .env file."""
+        environ = {"UVICORN_HOST": "0.0.0.0", "UVICORN_PORT": "8123", "FORWARDED_ALLOW_IPS": "192.0.2.7"}
+        plain, _ = self.serve(environ=environ)
+        call, env_reloader, _ = self.serve_with_reload(environ=environ)
+        self.assertEqual(call.args, plain.args)
+        self.assertEqual(call.kwargs, call.kwargs | plain.kwargs)
         self.assertTrue(call.kwargs["reload"])
         self.assertIn(str(settings.BASE_DIR / "realtime"), call.kwargs["reload_dirs"])
+        self.assertNotIn(str(settings.BASE_DIR), call.kwargs["reload_dirs"])
         self.assertIn(str(settings.BASE_DIR / "core" / "tests"), call.kwargs["reload_excludes"])
+        self.assertEqual(env_reloader.call_args.args[3], settings.BASE_DIR / ".env")
+
+    def test_reload_does_not_pass_on_the_time_zone_of_django(self):
+        """
+        Django sets TZ from the settings. The restarted server only inherits a TZ that was set in the environment,
+        so that a time zone changed in .env is not overridden by the one of the first start.
+        """
+        cases = {frozenset(): None, frozenset({"TZ"}): "Europe/Berlin"}
+        for environment, expected in cases.items():
+            with self.subTest(environment=environment), self.settings(ENVIRONMENT_VARIABLES=environment):
+                _, _, inherited = self.serve_with_reload(
+                    environ={"TZ": "Europe/Berlin"}, at_start=lambda: os.environ.get("TZ")
+                )
+                self.assertEqual(inherited, expected)
 
     def test_dotenv_file(self):
         """A port in the .env file is used. The server is told the address, for its startup log."""
@@ -124,9 +174,9 @@ class ServeCommandTests(SimpleTestCase):
         def run(*_args, **_kwargs):
             seen.append(os.environ.get(RELOAD_VARIABLE))
 
-        for args in (("--reload",), ()):
-            with mock.patch.dict(os.environ, {}, clear=True), mock.patch("uvicorn.run", run):
-                call_command("serve", *args, stdout=io.StringIO())
+        seen.append(self.serve_with_reload(at_start=lambda: os.environ.get(RELOAD_VARIABLE))[2])
+        with mock.patch.dict(os.environ, {}, clear=True), mock.patch("uvicorn.run", run):
+            call_command("serve", stdout=io.StringIO())
         self.assertEqual(seen, ["true", None])
 
     def test_static_settings(self):

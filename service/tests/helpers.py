@@ -6,7 +6,7 @@ from unittest import mock
 import pymongo.errors
 from bson import Int64, Timestamp
 
-from config.tests.helpers import ignore_dotenv
+from config.tests.helpers import ignore_dotenv, read_environment_live
 from service import effective
 
 # The environment/default layer used by the tests: "default" values that differ from the built-in defaults.
@@ -37,8 +37,8 @@ ENV_VARS = tuple(name for spec in effective.FIELDS for name in (spec.env_var, f"
 
 def isolate_settings(test_case, environ=None):
     """
-    Run a test without the settings variables of the environment and of the ``.env`` file, and with an empty settings
-    cache.
+    Run a test without the settings variables of the environment and of the ``.env`` file, with an empty settings
+    cache, and with the environment read at every use, so that the test can set variables.
 
     The effective settings then come from the settings page (if a test stores some) and from ``override_settings``.
 
@@ -56,6 +56,7 @@ def isolate_settings(test_case, environ=None):
         os.environ.pop(name, None)
     os.environ.update(environ or {})
     ignore_dotenv(test_case)
+    read_environment_live(test_case)
     effective.invalidate()
     test_case.addCleanup(effective.invalidate)
 

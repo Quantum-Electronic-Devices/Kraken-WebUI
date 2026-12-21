@@ -18,10 +18,11 @@ from config.env_models import (
     WebSettings,
     load_environment,
     secret,
+    startup_settings,
     variable_source,
 )
 from config.settings_sources import SettingsError, env_name, is_set, load_settings, read_settings
-from config.tests.helpers import MODELS, ignore_dotenv
+from config.tests.helpers import MODELS, ignore_dotenv, keep_startup_settings
 
 SAMPLE_DOTENV = BASE_DIR / ".env.example"
 # Listed in .env.example, but read by uvicorn in the container environment (and by "manage.py serve").
@@ -45,6 +46,7 @@ class EnvModelsTests(SimpleTestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         ignore_dotenv(self)
+        keep_startup_settings(self)
 
     @skipUnless(SAMPLE_DOTENV.exists(), ".env.example is not part of the Docker image")
     def test_sample_dotenv(self):
@@ -150,6 +152,28 @@ class EnvModelsTests(SimpleTestCase):
         """All groups are read, in the order of SETTINGS."""
         loaded = load_environment()
         self.assertEqual([type(settings) for settings in loaded], list(SETTINGS))
+
+    def test_startup_settings_are_not_read_again(self):
+        """A group is returned as it was read at the start: a later change of .env or of a variable has no effect."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            dotenv = Path(tmp_dir) / ".env"
+            dotenv.write_text("MQTT_HOST=broker-at-start\nLOG_LEVEL=WARNING\n", encoding="utf-8")
+            with (
+                mock.patch.dict(MqttSettings.model_config, {"env_file": dotenv}),
+                mock.patch.dict(WebSettings.model_config, {"env_file": dotenv}),
+            ):
+                os.environ["DATABASE_HOST"] = "pg-at-start"
+                loaded = load_environment()
+                dotenv.write_text("MQTT_HOST=broker-later\nLOG_LEVEL=ERROR\n", encoding="utf-8")
+                os.environ["DATABASE_HOST"] = "pg-later"
+                self.assertEqual(startup_settings(MqttSettings).host, "broker-at-start")
+                self.assertEqual(startup_settings(WebSettings).log_level, "WARNING")
+                self.assertEqual(startup_settings(DataDatabaseSettings).host, "pg-at-start")
+                self.assertEqual([startup_settings(model) for model in SETTINGS], list(loaded))
+                # The next start reads the new values
+                load_environment()
+                self.assertEqual(startup_settings(MqttSettings).host, "broker-later")
+                self.assertEqual(startup_settings(DataDatabaseSettings).host, "pg-later")
 
     def test_invalid_environment(self):
         """An invalid value stops the program with a message naming the variables, without their values."""

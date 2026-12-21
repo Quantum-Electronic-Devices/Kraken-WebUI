@@ -32,8 +32,8 @@ from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 from django.views.decorators.http import require_http_methods, require_POST
 
-from config.env_models import DjangoSettings
-from config.settings_sources import is_set, read_settings
+from config.env_models import DjangoSettings, startup_settings
+from config.settings_sources import is_set
 from configdb.repository import parse_revision
 from core.api import (
     ADMIN_REQUIRED_MESSAGE,
@@ -93,7 +93,7 @@ def environment_only() -> dict[str, Any]:
         "allowed_hosts": list(settings.ALLOWED_HOSTS),
         "csrf_trusted_origins": list(settings.CSRF_TRUSTED_ORIGINS),
         "secure_cookies": settings.SESSION_COOKIE_SECURE,
-        "secret_key_configured": is_set(read_settings(DjangoSettings), "django_secret_key"),
+        "secret_key_configured": is_set(startup_settings(DjangoSettings), "django_secret_key"),
         "database_path": str(settings.DATABASES["default"]["NAME"]),
         "version": app_version(),
     }
