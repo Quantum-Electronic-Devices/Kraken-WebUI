@@ -83,9 +83,11 @@
 html {
   scrollbar-gutter: stable;
 }
-/* No elastic scrolling: the page does not bounce past its ends and the browser does not navigate on overscroll. */
-html,
-body {
+/* No elastic scrolling: the page does not bounce past its ends and the browser does not navigate on overscroll.
+   Only on html, whose value applies to the viewport. On body it has no effect, unless a style from outside (e.g. of a
+   content blocker) sets overflow on html and body: then body is a scroll container that cannot scroll, and the rule
+   would keep the mouse wheel from scrolling the page. */
+html {
   overscroll-behavior: none;
 }
 
