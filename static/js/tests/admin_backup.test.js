@@ -35,11 +35,8 @@ const unchanged = () =>
     ],
   });
 
-const file = (text = '{"format": "kraken-config-backup"}', name = "kraken-config.json") => ({
-  name,
-  size: text.length,
-  text: async () => text,
-});
+/** A chosen file: the page sends the object itself, whatever its bytes are. */
+const file = (name = "kraken-config.json.gz", size = 40) => ({ name, size });
 
 /** A blob response of the download. */
 const download = (name) => async () => ({
@@ -272,13 +269,13 @@ describe("backup page", () => {
     cards.config.input.click = () => (opened += 1);
     click(cards.config.restoreButton);
     assert.equal(opened, 1);
-    const chosen = file('{"n": 12345678901234567890}');
+    const chosen = file();
     Object.defineProperty(cards.config.input, "files", { value: [chosen], configurable: true });
     cards.config.input.dispatchEvent(new Event("change"));
     await cards.config.busy();
     const [post] = posts(fetchFn);
     assert.equal(post.url, CONFIG_RESTORE_URL);
-    assert.equal(post.init.body, '{"n": 12345678901234567890}');
+    assert.equal(post.init.body, chosen);
     assert.equal(post.init.headers["X-CSRFToken"], "secret");
     assert.deepEqual(groups(cards.config), ["added", "changed", "removed"]);
     assert.ok(confirmButton(cards.config));
@@ -302,12 +299,13 @@ describe("backup page", () => {
             })
           : jsonResponse(preview({ token: "a b&c" })),
     });
-    await cards.config.choose(file("{}", "old.json"));
+    const chosen = file("old.json");
+    await cards.config.choose(chosen);
     click(confirmButton(cards.config));
     await cards.config.busy();
     const [, confirm] = posts(fetchFn);
     assert.equal(confirm.url, `${CONFIG_RESTORE_URL}?confirm=a%20b%26c`);
-    assert.equal(confirm.init.body, "{}");
+    assert.equal(confirm.init.body, chosen);
     const done = cards.config.slot.querySelector(".alert--success");
     assert.match(done.textContent, /old\.json/);
     assert.match(done.textContent, /Sensor hosts: 1 added, 1 changed, 1 removed; Sensors: nothing/);

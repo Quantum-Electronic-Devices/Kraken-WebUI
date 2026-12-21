@@ -1,7 +1,8 @@
 """
 Backup and restore of the table ``sensors`` of the sensor data database (PostgreSQL), see :mod:`configdb.datadb`.
 
-The backup is a JSON file with all rows and all columns of the table::
+The backup is a JSON file with all rows and all columns of the table, indented and compressed with gzip like the
+backup of the configuration::
 
     {"format": "kraken-sensors-backup", "version": 1, "created": "2026-01-01T12:00:00Z", "webui_version": "1.0.0",
      "columns": ["id", "label", "enabled", "sensor_sid", "uuid"], "rows": [[1, "Temperature", true, 0, "<uuid>"]]}

@@ -2,14 +2,14 @@
  * The backup page (templates/web/admin_backup.html), admins only: one card for the configuration database (MongoDB)
  * and one for the table `sensors` of the sensor data database (PostgreSQL).
  *
- * "Download backup" saves the backup of the server as a JSON file. The server makes no backup of a configuration with
- * invalid documents and names them instead. "Restore from a file" sends the chosen file to the
+ * "Download backup" saves the backup of the server as a compressed JSON file (.json.gz). The server makes no backup
+ * of a configuration with invalid documents and names them instead. "Restore from a file" sends the chosen file, compressed or not, to the
  * server, which answers with a preview of what the restore would change and changes nothing. The preview is shown in
  * the card; "Restore" sends the file again with the token of the preview. If the database was changed in between, the
  * server refuses with 409 and the new preview, which replaces the one shown.
  */
 
-import { getFile, handleAuthError, postText } from "../lib/api.js";
+import { getFile, handleAuthError, postFile } from "../lib/api.js";
 import { alertBox, clear, errorAlert, h } from "../lib/dom.js";
 import { formatDateTime, plural } from "../lib/format.js";
 import { adminTabs } from "../admin/common.js";
@@ -162,7 +162,12 @@ export function backupCard(card, { fetchFn, location, maxFileSize, doc, urlApi }
   const slot = h("div", { class: "admin-backup__slot" });
   const downloadButton = h("button", { type: "button", class: "button" }, "Download backup");
   const restoreButton = h("button", { type: "button", class: "button" }, "Restore from a file …");
-  const input = h("input", { type: "file", accept: ".json,application/json", hidden: true, aria: { label: "File" } });
+  const input = h("input", {
+    type: "file",
+    accept: ".json,.gz,application/json,application/gzip",
+    hidden: true,
+    aria: { label: "File" },
+  });
   const buttons = [downloadButton, restoreButton];
   // The request in flight, for tests
   let pending = Promise.resolve();
@@ -192,22 +197,22 @@ export function backupCard(card, { fetchFn, location, maxFileSize, doc, urlApi }
       saveBlob(file.blob, file.filename, { doc, urlApi });
     });
 
-  const showPreview = (preview, file, text, note = null) => {
+  const showPreview = (preview, file, note = null) => {
     const panel = previewPanel(preview, {
       name: file.name,
       note,
       confirmLabel: card.confirmLabel,
       onCancel: () => show(),
-      onConfirm: () => restore(preview, file, text),
+      onConfirm: () => restore(preview, file),
     });
     show(panel.el);
   };
 
-  const restore = (preview, file, text) =>
+  const restore = (preview, file) =>
     run(
       async () => {
         const url = `${card.restoreUrl}?confirm=${encodeURIComponent(preview.token)}`;
-        const { restored } = await postText(url, text, { fetchFn, doc });
+        const { restored } = await postFile(url, file, { fetchFn, doc });
         const summary = Object.entries(restored)
           .map(([name, counts]) => `${name}: ${countsText(counts)}`)
           .join("; ");
@@ -218,7 +223,7 @@ export function backupCard(card, { fetchFn, location, maxFileSize, doc, urlApi }
         if (error.status !== 409 || !error.details?.sections) {
           return false;
         }
-        showPreview(error.details, file, text, error.message);
+        showPreview(error.details, file, error.message);
         return true;
       },
     );
@@ -230,8 +235,7 @@ export function backupCard(card, { fetchFn, location, maxFileSize, doc, urlApi }
         const megabytes = Number((maxFileSize / 1024 / 1024).toFixed(1));
         throw new Error(`${file.name} is larger than the ${megabytes} MB the server accepts.`);
       }
-      const text = await file.text();
-      showPreview(await postText(card.restoreUrl, text, { fetchFn, doc }), file, text);
+      showPreview(await postFile(card.restoreUrl, file, { fetchFn, doc }), file);
     });
 
   downloadButton.addEventListener("click", download);
@@ -291,7 +295,7 @@ export function mount(
           "sensors that are not in the backup are removed.",
         downloadUrl: dataset.configUrl,
         restoreUrl: dataset.configRestoreUrl,
-        fallbackName: "kraken-config.json",
+        fallbackName: "kraken-config.json.gz",
         confirmLabel: "Replace the configuration",
       },
       deps,
@@ -306,7 +310,7 @@ export function mount(
           "A restore updates and adds rows and never removes one, as the stored data refers to them.",
         downloadUrl: dataset.sensorsUrl,
         restoreUrl: dataset.sensorsRestoreUrl,
-        fallbackName: "kraken-sensors.json",
+        fallbackName: "kraken-sensors.json.gz",
         confirmLabel: "Restore the rows",
         unavailable:
           dataset.sensorsConfigured === "true"

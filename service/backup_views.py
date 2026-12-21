@@ -1,17 +1,19 @@
 """
 Views of the backup JSON API. All endpoints are restricted to admins (superusers).
 
-* ``backup/config/``: ``GET`` the backup of the configuration database as a JSON file, see :mod:`configdb.backup`.
+* ``backup/config/``: ``GET`` the backup of the configuration database as a JSON file compressed with gzip, see
+  :mod:`configdb.backup`.
   ``422`` if the database has invalid documents, which ``details`` lists: no backup is made.
 * ``backup/sensors/``: ``GET`` the backup of the table ``sensors`` of the sensor data database, see
   :mod:`configdb.data_backup`.
-* ``backup/config/restore/`` and ``backup/sensors/restore/``: ``POST`` a backup file as the body. Without a query, the
-  answer is the preview of the restore and nothing is changed. With ``?confirm=<token>``, the token of the preview,
-  the backup is restored and the answer is ``{"restored": ...}`` with the numbers of changes.
+* ``backup/config/restore/`` and ``backup/sensors/restore/``: ``POST`` a backup file, compressed or
+  not, as the body. Without a query, the answer is the preview of the restore and nothing is changed. With
+  ``?confirm=<token>``, the token of the preview, the backup is restored and the answer is ``{"restored": ...}`` with the numbers of changes.
 
 Errors: ``422`` the file is no backup or does not fit the database, ``409`` the database is not as in the preview the
 restore was confirmed with (``details`` holds the new preview), ``502`` and ``503`` the database refused the request or
-is unavailable. A file larger than ``RESTORE_MAX_SIZE`` is refused with ``413``, see :mod:`core.bodylimit`.
+is unavailable. A file larger than ``RESTORE_MAX_SIZE``, itself or decompressed, is refused with ``413``, see
+:mod:`core.bodylimit`.
 
 Every restore is logged at INFO level with the admin and the numbers of changes.
 """
@@ -24,13 +26,23 @@ from typing import Any
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.views.decorators.http import require_GET, require_POST
 
-from configdb.backup import BackupFileError, ConfigBackup, InvalidDocuments, StaleRestore, filename
+from configdb.backup import (
+    BackupFileError,
+    ConfigBackup,
+    FileTooLarge,
+    InvalidDocuments,
+    StaleRestore,
+    compress,
+    decompress,
+    dump,
+    filename,
+)
 from configdb.data_backup import SensorsBackup
 from configdb.datadb import DataDatabaseError
 from configdb.repository import DatabaseRefused, DatabaseUnavailable, get_repository
 from configdb.views import database_error_response
 from core.api import admin_required, error_response
-from core.bodylimit import read_file
+from core.bodylimit import body_limit, read_file
 
 logger = logging.getLogger(__name__)
 
@@ -58,9 +70,9 @@ def _answer(action: Callable[[], HttpResponse]) -> HttpResponse:
         return database_error_response(exc)
 
 
-def _download(data: dict[str, Any], prefix: str) -> JsonResponse:
-    """Return a backup as a file to save."""
-    response = JsonResponse(data)
+def _download(data: dict[str, Any], prefix: str) -> HttpResponse:
+    """Return a backup as a compressed file to save."""
+    response = HttpResponse(compress(dump(data)), content_type="application/gzip")
     response["Content-Disposition"] = f'attachment; filename="{filename(prefix, data["created"])}"'
     return response
 
@@ -80,14 +92,22 @@ def sensors(request: HttpRequest) -> HttpResponse:  # pylint: disable=unused-arg
 
 
 def file_body(view: Callable[..., HttpResponse]) -> Callable[..., HttpResponse]:
-    """Pass the backup file of the request body to a view as its second argument; 413 for one that is too large."""
+    """
+    Pass the text of the backup file of the request body to a view as its second argument. 413 for a file that is too
+    large, itself or decompressed, 422 for a compressed file that is damaged.
+    """
 
     @wraps(view)
     def wrapper(request: HttpRequest) -> HttpResponse:
-        body = read_file(request)
-        if body is None:
+        try:
+            body = read_file(request)
+            if body is None:
+                raise FileTooLarge()
+            return view(request, decompress(body, body_limit(request.path)))
+        except FileTooLarge:
             return error_response("The file is larger than the web interface accepts.", status=413)
-        return view(request, body)
+        except BackupFileError as exc:
+            return error_response(str(exc), status=422)
 
     return wrapper
 

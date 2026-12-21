@@ -9,7 +9,7 @@ import {
   handleAuthError,
   loginRedirect,
   loginUrl,
-  postText,
+  postFile,
   sendJSON,
 } from "../lib/api.js";
 import { CONNECTION_EVENT, connectionState, reportConnection } from "../lib/connection.js";
@@ -168,16 +168,16 @@ describe("api", () => {
 });
 
 describe("api files", () => {
-  it("posts a text unchanged with the CSRF token", async () => {
+  it("posts a file unchanged with the CSRF token", async () => {
     const fetchFn = fakeFetch({ "/restore/": { token: "t" } });
-    const text = '{"big": 12345678901234567890, "f": 1.0}';
-    const answer = await postText("/restore/", text, { fetchFn, doc: { cookie: "kraken_csrftoken=secret" } });
+    const text = { name: "backup.json.gz", size: 3 };
+    const answer = await postFile("/restore/", text, { fetchFn, doc: { cookie: "kraken_csrftoken=secret" } });
     assert.deepEqual(answer, { token: "t" });
     const [{ init }] = fetchFn.calls;
     assert.equal(init.method, "POST");
     assert.equal(init.body, text);
     assert.equal(init.headers["X-CSRFToken"], "secret");
-    await assert.rejects(postText("/other/", text, { fetchFn, doc: { cookie: "" } }), ApiError);
+    await assert.rejects(postFile("/other/", text, { fetchFn, doc: { cookie: "" } }), ApiError);
   });
 
   it("gets a file with the name the server gives it", async () => {

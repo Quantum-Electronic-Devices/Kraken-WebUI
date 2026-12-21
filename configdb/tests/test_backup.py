@@ -1,6 +1,7 @@
 """Tests of the backup and restore of the configuration database, with an in-memory MongoDB."""
 
 import json
+import zlib
 from datetime import UTC, datetime, timedelta, timezone
 from unittest import mock
 from uuid import uuid4
@@ -14,8 +15,12 @@ from configdb.backup import (
     MIGRATIONS_LOG,
     BackupFileError,
     ConfigBackup,
+    FileTooLarge,
     InvalidDocuments,
     StaleRestore,
+    compress,
+    decompress,
+    dump,
     filename,
     parse_file,
     run_transaction,
@@ -52,7 +57,62 @@ class FileTests(SimpleTestCase):
 
     def test_filename(self):
         """The name carries the time without the characters a file system may refuse."""
-        self.assertEqual(filename("kraken-config", "2026-12-21T22:05:09Z"), "kraken-config-20261221T220509Z.json")
+        self.assertEqual(filename("kraken-config", "2026-12-21T22:05:09Z"), "kraken-config-20261221T220509Z.json.gz")
+
+    def test_dump(self):
+        """The text of a backup is indented JSON in UTF-8 with the keys in their order and a line break at its end."""
+        data = {"zulu": 1, "alpha": {"unit": "°C", "bravo": [1, 2]}}
+        text = dump(data)
+        self.assertEqual(json.loads(text), data)
+        self.assertEqual(list(json.loads(text)), ["zulu", "alpha"])
+        self.assertIn('\n  "alpha": {\n    "unit": "°C",'.encode(), text)
+        self.assertTrue(text.endswith(b"}\n"))
+
+    def test_compression(self):
+        """A compressed backup is read back, a plain one as it is; the same text always gives the same file."""
+        text = dump({"rows": list(range(1000))})
+        compressed = compress(text)
+        self.assertLess(len(compressed), len(text))
+        self.assertEqual(decompress(compressed, None), text)
+        self.assertEqual(decompress(compressed, len(text)), text)
+        self.assertEqual(decompress(text, None), text)
+        with mock.patch("time.time", return_value=1e9):
+            self.assertEqual(compress(text), compressed)
+
+    def test_decompression_limit(self):
+        """A file that grows beyond the limit is not decompressed further."""
+        bomb = compress(bytes(50 * 1024 * 1024))
+        sizes = []
+        create = zlib.decompressobj
+
+        class Counting:
+            """A decompressor that notes the size of every piece it returns."""
+
+            def __init__(self, **options):
+                self.inner = create(**options)
+
+            def decompress(self, data, max_length):
+                """Decompress a piece."""
+                piece = self.inner.decompress(data, max_length)
+                sizes.append(len(piece))
+                return piece
+
+            def __getattr__(self, name):
+                return getattr(self.inner, name)
+
+        with mock.patch("configdb.backup.zlib.decompressobj", Counting), self.assertRaises(FileTooLarge):
+            decompress(bomb, 100_000)
+        self.assertLess(sum(sizes), 200_000)
+        text = dump({"a": 1})
+        with self.assertRaises(FileTooLarge):
+            decompress(compress(text), len(text) - 1)
+
+    def test_damaged_compression(self):
+        """A compressed file that is damaged or cut off is no backup."""
+        compressed = compress(dump({"rows": list(range(1000))}))
+        for body in (compressed[:10] + bytes(30) + compressed[40:], compressed[:-10], compressed[:2]):
+            with self.subTest(length=len(body)), self.assertRaises(BackupFileError):
+                decompress(body, None)
 
     def test_parse_file(self):
         """Only a JSON object with the format and its version is a backup."""

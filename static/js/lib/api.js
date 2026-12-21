@@ -73,12 +73,16 @@ export async function sendJSON(
 }
 
 /**
- * POST `text` as it is, e.g. the JSON of a file that the server must get unchanged. The CSRF token is added
+ * POST a file (a File or Blob) as it is, so that the server gets its bytes unchanged. The CSRF token is added
  * automatically.
  */
-export async function postText(url, text, { fetchFn = globalThis.fetch, doc = globalThis.document } = {}) {
-  const headers = { Accept: "application/json", "Content-Type": "application/json", "X-CSRFToken": csrfToken(doc) };
-  const response = await fetchFn(url, { method: "POST", headers, credentials: "same-origin", body: text });
+export async function postFile(url, file, { fetchFn = globalThis.fetch, doc = globalThis.document } = {}) {
+  const headers = {
+    Accept: "application/json",
+    "Content-Type": "application/octet-stream",
+    "X-CSRFToken": csrfToken(doc),
+  };
+  const response = await fetchFn(url, { method: "POST", headers, credentials: "same-origin", body: file });
   return parse(response);
 }
 

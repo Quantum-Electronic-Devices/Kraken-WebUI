@@ -1,5 +1,7 @@
 """Tests of the backup API: permissions, the files, the preview and the restore of both databases."""
 
+import gzip
+import json
 import re
 from unittest import mock
 from uuid import uuid4
@@ -102,10 +104,36 @@ class PermissionTests(BackupApiTestCase):
         body = self.client.get(CONFIG_URL).content
         self.assertGreater(len(body), 100)
         self.assertEqual(self.post(RESTORE_CONFIG_URL, body).status_code, 200)
+        # A file that is small until it is decompressed counts with its decompressed size
+        bomb = gzip.compress(b" " * 10**6)
+        self.assertLess(len(bomb), 5000)
         for url in (RESTORE_CONFIG_URL, RESTORE_SENSORS_URL):
-            response = self.post(url, body + b" " * 5000)
-            self.assertEqual(response.status_code, 413)
-            self.assertTrue(response.json()["error"])
+            for too_large in (body + b" " * 5000, bomb):
+                response = self.post(url, too_large)
+                self.assertEqual(response.status_code, 413)
+                self.assertTrue(response.json()["error"])
+
+    def test_file_formats(self):
+        """A backup is restored compressed, as downloaded, or as its plain JSON, with the same token for both."""
+        compressed = self.client.get(CONFIG_URL).content
+        plain = gzip.decompress(compressed)
+        self.repository.delete("hosts", self.host["id"])
+        token = self.post(RESTORE_CONFIG_URL, compressed).json()["token"]
+        self.assertEqual(self.post(RESTORE_CONFIG_URL, plain).json()["token"], token)
+        self.assertEqual(self.post(RESTORE_CONFIG_URL, plain, token).status_code, 200)
+        self.assertEqual(len(self.repository.list("hosts")), 1)
+        rows = gzip.decompress(self.client.get(SENSORS_URL).content)
+        self.assertEqual(self.post(RESTORE_SENSORS_URL, rows).status_code, 200)
+
+    def test_damaged_file(self):
+        """A compressed file that is damaged or cut off is no backup: 422."""
+        compressed = self.client.get(CONFIG_URL).content
+        damaged = compressed[:20] + bytes(20) + compressed[40:]
+        for url in (RESTORE_CONFIG_URL, RESTORE_SENSORS_URL):
+            for body in (damaged, compressed[:-12]):
+                response = self.post(url, body)
+                self.assertEqual(response.status_code, 422)
+                self.assertTrue(response.json()["error"])
 
 
 class ConfigBackupTests(BackupApiTestCase):
@@ -115,12 +143,13 @@ class ConfigBackupTests(BackupApiTestCase):
         """The backup is a JSON file to save, named after the time it was made."""
         response = self.client.get(CONFIG_URL)
         self.assertEqual(response.status_code, 200)
-        data = response.json()
+        self.assertEqual(response["Content-Type"], "application/gzip")
+        data = json.loads(gzip.decompress(response.content))
         self.assertEqual(
             {name: len(documents) for name, documents in data["collections"].items()}, {"SensorHost": 1, "Sensor": 1}
         )
         (name,) = re.findall(
-            r'^attachment; filename="(kraken-config-\d{8}T\d{6}Z\.json)"$', response["Content-Disposition"]
+            r'^attachment; filename="(kraken-config-\d{8}T\d{6}Z\.json\.gz)"$', response["Content-Disposition"]
         )
         self.assertEqual(name.replace("kraken-config-", "")[:8], data["created"][:10].replace("-", ""))
 
@@ -188,8 +217,10 @@ class SensorsBackupTests(BackupApiTestCase):
         """The backup is a JSON file to save, named after the time it was made."""
         response = self.client.get(SENSORS_URL)
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["rows"], [[1, "Temperature", True, 0, None]])
-        self.assertRegex(response["Content-Disposition"], r'^attachment; filename="kraken-sensors-\d{8}T\d{6}Z\.json"$')
+        self.assertEqual(json.loads(gzip.decompress(response.content))["rows"], [[1, "Temperature", True, 0, None]])
+        self.assertRegex(
+            response["Content-Disposition"], r'^attachment; filename="kraken-sensors-\d{8}T\d{6}Z\.json\.gz"$'
+        )
 
     def test_preview_and_restore(self):
         """The file alone is previewed and changes nothing; with the token of the preview it is restored and logged."""

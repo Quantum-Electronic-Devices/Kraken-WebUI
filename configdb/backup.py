@@ -2,7 +2,8 @@
 Backup and restore of the configuration database (MongoDB): all documents of the collections ``SensorHost`` and
 ``Sensor``.
 
-The backup is a JSON file::
+The backup is a JSON file, indented and compressed with gzip (``.json.gz``, see :func:`dump` and :func:`compress`). A
+restore takes it compressed or not (:func:`decompress`)::
 
     {"format": "kraken-config-backup", "version": 1, "created": "2026-01-01T12:00:00Z", "webui_version": "1.0.0",
      "schema_migration": "2026-01-01T120000Z_name", "collections": {"SensorHost": [...], "Sensor": [...]}}
@@ -30,10 +31,12 @@ The rows of the sensors in the sensor data database are not changed, see :mod:`c
 The preview names the sensors a restore removes whose rows stay enabled there (``"enabled_rows"``).
 """
 
+import gzip
 import hashlib
 import itertools
 import json
 import logging
+import zlib
 from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -96,6 +99,10 @@ class InvalidDocuments(Exception):
         self.errors = errors
 
 
+class FileTooLarge(Exception):
+    """A compressed backup file is larger than allowed once it is decompressed."""
+
+
 class StaleRestore(Exception):
     """
     The database is not, or no longer, as the preview a restore was confirmed with.
@@ -122,7 +129,58 @@ def timestamp(now: datetime | None = None) -> str:
 
 def filename(prefix: str, created: str) -> str:
     """Return the name of the file of a backup created at `created` (see :func:`timestamp`)."""
-    return f"{prefix}-{created.replace('-', '').replace(':', '')}.json"
+    return f"{prefix}-{created.replace('-', '').replace(':', '')}.json.gz"
+
+
+GZIP_MAGIC = b"\x1f\x8b"
+# The number of bytes decompressed at a time
+CHUNK_SIZE = 64 * 1024
+
+
+def dump(data: Mapping[str, Any]) -> bytes:
+    """Return a backup as the text of its file: indented JSON with the keys in their order, in UTF-8."""
+    return (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode()
+
+
+def compress(text: bytes) -> bytes:
+    """Compress the text of a backup file with gzip. The same text gives the same bytes: no time is stored."""
+    return gzip.compress(text, mtime=0)
+
+
+def decompress(body: bytes, limit: int | None) -> bytes:
+    """
+    Return the text of a backup file, which may be compressed with gzip.
+
+    Parameters
+    ----------
+    body: bytes
+        The file.
+    limit: int or None
+        The largest size of the text in bytes, None for any.
+
+    Raises
+    ------
+    FileTooLarge
+        If the text is larger than the limit. The file is decompressed in pieces and no further than that.
+    BackupFileError
+        If the compressed file is damaged or incomplete.
+    """
+    if not body.startswith(GZIP_MAGIC):
+        return body
+    decompressor = zlib.decompressobj(wbits=31)
+    text = bytearray()
+    data = body
+    try:
+        while data and not decompressor.eof:
+            text += decompressor.decompress(data, CHUNK_SIZE)
+            if limit is not None and len(text) > limit:
+                raise FileTooLarge()
+            data = decompressor.unconsumed_tail
+    except zlib.error:
+        raise BackupFileError("The file is no backup: it is damaged and cannot be decompressed.") from None
+    if not decompressor.eof:
+        raise BackupFileError("The file is no backup: it is incomplete and cannot be decompressed.")
+    return bytes(text)
 
 
 def header(file_format: str, version: int) -> dict[str, Any]:
