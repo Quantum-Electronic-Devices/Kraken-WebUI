@@ -282,10 +282,8 @@ The URL is `postgres://[user[:password]@]host[:port][/dbname][?params]`. Several
 directory of a UNIX socket is percent-encoded (`postgres://%2Fvar%2Frun%2Fpostgresql/sensors`), and the parameters
 are passed to libpq.
 
-The web interface uses the table `sensors` and, of the data in `sensor_data`, only asks whether a sensor has any
-before the sensor is deleted. A label is unique among the enabled rows: the editor refuses to store the data of a
-channel with the label of another channel that stores its data. Labels are compared exactly (case-sensitive, without
-surrounding spaces). For example, with the user `kraken-webui`, in the sensor data database:
+The web interface uses the tables `sensors` and `sensor_data`. For the user `kraken-webui`, set the following
+privileges:
 
 ```sql
 CREATE ROLE "kraken-webui" LOGIN PASSWORD 'secret';
@@ -299,6 +297,9 @@ GRANT SELECT ON sensor_data TO "kraken-webui";
 in the database, the connection test on the admin settings page shows a warning and the PostgreSQL dot of the header
 is yellow ("connected (limited)"). The check looks up `sensor_data` by `sensor_id`, so the table needs an index that
 starts with that column, e.g. `CREATE INDEX ON sensor_data (sensor_id, time DESC);`.
+
+A label is unique among the enabled rows: the editor refuses to store the data of a channel with the label of another
+channel that stores its data. Labels are compared exactly (case-sensitive, without surrounding spaces).
 
 ### MQTT broker
 
