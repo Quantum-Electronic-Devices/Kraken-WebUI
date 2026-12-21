@@ -1,13 +1,13 @@
 """
 Views of the backup JSON API. All endpoints are restricted to admins (superusers).
 
-* ``backup/config/``: ``GET`` the backup of the configuration database as a JSON file compressed with gzip, see
-  :mod:`configdb.backup`.
-  ``422`` if the database has invalid documents, which ``details`` lists: no backup is made.
-* ``backup/sensors/``: ``GET`` the backup of the table ``sensors`` of the sensor data database, see
-  :mod:`configdb.data_backup`.
-* ``backup/config/restore/`` and ``backup/sensors/restore/``: ``POST`` a backup file, compressed or
-  not, as the body. Without a query, the answer is the preview of the restore and nothing is changed. With
+* ``backup/config/``: ``GET`` the backup of the configuration database, an archive for ``mongorestore``
+  (``.tar.gz``), see :mod:`configdb.backup`. ``422`` if the database has invalid documents, which ``details`` lists:
+  no backup is made.
+* ``backup/sensors/``: ``GET`` the backup of the table ``sensors`` of the sensor data database, a script for ``psql``
+  (``.sql.gz``), see :mod:`configdb.data_backup`.
+* ``backup/config/restore/`` and ``backup/sensors/restore/``: ``POST`` a backup file, compressed with gzip or not, as
+  the body. Without a query, the answer is the preview of the restore and nothing is changed. With
   ``?confirm=<token>``, the token of the preview, the backup is restored and the answer is ``{"restored": ...}`` with
   the numbers of changes.
 
@@ -22,7 +22,6 @@ Every restore is logged at INFO level with the admin and the numbers of changes.
 import logging
 from collections.abc import Callable
 from functools import wraps
-from typing import Any
 
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.views.decorators.http import require_GET, require_POST
@@ -35,7 +34,6 @@ from configdb.backup import (
     StaleRestore,
     compress,
     decompress,
-    dump,
     filename,
 )
 from configdb.data_backup import SensorsBackup
@@ -71,10 +69,11 @@ def _answer(action: Callable[[], HttpResponse]) -> HttpResponse:
         return database_error_response(exc)
 
 
-def _download(data: dict[str, Any], prefix: str) -> HttpResponse:
-    """Return a backup as a compressed file to save."""
-    response = HttpResponse(compress(dump(data)), content_type="application/gzip")
-    response["Content-Disposition"] = f'attachment; filename="{filename(prefix, data["created"])}"'
+def _download(backup: tuple[str, bytes], prefix: str, suffix: str) -> HttpResponse:
+    """Return a backup, the time it was made and its content, as a compressed file to save."""
+    created, content = backup
+    response = HttpResponse(compress(content), content_type="application/gzip")
+    response["Content-Disposition"] = f'attachment; filename="{filename(prefix, created, suffix)}"'
     return response
 
 
@@ -82,19 +81,19 @@ def _download(data: dict[str, Any], prefix: str) -> HttpResponse:
 @admin_required
 def config(request: HttpRequest) -> HttpResponse:  # pylint: disable=unused-argument
     """Download the backup of the configuration database."""
-    return _answer(lambda: _download(config_backup().export(), "kraken-config"))
+    return _answer(lambda: _download(config_backup().export(), "kraken-config", ".tar.gz"))
 
 
 @require_GET
 @admin_required
 def sensors(request: HttpRequest) -> HttpResponse:  # pylint: disable=unused-argument
     """Download the backup of the table ``sensors``."""
-    return _answer(lambda: _download(SensorsBackup().export(), "kraken-sensors"))
+    return _answer(lambda: _download(SensorsBackup().export(), "kraken-sensors", ".sql.gz"))
 
 
 def file_body(view: Callable[..., HttpResponse]) -> Callable[..., HttpResponse]:
     """
-    Pass the text of the backup file of the request body to a view as its second argument. 413 for a file that is too
+    Pass the content of the backup file of the request body to a view as its second argument. 413 for a file that is too
     large, itself or decompressed, 422 for a compressed file that is damaged.
     """
 

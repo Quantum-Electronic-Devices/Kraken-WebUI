@@ -1,16 +1,22 @@
 """Tests of the backup and restore of the configuration database, with an in-memory MongoDB."""
 
+import io
 import json
+import tarfile
 import zlib
 from datetime import UTC, datetime, timedelta, timezone
 from unittest import mock
 from uuid import uuid4
 
+import bson
 import pymongo.errors
 from bson import Binary, Int64
+from bson.binary import UuidRepresentation
+from bson.codec_options import CodecOptions
 from django.test import SimpleTestCase, TestCase
 
 from configdb.backup import (
+    ABOUT,
     FORMAT,
     MIGRATIONS_LOG,
     BackupFileError,
@@ -25,6 +31,7 @@ from configdb.backup import (
     parse_file,
     run_transaction,
     timestamp,
+    write_archive,
 )
 from configdb.changes import lookup_writer, reset_change_hub
 from configdb.datadb import DataDatabaseError, DataDatabaseNotConfigured
@@ -32,7 +39,17 @@ from configdb.repository import DatabaseRefused, DatabaseUnavailable, DocumentNo
 
 from .fixtures import generic_data, host_data, labnode_data, make_repository, tinkerforge_data
 
+COLLECTIONS = ("SensorHost", "Sensor")
+SUFFIXES = (".bson", ".metadata.json")
+OPTIONS: CodecOptions = CodecOptions(uuid_representation=UuidRepresentation.STANDARD)
 USER = "5f0c2a9e-7b1d-4c3e-9a8f-1e2d3c4b5a61"
+
+
+def content(archive, member):
+    """The content of a file of a tar archive."""
+    file = archive.extractfile(member)
+    assert file is not None
+    return file.read()
 
 
 def without_transaction(client, callback):  # pylint: disable=unused-argument
@@ -57,10 +74,12 @@ class FileTests(SimpleTestCase):
 
     def test_filename(self):
         """The name carries the time without the characters a file system may refuse."""
-        self.assertEqual(filename("kraken-config", "2026-12-21T22:05:09Z"), "kraken-config-20261221T220509Z.json.gz")
+        self.assertEqual(
+            filename("kraken-config", "2026-12-21T22:05:09Z", ".tar.gz"), "kraken-config-20261221T220509Z.tar.gz"
+        )
 
     def test_dump(self):
-        """The text of a backup is indented JSON in UTF-8 with the keys in their order and a line break at its end."""
+        """A JSON file of a backup is indented, in UTF-8, with the keys in their order and a line break at its end."""
         data = {"zulu": 1, "alpha": {"unit": "°C", "bravo": [1, 2]}}
         text = dump(data)
         self.assertEqual(json.loads(text), data)
@@ -114,6 +133,20 @@ class FileTests(SimpleTestCase):
             with self.subTest(length=len(body)), self.assertRaises(BackupFileError):
                 decompress(body, None)
 
+    def test_archive(self):
+        """An archive holds its files in the order of their paths, and the same files and time give the same bytes."""
+        files = {"b/two.bson": b"22", "about.json": b"{}", "b/one.bson": b""}
+        body = write_archive(files, "2026-12-21T22:05:09Z")
+        self.assertEqual(write_archive(dict(reversed(files.items())), "2026-12-21T22:05:09Z"), body)
+        self.assertNotEqual(write_archive(files, "2026-12-21T22:05:10Z"), body)
+        with tarfile.open(fileobj=io.BytesIO(body)) as archive:
+            members = archive.getmembers()
+            self.assertEqual([member.name for member in members], ["about.json", "b/one.bson", "b/two.bson"])
+            self.assertEqual(content(archive, members[2]), b"22")
+        self.assertEqual(
+            {member.mtime for member in members}, {datetime(2026, 12, 21, 22, 5, 9, tzinfo=UTC).timestamp()}
+        )
+
     def test_parse_file(self):
         """Only a JSON object with the format and its version is a backup."""
         good = {"format": "x", "version": 2, "more": 1}
@@ -147,19 +180,37 @@ class BackupTestCase(TestCase):  # pylint: disable=too-many-instance-attributes 
         self.generic = self.repository.create("generic-sensors", generic_data(self.host["id"]))
         self.bricklet = self.repository.create("tinkerforge-sensors", tinkerforge_data())
         self.labnode = self.repository.create("labnode-sensors", labnode_data())
-        self.body = self.dump(self.backup.export())
+        self.created, self.body = self.backup.export()
         self.before = stored(self.repository)
 
     @staticmethod
-    def dump(data):
-        """A backup as the bytes of its file."""
-        return json.dumps(data).encode()
+    def files(body):
+        """The files of a backup archive by path."""
+        with tarfile.open(fileobj=io.BytesIO(body)) as archive:
+            return {member.name: content(archive, member) for member in archive}
+
+    def data(self, body=None):
+        """What a backup says about itself, with the documents of its collections as lists."""
+        files = self.files(body or self.body)
+        collections = {name: bson.decode_all(files[f"sensor_config/{name}.bson"], OPTIONS) for name in COLLECTIONS}
+        return json.loads(files[ABOUT]) | {"collections": collections}
 
     def edited(self, edit):
-        """The backup file after `edit` changed its data."""
-        data = json.loads(self.body)
+        """The backup archive after `edit` changed its data, see :meth:`data`."""
+        data = self.data()
         edit(data)
-        return self.dump(data)
+        files = self.files(self.body)
+        for name, documents in data.pop("collections").items():
+            files[f"sensor_config/{name}.bson"] = b"".join(
+                bson.encode(item, codec_options=OPTIONS) for item in documents
+            )
+        return write_archive(files | {ABOUT: json.dumps(data).encode()}, self.created)
+
+    def with_files(self, edit):
+        """The backup archive after `edit` changed its files by path."""
+        files = self.files(self.body)
+        edit(files)
+        return write_archive(files, self.created)
 
     def sections(self, body=None):
         """The ids of the preview by collection and kind of change."""
@@ -182,19 +233,39 @@ class ExportTests(BackupTestCase):
     """The backup file."""
 
     def test_export(self):
-        """The backup holds all documents of both collections as stored, and says what it is."""
-        data = json.loads(self.body)
-        self.assertEqual(data["format"], FORMAT)
-        self.assertIsNone(data["schema_migration"])
-        self.assertEqual(
-            {name: len(documents) for name, documents in data["collections"].items()}, {"SensorHost": 2, "Sensor": 3}
+        """The backup is a dump of both collections: the documents as stored and the indexes, and says what it is."""
+        self.repository.database["SensorHost"].create_index(
+            [("hostname", 1), ("port", 1)], unique=True, partialFilterExpression={"enabled": True}
         )
-        host = data["collections"]["SensorHost"][0]
-        raw = self.before["SensorHost"][0]
-        self.assertEqual(list(host), list(raw))  # The fields in the order they are stored
-        self.assertEqual(host["_id"]["$binary"]["subType"], "04")
-        self.assertEqual(host["port"], {"$numberInt": "1234"})
-        self.assertIn("$date", host["date_created"])
+        created, body = self.backup.export()
+        files = self.files(body)
+        directory = "sensor_config"
+        self.assertEqual(
+            list(files),
+            [ABOUT, *(f"{directory}/{name}{suffix}" for name in ("Sensor", "SensorHost") for suffix in SUFFIXES)],
+        )
+        about = json.loads(files[ABOUT])
+        self.assertEqual((about["format"], about["created"], about["database"]), (FORMAT, created, directory))
+        self.assertIsNone(about["schema_migration"])
+        for name, documents in self.before.items():
+            raw = b"".join(bson.encode(document) for document in documents)
+            self.assertEqual(files[f"{directory}/{name}.bson"], raw)
+        metadata = json.loads(files[f"{directory}/SensorHost.metadata.json"])
+        self.assertEqual((metadata["collectionName"], metadata["type"]), ("SensorHost", "collection"))
+        index = next(index for index in metadata["indexes"] if index["name"] != "_id_")
+        self.assertEqual(index["key"], {"hostname": {"$numberInt": "1"}, "port": {"$numberInt": "1"}})
+        self.assertEqual((index["unique"], index["partialFilterExpression"]), (True, {"enabled": True}))
+
+    def test_same_archive(self):
+        """The same documents give the same archive, but for the time it is made."""
+        with mock.patch("configdb.backup.timestamp", return_value=self.created):
+            self.assertEqual(self.backup.export(), (self.created, self.body))
+
+    def test_index_error(self):
+        """An error of the database while the indexes are read is classified."""
+        error = pymongo.errors.ServerSelectionTimeoutError("down")
+        with mock.patch.object(self.backup, "_indexes", side_effect=error), self.assertRaises(DatabaseUnavailable):
+            self.backup.export()
 
     def test_schema_migration(self):
         """The backup names the schema migration the database is on."""
@@ -205,7 +276,7 @@ class ExportTests(BackupTestCase):
                 {"name": "2026-02-01T000000Z_new", "is_current": True},
             ]
         )
-        self.assertEqual(self.backup.export()["schema_migration"], "2026-02-01T000000Z_new")
+        self.assertEqual(self.data(self.backup.export()[1])["schema_migration"], "2026-02-01T000000Z_new")
 
     def test_invalid_documents(self):
         """No backup is made of a database with an invalid document: it could not be restored. The error names it."""
@@ -244,7 +315,7 @@ class PreviewTests(BackupTestCase):
         preview = self.backup.preview(self.body)
         self.assertEqual(preview["errors"], [])
         self.assertTrue(preview["token"])
-        self.assertEqual(preview["backup"]["created"], json.loads(self.body)["created"])
+        self.assertEqual(preview["backup"]["created"], self.created)
         empty: dict[str, object] = {"added": [], "changed": [], "removed": [], "kept": []}
         self.assertEqual(
             self.sections(), {"Sensor hosts": empty | {"unchanged": 2}, "Sensors": empty | {"unchanged": 3}}
@@ -286,23 +357,69 @@ class PreviewTests(BackupTestCase):
         self.assertEqual(self.sections()["Sensor hosts"]["changed"], [self.other["id"]])
 
     def test_not_a_backup(self):
-        """Files without the two collections, lists of documents with an id, or with an id twice, are refused."""
+        """Only an archive with the file about the backup and the files of both collections in one directory is one."""
+
+        def link(files):
+            files["sensor_config/Sensor.bson"] = files[ABOUT]
+
+        edits = (
+            lambda files: files.pop(ABOUT),
+            lambda files: files.pop("sensor_config/Sensor.bson"),
+            lambda files: files.pop("sensor_config/SensorHost.metadata.json"),
+            lambda files: files.update({"sensor_config/migrations_log.bson": b""}),
+            lambda files: files.update({"../Sensor.bson": b""}),
+            lambda files: files.update({"sensor_config/more/Sensor.bson": files.pop("sensor_config/Sensor.bson")}),
+            lambda files: files.update({"other/Sensor.bson": files.pop("sensor_config/Sensor.bson")}),
+            lambda files: files.update({f"sensor_config/{ABOUT}": files.pop(ABOUT)}),
+            lambda files: files.update({"Sensor.bson": files.pop("sensor_config/Sensor.bson")}),
+            lambda files: files.update({ABOUT: b"[]"}),
+            lambda files: files.update({"sensor_config/Sensor.bson": b"\x05\x00\x00"}),
+            link,
+        )
+        for index, edit in enumerate(edits):
+            with self.subTest(index=index), self.assertRaises(BackupFileError):
+                self.backup.preview(self.with_files(edit))
+        for body in (b"", b"no archive", self.body[:700], compress(self.body)):
+            with self.subTest(length=len(body)), self.assertRaises(BackupFileError):
+                self.backup.preview(body)
+
+    def test_archive_entries(self):
+        """Links, a file twice and other entries are refused; directories and another name of the database are fine."""
+
+        def archive(*members):
+            buffer = io.BytesIO()
+            with tarfile.open(fileobj=buffer, mode="w") as output:
+                for name, entry_type, data in members:
+                    info = tarfile.TarInfo(name)
+                    info.type, info.size, info.linkname = entry_type, len(data), "kraken-backup.json"
+                    output.addfile(info, io.BytesIO(data))
+            return buffer.getvalue()
+
+        files = [
+            (path.replace("sensor_config/", "./lab/"), tarfile.REGTYPE, data)
+            for path, data in self.files(self.body).items()
+        ]
+        renamed = archive(("./lab", tarfile.DIRTYPE, b""), *files)
+        self.assertEqual(self.sections(renamed), self.sections())
+        for extra in (("lab/Sensor.bson", tarfile.SYMTYPE, b""), ("lab/Sensor.bson", tarfile.LNKTYPE, b""), files[1]):
+            with self.subTest(extra=extra[:2]), self.assertRaises(BackupFileError) as raised:
+                self.backup.preview(archive(*files[:1], extra, *files[1:]))
+            self.assertIn("Sensor.bson", str(raised.exception))
+
+    def test_dump_of_mongodump(self):
+        """A dump without the file about the backup is refused: its schema is not known. The error says so."""
+        with self.assertRaises(BackupFileError) as raised:
+            self.backup.preview(self.with_files(lambda files: files.pop(ABOUT)))
+        self.assertIn(ABOUT, str(raised.exception))
+
+    def test_documents(self):
+        """Documents without an id, or with the id of another one, are refused."""
 
         def twice(data):
             data["collections"]["Sensor"].append(data["collections"]["Sensor"][0])
 
-        edits = (
-            lambda data: data.pop("collections"),
-            lambda data: data["collections"].pop("Sensor"),
-            lambda data: data["collections"].update(Other=[]),
-            lambda data: data["collections"].update(Sensor={}),
-            lambda data: data["collections"]["Sensor"].append({"label": "no id"}),
-            lambda data: data["collections"]["Sensor"].append("text"),
-            lambda data: data["collections"]["SensorHost"][0].update(_id={"$binary": {"base64": "?", "subType": "04"}}),
-            twice,
-        )
-        for index, edit in enumerate(edits):
-            with self.subTest(index=index), self.assertRaises(BackupFileError):
+        for edit in (twice, lambda data: data["collections"]["Sensor"].append({"label": "no id"})):
+            with self.assertRaises(BackupFileError):
                 self.backup.preview(self.edited(edit))
 
     def test_other_schema(self):
@@ -330,18 +447,16 @@ class PreviewTests(BackupTestCase):
 
         def edit(data):
             hosts, sensors = data["collections"]["SensorHost"], data["collections"]["Sensor"]
-            hosts[0]["port"] = {"$numberInt": "70000"}
+            hosts[0]["port"] = 70000
             hosts[1].pop("hostname")
             sensors[0]["type"] = "abacus"
-            sensors[1]["future"] = 2**70
 
         errors = self.errors(edit)
-        self.assertEqual(set(errors), {"Host", "Other", "DMM", "Bricklet"})
+        self.assertEqual(set(errors), {"Host", "Other", "DMM"})
         self.assertEqual((errors["Host"]["section"], errors["Host"]["id"]), ("Sensor hosts", self.host["id"]))
         self.assertTrue(errors["Host"]["messages"][0].startswith("port: "))
         self.assertTrue(errors["Other"]["messages"][0].startswith("hostname: "))
         self.assertIn("abacus", errors["DMM"]["messages"][0])
-        self.assertIn("cannot store", errors["Bricklet"]["messages"][0])
 
     def test_unique_indexes(self):
         """Documents of the backup that share the value of a unique index are errors, if the index is about both."""
@@ -478,7 +593,7 @@ class RestoreTests(BackupTestCase):
         """Fields the models do not know and the types of the numbers come back as they were."""
         collection = self.repository.database["Sensor"]
         collection.update_one({"label": "DMM"}, {"$set": {"other_program": {"count": Int64(7)}, "ratio": 2.0}})
-        body = self.dump(self.backup.export())
+        _, body = self.backup.export()
         expected = collection.find_one({"label": "DMM"})
         collection.update_one({"label": "DMM"}, {"$unset": {"other_program": 1}, "$set": {"ratio": 3}})
         self.restore(body)

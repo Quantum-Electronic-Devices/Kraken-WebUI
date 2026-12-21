@@ -2,11 +2,12 @@
  * The backup page (templates/web/admin_backup.html), admins only: one card for the configuration database (MongoDB)
  * and one for the table `sensors` of the sensor data database (PostgreSQL).
  *
- * "Download backup" saves the backup of the server as a compressed JSON file (.json.gz). The server makes no backup of
- * a configuration with invalid documents and names them instead. "Restore from a file" sends the chosen file,
- * compressed or not, to the server, which answers with a preview of what the restore would change and changes nothing.
- * The preview is shown in the card; "Restore" sends the file again with the token of the preview. If the database was
- * changed in between, the server refuses with 409 and the new preview, which replaces the one shown.
+ * "Download backup" saves the backup of the server: an archive for mongorestore (.tar.gz) or a script for psql
+ * (.sql.gz). The server makes no backup of a configuration with invalid documents and names them instead. "Restore
+ * from a file" sends the chosen file, compressed or not, to the server, which answers with a preview of what the
+ * restore would change and changes nothing. The preview is shown in the card; "Restore" sends the file again with the
+ * token of the preview. If the database was changed in between, the server refuses with 409 and the new preview, which
+ * replaces the one shown.
  */
 
 import { getFile, handleAuthError, postFile } from "../lib/api.js";
@@ -154,8 +155,9 @@ export function previewPanel(preview, { name, note = null, confirmLabel, onConfi
 
 /**
  * The card of a database: {el, downloadButton, restoreButton, input, choose(file), busy()}. `card` is {key, title,
- * subtitle, text, downloadUrl, restoreUrl, fallbackName, confirmLabel, unavailable}: `unavailable` is why the database
- * cannot be backed up, which disables the buttons.
+ * subtitle, text, hint, accept, downloadUrl, restoreUrl, fallbackName, confirmLabel, unavailable}: `hint` says how the
+ * file is restored without the web interface, `accept` names the files of the picker, `unavailable` is why the
+ * database cannot be backed up, which disables the buttons.
  */
 export function backupCard(card, { fetchFn, location, maxFileSize, doc, urlApi }) {
   const titleId = `admin-backup-${card.key}`;
@@ -164,7 +166,7 @@ export function backupCard(card, { fetchFn, location, maxFileSize, doc, urlApi }
   const restoreButton = h("button", { type: "button", class: "button" }, "Restore from a file …");
   const input = h("input", {
     type: "file",
-    accept: ".json,.gz,application/json,application/gzip",
+    accept: card.accept,
     hidden: true,
     aria: { label: "File" },
   });
@@ -258,6 +260,7 @@ export function backupCard(card, { fetchFn, location, maxFileSize, doc, urlApi }
       h("h2", { id: titleId }, card.title, h("span", { class: "admin-section__sub" }, card.subtitle)),
     ),
     h("p", { class: "admin-backup__text" }, card.text),
+    h("p", { class: "admin-backup__hint" }, card.hint),
     card.unavailable ? alertBox("note", "warning", card.unavailable) : null,
     h("div", { class: "admin-backup__buttons" }, downloadButton, restoreButton, input),
     slot,
@@ -295,7 +298,9 @@ export function mount(
           "sensors that are not in the backup are removed.",
         downloadUrl: dataset.configUrl,
         restoreUrl: dataset.configRestoreUrl,
-        fallbackName: "kraken-config.json.gz",
+        hint: "The backup is a .tar.gz archive that mongorestore can restore as well.",
+        accept: ".tar.gz,.tgz,.gz,.tar,application/gzip",
+        fallbackName: "kraken-config.tar.gz",
         confirmLabel: "Replace the configuration",
       },
       deps,
@@ -310,7 +315,9 @@ export function mount(
           "A restore updates and adds rows and never removes one, as the stored data refers to them.",
         downloadUrl: dataset.sensorsUrl,
         restoreUrl: dataset.sensorsRestoreUrl,
-        fallbackName: "kraken-sensors.json.gz",
+        hint: "The backup is a .sql.gz script that psql can restore as well.",
+        accept: ".sql.gz,.gz,.sql,application/gzip",
+        fallbackName: "kraken-sensors.sql.gz",
         confirmLabel: "Restore the rows",
         unavailable:
           dataset.sensorsConfigured === "true"

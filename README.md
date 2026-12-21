@@ -36,8 +36,14 @@ A web interface for the [LabKraken sensor daemon](https://github.com/PatrickBaus
   _admin_ (may also change the connection settings and the user accounts). Users sign in with their username or email
   address and can reset a forgotten password by email.
 - **Admin settings**: change the connections to the databases, the MQTT broker and the SMTP server without a restart.
-- **Backup**: admins download the sensor configuration (MongoDB) and the table `sensors` (PostgreSQL) as compressed JSON
-  files and restore them, after a preview of the changes. Restoring the configuration needs a MongoDB replica set.
+- **Backup**: admins download the sensor configuration (MongoDB) and the table `sensors` (PostgreSQL) and restore
+  them, after a preview of the changes. Restoring the configuration needs a MongoDB replica set. The files can be
+  restored without the web interface as well:
+
+  ```sh
+  tar -xzf kraken-config-<time>.tar.gz -C dump && mongorestore --drop --nsInclude='sensor_config.*' dump
+  gunzip -c kraken-sensors-<time>.sql.gz | psql -v ON_ERROR_STOP=1 -d sensors
+  ```
 
 The web interface is a Django application served by [uvicorn](https://www.uvicorn.org/) as a single process. Its own
 SQLite database holds the user accounts, the sessions and the admin settings.

@@ -1,8 +1,10 @@
 """Tests of the backup API: permissions, the files, the preview and the restore of both databases."""
 
 import gzip
+import io
 import json
 import re
+import tarfile
 from unittest import mock
 from uuid import uuid4
 
@@ -14,6 +16,7 @@ from configdb.backup import ConfigBackup
 from configdb.data_backup import SensorsBackup
 from configdb.repository import DatabaseUnavailable
 from configdb.tests.fixtures import host_data, make_repository, tinkerforge_data
+from configdb.tests.test_backup import content
 from service import backup_views
 from service.tests.base import ApiTestCase
 from service.tests.fake_postgres import FakeServer
@@ -98,7 +101,7 @@ class PermissionTests(BackupApiTestCase):
         assert backup.enabled_rows is not None
         self.assertEqual(backup.enabled_rows([sensor, uuid4()]), {sensor})
 
-    @override_settings(DATA_UPLOAD_MAX_MEMORY_SIZE=100, RESTORE_MAX_SIZE=5000)
+    @override_settings(DATA_UPLOAD_MAX_MEMORY_SIZE=100, RESTORE_MAX_SIZE=20000)
     def test_file_size(self):
         """A backup file may be larger than other requests, up to its own limit."""
         body = self.client.get(CONFIG_URL).content
@@ -106,15 +109,15 @@ class PermissionTests(BackupApiTestCase):
         self.assertEqual(self.post(RESTORE_CONFIG_URL, body).status_code, 200)
         # A file that is small until it is decompressed counts with its decompressed size
         bomb = gzip.compress(b" " * 10**6)
-        self.assertLess(len(bomb), 5000)
+        self.assertLess(len(bomb), 20000)
         for url in (RESTORE_CONFIG_URL, RESTORE_SENSORS_URL):
-            for too_large in (body + b" " * 5000, bomb):
+            for too_large in (body + bytes(20000), bomb):
                 response = self.post(url, too_large)
                 self.assertEqual(response.status_code, 413)
                 self.assertTrue(response.json()["error"])
 
     def test_file_formats(self):
-        """A backup is restored compressed, as downloaded, or as its plain JSON, with the same token for both."""
+        """A backup is restored compressed, as downloaded, or decompressed, with the same token for both."""
         compressed = self.client.get(CONFIG_URL).content
         plain = gzip.decompress(compressed)
         self.repository.delete("hosts", self.host["id"])
@@ -140,18 +143,19 @@ class ConfigBackupTests(BackupApiTestCase):
     """The backup of the configuration database."""
 
     def test_download(self):
-        """The backup is a JSON file to save, named after the time it was made."""
+        """The backup is a compressed archive to save, named after the time it was made."""
         response = self.client.get(CONFIG_URL)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response["Content-Type"], "application/gzip")
-        data = json.loads(gzip.decompress(response.content))
-        self.assertEqual(
-            {name: len(documents) for name, documents in data["collections"].items()}, {"SensorHost": 1, "Sensor": 1}
-        )
+        with tarfile.open(fileobj=io.BytesIO(response.content), mode="r:gz") as archive:
+            names = archive.getnames()
+            created = json.loads(content(archive, "kraken-backup.json"))["created"]
+        self.assertIn("sensor_config/SensorHost.bson", names)
+        self.assertIn("sensor_config/Sensor.metadata.json", names)
         (name,) = re.findall(
-            r'^attachment; filename="(kraken-config-\d{8}T\d{6}Z\.json\.gz)"$', response["Content-Disposition"]
+            r'^attachment; filename="(kraken-config-\d{8}T\d{6}Z\.tar\.gz)"$', response["Content-Disposition"]
         )
-        self.assertEqual(name.replace("kraken-config-", "")[:8], data["created"][:10].replace("-", ""))
+        self.assertEqual(name.replace("kraken-config-", "")[:8], created[:10].replace("-", ""))
 
     def test_invalid_database(self):
         """No backup is made of a database with an invalid document: 422 names the document."""
@@ -214,12 +218,13 @@ class SensorsBackupTests(BackupApiTestCase):
     """The backup of the table sensors."""
 
     def test_download(self):
-        """The backup is a JSON file to save, named after the time it was made."""
+        """The backup is a compressed script to save, named after the time it was made."""
         response = self.client.get(SENSORS_URL)
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(json.loads(gzip.decompress(response.content))["rows"], [[1, "Temperature", True, 0, None]])
+        self.assertEqual(response["Content-Type"], "application/gzip")
+        self.assertIn(b"\n1\tTemperature\tt\t0\t\\N\n\\.\n", gzip.decompress(response.content))
         self.assertRegex(
-            response["Content-Disposition"], r'^attachment; filename="kraken-sensors-\d{8}T\d{6}Z\.json\.gz"$'
+            response["Content-Disposition"], r'^attachment; filename="kraken-sensors-\d{8}T\d{6}Z\.sql\.gz"$'
         )
 
     def test_preview_and_restore(self):

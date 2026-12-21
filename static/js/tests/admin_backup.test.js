@@ -36,7 +36,7 @@ const unchanged = () =>
   });
 
 /** A chosen file: the page sends the object itself, whatever its bytes are. */
-const file = (name = "kraken-config.json.gz", size = 40) => ({ name, size });
+const file = (name = "kraken-config.tar.gz", size = 40) => ({ name, size });
 
 /** A blob response of the download. */
 const download = (name) => async () => ({
@@ -200,6 +200,14 @@ describe("backup notes", () => {
 });
 
 describe("backup page", () => {
+  it("takes the file of each database and says how else it is restored", () => {
+    const { cards } = setup({});
+    assert.match(cards.config.input.getAttribute("accept"), /\.tar\.gz/);
+    assert.match(cards.sensors.input.getAttribute("accept"), /\.sql\.gz/);
+    assert.match(cards.config.el.querySelector(".admin-backup__hint").textContent, /mongorestore/);
+    assert.match(cards.sensors.el.querySelector(".admin-backup__hint").textContent, /psql/);
+  });
+
   it("shows the tabs and a card per database", () => {
     const { tabs, cards } = setup({});
     assert.equal(tabs.el.querySelector('[aria-current="page"]').textContent, "Backup");

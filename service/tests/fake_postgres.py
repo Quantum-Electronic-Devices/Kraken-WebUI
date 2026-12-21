@@ -5,7 +5,7 @@ An in-memory fake of the sensor data database: the table ``sensors`` and the sta
 """
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field, fields
 from typing import Any
 from uuid import UUID
@@ -24,24 +24,69 @@ class Row:
     uuid: Any = None
 
 
-@dataclass
-class Column:
-    """A column of a result."""
-
-    name: str
-
-
 COLUMNS = [column.name for column in fields(Row)]
 # The columns of an UPDATE or INSERT statement composed with psycopg.sql
 QUOTED = re.compile(r'"(\w+)"')
 
 
+# The types of the columns, as PostgreSQL names them
+TYPES = {"id": "integer", "label": "text", "enabled": "boolean", "sensor_sid": "integer", "uuid": "uuid"}
+BOOLEANS = {"t": True, "true": True, "f": False, "false": False}
+# The characters the text format of COPY escapes
+COPY_ESCAPES = str.maketrans({"\\": "\\\\", "\t": "\\t", "\n": "\\n", "\r": "\\r"})
+
+
+def cast(value: Any, type_name: str) -> Any:
+    """Return a value given as text as a value of a type, like PostgreSQL casts it."""
+    if not isinstance(value, str) or type_name == "text":
+        return value
+    try:
+        if type_name == "integer":
+            return int(value)
+        if type_name == "boolean":
+            return BOOLEANS[value]
+        return UUID(value)
+    except (ValueError, KeyError):
+        message = f'invalid input syntax for type {type_name}: "{value}"\nCONTEXT:  unnamed portal parameter'
+        raise psycopg.errors.InvalidTextRepresentation(message) from None
+
+
 def typed(columns: Iterable[str], values: Iterable[Any]) -> dict[str, Any]:
-    """Return the values by column, a uuid given as text as a UUID, like PostgreSQL casts it."""
-    row = dict(zip(columns, values))
-    if isinstance(row.get("uuid"), str):
-        row["uuid"] = UUID(row["uuid"])
-    return row
+    """Return the values by column, those given as text as values of the type of the column."""
+    return {name: cast(value, TYPES[name]) for name, value in zip(columns, values)}
+
+
+def copy_text(value: Any) -> str:
+    """Return a value in the text format of COPY."""
+    if value is None:
+        return "\\N"
+    if isinstance(value, bool):
+        return "t" if value else "f"
+    return str(value).translate(COPY_ESCAPES)
+
+
+class FakeCopy:
+    """The cursor of a connection, for ``COPY (SELECT * FROM sensors ORDER BY id) TO STDOUT`` only."""
+
+    def __init__(self, connection: "FakeConnection") -> None:
+        self.connection = connection
+
+    def __enter__(self) -> "FakeCopy":
+        return self
+
+    def __exit__(self, *exc_info: Any) -> None:
+        pass
+
+    def copy(self, statement: str) -> "FakeCopy":
+        """Start the copy, itself a context manager."""
+        self.connection.execute(statement)
+        return self
+
+    def __iter__(self) -> Iterator[memoryview]:
+        rows = sorted(self.connection.server.rows, key=lambda row: row.id)
+        for row in rows:
+            line = "\t".join(copy_text(getattr(row, name)) for name in COLUMNS)
+            yield memoryview(f"{line}\n".encode())
 
 
 @dataclass
@@ -108,9 +153,8 @@ class FakeServer:  # pylint: disable=too-many-instance-attributes
 class FakeCursor:
     """The result of a statement."""
 
-    def __init__(self, rows: list[tuple[Any, ...]], columns: list[str] | None = None) -> None:
+    def __init__(self, rows: list[tuple[Any, ...]]) -> None:
         self.rows = rows
-        self.description = [Column(name) for name in columns or []]
 
     def fetchone(self) -> tuple[Any, ...] | None:
         """Return the first row or None."""
@@ -149,13 +193,22 @@ class FakeConnection:
         found = {row.uuid for row in self.server.rows if row.uuid in uuids and row.id in self.server.data}
         return FakeCursor([(uuid,) for uuid in found])
 
+    def cursor(self) -> FakeCopy:
+        """Return a cursor that copies the table."""
+        return FakeCopy(self)
+
     def backup_statement(self, statement: str, params: tuple[Any, ...]) -> FakeCursor | None:
         """Run a statement of :mod:`configdb.data_backup`, None for another one."""
         # pylint: disable=too-many-return-statements
         server = self.server
-        if statement.startswith("SELECT * FROM sensors ORDER BY id"):
-            rows = sorted(server.rows, key=lambda row: row.id)
-            return FakeCursor([tuple(getattr(row, name) for name in COLUMNS) for row in rows], COLUMNS)
+        if statement.startswith("SELECT attname, format_type"):
+            return FakeCursor(list(TYPES.items()))
+        if statement.startswith(("COPY (SELECT * FROM sensors ORDER BY id) TO STDOUT", "SELECT id FROM sensors")):
+            return FakeCursor([])
+        if statement.startswith("SELECT CAST("):
+            for value, type_name in zip(params, re.findall(r"AS (\w+)\)", statement)):
+                cast(value, type_name)
+            return FakeCursor([])
         if statement.startswith('UPDATE "sensors" SET'):
             *columns, _ = QUOTED.findall(statement)[1:]
             *values, row_id = params

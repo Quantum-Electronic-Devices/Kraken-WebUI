@@ -2,20 +2,34 @@
 Backup and restore of the configuration database (MongoDB): all documents of the collections ``SensorHost`` and
 ``Sensor``.
 
-The backup is a JSON file, indented and compressed with gzip (``.json.gz``, see :func:`dump` and :func:`compress`). A
-restore takes it compressed or not (:func:`decompress`)::
+The backup is a tar archive compressed with gzip (``.tar.gz``) in the layout of a directory dump of ``mongodump``, so
+that ``mongorestore`` restores it without the web interface (the database is ``sensor_config`` unless configured
+otherwise)::
 
-    {"format": "kraken-config-backup", "version": 1, "created": "2026-01-01T12:00:00Z", "webui_version": "1.0.0",
-     "schema_migration": "2026-01-01T120000Z_name", "collections": {"SensorHost": [...], "Sensor": [...]}}
+    kraken-backup.json                      what the backup is, see below
+    sensor_config/SensorHost.bson           the documents as stored, one BSON document after the other
+    sensor_config/SensorHost.metadata.json  the indexes of the collection
+    sensor_config/Sensor.bson
+    sensor_config/Sensor.metadata.json
+
+    tar -xzf kraken-config-<time>.tar.gz -C dump
+    mongorestore --drop --nsInclude='sensor_config.*' dump
+
+``--drop`` replaces the two collections and their indexes; other collections are not touched. Into a database of
+another name: ``--nsFrom='sensor_config.*' --nsTo='<name>.*'``.
+
+``kraken-backup.json`` is ``{"format": "kraken-config-backup", "version": 2, "created": "2026-01-01T12:00:00Z",
+"webui_version": "1.0.0", "database": "sensor_config", "schema_migration": "2026-01-01T120000Z_name"}``.
+``schema_migration`` is the schema of the database: the name of the schema migration it is on (the entry
+``{"is_current": true}`` of its collection ``migrations_log``), null for the initial schema. The same documents give
+the same archive, but for ``created``.
 
 A backup is only made of a database whose documents are all valid (see below): a backup with an invalid document
-could not be restored. :meth:`ConfigBackup.export` raises :class:`InvalidDocuments` otherwise.
+could not be restored here. :meth:`ConfigBackup.export` raises :class:`InvalidDocuments` otherwise.
 
-The documents are written as stored, including ``_id``, in MongoDB Extended JSON v2 (canonical mode), which keeps
-every BSON type: a UUID is ``{"$binary": {"base64": "...", "subType": "04"}}``, a date ``{"$date": {"$numberLong":
-"<ms>"}}``, a number ``{"$numberInt": "1"}``. ``schema_migration`` is the schema of the database: the name of the
-schema migration it is on (the entry ``{"is_current": true}`` of its collection ``migrations_log``), null for the
-initial schema.
+The web interface reads the archive without unpacking it to disk (:func:`read_archive`): only the five files, below
+one directory, and no links. An archive without ``kraken-backup.json``, like a dump made with ``mongodump``, is refused,
+as its schema is not known.
 
 A restore replaces all documents: afterwards the two collections hold exactly the documents of the backup. It takes
 two requests with the same file, see :class:`ConfigBackup`:
@@ -33,9 +47,11 @@ The preview names the sensors a restore removes whose rows stay enabled there (`
 
 import gzip
 import hashlib
+import io
 import itertools
 import json
 import logging
+import tarfile
 import zlib
 from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass, field
@@ -48,6 +64,7 @@ import bson.errors
 import pymongo.errors
 from bson import json_util
 from bson.binary import UuidRepresentation
+from bson.codec_options import CodecOptions
 from pydantic import ValidationError
 from pydantic_core import to_jsonable_python
 
@@ -60,7 +77,9 @@ from .repository import compute_revision, field_values, from_bson, in_scope, to_
 from .schema import COLLECTIONS, CollectionSpec
 
 FORMAT = "kraken-config-backup"
-VERSION = 1
+VERSION = 2
+# The file of the archive that says what the backup is
+ABOUT = "kraken-backup.json"
 # The collection with the schema migrations applied to the database
 MIGRATIONS_LOG = "migrations_log"
 # How the collections are called in a preview, by their name
@@ -127,9 +146,9 @@ def timestamp(now: datetime | None = None) -> str:
     return (now or datetime.now(UTC)).astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def filename(prefix: str, created: str) -> str:
-    """Return the name of the file of a backup created at `created` (see :func:`timestamp`)."""
-    return f"{prefix}-{created.replace('-', '').replace(':', '')}.json.gz"
+def filename(prefix: str, created: str, suffix: str) -> str:
+    """Return the name of the file of a backup created at `created` (see :func:`timestamp`), e.g. with ``.tar.gz``."""
+    return f"{prefix}-{created.replace('-', '').replace(':', '')}{suffix}"
 
 
 GZIP_MAGIC = b"\x1f\x8b"
@@ -138,30 +157,30 @@ CHUNK_SIZE = 64 * 1024
 
 
 def dump(data: Mapping[str, Any]) -> bytes:
-    """Return a backup as the text of its file: indented JSON with the keys in their order, in UTF-8."""
+    """Return the text of a JSON file of a backup: indented, with the keys in their order, in UTF-8."""
     return (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode()
 
 
 def compress(text: bytes) -> bytes:
-    """Compress the text of a backup file with gzip. The same text gives the same bytes: no time is stored."""
+    """Compress a backup file with gzip. The same content gives the same bytes: no time is stored."""
     return gzip.compress(text, mtime=0)
 
 
 def decompress(body: bytes, limit: int | None) -> bytes:
     """
-    Return the text of a backup file, which may be compressed with gzip.
+    Return the content of a backup file, which may be compressed with gzip.
 
     Parameters
     ----------
     body: bytes
         The file.
     limit: int or None
-        The largest size of the text in bytes, None for any.
+        The largest size of the content in bytes, None for any.
 
     Raises
     ------
     FileTooLarge
-        If the text is larger than the limit. The file is decompressed in pieces and no further than that.
+        If the content is larger than the limit. The file is decompressed in pieces and no further than that.
     BackupFileError
         If the compressed file is damaged or incomplete.
     """
@@ -188,9 +207,9 @@ def header(file_format: str, version: int) -> dict[str, Any]:
     return {"format": file_format, "version": version, "created": timestamp(), "webui_version": app_version()}
 
 
-def parse_file(body: bytes, file_format: str, version: int, object_pairs_hook: Any = None) -> dict[str, Any]:
+def parse_file(body: bytes, file_format: str, version: int) -> dict[str, Any]:
     """
-    Parse a backup file and check its header.
+    Parse the JSON file that says what a backup is and check it.
 
     Raises
     ------
@@ -198,8 +217,8 @@ def parse_file(body: bytes, file_format: str, version: int, object_pairs_hook: A
         If the body is no JSON object, or no backup of this format and version.
     """
     try:
-        data = json.loads(body, object_pairs_hook=object_pairs_hook)
-    except (TypeError, ValueError, RecursionError, OverflowError, bson.errors.BSONError) as exc:
+        data = json.loads(body)
+    except (ValueError, RecursionError) as exc:
         raise BackupFileError(f"The file cannot be read: {exc}.") from None
     if not isinstance(data, dict) or data.get("format") != file_format:
         raise BackupFileError(f"The file is no backup of this kind (format {file_format}).")
@@ -208,6 +227,78 @@ def parse_file(body: bytes, file_format: str, version: int, object_pairs_hook: A
             f"The backup has version {data.get('version')!r} of the format, this web interface reads version {version}."
         )
     return data
+
+
+def write_archive(files: Mapping[str, bytes], created: str) -> bytes:
+    """
+    Return a tar archive of files by their path. The same files and time give the same bytes.
+
+    Parameters
+    ----------
+    files: Mapping
+        The content of the files by path.
+    created: str
+        The time of the files, see :func:`timestamp`.
+    """
+    mtime = int(datetime.strptime(created, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC).timestamp())
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w", format=tarfile.USTAR_FORMAT) as archive:
+        for path in sorted(files):
+            info = tarfile.TarInfo(path)
+            info.size, info.mtime, info.mode = len(files[path]), mtime, 0o644
+            archive.addfile(info, io.BytesIO(files[path]))
+    return buffer.getvalue()
+
+
+def read_archive(body: bytes, names: Collection[str]) -> tuple[dict[str, Any], dict[str, bytes]]:
+    """
+    Read a backup archive in memory.
+
+    Parameters
+    ----------
+    body: bytes
+        The tar archive, not compressed.
+    names: Collection[str]
+        The names of the collections.
+
+    Returns
+    -------
+    tuple
+        The content of :data:`ABOUT` and the BSON files of the collections by their name.
+
+    Raises
+    ------
+    BackupFileError
+        If the body is no tar archive, or holds anything but :data:`ABOUT` and, below one directory, the files of the
+        collections: another file, a link, a file twice. Directories are passed over.
+    """
+    expected = {f"{name}{suffix}" for name in names for suffix in (".bson", ".metadata.json")}
+    files: dict[str, bytes] = {}
+    directories = set()
+    try:
+        with tarfile.open(fileobj=io.BytesIO(body), mode="r:") as archive:
+            for member in archive:
+                directory, _, name = member.name.removeprefix("./").rpartition("/")
+                if member.isdir():
+                    continue
+                known = (name == ABOUT and not directory) or (name in expected and directory and "/" not in directory)
+                if not member.isreg() or member.issparse() or not known or name in files:
+                    raise BackupFileError(f"The archive is no backup: it has the unexpected entry {member.name!r}.")
+                if name != ABOUT:
+                    directories.add(directory)
+                # Never more than the archive itself: a regular file is stored as it is
+                files[name] = archive.extractfile(member).read()  # type: ignore[union-attr]
+    except (tarfile.TarError, EOFError, ValueError) as exc:
+        raise BackupFileError(f"The file is no backup: it is no tar archive ({exc}).") from None
+    if ABOUT not in files:
+        raise BackupFileError(
+            f"The archive is no backup of the web interface: it has no file {ABOUT}, so its schema is not known. "
+            "A dump made with mongodump is restored with mongorestore."
+        )
+    if set(files) != expected | {ABOUT} or len(directories) != 1:
+        raise BackupFileError("The archive is no backup: it must have the files of both collections in one directory.")
+    about = parse_file(files.pop(ABOUT), FORMAT, VERSION)
+    return about, {name: files[f"{name}.bson"] for name in names}
 
 
 def canonical(value: Any) -> str:
@@ -282,10 +373,6 @@ def validation_messages(spec: CollectionSpec, document: Mapping[str, Any]) -> li
             f"{'.'.join(str(part) for part in error['loc']) or 'document'}: {error['msg']}"
             for error in json_safe_errors(exc)
         ]
-    try:
-        bson.encode(to_bson(dict(document)))
-    except (bson.errors.BSONError, OverflowError, TypeError) as exc:
-        return [f"The database cannot store the document: {exc}."]
     return []
 
 
@@ -442,9 +529,20 @@ class ConfigBackup:
         except pymongo.errors.PyMongoError as exc:
             raise database_error(exc, self.database_name) from exc
 
-    def export(self) -> dict[str, Any]:
+    def _indexes(self, name: str) -> bytes:
+        """Return the metadata file of a collection as ``mongodump`` writes it: its indexes."""
+        indexes = [dict(index) for index in self.database[name].list_indexes()]
+        metadata = {"indexes": indexes, "collectionName": name, "type": "collection"}
+        return json_util.dumps(metadata, json_options=JSON_OPTIONS).encode()
+
+    def export(self) -> tuple[str, bytes]:
         """
-        Return the backup of the database, read in one transaction.
+        Make the backup of the database. The documents are read in one transaction.
+
+        Returns
+        -------
+        tuple
+            When the backup was made (see :func:`timestamp`) and the tar archive, not compressed.
 
         Raises
         ------
@@ -456,39 +554,40 @@ class ConfigBackup:
         stored, migration = self._run(self._read)
         if errors := self._errors(stored):
             raise InvalidDocuments(errors)
-        collections = {
-            name: [
-                json.loads(json_util.dumps(from_bson(document), json_options=JSON_OPTIONS))
-                for document in documents.values()
-            ]
-            for name, documents in stored.items()
-        }
-        return header(FORMAT, VERSION) | {"schema_migration": migration, "collections": collections}
+        about = header(FORMAT, VERSION) | {"database": self.database_name, "schema_migration": migration}
+        files = {ABOUT: dump(about)}
+        try:
+            for name, documents in stored.items():
+                path = f"{self.database_name}/{name}"
+                files[f"{path}.bson"] = b"".join(bson.encode(to_bson(document)) for document in documents.values())
+                files[f"{path}.metadata.json"] = self._indexes(name)
+        except pymongo.errors.PyMongoError as exc:
+            raise database_error(exc, self.database_name) from exc
+        return about["created"], write_archive(files, about["created"])
 
     @staticmethod
     def _parse(body: bytes) -> dict[str, Any]:
         """
-        Parse a backup file. Its collections become the documents by key.
+        Parse a backup archive. Its collections become the documents by key.
 
         Raises
         ------
         BackupFileError
         """
-        data = parse_file(body, FORMAT, VERSION, lambda pairs: json_util.object_pairs_hook(pairs, JSON_OPTIONS))
-        collections = data.get("collections")
-        names = collection_names()
-        if not isinstance(collections, dict) or sorted(collections) != sorted(names):
-            raise BackupFileError(f"The backup must have the collections {' and '.join(names)}.")
-        for name, documents in collections.items():
-            if not isinstance(documents, list) or not all(
-                isinstance(item, dict) and "_id" in item for item in documents
-            ):
-                raise BackupFileError(f"The collection {name} of the backup must be a list of documents with an _id.")
-            by_key = {canonical(document["_id"]): document for document in documents}
-            if len(by_key) != len(documents):
-                raise BackupFileError(f"The collection {name} of the backup has two documents with the same _id.")
-            collections[name] = by_key
-        return data
+        data, files = read_archive(body, collection_names())
+        options: CodecOptions[dict[str, Any]] = CodecOptions(uuid_representation=UuidRepresentation.STANDARD)
+        collections = {}
+        for name, content in files.items():
+            try:
+                documents = bson.decode_all(content, options)
+            except (bson.errors.BSONError, ValueError, TypeError) as exc:
+                raise BackupFileError(f"The file {name}.bson of the archive is damaged: {exc}.") from None
+            if not all("_id" in document for document in documents):
+                raise BackupFileError(f"A document of {name}.bson of the archive has no _id.")
+            collections[name] = {canonical(document["_id"]): document for document in documents}
+            if len(collections[name]) != len(documents):
+                raise BackupFileError(f"The file {name}.bson of the archive has two documents with the same _id.")
+        return data | {"collections": collections}
 
     @staticmethod
     def _errors(collections: Mapping[str, Documents]) -> list[dict[str, Any]]:

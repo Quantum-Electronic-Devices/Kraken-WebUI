@@ -1,89 +1,242 @@
 """
 Backup and restore of the table ``sensors`` of the sensor data database (PostgreSQL), see :mod:`configdb.datadb`.
 
-The backup is a JSON file with all rows and all columns of the table, indented and compressed with gzip like the
-backup of the configuration::
+The backup is an SQL script compressed with gzip (``.sql.gz``), which the owner of the table restores with ``psql``,
+without the web interface::
 
-    {"format": "kraken-sensors-backup", "version": 1, "created": "2026-01-01T12:00:00Z", "webui_version": "1.0.0",
-     "columns": ["id", "label", "enabled", "sensor_sid", "uuid"], "rows": [[1, "Temperature", true, 0, "<uuid>"]]}
+    gunzip -c kraken-sensors-<time>.sql.gz | psql -v ON_ERROR_STOP=1 -d sensors
 
-A value that JSON does not know is written as text, e.g. a uuid, and read back by PostgreSQL.
+The script (see :func:`render`) holds all rows and all columns of the table as the data of a ``COPY``, in the text
+format of PostgreSQL and as the server wrote it. It loads them into a temporary table and writes them to ``sensors``
+in one transaction.
 
 A restore never deletes a row, the stored data references them. The rows are matched by their ``id``:
 
 * A row of the backup that differs gets the values of the backup in all columns of the backup.
-* A row of the backup that is missing is inserted with its ``id``. The sequence of ``id`` is then moved past the
-  inserted ids with ``nextval``, for which ``USAGE`` on the sequence is enough.
+* A row of the backup that is missing is inserted with its ``id``, and the sequence of ``id`` is moved past the
+  inserted ids. The script sets it (``setval``), which the owner may. The web interface calls ``nextval``, for which
+  ``USAGE`` on the sequence is enough.
 * A row that is not in the backup is kept as it is.
 
-Like the restore of the configuration (:mod:`configdb.backup`) it takes two requests with the same file:
-:meth:`SensorsBackup.preview` tells what would change, :meth:`SensorsBackup.restore` takes the token of the preview and
-writes the changes in one transaction, unless the table changed since.
+The web interface never runs an uploaded script. :func:`parse` takes the time, the version, the columns and the data
+of the ``COPY`` out of it, and accepts it only if the script made of them is the uploaded one, byte for byte. The rows
+are then written with the statements of this module. Like the restore of the configuration (:mod:`configdb.backup`) it
+takes two requests with the same file: :meth:`SensorsBackup.preview` tells what would change,
+:meth:`SensorsBackup.restore` takes the token of the preview and writes the changes in one transaction, unless the
+table changed since.
 """
 
-import json
+import re
 from collections.abc import Collection
 from typing import Any
 from uuid import UUID
 
+import psycopg
 from psycopg import sql
-from pydantic_core import to_jsonable_python
 
-from .backup import BackupFileError, DatabaseChanged, StaleRestore, digest, header, parse_file
+from core.version import app_version
+
+from .backup import BackupFileError, DatabaseChanged, StaleRestore, digest, timestamp
 from .datadb import DataDatabase
 
 FORMAT = "kraken-sensors-backup"
-VERSION = 1
+VERSION = 2
 TABLE = sql.Identifier("sensors")
 KEY = "id"
+# The temporary table of the script
+STAGE = "kraken_sensors_backup"
 
-READ_TABLE = "SELECT * FROM sensors ORDER BY id"
+# The columns of the table and their types, in the order of the table
+COLUMNS = """
+    SELECT attname, format_type(atttypid, atttypmod) FROM pg_attribute
+    WHERE attrelid = 'sensors'::regclass AND attnum > 0 AND NOT attisdropped ORDER BY attnum
+"""
+# The rows as the server writes them, see decode_rows()
+COPY_ROWS = "COPY (SELECT * FROM sensors ORDER BY id) TO STDOUT"
 # The rows are locked until the restore is committed
-LOCK_TABLE = f"{READ_TABLE} FOR UPDATE"
+LOCK_ROWS = "SELECT id FROM sensors ORDER BY id FOR UPDATE"
 SEQUENCE = "SELECT pg_get_serial_sequence('sensors', 'id')"
 NEXT_VALUE = "SELECT nextval(%s::regclass)"
+SKIP_VALUES = "SELECT max(nextval(%s::regclass)) FROM generate_series(1, %s)"
 # The sensors, of those given, with an enabled row
 ENABLED = "SELECT DISTINCT uuid FROM sensors WHERE uuid = ANY(%s) AND enabled"
-SKIP_VALUES = "SELECT max(nextval(%s::regclass)) FROM generate_series(1, %s)"
+
+# A column the script can name without quoting games
+COLUMN_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+# What a script says about itself in its first lines
+HEAD = re.compile(
+    rb"-- kraken-sensors-backup, version (?P<version>\d{1,4})\n"
+    rb"-- created: (?P<created>[0-9TZ:-]{1,30})\n"
+    rb"-- web interface: (?P<webui_version>[A-Za-z0-9.+_-]{1,100})\n"
+    rb"-- columns: (?P<columns>[A-Za-z0-9_, ]+)\n"
+)
+# The data of the COPY of a script is between these lines
+DATA_START = b" FROM stdin;\n"
+DATA_END = b"\\.\n"
+# The escapes of the text format of COPY that the server writes
+ESCAPES = {"\\": "\\", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v"}
+ESCAPE = re.compile(r"\\(.?)")
+NULL = "\\N"
+
+Rows = dict[int, dict[str, str | None]]
 
 
-def read_table(connection: Any, statement: str = READ_TABLE) -> tuple[list[str], list[list[Any]]]:
-    """Return the names of the columns of the table and its rows, with the values as they are written to a backup."""
-    cursor = connection.execute(statement)
-    columns = [column.name for column in cursor.description]
-    return columns, [to_jsonable_python(list(row), fallback=str) for row in cursor.fetchall()]
+def quoted(names: Collection[str], prefix: str = "") -> str:
+    """Return the names of columns as a list for a statement, each quoted and after `prefix`."""
+    return ", ".join(f'{prefix}"{name}"' for name in names)
 
 
-def parse(body: bytes) -> dict[str, Any]:
+def render(created: str, webui_version: str, columns: list[str], data: bytes) -> bytes:
     """
-    Parse a backup file.
+    Return the script of a backup.
+
+    Parameters
+    ----------
+    created: str
+        When the backup was made, see :func:`configdb.backup.timestamp`.
+    webui_version: str
+        The version of the web interface that made it.
+    columns: list[str]
+        The columns of the table, :data:`KEY` among them.
+    data: bytes
+        The rows in the text format of ``COPY``, each with its line break.
+    """
+    others = [name for name in columns if name != KEY]
+    update = "NOTHING"
+    if others:
+        assignments = ", ".join(f'"{name}" = EXCLUDED."{name}"' for name in others)
+        update = (
+            f"UPDATE SET {assignments}\n"
+            f"    WHERE ({quoted(others, 'sensors.')}) IS DISTINCT FROM ({quoted(others, 'EXCLUDED.')})"
+        )
+    head = f"""-- {FORMAT}, version {VERSION}
+-- created: {created}
+-- web interface: {webui_version}
+-- columns: {", ".join(columns)}
+--
+-- All rows of the table sensors. Restore them as the owner of the table:
+--     gunzip -c <this file> | psql -v ON_ERROR_STOP=1 -d <database>
+-- Rows are updated or inserted by their id. No row is deleted.
+
+BEGIN;
+CREATE TEMP TABLE {STAGE} (LIKE sensors INCLUDING DEFAULTS) ON COMMIT DROP;
+COPY {STAGE} ({quoted(columns)}) FROM stdin;
+"""
+    tail = f"""\\.
+INSERT INTO sensors ({quoted(columns)}) OVERRIDING SYSTEM VALUE
+    SELECT {quoted(columns)} FROM {STAGE}
+    ON CONFLICT ("{KEY}") DO {update};
+-- The next new row gets an id after those of the table
+SELECT setval(seq, GREATEST((SELECT max("{KEY}") FROM sensors), nextval(seq)))
+    FROM (SELECT pg_get_serial_sequence('sensors', '{KEY}')::regclass AS seq) AS sequence
+    WHERE seq IS NOT NULL AND EXISTS (SELECT FROM sensors);
+COMMIT;
+"""
+    return head.encode() + data + tail.encode()
+
+
+def decode_field(field: str) -> str | None:
+    """
+    Return a value of the text format of ``COPY``: None for ``\\N``, else the text without its escapes.
+
+    Raises
+    ------
+    ValueError
+        If the field has an escape that the server does not write.
+    """
+    if field == NULL:
+        return None
+
+    def unescape(match: re.Match[str]) -> str:
+        return ESCAPES[match[1]]
+
+    try:
+        return ESCAPE.sub(unescape, field)
+    except KeyError:
+        raise ValueError(f"unknown escape in {field!r}") from None
+
+
+def decode_rows(data: bytes, columns: list[str]) -> Rows:
+    """
+    Return the rows of the data of a ``COPY`` in the text format by their id: the values by column, as text or None.
 
     Raises
     ------
     BackupFileError
+        If a row does not fit the columns, has no integer id or the id of another row, or cannot be decoded.
     """
-    data = parse_file(body, FORMAT, VERSION)
-    columns, rows = data.get("columns"), data.get("rows")
-    if (
-        not isinstance(columns, list)
-        or not all(isinstance(name, str) for name in columns)
-        or len(set(columns)) != len(columns)
-        or KEY not in columns
-    ):
+    rows: Rows = {}
+    try:
+        for line in data.decode().split("\n")[:-1]:
+            fields = [decode_field(field) for field in line.split("\t")]
+            if len(fields) != len(columns):
+                raise ValueError(f"{len(fields)} values for {len(columns)} columns")
+            row = dict(zip(columns, fields))
+            row_id = int(row[KEY] or "")
+            if row_id in rows or str(row_id) != row[KEY]:
+                raise ValueError(f"the id {row[KEY]!r} is no integer of its own")
+            rows[row_id] = row
+    except ValueError as exc:
+        raise BackupFileError(f"The rows of the backup cannot be read: {exc}.") from None
+    return rows
+
+
+def parse(body: bytes) -> dict[str, Any]:
+    """
+    Parse the script of a backup, without running anything of it.
+
+    Returns
+    -------
+    dict
+        ``{"created", "webui_version", "columns", "rows"}``, the rows as of :func:`decode_rows`.
+
+    Raises
+    ------
+    BackupFileError
+        If the body is not exactly a script as :func:`render` writes it.
+    """
+    match = HEAD.match(body)
+    start = body.find(DATA_START)
+    if match is None or start < 0:
+        raise BackupFileError(f"The file is no backup of this kind (format {FORMAT}).")
+    start += len(DATA_START)
+    # The end of the data is the first line that is DATA_END: the server escapes a backslash in the data
+    end = start if body.startswith(DATA_END, start) else body.find(b"\n" + DATA_END, start) + 1
+    data = body[start:end]
+    if int(match["version"]) != VERSION:
+        raise BackupFileError(
+            f"The backup has version {int(match['version'])} of the format, this web interface reads version {VERSION}."
+        )
+    created, webui_version = match["created"].decode(), match["webui_version"].decode()
+    columns = match["columns"].decode().split(", ")
+    if len(set(columns)) != len(columns) or KEY not in columns or not all(map(COLUMN_NAME.fullmatch, columns)):
         raise BackupFileError(f"The backup must name its columns, with the column {KEY}.")
-    scalar = (str, int, float, bool, type(None))
-    if not isinstance(rows, list) or not all(
-        isinstance(row, list) and len(row) == len(columns) and all(isinstance(value, scalar) for value in row)
-        for row in rows
-    ):
-        raise BackupFileError("The rows of the backup must be lists with a plain value for every column.")
-    ids = [row[columns.index(KEY)] for row in rows]
-    if not all(isinstance(value, int) and not isinstance(value, bool) for value in ids) or len(set(ids)) != len(ids):
-        raise BackupFileError(f"Every row of the backup needs its own integer {KEY}.")
-    return data
+    if render(created, webui_version, columns, data) != body:
+        raise BackupFileError(
+            "The file is not a backup as the web interface makes it: its statements were changed. The web interface "
+            "does not run them. Restore the file with psql if it is to be run as it is."
+        )
+    return {
+        "created": created,
+        "webui_version": webui_version,
+        "columns": columns,
+        "rows": decode_rows(data, columns),
+    }
 
 
-class Plan:
+def copy_rows(connection: Any) -> bytes:
+    """Return all rows of the table in the text format of ``COPY``, as the server writes them."""
+    with connection.cursor() as cursor, cursor.copy(COPY_ROWS) as copy:
+        return b"".join(bytes(chunk) for chunk in copy)
+
+
+def read_table(connection: Any) -> tuple[dict[str, str], bytes]:
+    """Return the types of the columns of the table by their name, in the order of the table, and its rows."""
+    columns = dict(connection.execute(COLUMNS).fetchall())
+    return columns, copy_rows(connection)
+
+
+class Plan:  # pylint: disable=too-many-instance-attributes  # A plain record
     """
     What a restore changes.
 
@@ -91,10 +244,10 @@ class Plan:
     ----------
     body: bytes
         The backup file.
-    columns: list[str]
-        The columns of the table.
-    rows: list[list]
-        The rows of the table, see :func:`read_table`.
+    types: dict[str, str]
+        The types of the columns of the table by their name.
+    data: bytes
+        The rows of the table, see :func:`copy_rows`.
 
     Raises
     ------
@@ -102,31 +255,48 @@ class Plan:
         Also if the backup has a column that the table does not have.
     """
 
-    def __init__(self, body: bytes, columns: list[str], rows: list[list[Any]]) -> None:
+    def __init__(self, body: bytes, types: dict[str, str], data: bytes) -> None:
         self.backup = parse(body)
         self.columns: list[str] = self.backup["columns"]
-        if unknown := [name for name in self.columns if name not in columns]:
+        if unknown := [name for name in self.columns if name not in types]:
             raise BackupFileError(f"The table sensors has no column {', '.join(unknown)}: the backup does not fit.")
-        key = self.columns.index(KEY)
-        self.new = {row[key]: dict(zip(self.columns, row)) for row in self.backup["rows"]}
-        self.old = {row[columns.index(KEY)]: dict(zip(columns, row)) for row in rows}
+        self.types = types
+        self.new: Rows = self.backup["rows"]
+        self.old = decode_rows(data, list(types))
         self.added = [row_id for row_id in self.new if row_id not in self.old]
         self.changed = [
             row_id
             for row_id, row in self.new.items()
             if row_id in self.old and any(self.old[row_id][name] != value for name, value in row.items())
         ]
-        self.token = digest(body, json.dumps([columns, rows]))
+        self.token = digest(body, "\n".join(types), data)
 
     @staticmethod
-    def describe(row: dict[str, Any]) -> dict[str, Any]:
+    def describe(row: dict[str, str | None]) -> dict[str, Any]:
         """Return a row as an entry of a preview."""
-        label = row.get("label")
-        return {"id": str(row[KEY]), "label": label if isinstance(label, str) else ""}
+        return {"id": row[KEY], "label": row.get("label") or ""}
 
     def counts(self) -> dict[str, int]:
         """Return the number of rows inserted and updated."""
         return {"added": len(self.added), "changed": len(self.changed)}
+
+    def check_values(self, connection: Any) -> None:
+        """
+        Let the server read the values of the rows to write as the types of their columns, without writing them.
+
+        Raises
+        ------
+        BackupFileError
+            If a value is none of its column. The error names the row.
+        """
+        # The types are those the server names for the columns
+        statement = "SELECT " + ", ".join(f"CAST(%s AS {self.types[name]})" for name in self.columns)
+        for row_id in (*self.added, *self.changed):
+            try:
+                connection.execute(statement, tuple(self.new[row_id][name] for name in self.columns))
+            except psycopg.DataError as exc:
+                reason = str(exc).splitlines()[0]
+                raise BackupFileError(f"The row {row_id} of the backup does not fit the table: {reason}.") from None
 
     def preview(self) -> dict[str, Any]:
         """Return the plan for the page, see :meth:`SensorsBackup.preview`."""
@@ -143,23 +313,33 @@ class Plan:
             "kept": [self.describe(row) for row_id, row in self.old.items() if row_id not in self.new],
             "unchanged": len(self.new) - len(self.added) - len(self.changed),
         }
-        about = {key: self.backup.get(key) for key in ("created", "webui_version")}
+        about = {key: self.backup[key] for key in ("created", "webui_version")}
         return {"backup": about, "sections": [section], "errors": [], "token": self.token}
 
 
 class SensorsBackup(DataDatabase):
     """Backup and restore of the table ``sensors``, see the module docstring."""
 
-    def export(self) -> dict[str, Any]:
+    def export(self) -> tuple[str, bytes]:
         """
-        Return the backup of the table.
+        Make the backup of the table.
+
+        Returns
+        -------
+        tuple
+            When the backup was made (see :func:`configdb.backup.timestamp`) and the script, not compressed.
 
         Raises
         ------
+        BackupFileError
+            If the table has a column whose name the script cannot hold.
         DataDatabaseError
         """
-        columns, rows = self._run(read_table)
-        return header(FORMAT, VERSION) | {"columns": columns, "rows": rows}
+        types, data = self._run(read_table)
+        if unsupported := [name for name in types if not COLUMN_NAME.fullmatch(name)]:
+            raise BackupFileError(f"No backup was made: the name of the column {unsupported[0]!r} is not supported.")
+        created = timestamp()
+        return created, render(created, app_version(), list(types), data)
 
     def enabled(self, uuids: Collection[UUID]) -> set[UUID]:
         """
@@ -187,7 +367,14 @@ class SensorsBackup(DataDatabase):
         BackupFileError
         DataDatabaseError
         """
-        return Plan(body, *self._run(read_table)).preview()
+        parse(body)  # A file that is no backup is refused without asking the database
+
+        def action(connection: Any) -> Plan:
+            plan = Plan(body, *read_table(connection))
+            plan.check_values(connection)
+            return plan
+
+        return self._run(action).preview()
 
     @staticmethod
     def _apply(connection: Any, plan: Plan) -> None:
@@ -240,7 +427,8 @@ class SensorsBackup(DataDatabase):
         """
 
         def action(connection: Any) -> Plan:
-            plan = Plan(body, *read_table(connection, LOCK_TABLE))
+            connection.execute(LOCK_ROWS)
+            plan = Plan(body, *read_table(connection))
             if plan.token != token:
                 raise DatabaseChanged()
             self._apply(connection, plan)

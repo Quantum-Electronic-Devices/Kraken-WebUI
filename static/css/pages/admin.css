@@ -612,6 +612,11 @@ input[type="radio"] {
   font-size: 0.85rem;
   color: var(--text-soft);
 }
+.admin-backup__hint {
+  margin: -8px 0 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
 .admin-backup__buttons {
   display: flex;
   flex-wrap: wrap;
