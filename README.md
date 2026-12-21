@@ -193,6 +193,7 @@ under [Docker](#docker), and set `DJANGO_ALLOWED_HOSTS` and `DJANGO_CSRF_TRUSTED
 The web interface is configured with environment variables. Locally, they can also be put in the file `.env` next to
 `manage.py`; variables set in the environment win over the file. [`.env.example`](.env.example) lists all of them.
 
+- The variables are read when the web interface starts: restart it after a change.
 - An empty value counts as not set: the default is used.
 - Booleans are `true`/`false`, `yes`/`no`, `on`/`off` or `1`/`0`.
 - An invalid value stops the web interface at the start with a message that names the variable. That includes a

@@ -5,7 +5,9 @@ Every setting is resolved in this order:
 
 1. An environment variable set explicitly to a non-empty value (also in ``.env``), or its ``_FILE`` secret (Docker
    secrets convention), wins. The field is *locked*: it cannot be changed on the admin settings page. The variables
-   are read by the models of :mod:`config.env_models` (each setting names its model and field), every time.
+   are read by the models of :mod:`config.env_models` (each setting names its model and field), once, when the
+   server starts (:func:`config.env_models.startup_settings`): a change of ``.env`` or of a secret file while the
+   server runs has no effect until the next start.
 2. Otherwise the value stored on the admin settings page (:class:`service.models.ServiceSettings`), if set.
 3. Otherwise the built-in default, i.e. ``settings.KRAKEN_CONFIG_DATABASE`` / ``settings.KRAKEN_DATA_DATABASE`` /
    ``settings.KRAKEN_MQTT`` / ``settings.KRAKEN_WEB`` / ``settings.KRAKEN_EMAIL``. As no environment variable is set at
@@ -79,8 +81,9 @@ from config.env_models import (
     MqttSettings,
     RealtimeSettings,
     WebSettings,
+    startup_settings,
 )
-from config.settings_sources import is_set, read_settings
+from config.settings_sources import is_set
 from service import mongo_uri, postgres, smtp_url
 from service.fields import (  # pylint: disable=unused-import  # GROUPS and CONNECTION_GROUPS: effective.<name>
     CONNECTION_GROUPS,
@@ -582,15 +585,15 @@ Environments = dict[type[KrakenSettings], KrakenSettings]
 
 def read_environments(specs: tuple[FieldSpec, ...] = FIELDS) -> Environments:
     """
-    Read the environment of the settings: each model of :mod:`config.env_models` once, so that a group of settings is
-    read at the same time, and each secret file once.
+    Return the environment of the settings as it was read when the server started, see
+    :func:`config.env_models.startup_settings`.
 
     Returns
     -------
     dict
         The settings read from the environment, by model.
     """
-    return {model: read_settings(model) for model in dict.fromkeys(spec.environment for spec in specs)}
+    return {model: startup_settings(model) for model in dict.fromkeys(spec.environment for spec in specs)}
 
 
 def _environment_value(spec: FieldSpec, environments: Environments) -> tuple[bool, Any]:
@@ -615,7 +618,7 @@ def resolve(
         Stored values (not saved yet) that replace those of the settings page, e.g. to test a connection. A value of
         None clears the setting.
     environments: dict or None, default=None
-        The environment as read by :func:`read_environments`, read again if None.
+        The environment as returned by :func:`read_environments`, looked up if None.
 
     Returns
     -------
@@ -669,7 +672,7 @@ def value(name: str) -> Any:
 def is_locked(name: str) -> bool:
     """Return True if the setting is given in the environment and cannot be changed on the settings page."""
     spec = FIELDS_BY_NAME[name]
-    return is_set(read_settings(spec.environment), spec.env_field)
+    return is_set(startup_settings(spec.environment), spec.env_field)
 
 
 def _group_settings(group: str, overrides: dict[str, Any] | None) -> dict[str, Any]:

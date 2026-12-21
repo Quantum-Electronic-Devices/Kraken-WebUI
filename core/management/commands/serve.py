@@ -19,6 +19,13 @@ uvicorn's fallback reloader (``StatReload``), which polls every file four times 
 installs ``watchfiles``, which waits for change notifications of the operating system instead. The tests are not
 watched: the server does not run them.
 
+The ``.env`` file is watched as well, without the other files and directories next to it (see :mod:`core.reload`): the
+settings are only read when the server starts, so the server is restarted to take the new values. The restarted server
+gets the environment of this command, so three variables do not change with the file: ``UVICORN_HOST`` and
+``UVICORN_PORT``, because the command keeps listening on the address it started with, and ``KRAKEN_SERVE_RELOAD``.
+``TZ`` does: Django sets it for this command when it loads the settings, and the command removes it again, unless it
+was set in the environment. Without ``--reload``, a change of ``.env`` takes effect with the next start.
+
 With ``--reload`` the static files are served from the source tree, like in debug mode, so a new or changed JavaScript
 or CSS file works without ``collectstatic``. The command sets ``KRAKEN_SERVE_RELOAD`` for the server it starts, see
 ``config/settings.py``.
@@ -33,7 +40,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from pydantic import TypeAdapter, ValidationError
 
-from config.env_models import Port, ServerSettings
+from config.env_models import ENV_FILE, Port, ServerSettings
 from config.settings_sources import SettingsError, load_settings
 
 APPLICATION = "config.asgi:application"
@@ -111,7 +118,9 @@ class Command(BaseCommand):
     help = "Run the web interface with uvicorn. Host and port come from UVICORN_HOST and UVICORN_PORT (also in .env)."
 
     def add_arguments(self, parser: ArgumentParser) -> None:
-        parser.add_argument("--reload", action="store_true", help="Restart the server when the code changes.")
+        parser.add_argument(
+            "--reload", action="store_true", help="Restart the server when the code or the .env file changes."
+        )
         parser.add_argument("--host", help="Override UVICORN_HOST.")
         parser.add_argument("--port", type=int, help="Override UVICORN_PORT (1 to 65535).")
 
@@ -128,23 +137,34 @@ class Command(BaseCommand):
         self.stdout.write(f"Serving the web interface on http://{host}:{port}/")
         # The server processes of uvicorn inherit the environment and load the settings again
         os.environ["UVICORN_HOST"], os.environ["UVICORN_PORT"] = host, str(port)
-        reload = options["reload"]
-        if reload:
-            os.environ[RELOAD_VARIABLE] = "true"
         # The same options as the Docker image
-        uvicorn.run(
-            APPLICATION,
-            host=host,
-            port=port,
-            workers=1,
-            proxy_headers=True,
+        uvicorn_options: dict[str, Any] = {
+            "host": host,
+            "port": port,
+            "workers": 1,
+            "proxy_headers": True,
             # None: uvicorn reads FORWARDED_ALLOW_IPS from the environment, else it trusts 127.0.0.1
-            forwarded_allow_ips=server.forwarded_allow_ips,
-            server_header=False,
-            timeout_graceful_shutdown=5,
-            log_config=str(settings.BASE_DIR / LOG_CONFIG),
-            reload=reload,
-            # uvicorn warns about these options without reload
-            reload_dirs=reload_dirs(settings.BASE_DIR) if reload else None,
-            reload_excludes=reload_excludes(settings.BASE_DIR) if reload else None,
+            "forwarded_allow_ips": server.forwarded_allow_ips,
+            "server_header": False,
+            "timeout_graceful_shutdown": 5,
+            "log_config": str(settings.BASE_DIR / LOG_CONFIG),
+        }
+        if not options["reload"]:
+            uvicorn.run(APPLICATION, **uvicorn_options)
+            return
+        os.environ[RELOAD_VARIABLE] = "true"
+        # Django has set TZ to the time zone of the settings. Inherited by the server, it would win over .env
+        if "TZ" not in settings.ENVIRONMENT_VARIABLES:
+            os.environ.pop("TZ", None)
+        from core.reload import env_reloader  # pylint: disable=import-outside-toplevel  # needs uvicorn
+
+        # What uvicorn.run() does with reload=True, with a reloader that watches the .env file as well
+        config = uvicorn.Config(
+            APPLICATION,
+            **uvicorn_options,
+            reload=True,
+            reload_dirs=reload_dirs(settings.BASE_DIR),
+            reload_excludes=reload_excludes(settings.BASE_DIR),
         )
+        sockets = [config.bind_socket()]
+        env_reloader(config, uvicorn.Server(config).run, sockets, ENV_FILE).run()
