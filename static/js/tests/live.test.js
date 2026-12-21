@@ -643,9 +643,7 @@ describe("live page data flow", () => {
       page.buffers.get("lab1/temperature").range(0, -Infinity, Infinity).values,
       [22.3, 22.5, 22.4, 22.45],
     );
-    assert.equal(page.offset, -0.5);
     source.emit("data", []);
-    assert.equal(page.offset, -0.5);
     flush();
     assert.equal(rowOf(root, "lab1/temperature").querySelector(".live-channel__value").textContent, "22.45 °C");
     assert.equal(rowOf(root, "lab1/humidity").querySelector(".live-channel__value").textContent, "–");
@@ -900,9 +898,10 @@ describe("live page plots", () => {
   });
 
   it("throttles redraws to one per animation frame", async () => {
-    const { frames, flush } = await setup();
+    const { frames, flush, clock } = await setup();
     const chart = FakeUPlot.instances[0];
     const calls = chart.setDataCalls;
+    clock.ms = (NOW + 5) * 1000;
     for (let i = 1; i <= 5; i++) {
       lastSource().emit("data", [{ topic: "lab1/dmm/voltage", timestamp: NOW + i, value: 9.99987, unit: "V" }]);
     }
@@ -1045,7 +1044,7 @@ describe("live page plots", () => {
     assert.equal(pause.textContent, "Pause");
     flush();
     assert.equal(chart.setDataCalls, calls + 2);
-    assert.deepEqual(chart.opts.scales.x.range(), [NOW + 9 - 60, NOW + 9]);
+    assert.deepEqual(chart.opts.scales.x.range(), [NOW + 10 - 60, NOW + 10]);
   });
 
   it("resizes the charts on window resize", async () => {
@@ -1398,5 +1397,121 @@ describe("live page mounting", () => {
       loadUPlot,
     );
     assert.equal(typeof uPlot, "function");
+  });
+});
+
+describe("live page time window", () => {
+  /** The accessible names of the warning signs shown, one per chart with a channel that is not plotted. */
+  const warnings = (root) =>
+    [...root.querySelectorAll(".live-chart__warning")]
+      .filter((el) => !el.hidden)
+      .map((el) => el.getAttribute("aria-label"));
+  const tickNow = (intervals) => intervals.find((entry) => entry.ms === TICK_INTERVAL).fn();
+
+  it("ends the window at the server clock, whatever the timestamps of the sensors", async () => {
+    const { page, socket, flush } = await setup({ preset: ["lab1/humidity", "lab1/temperature"] });
+    const chart = FakeUPlot.instances[0];
+    assert.deepEqual(chart.opts.scales.x.range(), [NOW - DEFAULT_WINDOW, NOW], "the clock of the browser at first");
+    socket.clockOffset = 90; // the clock of the browser is 90 s behind the server
+    // A sensor whose clock is an hour ahead
+    lastSource().emit("data", [{ topic: "lab1/humidity", timestamp: NOW + 3600, value: 40, unit: "%" }]);
+    flush();
+    assert.equal(page.clock(), NOW + 90);
+    assert.deepEqual(chart.opts.scales.x.range(), [NOW + 90 - DEFAULT_WINDOW, NOW + 90]);
+    assert.deepEqual(chart.data[0], [NOW - 100, NOW - 90, NOW - 50, NOW - 3, NOW - 2], "the others are still plotted");
+  });
+
+  it("uses the clock of the browser without the socket of the page", async () => {
+    const { page } = await setup({ withSocket: false });
+    assert.equal(page.clock(), NOW);
+  });
+
+  it("warns on a chart about the channels that are not plotted, and why", async () => {
+    const history = {
+      "lab1/temperature": HISTORY["lab1/temperature"],
+      // Its clock is ahead: only the older value is plotted
+      "lab1/humidity": { unit: "%", timestamps: [NOW - 20, NOW + 42.5], values: [40, 41] },
+    };
+    const { root, flush, clock, intervals } = await setup({
+      preset: ["lab1/humidity", "lab1/temperature", "lab2/pressure", "lab9/none"],
+      routes: { "/api/live/history/": historyRoute(history) },
+    });
+    assert.deepEqual(FakeUPlot.instances[0].data[1], [undefined, undefined, 40, undefined]);
+    const signs = [...root.querySelectorAll(".live-chart__warning")];
+    assert.equal(signs.length, 2, "one per chart: % & °C, hPa & no unit");
+    // lab2/pressure has no point in its buffer yet, but its newest value (the channel list) is in the window
+    assert.deepEqual(warnings(root), [
+      "Values not plotted: lab1/humidity (Humidity bricklet): timestamps 42 s ahead of the server clock",
+      "Values not plotted: lab9/none: no values received",
+    ]);
+    const [sign] = signs;
+    assert.equal(sign.nextElementSibling.textContent, "auto-scale", "in the head of the chart, left of its note");
+    assert.equal(sign.getAttribute("role"), "img");
+    assert.equal(sign.getAttribute("tabindex"), "0", "the text is also shown on focus");
+    assert.ok(sign.querySelector("svg.icon--warning"));
+    const text = sign.querySelector(".live-tooltip");
+    assert.equal(text.getAttribute("aria-hidden"), "true", "it repeats the accessible name");
+    assert.deepEqual(
+      [...text.children].map((el) => el.textContent),
+      ["Values not plotted", "lab1/humidity (Humidity bricklet): timestamps 42 s ahead of the server clock"],
+    );
+    assert.equal(sign.closest(".live-chart").querySelector(".live-chart__nodata").hidden, true, "°C is plotted");
+
+    // 500 s later nothing is left in the 5 min window
+    clock.ms = (NOW + 500) * 1000;
+    tickNow(intervals);
+    flush();
+    assert.deepEqual(warnings(root), [
+      "Values not plotted: lab1/humidity (Humidity bricklet): newest value 2 min older than the window; " +
+        "lab1/temperature (Humidity bricklet): newest value 3 min older than the window",
+      "Values not plotted: lab2/pressure: newest value 3 min older than the window; lab9/none: no values received",
+    ]);
+    assert.equal(text.children.length, 3);
+
+    // The signs go when all channels of their chart are plotted again
+    lastSource().emit(
+      "data",
+      ["lab1/humidity", "lab1/temperature", "lab2/pressure"].map((topic) => ({
+        topic,
+        timestamp: NOW + 499,
+        value: 1,
+      })),
+    );
+    flush();
+    assert.deepEqual(warnings(root), ["Values not plotted: lab9/none: no values received"]);
+    assert.equal(sign.hidden, true);
+    lastSource().emit("data", [{ topic: "lab9/none", timestamp: NOW + 499, value: 1 }]);
+    flush();
+    assert.deepEqual(warnings(root), []);
+  });
+
+  it("does not warn about a value that came after the plots were paused", async () => {
+    const { root, flush, clock } = await setup({
+      preset: ["lab9/none"],
+      search: "?window=60",
+    });
+    assert.deepEqual(warnings(root), ["Values not plotted: lab9/none: no values received"]);
+    root.querySelector(".live-pause").click();
+    clock.ms = (NOW + 30) * 1000;
+    lastSource().emit("data", [{ topic: "lab9/none", timestamp: NOW + 29, value: 40, unit: "%" }]);
+    root.querySelectorAll(".button-group button")[1].click(); // redraws the frozen window
+    flush();
+    assert.deepEqual(warnings(root), []);
+  });
+
+  it("waits for the history of a channel before it warns that no values were received", async () => {
+    let answer;
+    const pending = new Promise((resolve) => (answer = resolve));
+    const { page, root, flush } = await setup({
+      preset: ["lab9/none", "lab9/other"],
+      routes: { "/api/live/history/": () => pending },
+    });
+    assert.deepEqual(warnings(root), [], "still loading");
+    page.toggle("lab9/other", false); // deselected before its history is there
+    answer(jsonResponse([]));
+    await settle();
+    flush();
+    assert.deepEqual(warnings(root), ["Values not plotted: lab9/none: no values received"]);
+    assert.deepEqual([...page.backfilled], ["lab9/none"]);
   });
 });

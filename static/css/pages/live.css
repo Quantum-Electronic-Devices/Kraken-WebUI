@@ -305,6 +305,44 @@
   display: none;
 }
 
+/* The warning sign in the head of a chart, left of its note (live/unplotted.js): channels with values that are not
+   plotted. Its text is shown below it on hover and focus, in the box of the tooltip of the chart. */
+.live-chart__notes {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.live-chart__warning {
+  position: relative;
+  display: flex;
+  color: var(--secondary);
+  cursor: help;
+}
+.live-chart__warning[hidden] {
+  display: none;
+}
+.live-chart__warning svg {
+  width: 14px;
+  height: 14px;
+}
+.live-chart__warning .live-chart__warning-text {
+  top: calc(100% + 6px);
+  left: auto;
+  right: 0;
+  display: none;
+  max-width: min(460px, 100vw - 96px);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.live-chart__warning:hover .live-chart__warning-text,
+.live-chart__warning:focus-visible .live-chart__warning-text {
+  display: flex;
+}
+.live-chart__warning-title {
+  color: var(--text-soft);
+  font-weight: 600;
+}
+
 /* uPlot defaults are for light pages: dark legend, selection and cursor. The legend only names the lines (the values
    are in the tooltip); a click on a name hides or shows the line. */
 .live .uplot {

@@ -282,6 +282,35 @@ describe("live socket", () => {
     assert.equal(live.state, "open");
   });
 
+  it("takes the offset of the server clock from the hello and the data events", () => {
+    FakeWebSocket.instances.length = 0;
+    const clock = { ms: 1_800_000_000_000 };
+    const live = new LiveSocket("ws://h/ws/live/", { WebSocketClass: FakeWebSocket, now: () => clock.ms });
+    assert.equal(live.clockOffset, 0);
+    const events = [];
+    live.listen("data", (event, data) => events.push([event, data]));
+    const socket = FakeWebSocket.instances.at(-1);
+    socket.open();
+    socket.push({ type: "hello", user: USER_ID, time: 1_800_000_090 });
+    assert.equal(live.clockOffset, 90);
+    clock.ms += 1000;
+    socket.push({ type: "event", stream: "data", event: "data", data: [], time: 1_800_000_090.5 });
+    assert.equal(live.clockOffset, 89.5);
+    assert.deepEqual(events, [["data", []]]);
+    socket.push({ type: "event", stream: "data", event: "overflow", data: { dropped: 1 } });
+    socket.push({ type: "hello", user: USER_ID, time: "soon" });
+    socket.push(null);
+    assert.equal(live.clockOffset, 89.5, "kept without a time");
+  });
+
+  it("measures the offset against the clock of the browser by default", () => {
+    const { live, current } = setup();
+    live.subscribe("status", () => {});
+    current().open();
+    current().push({ type: "hello", user: USER_ID, time: Date.now() / 1000 + 60 });
+    assert.ok(Math.abs(live.clockOffset - 60) < 5);
+  });
+
   it("reloads the page, showing nothing of the other user, when the connection is of another user", () => {
     FakeWebSocket.instances.length = 0;
     const changes = [];

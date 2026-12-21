@@ -8,6 +8,11 @@
  * fills the gap. Redraws are throttled to one per animation frame; while paused the buffers keep filling but the plots
  * and the statistics are frozen.
  *
+ * The time window of the plots ends at the server clock (the clock of the browser plus the offset the socket measures),
+ * not at the newest timestamp: a sensor with a wrong clock must not move the window of the other channels. A chart
+ * with a selected channel whose values are not plotted (nothing of it falls into the window, or its newest values are
+ * ahead of it) shows a warning sign that tells why (live/unplotted.js).
+ *
  * A sensor may publish several readings with different SIDs and the same timestamp to one topic. Such a topic stays one
  * channel of the sidebar and the selection, but has a buffer per SID and is plotted as one line per SID.
  *
@@ -23,11 +28,12 @@ import { filterMenu } from "../lib/filter_menu.js";
 import { findInSearchField, replaceQuery } from "../lib/page.js";
 import { sharedSocket } from "../lib/socket.js";
 import { DEFAULT_CAPACITY, TopicBuffer } from "../live/buffer.js";
-import { MAX_PLOTTED, groupTopics, indexGraph, matchesFilter } from "../live/channels.js";
+import { MAX_PLOTTED, NOT_IN_CONFIG, groupTopics, indexGraph, matchesFilter } from "../live/channels.js";
 import { csvFilename, toCSV } from "../live/csv.js";
 import { THEME, axisSize, groupCharts, joinSeries, nextColour, tickLabels, timeTickLabels } from "../live/plots.js";
 import { computeStats, formatCount, formatLegend, formatStat, formatStd, statExponent } from "../live/stats.js";
 import { tooltipPlugin } from "../live/tooltip.js";
+import { plotWarning, unplottedReason } from "../live/unplotted.js";
 
 const WINDOWS = [
   { label: "1 min", seconds: 60 },
@@ -137,6 +143,7 @@ class LivePage {
     this.colours = new Map(); // topic -> colour, also of the first SID of the topic
     this.sidColours = new Map(); // topic -> Map(sid -> colour) of the further SIDs of the topic
     this.buffers = new Map(); // topic -> TopicBuffer
+    this.backfilled = new Set(); // the selected topics whose history was requested and answered
     this.rows = new Map();
     this.groupEls = [];
     /** The labels of the folded groups of the sidebar. Kept when the sidebar is rebuilt, e.g. by a new channel list. */
@@ -152,7 +159,6 @@ class LivePage {
     this.filters = readFilters(deps.win.location.search); // likewise
     this.paused = false;
     this.frozenEnd = null;
-    this.offset = 0; // server clock minus browser clock in seconds, from the newest streamed point
     this.viewRange = { start: 0, end: 0 };
     this.stopStream = null; // unsubscribes the stream "data"
     this.hadError = false; // the socket was lost: the gap is filled from the history when it is open again
@@ -528,6 +534,11 @@ class LivePage {
         meta.unit ??= item.unit;
       }
     }
+    for (const topic of topics) {
+      if (this.buffers.has(topic)) {
+        this.backfilled.add(topic);
+      }
+    }
     this.requestRender();
   }
 
@@ -581,18 +592,13 @@ class LivePage {
   }
 
   onData(points) {
-    let newest = -Infinity;
     for (const point of points) {
       const buffer = this.buffers.get(point.topic);
       if (buffer) {
         buffer.push(point.sid ?? 0, point.timestamp, point.value);
-        newest = Math.max(newest, point.timestamp);
         const meta = this.ensureMeta(point.topic);
         meta.unit ??= point.unit;
       }
-    }
-    if (newest > -Infinity) {
-      this.offset = newest - this.deps.now() / 1000;
     }
     this.requestRender();
   }
@@ -787,6 +793,7 @@ class LivePage {
     for (const topic of this.selected) {
       if (!next.includes(topic)) {
         this.buffers.delete(topic);
+        this.backfilled.delete(topic);
         this.colours.delete(topic);
         this.sidColours.delete(topic);
       }
@@ -841,9 +848,9 @@ class LivePage {
     this.requestRender(true);
   }
 
-  /** The current time on the server clock in seconds. */
+  /** The current time on the server clock in seconds: the clock of the browser plus the offset of the socket. */
   clock() {
-    return this.deps.now() / 1000 + this.offset;
+    return this.deps.now() / 1000 + (this.deps.socket?.clockOffset ?? 0);
   }
 
   /** The visible window {start, end}, frozen while paused. */
@@ -893,6 +900,26 @@ class LivePage {
         ...this.buffers.get(topic).range(line.sid, start, end),
       })),
     );
+  }
+
+  /**
+   * The sentences of the warning sign of a chart: one per channel of `group` with values that are not plotted, e.g.
+   * "lab1/humidity (Humidity bricklet): timestamps 42 s ahead of the server clock". These are the channels without a
+   * point in the window, and those whose newest values are ahead of it. A channel whose history is still loading is
+   * left out.
+   */
+  unplotted(group) {
+    const clock = this.clock();
+    return group.topics.flatMap((topic) => {
+      const newest = this.latest(topic)?.timestamp ?? null;
+      if (newest === null && !this.backfilled.has(topic)) {
+        return [];
+      }
+      const plotted = group.lines.some((line) => line.topic === topic && line.timestamps.length);
+      const reason = unplottedReason(newest, plotted ? -Infinity : this.viewRange.start, clock);
+      const sensor = this.index.get(topic)?.group ?? NOT_IN_CONFIG;
+      return reason ? [`${topic}${sensor === NOT_IN_CONFIG ? "" : ` (${sensor})`}: ${reason}`] : [];
+    });
   }
 
   exportCSV() {
@@ -978,6 +1005,7 @@ class LivePage {
       }
       // The chart keeps its axes and legend; an overlay says that nothing of it falls into the window.
       entry.overlay.hidden = group.lines.some((line) => line.timestamps.length > 0);
+      entry.warning.show(this.unplotted(group));
       if (this.plotsEl.children[i] !== entry.card) {
         this.plotsEl.insertBefore(entry.card, this.plotsEl.children[i]); // new charts are appended first
       }
@@ -1006,15 +1034,21 @@ class LivePage {
       { class: "live-chart__nodata", style: { height: `${CHART_HEIGHT}px` }, hidden: true },
       NO_DATA_TEXT,
     );
+    const warning = plotWarning();
     const card = h(
       "div",
       { class: "card live-chart" },
-      h("div", { class: "live-chart__head" }, h("span", { class: "live-chart__title" }, title), note),
+      h(
+        "div",
+        { class: "live-chart__head" },
+        h("span", { class: "live-chart__title" }, title),
+        h("div", { class: "live-chart__notes" }, warning.el, note),
+      ),
       h("div", { class: "live-chart__body" }, plot, overlay),
     );
     this.plotsEl.append(card);
     const chart = new this.deps.uPlot(this.chartOptions(group), data, plot);
-    return { card, chart, overlay };
+    return { card, chart, overlay, warning };
   }
 
   chartOptions(group) {

@@ -5,6 +5,7 @@ import functools
 import inspect
 import json
 import math
+import time
 import uuid
 from datetime import timedelta
 from importlib import import_module
@@ -152,7 +153,11 @@ class AuthTests(SocketTestCase):
         self.ensure_listener_started.assert_not_called()
 
     async def test_hello(self):
-        """The first message names the user of the connection, so a page can tell whether the user changed."""
+        """
+        The first message names the user of the connection, so a page can tell whether the user changed, and has the
+        server time, from which the pages take the offset of their clock.
+        """
+        before = time.time()
         communicator = WebsocketCommunicator(
             application,
             "/ws/live/",
@@ -160,7 +165,9 @@ class AuthTests(SocketTestCase):
         )
         self.communicators.append(communicator)
         self.assertTrue(await communicator.connect())
-        self.assertEqual(await self.receive(communicator), {"type": "hello", "user": str(self.user.pk)})
+        hello = await self.receive(communicator)
+        self.assertEqual(hello, {"type": "hello", "user": str(self.user.pk), "time": hello["time"]})
+        self.assertTrue(before <= hello["time"] <= time.time())
 
     async def test_below_sub_path(self):
         """
@@ -179,7 +186,8 @@ class AuthTests(SocketTestCase):
                     communicator = WebsocketCommunicator(application, path, [ORIGIN, HOST, cookie], root_path)
                     self.communicators.append(communicator)
                     self.assertTrue(await communicator.connect())
-                    self.assertEqual(await self.receive(communicator), {"type": "hello", "user": str(self.user.pk)})
+                    hello = await self.receive(communicator)
+                    self.assertEqual((hello["type"], hello["user"]), ("hello", str(self.user.pk)))
 
     async def test_origin(self):
         """Handshakes from other origins, or without an origin, are refused before the consumer sees them."""
@@ -700,11 +708,14 @@ class EventStreamTests(SocketTestCase):
         await self.subscribe_data(communicator, ["lab/+"])
         self.ensure_listener_started.assert_called()
         hub = get_hub()
+        before = time.time()
         hub.publish(make_point("lab/a", timestamp=1.0, value=math.inf))
         hub.publish(make_point("other/a", timestamp=1.0))
         hub.publish(make_point("lab/b", timestamp=2.0))
         message = await self.receive(communicator)
         self.assertEqual((message["type"], message["stream"], message["event"]), ("event", "data", "data"))
+        # The server time, not a timestamp of the points: the time window of the live plots follows it
+        self.assertTrue(before <= message["time"] <= time.time())
         self.assertEqual([point["topic"] for point in message["data"]], ["lab/a", "lab/b"])
         self.assertEqual(
             message["data"][0],

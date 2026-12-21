@@ -13,7 +13,7 @@ From the browser::
 
 From the server::
 
-    {"type": "hello", "user": <user id>}
+    {"type": "hello", "user": <user id>, "time": 1700000000.5}
     {"type": "update", "stream": "status", "data": {...}}
     {"type": "event", "stream": "config-changes", "event": "change", "data": {...}}
     {"type": "error", "message": "...", "stream": "..."}
@@ -54,9 +54,12 @@ reconnect. All logged-in users may subscribe to them.
     most ``MAX_TOPIC_FILTERS``), see :mod:`realtime.hub`. The points arriving during ``BATCH_INTERVAL`` are sent as one
     ``data`` event, a list of points (``{"topic": ..., "timestamp": 1700000000.5, "value": 21.5, "unit": "°C", "uuid":
     ..., "sid": 0}``; NaN and +-Infinity are ``null``). If the page cannot keep up, the oldest points are dropped and
-    an ``overflow`` event (``{"dropped": 42}``) comes first. Subscribing again replaces the topics.
+    an ``overflow`` event (``{"dropped": 42}``) comes first. Subscribing again replaces the topics. The message of a
+    ``data`` event has the server time next to its ``data`` (``"time": 1700000000.5``).
 
-``hello`` is the first message of every connection: the primary key of its user. The session cookie is shared by the
+``hello`` is the first message of every connection: the primary key of its user and the server time (Unix seconds).
+The pages take the offset of the server clock to the clock of the browser from ``time``, e.g. for the time window of
+the live plots, which must not follow the timestamps of the sensors. The session cookie is shared by the
 tabs of a browser, so after a logout and a login as another user in one tab, the others reconnect as the new user: they
 reload the page when the user is not the one the page was rendered for (see ``static/js/lib/socket.js``).
 
@@ -81,6 +84,7 @@ import json
 import logging
 import math
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -358,7 +362,7 @@ class LiveConsumer(AsyncWebsocketConsumer):  # pylint: disable=too-many-instance
         events.add_listener(self.on_change)
         with _connections_lock:
             _connections.add(self)
-        await self.send(text_data=json.dumps({"type": "hello", "user": str(user.pk)}))
+        await self.send(text_data=json.dumps({"type": "hello", "user": str(user.pk), "time": time.time()}))
         ensure_listener_started()
         ensure_monitor_started()
         await watch_config_database(self._loop)
@@ -516,11 +520,13 @@ class LiveConsumer(AsyncWebsocketConsumer):  # pylint: disable=too-many-instance
 
     # ---- Event streams ----
 
-    async def send_event(self, stream: str, event: str, data: Any) -> None:
+    async def send_event(self, stream: str, event: str, data: Any, **fields: Any) -> None:
         """
         Send an event of an event stream: `event` is its type, e.g. ``change``, `data` the JSON-encodable payload.
+
+        `fields` are further JSON-encodable fields of the message, e.g. ``time``.
         """
-        message = {"type": "event", "stream": stream, "event": event, "data": data}
+        message = {"type": "event", "stream": stream, "event": event, "data": data, **fields}
         try:
             await self.send(text_data=json.dumps(message, separators=(",", ":"), allow_nan=False))
         except OSError:
@@ -565,7 +571,7 @@ class LiveConsumer(AsyncWebsocketConsumer):  # pylint: disable=too-many-instance
                     await self.send_event(DATA, "overflow", {"dropped": dropped})
                 points = subscription.drain()
                 if points:
-                    await self.send_event(DATA, "data", [point.as_dict() for point in points])
+                    await self.send_event(DATA, "data", [point.as_dict() for point in points], time=time.time())
 
     # ---- Updates ----
 

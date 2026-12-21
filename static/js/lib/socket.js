@@ -23,6 +23,9 @@
  * of the browser: after a logout and a login as another user in one tab, the others reconnect as the new user. A page
  * rendered for another user than the one of the connection (`user`, the data-user attribute) is out of date, so the
  * socket is closed before any data of the new user is shown, and `onUserChange()` reloads the page.
+ *
+ * The "hello" and the "data" events carry the time of the server (`time`, Unix seconds). `clockOffset` is the server
+ * clock minus the clock of the browser in seconds at the last of them, 0 before the first.
  */
 
 /** The close code of the server for a connection without a valid session (the 401 of the JSON API). */
@@ -47,12 +50,13 @@ export class LiveSocket {
       WebSocketClass = globalThis.WebSocket,
       setTimeoutFn = globalThis.setTimeout,
       clearTimeoutFn = globalThis.clearTimeout,
+      now = () => Date.now(),
       user = null,
       onUserChange = () => globalThis.location.reload(),
     } = {},
   ) {
     this.url = url;
-    this.deps = { WebSocketClass, setTimeoutFn, clearTimeoutFn };
+    this.deps = { WebSocketClass, setTimeoutFn, clearTimeoutFn, now };
     this.user = user; // the id (UUID) of the user the page was rendered for; null: any
     this.onUserChange = onUserChange;
     this.handlers = new Map(); // stream -> Set of onUpdate
@@ -63,6 +67,7 @@ export class LiveSocket {
     this.socket = null;
     this.timer = null;
     this.attempts = 0;
+    this.clockOffset = 0; // server clock minus browser clock in seconds, see the module comment
   }
 
   /** Call `onUpdate(data)` with the state of `stream` now and on every change. Returns a function that unsubscribes. */
@@ -170,6 +175,9 @@ export class LiveSocket {
       message = JSON.parse(event.data);
     } catch {
       return;
+    }
+    if (typeof message?.time === "number") {
+      this.clockOffset = message.time - this.deps.now() / 1000;
     }
     if (message?.type === "hello") {
       if (this.user !== null && message.user !== this.user) {
