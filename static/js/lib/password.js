@@ -49,10 +49,10 @@ export const SHOW_PASSWORD = "Show password";
 export const HIDE_PASSWORD = "Hide password";
 
 /**
- * The box of a password `input` with an eye button at its right end, inside the box, like common password fields
- * (css/kraken.css .password-box). The button is a toggle: pressed (`aria-pressed`) while the password is shown, with
- * the eye crossed out then. Its accessible name stays "Show password", as for any toggle button, whose state is
- * `aria-pressed`; its tooltip says what a click does. Returns the box, the button and `setVisible(visible)`.
+ * The box of a password `input` with an eye button at its right end, inside the box (css/kraken.css .password-box).
+ * The button is a toggle: its accessible name stays "Show password" and `aria-pressed` tells its state, with the eye
+ * crossed out while the password is shown; its tooltip says what a click does. Returns the box, the button and
+ * `setVisible(visible)`.
  */
 export function passwordBox(input) {
   const button = h("button", { type: "button", class: "password-box__toggle", aria: { label: SHOW_PASSWORD } });

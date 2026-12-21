@@ -56,8 +56,8 @@ export async function loadWithRetry(load, { onError, alive, setTimeoutFn }) {
  * Load the data of a page with `load()` until it succeeds, see loadWithRetry(). After each failure, `root` shows why
  * the `subject` (e.g. "configuration") could not be loaded, and the header is told what the request saw
  * (lib/connection.js). If the session expired, the first attempt goes to the login page; later the header asks to log
- * in again, and the page is kept. Loading is given up when `root` is no longer in the document.
- * Resolves to the result of `load()`, or `undefined` if loading was given up.
+ * in again, and the page is kept. Loading is given up when `root` is no longer in the document. Resolves to the result
+ * of `load()`, or `undefined` if loading was given up.
  */
 export function loadPage(load, { root, subject, doc, location, setTimeoutFn }) {
   let attempt = 0;
