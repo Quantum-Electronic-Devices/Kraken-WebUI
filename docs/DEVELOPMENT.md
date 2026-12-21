@@ -42,7 +42,7 @@ python manage.py createsuperuser
 python manage.py serve --reload
 ```
 
-- MongoDB and Mosquitto: `docker compose up mongodb mosquitto`, see below.
+- MongoDB and Mosquitto: `docker compose up mongodb mosquitto kraken`, see below.
 - `DJANGO_DEBUG=true` and `serve --reload` serve the static files from `static/`, so `collectstatic` is not needed.
 - `serve` listens on `UVICORN_HOST`:`UVICORN_PORT` (default `127.0.0.1:8000`); `--host` and `--port` override them.
 - A variable set in the environment (e.g. with `export`) wins over `.env`.
@@ -50,15 +50,13 @@ python manage.py serve --reload
 ## Development stack (Docker Compose)
 
 `docker-compose.yml` starts the web interface (`dev` image target, source tree mounted, reloads on changes) at
-<http://localhost:8000>, MongoDB as a single-node replica set and Mosquitto. MongoDB starts empty: the configuration
-is created in the web interface (or by the sensor daemon). The build needs the token for the logos (see below) in
-`GITHUB_TOKEN`:
+<http://localhost:8000>, MongoDB as a single-node replica set, Mosquitto and the sensor daemon, which creates the empty
+configuration database. The build needs the token for the logos (see below) in `GITHUB_TOKEN`:
 
 ```bash
 export GITHUB_TOKEN="$(gh auth token)"
-docker compose up --build                   # web interface, MongoDB, Mosquitto
+docker compose up --build                   # web interface, MongoDB, Mosquitto, sensor daemon
 docker compose --profile demo up --build    # ... plus random live data
-docker compose --profile daemon up --build  # ... plus the sensor daemon
 docker compose exec kraken-webui python manage.py createsuperuser
 docker compose down -v                      # stop and delete all data (user database, MongoDB)
 ```

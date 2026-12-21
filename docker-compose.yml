@@ -1,12 +1,11 @@
 # Local development stack of Kraken-WebUI. Not meant for production, see README.md for a deployment example.
 #
-#   docker compose up --build                                 web interface, MongoDB, Mosquitto
+#   docker compose up --build                                 web interface, MongoDB, Mosquitto, sensor daemon
 #   docker compose --profile demo up --build                  ... plus random sensor data for the live plots
-#   docker compose --profile daemon up --build                ... plus the Kraken sensor daemon
 #   docker compose exec kraken-webui python manage.py createsuperuser
 #
 # The web interface is served at http://localhost:8000. The source tree is mounted into the container and uvicorn
-# reloads on changes. MongoDB starts empty: the configuration is created in the web interface.
+# reloads on changes. The sensor daemon creates the empty configuration database (collections and indexes).
 
 name: kraken-webui
 
@@ -104,11 +103,9 @@ services:
       mosquitto:
         condition: service_started
 
-  # The Kraken sensor daemon. Without hardware it only logs connection errors, but it shows how changes made in the
-  # web interface reach the daemon.
-  # docker compose --profile daemon up
+  # The Kraken sensor daemon. It creates the empty configuration database and shows how changes made in the web
+  # interface reach the daemon. Without hardware it only logs connection errors.
   kraken:
-    profiles: ["daemon"]
     image: ghcr.io/patrickbaus/sensordaemon:latest
     restart: unless-stopped
     environment:
