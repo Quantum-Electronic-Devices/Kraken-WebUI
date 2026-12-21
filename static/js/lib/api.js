@@ -72,6 +72,29 @@ export async function sendJSON(
   return parse(response);
 }
 
+/**
+ * POST `text` as it is, e.g. the JSON of a file that the server must get unchanged. The CSRF token is added
+ * automatically.
+ */
+export async function postText(url, text, { fetchFn = globalThis.fetch, doc = globalThis.document } = {}) {
+  const headers = { Accept: "application/json", "Content-Type": "application/json", "X-CSRFToken": csrfToken(doc) };
+  const response = await fetchFn(url, { method: "POST", headers, credentials: "same-origin", body: text });
+  return parse(response);
+}
+
+/**
+ * GET a file to save: {blob, filename}, with the name the server gives it (`Content-Disposition`), else `fallback`.
+ * An error of the API is raised as ApiError.
+ */
+export async function getFile(url, fallback, { fetchFn = globalThis.fetch } = {}) {
+  const response = await fetchFn(url, { headers: { Accept: "application/json" }, credentials: "same-origin" });
+  if (!response.ok) {
+    return parse(response);
+  }
+  const named = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "");
+  return { blob: await response.blob(), filename: named ? named[1] : fallback };
+}
+
 /** The `If-Match` header of a change based on `revision`; none without a revision. */
 export function ifMatch(revision) {
   return revision ? { "If-Match": `"${revision}"` } : {};

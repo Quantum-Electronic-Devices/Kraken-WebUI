@@ -1,8 +1,9 @@
 """
-Page shells of the admin pages: the service settings and the user accounts. Admins (superusers) only.
+Page shells of the admin pages: the service settings, the backups and the user accounts. Admins (superusers) only.
 
 Like :mod:`web.views`, the views only render the layout and a mount element with the URLs of the JSON API
-(:mod:`service.views`); ``static/js/pages/admin_settings.js`` and ``static/js/pages/admin_users.js`` render the content.
+(:mod:`service.views`, :mod:`service.backup_views`); ``static/js/pages/admin_settings.js``,
+``static/js/pages/admin_backup.js`` and ``static/js/pages/admin_users.js`` render the content.
 Anonymous users are redirected to the login page, other users get 403.
 """
 
@@ -10,6 +11,7 @@ from collections.abc import Callable
 from functools import wraps
 from typing import Any
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
@@ -18,7 +20,7 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.views.defaults import permission_denied
 
-from service import mail
+from service import effective, mail
 from web.live_line import settings_live_line, users_live_line
 
 
@@ -55,6 +57,19 @@ def settings_page(request: HttpRequest) -> HttpResponse:
     """The service settings, see :mod:`service.effective`."""
     context = _context("settings", "Service settings") | {"live": settings_live_line()}
     return render(request, "web/admin_settings.html", context)
+
+
+@admin_page
+def backup_page(request: HttpRequest) -> HttpResponse:
+    """
+    The backups of the configuration database and of the table ``sensors`` of the sensor data database, see
+    :mod:`service.backup_views`. The page refuses a larger file than the server accepts itself.
+    """
+    context = _context("backup", "Backup") | {
+        "data_database_configured": bool(effective.data_database_settings()["host"]),
+        "max_file_size": settings.DATA_UPLOAD_MAX_MEMORY_SIZE,
+    }
+    return render(request, "web/admin_backup.html", context)
 
 
 @admin_page

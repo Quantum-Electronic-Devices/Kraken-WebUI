@@ -1,10 +1,14 @@
 """
-An in-memory fake of the sensor data database: the table ``sensors`` and the statements of :mod:`configdb.datadb`
-and :func:`service.connection.check_data_database`. Transactions are emulated like ``with psycopg.connect(...)``.
+An in-memory fake of the sensor data database: the table ``sensors`` and the statements of :mod:`configdb.datadb`,
+:mod:`configdb.data_backup` and :func:`service.connection.check_data_database`. Transactions are emulated like
+``with psycopg.connect(...)``.
 """
 
-from dataclasses import dataclass, field
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass, field, fields
 from typing import Any
+from uuid import UUID
 
 import psycopg
 
@@ -14,10 +18,30 @@ class Row:
     """A row of ``sensors``."""
 
     id: int
-    label: str
-    enabled: bool
-    sensor_sid: int
-    uuid: Any
+    label: str = ""
+    enabled: bool = False
+    sensor_sid: int = 0
+    uuid: Any = None
+
+
+@dataclass
+class Column:
+    """A column of a result."""
+
+    name: str
+
+
+COLUMNS = [column.name for column in fields(Row)]
+# The columns of an UPDATE or INSERT statement composed with psycopg.sql
+QUOTED = re.compile(r'"(\w+)"')
+
+
+def typed(columns: Iterable[str], values: Iterable[Any]) -> dict[str, Any]:
+    """Return the values by column, a uuid given as text as a UUID, like PostgreSQL casts it."""
+    row = dict(zip(columns, values))
+    if isinstance(row.get("uuid"), str):
+        row["uuid"] = UUID(row["uuid"])
+    return row
 
 
 @dataclass
@@ -37,6 +61,10 @@ class FakeServer:  # pylint: disable=too-many-instance-attributes
         The results of the checks of the connection test.
     data: set[int]
         The ids of the rows with stored data (the table ``sensor_data``).
+    sequence: int
+        The last value of the sequence of ``id``. Rolled back with the rows, unlike the one of PostgreSQL.
+    sequence_name: str or None
+        The name of the sequence, None if ``id`` has none.
     """
 
     rows: list[Row] = field(default_factory=list)
@@ -49,10 +77,18 @@ class FakeServer:  # pylint: disable=too-many-instance-attributes
     privileged: bool = True
     reads_data: bool = True
     data: set[int] = field(default_factory=set)
+    sequence: int = 0
+    sequence_name: str | None = "public.sensors_id_seq"
 
     def add(self, label: str, enabled: bool, sensor_sid: int, uuid: Any) -> Row:
-        """Insert a row, like the serial id."""
-        row = Row(max((row.id for row in self.rows), default=0) + 1, label, enabled, sensor_sid, uuid)
+        """Insert a row with the next value of the sequence as its id."""
+        self.sequence += 1
+        return self.insert(Row(self.sequence, label, enabled, sensor_sid, uuid))
+
+    def insert(self, row: Row) -> Row:
+        """Insert a row with its id, which is the primary key."""
+        if any(other.id == row.id for other in self.rows):
+            raise psycopg.errors.UniqueViolation("duplicate key value violates unique constraint sensors_pkey")
         self.rows.append(row)
         return row
 
@@ -72,8 +108,9 @@ class FakeServer:  # pylint: disable=too-many-instance-attributes
 class FakeCursor:
     """The result of a statement."""
 
-    def __init__(self, rows: list[tuple[Any, ...]]) -> None:
+    def __init__(self, rows: list[tuple[Any, ...]], columns: list[str] | None = None) -> None:
         self.rows = rows
+        self.description = [Column(name) for name in columns or []]
 
     def fetchone(self) -> tuple[Any, ...] | None:
         """Return the first row or None."""
@@ -91,18 +128,18 @@ class FakeConnection:
         self.server = server
         self.options = options
         self.closed = False
-        self.snapshot: list[Row] = []
+        self.snapshot: tuple[list[Row], int] = ([], 0)
 
     def __enter__(self) -> "FakeConnection":
-        self.snapshot = [Row(**vars(row)) for row in self.server.rows]
+        self.snapshot = ([Row(**vars(row)) for row in self.server.rows], self.server.sequence)
         return self
 
     def __exit__(self, exc_type: Any, exc: Any, traceback: Any) -> None:
         self.closed = True
         if exc_type is not None:
-            self.server.rows = self.snapshot
+            self.server.rows, self.server.sequence = self.snapshot
         elif self.server.fail_commit:
-            self.server.rows = self.snapshot
+            self.server.rows, self.server.sequence = self.snapshot
             raise psycopg.OperationalError("commit failed")
 
     def with_data(self, uuids: list[Any]) -> FakeCursor:
@@ -112,6 +149,29 @@ class FakeConnection:
         found = {row.uuid for row in self.server.rows if row.uuid in uuids and row.id in self.server.data}
         return FakeCursor([(uuid,) for uuid in found])
 
+    def backup_statement(self, statement: str, params: tuple[Any, ...]) -> FakeCursor | None:
+        """Run a statement of :mod:`configdb.data_backup`, None for another one."""
+        server = self.server
+        if statement.startswith("SELECT * FROM sensors ORDER BY id"):
+            rows = sorted(server.rows, key=lambda row: row.id)
+            return FakeCursor([tuple(getattr(row, name) for name in COLUMNS) for row in rows], COLUMNS)
+        if statement.startswith('UPDATE "sensors" SET'):
+            *columns, _ = QUOTED.findall(statement)[1:]
+            *values, row_id = params
+            for row in server.rows:
+                if row.id == row_id:
+                    vars(row).update(typed(columns, values))
+            return FakeCursor([])
+        if statement.startswith('INSERT INTO "sensors"'):
+            server.insert(Row(**typed(QUOTED.findall(statement)[1:], params)))
+            return FakeCursor([])
+        if statement.startswith("SELECT pg_get_serial_sequence"):
+            return FakeCursor([(server.sequence_name,)])
+        if "nextval" in statement:
+            server.sequence += params[1] if len(params) > 1 else 1
+            return FakeCursor([(server.sequence,)])
+        return None
+
     def execute(self, statement: str, params: tuple[Any, ...] = ()) -> FakeCursor:
         """Run one of the known statements."""
         # pylint: disable=too-many-return-statements,too-many-branches
@@ -120,6 +180,8 @@ class FakeConnection:
         if self.server.fail_on and statement.startswith(self.server.fail_on):
             raise psycopg.errors.InsufficientPrivilege("permission denied for table sensors")
         rows = self.server.rows
+        if (cursor := self.backup_statement(statement, params)) is not None:
+            return cursor
         if statement.startswith("SELECT to_regclass"):
             return FakeCursor([(self.server.has_table,)])
         if statement.startswith("SELECT version()"):

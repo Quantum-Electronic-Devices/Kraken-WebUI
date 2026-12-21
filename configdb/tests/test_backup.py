@@ -1,0 +1,430 @@
+"""Tests of the backup and restore of the configuration database, with an in-memory MongoDB."""
+
+import json
+from datetime import UTC, datetime, timedelta, timezone
+from unittest import mock
+from uuid import uuid4
+
+import pymongo.errors
+from bson import Binary, Int64
+from django.test import SimpleTestCase, TestCase
+
+from configdb.backup import (
+    FORMAT,
+    MIGRATIONS_LOG,
+    BackupFileError,
+    ConfigBackup,
+    StaleRestore,
+    filename,
+    parse_file,
+    run_transaction,
+    timestamp,
+)
+from configdb.changes import lookup_writer, reset_change_hub
+from configdb.repository import DatabaseRefused, DatabaseUnavailable, DocumentNotFound, compute_revision
+
+from .fixtures import generic_data, host_data, labnode_data, make_repository, tinkerforge_data
+
+USER = "5f0c2a9e-7b1d-4c3e-9a8f-1e2d3c4b5a61"
+
+
+def without_transaction(client, callback):  # pylint: disable=unused-argument
+    """Run the callback without a session: the in-memory MongoDB has no transactions."""
+    return callback(None)
+
+
+def stored(repository):
+    """The documents of both collections as stored, by collection."""
+    return {name: list(repository.database[name].find({})) for name in ("SensorHost", "Sensor")}
+
+
+class FileTests(SimpleTestCase):
+    """The header and the name of a backup file."""
+
+    def test_timestamp(self):
+        """Times are written in UTC."""
+        local = datetime(2026, 12, 21, 23, 5, 9, tzinfo=timezone(timedelta(hours=1)))
+        self.assertEqual(timestamp(local), "2026-12-21T22:05:09Z")
+        now = datetime.strptime(timestamp(), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+        self.assertLess(abs(datetime.now(UTC) - now), timedelta(minutes=1))
+
+    def test_filename(self):
+        """The name carries the time without the characters a file system may refuse."""
+        self.assertEqual(filename("kraken-config", "2026-12-21T22:05:09Z"), "kraken-config-20261221T220509Z.json")
+
+    def test_parse_file(self):
+        """Only a JSON object with the format and its version is a backup."""
+        good = {"format": "x", "version": 2, "more": 1}
+        self.assertEqual(parse_file(json.dumps(good).encode(), "x", 2), good)
+        for body in (b"{", b"[]", b'{"format": "y", "version": 2}', b'{"format": "x", "version": 3}', b"\xff"):
+            with self.subTest(body=body), self.assertRaises(BackupFileError):
+                parse_file(body, "x", 2)
+
+
+class TransactionTests(SimpleTestCase):
+    """The transaction of a MongoDB client."""
+
+    def test_run_transaction(self):
+        """The callback runs in a transaction of a session, which is ended."""
+        client = mock.MagicMock()
+        session = client.start_session.return_value.__enter__.return_value
+        session.with_transaction.side_effect = lambda callback: callback(session)
+        self.assertEqual(run_transaction(client, lambda given: (given, 1)), (session, 1))
+        client.start_session.return_value.__exit__.assert_called_once()
+
+
+class BackupTestCase(TestCase):  # pylint: disable=too-many-instance-attributes  # The documents of the database
+    """A database with two hosts and three sensors, and its backup."""
+
+    def setUp(self):
+        self.repository = make_repository()
+        self.backup = ConfigBackup(self.repository.client, "sensor_config", without_transaction)
+        self.addCleanup(reset_change_hub)
+        self.host = self.repository.create("hosts", host_data())
+        self.other = self.repository.create("hosts", host_data(hostname="192.0.2.2", label="Other"))
+        self.generic = self.repository.create("generic-sensors", generic_data(self.host["id"]))
+        self.bricklet = self.repository.create("tinkerforge-sensors", tinkerforge_data())
+        self.labnode = self.repository.create("labnode-sensors", labnode_data())
+        self.body = self.dump(self.backup.export())
+        self.before = stored(self.repository)
+
+    @staticmethod
+    def dump(data):
+        """A backup as the bytes of its file."""
+        return json.dumps(data).encode()
+
+    def edited(self, edit):
+        """The backup file after `edit` changed its data."""
+        data = json.loads(self.body)
+        edit(data)
+        return self.dump(data)
+
+    def sections(self, body=None):
+        """The ids of the preview by collection and kind of change."""
+        preview = self.backup.preview(body or self.body)
+        return {
+            section["title"]: {
+                key: [item["id"] for item in section[key]] for key in ("added", "changed", "removed", "kept")
+            }
+            | {"unchanged": section["unchanged"]}
+            for section in preview["sections"]
+        }
+
+    def restore(self, body=None):
+        """Preview and restore a backup file."""
+        body = body or self.body
+        return self.backup.restore(body, self.backup.preview(body)["token"], USER)
+
+
+class ExportTests(BackupTestCase):
+    """The backup file."""
+
+    def test_export(self):
+        """The backup holds all documents of both collections as stored, and says what it is."""
+        data = json.loads(self.body)
+        self.assertEqual(data["format"], FORMAT)
+        self.assertIsNone(data["schema_migration"])
+        self.assertEqual(
+            {name: len(documents) for name, documents in data["collections"].items()}, {"SensorHost": 2, "Sensor": 3}
+        )
+        host = data["collections"]["SensorHost"][0]
+        raw = self.before["SensorHost"][0]
+        self.assertEqual(list(host), list(raw))  # The fields in the order they are stored
+        self.assertEqual(host["_id"]["$binary"]["subType"], "04")
+        self.assertEqual(host["port"], {"$numberInt": "1234"})
+        self.assertIn("$date", host["date_created"])
+
+    def test_schema_migration(self):
+        """The backup names the schema migration the database is on."""
+        log = self.repository.database[MIGRATIONS_LOG]
+        log.insert_many(
+            [
+                {"name": "2026-01-01T000000Z_old", "is_current": False},
+                {"name": "2026-02-01T000000Z_new", "is_current": True},
+            ]
+        )
+        self.assertEqual(self.backup.export()["schema_migration"], "2026-02-01T000000Z_new")
+
+    def test_database_error(self):
+        """An error of the database is classified."""
+        backup = ConfigBackup(
+            self.repository.client,
+            "sensor_config",
+            mock.Mock(side_effect=pymongo.errors.ServerSelectionTimeoutError("down")),
+        )
+        with self.assertRaises(DatabaseUnavailable):
+            backup.export()
+
+
+class PreviewTests(BackupTestCase):
+    """What a restore would change."""
+
+    def test_unchanged(self):
+        """A backup of the database as it is changes nothing."""
+        preview = self.backup.preview(self.body)
+        self.assertEqual(preview["errors"], [])
+        self.assertTrue(preview["token"])
+        self.assertEqual(preview["backup"]["created"], json.loads(self.body)["created"])
+        empty: dict[str, object] = {"added": [], "changed": [], "removed": [], "kept": []}
+        self.assertEqual(
+            self.sections(), {"Sensor hosts": empty | {"unchanged": 2}, "Sensors": empty | {"unchanged": 3}}
+        )
+        self.assertEqual(stored(self.repository), self.before)
+
+    def test_changes(self):
+        """Documents created since are removed, deleted ones added and edited ones changed. Nothing is written."""
+        new = self.repository.create("hosts", host_data(port=5))
+        self.repository.update("hosts", self.other["id"], {"label": "Renamed"}, partial=True)
+        self.repository.delete("tinkerforge-sensors", self.bricklet["id"])
+        now = stored(self.repository)
+        sections = self.sections()
+        self.assertEqual(
+            sections["Sensor hosts"],
+            {"added": [], "changed": [self.other["id"]], "removed": [new["id"]], "kept": [], "unchanged": 1},
+        )
+        self.assertEqual(sections["Sensors"]["added"], [self.bricklet["id"]])
+        self.assertEqual(sections["Sensors"]["unchanged"], 2)
+        changed = self.backup.preview(self.body)["sections"][0]["changed"][0]
+        self.assertEqual((changed["label"], changed["details"]), ("Other", "date_modified, label"))
+        self.assertEqual(stored(self.repository), now)
+
+    def test_token(self):
+        """The token belongs to the file and to the documents of the database."""
+        token = self.backup.preview(self.body)["token"]
+        self.assertEqual(self.backup.preview(self.body)["token"], token)
+        other = self.edited(lambda data: data.update(created="2026-01-01T00:00:00Z"))
+        self.assertNotEqual(self.backup.preview(other)["token"], token)
+        self.repository.update("hosts", self.other["id"], {"label": "Renamed"}, partial=True)
+        self.assertNotEqual(self.backup.preview(self.body)["token"], token)
+
+    def test_number_types(self):
+        """A number stored as another type is a change, the order of the fields is none."""
+        self.repository.database["SensorHost"].update_one({"hostname": "192.0.2.2"}, {"$set": {"port": Int64(1234)}})
+        self.assertEqual(self.sections()["Sensor hosts"]["changed"], [self.other["id"]])
+        raw = self.repository.database["SensorHost"].find_one({"hostname": "192.0.2.1"})
+        self.repository.database["SensorHost"].replace_one({"_id": raw["_id"]}, dict(reversed(raw.items())))
+        self.assertEqual(self.sections()["Sensor hosts"]["changed"], [self.other["id"]])
+
+    def test_not_a_backup(self):
+        """Files without the two collections, lists of documents with an id, or with an id twice, are refused."""
+
+        def twice(data):
+            data["collections"]["Sensor"].append(data["collections"]["Sensor"][0])
+
+        edits = (
+            lambda data: data.pop("collections"),
+            lambda data: data["collections"].pop("Sensor"),
+            lambda data: data["collections"].update(Other=[]),
+            lambda data: data["collections"].update(Sensor={}),
+            lambda data: data["collections"]["Sensor"].append({"label": "no id"}),
+            lambda data: data["collections"]["Sensor"].append("text"),
+            lambda data: data["collections"]["SensorHost"][0].update(_id={"$binary": {"base64": "?", "subType": "04"}}),
+            twice,
+        )
+        for index, edit in enumerate(edits):
+            with self.subTest(index=index), self.assertRaises(BackupFileError):
+                self.backup.preview(self.edited(edit))
+
+    def test_other_schema(self):
+        """A backup of another schema than the one of the database is refused, and the error names both."""
+        self.repository.database[MIGRATIONS_LOG].insert_one({"name": "2026-02-01T000000Z_new", "is_current": True})
+        with self.assertRaises(BackupFileError) as raised:
+            self.backup.preview(self.body)
+        self.assertIn("2026-02-01T000000Z_new", str(raised.exception))
+        self.assertIn("initial", str(raised.exception))
+        body = self.edited(lambda data: data.update(schema_migration="2026-02-01T000000Z_new"))
+        self.assertTrue(self.backup.preview(body)["token"])
+        self.repository.database[MIGRATIONS_LOG].delete_many({})
+        with self.assertRaises(BackupFileError) as raised:
+            self.backup.preview(body)
+        self.assertIn("2026-02-01T000000Z_new", str(raised.exception))
+
+    def errors(self, edit):
+        """The errors of the preview of the edited backup by label, which has no token."""
+        preview = self.backup.preview(self.edited(edit))
+        self.assertIsNone(preview["token"])
+        return {error["label"]: error for error in preview["errors"]}
+
+    def test_invalid_documents(self):
+        """Every document is validated with the model of its collection, like in the editor."""
+
+        def edit(data):
+            hosts, sensors = data["collections"]["SensorHost"], data["collections"]["Sensor"]
+            hosts[0]["port"] = {"$numberInt": "70000"}
+            hosts[1].pop("hostname")
+            sensors[0]["type"] = "abacus"
+            sensors[1]["future"] = 2**70
+
+        errors = self.errors(edit)
+        self.assertEqual(set(errors), {"Host", "Other", "DMM", "Bricklet"})
+        self.assertEqual((errors["Host"]["section"], errors["Host"]["id"]), ("Sensor hosts", self.host["id"]))
+        self.assertTrue(errors["Host"]["messages"][0].startswith("port: "))
+        self.assertTrue(errors["Other"]["messages"][0].startswith("hostname: "))
+        self.assertIn("abacus", errors["DMM"]["messages"][0])
+        self.assertIn("cannot store", errors["Bricklet"]["messages"][0])
+
+    def test_unique_indexes(self):
+        """Documents of the backup that share the value of a unique index are errors, if the index is about both."""
+
+        def same_address(data):
+            data["collections"]["SensorHost"][1]["hostname"] = "192.0.2.1"
+
+        self.assertEqual(set(self.errors(same_address)), {"Other"})
+
+        def disabled(data):
+            same_address(data)
+            data["collections"]["SensorHost"][1]["enabled"] = False
+
+        self.assertTrue(self.backup.preview(self.edited(disabled))["token"])
+
+        def same_topic(data):
+            sensors = data["collections"]["Sensor"]
+            sensors[2]["channels"][0]["topic"] = sensors[1]["channels"][0]["topic"]
+
+        errors = self.errors(same_topic)
+        self.assertEqual(set(errors), {"LabNode"})
+        self.assertIn("Bricklet", errors["LabNode"]["messages"][0])
+
+    def test_unique_index_of_unknown_types(self):
+        """The topics are unique among the sensors of all types, also of those the web interface does not know."""
+
+        def edit(data):
+            sensors = data["collections"]["Sensor"]
+            for sensor in sensors[1:]:
+                sensor.update(type="abacus", label="", channels=[{"sid": 0, "topic": "sensors/same"}])
+
+        errors = self.errors(edit)
+        self.assertEqual(set(errors), {""})
+        self.assertEqual(errors[""]["id"], self.labnode["id"])
+        self.assertEqual(len(errors[""]["messages"]), 2)
+        self.assertIn(self.bricklet["id"], errors[""]["messages"][1])
+
+    def test_database_error(self):
+        """An error of the database is classified."""
+        with mock.patch.object(self.backup, "_read", side_effect=pymongo.errors.ServerSelectionTimeoutError("down")):
+            with self.assertRaises(DatabaseUnavailable):
+                self.backup.preview(self.body)
+            with self.assertRaises(DatabaseUnavailable):
+                self.backup.restore(self.body, "token")
+
+
+class RestoreTests(BackupTestCase):
+    """Replacing the documents of the database."""
+
+    def assert_restored(self):
+        """The database holds exactly the documents of the backup."""
+        now = stored(self.repository)
+        for name, documents in self.before.items():
+            self.assertCountEqual(now[name], documents)
+
+    def test_round_trip(self):
+        """After a restore the database is as when the backup was made, and the changes are counted."""
+        new = self.repository.create("hosts", host_data(port=5))
+        self.repository.update("hosts", self.other["id"], {"label": "Renamed"}, partial=True)
+        self.repository.delete("tinkerforge-sensors", self.bricklet["id"])
+        self.repository.delete("labnode-sensors", self.labnode["id"])
+        counts = self.restore()
+        self.assertEqual(counts["Sensor hosts"], {"added": 0, "changed": 1, "removed": 1})
+        self.assertEqual(counts["Sensors"], {"added": 2, "changed": 0, "removed": 0})
+        self.assert_restored()
+        self.assertEqual(self.sections()["Sensor hosts"]["unchanged"], 2)
+        # The restored documents are those of the editor again
+        self.assertEqual(self.repository.get("hosts", self.other["id"])["label"], "Other")
+        with self.assertRaises(DocumentNotFound):
+            self.repository.get("hosts", new["id"])
+
+    def test_empty_database(self):
+        """A backup is restored to an empty database."""
+        for name in self.before:
+            self.repository.database[name].delete_many({})
+        self.assertEqual(self.restore()["Sensors"], {"added": 3, "changed": 0, "removed": 0})
+        self.assert_restored()
+
+    def test_foreign_fields_and_types(self):
+        """Fields the models do not know and the types of the numbers come back as they were."""
+        collection = self.repository.database["Sensor"]
+        collection.update_one({"label": "DMM"}, {"$set": {"other_program": {"count": Int64(7)}, "ratio": 2.0}})
+        body = self.dump(self.backup.export())
+        expected = collection.find_one({"label": "DMM"})
+        collection.update_one({"label": "DMM"}, {"$unset": {"other_program": 1}, "$set": {"ratio": 3}})
+        self.restore(body)
+        restored = collection.find_one({"label": "DMM"})
+        self.assertEqual(restored, expected)
+        self.assertIsInstance(restored["other_program"]["count"], Int64)
+        self.assertIsInstance(restored["ratio"], float)
+
+    def test_swapped_unique_values(self):
+        """Documents that exchanged the values of a unique index since the backup get them back."""
+        hosts = self.repository.database["SensorHost"]
+        hosts.create_index([("hostname", 1), ("port", 1)], unique=True)
+        hosts.update_one({"label": "Host"}, {"$set": {"hostname": "192.0.2.9"}})
+        hosts.update_one({"label": "Other"}, {"$set": {"hostname": "192.0.2.1"}})
+        hosts.update_one({"label": "Host"}, {"$set": {"hostname": "192.0.2.2"}})
+        self.assertEqual(self.restore()["Sensor hosts"], {"added": 0, "changed": 2, "removed": 0})
+        self.assert_restored()
+
+    def test_stale_token(self):
+        """Without the token of the preview as it is now, nothing is restored and the new preview is raised."""
+        token = self.backup.preview(self.body)["token"]
+        self.repository.update("hosts", self.other["id"], {"label": "Renamed"}, partial=True)
+        now = stored(self.repository)
+        for given in (token, "", "nonsense"):
+            with self.subTest(token=given), self.assertRaises(StaleRestore) as raised:
+                self.backup.restore(self.body, given)
+            self.assertEqual(raised.exception.preview, self.backup.preview(self.body))
+        self.assertEqual(stored(self.repository), now)
+
+    def test_backup_with_errors(self):
+        """A backup with errors is not restored, whatever the token."""
+        body = self.edited(lambda data: data["collections"]["SensorHost"][0].pop("hostname"))
+        with self.assertRaises(StaleRestore) as raised:
+            self.backup.restore(body, "None")
+        self.assertEqual(len(raised.exception.preview["errors"]), 1)
+        self.assertEqual(stored(self.repository), self.before)
+
+    def test_changed_during_restore(self):
+        """A change between the preview and the transaction stops the restore: the new preview is raised."""
+        self.repository.delete("tinkerforge-sensors", self.bricklet["id"])
+        token = self.backup.preview(self.body)["token"]
+
+        def transaction(_, callback):
+            self.repository.update("hosts", self.other["id"], {"label": "Renamed"}, partial=True)
+            return callback(None)
+
+        self.backup.transaction = transaction
+        with self.assertRaises(StaleRestore) as raised:
+            self.backup.restore(self.body, token, USER)
+        self.assertEqual(len(raised.exception.preview["sections"][0]["changed"]), 1)
+        self.assertEqual(self.repository.list("tinkerforge-sensors"), [])
+        # Nobody restored the sensor: a later change is not the user's
+        revision = compute_revision(self.before["Sensor"][1])
+        self.assertIsNone(lookup_writer("tinkerforge-sensors", self.bricklet["id"], revision))
+
+    def test_writers(self):
+        """The user is remembered as the writer of the restored documents and of the deletions."""
+        new = self.repository.create("hosts", host_data(port=5), user="other")
+        self.repository.update("hosts", self.other["id"], {"label": "Renamed"}, partial=True)
+        self.repository.delete("tinkerforge-sensors", self.bricklet["id"])
+        unknown = {"_id": Binary.from_uuid(uuid4()), "type": "abacus"}
+        self.repository.database["Sensor"].insert_one(unknown)
+        self.restore()
+        other = next(raw for raw in self.before["SensorHost"] if raw["label"] == "Other")
+        self.assertEqual(lookup_writer("hosts", self.other["id"], compute_revision(other)), USER)
+        bricklet = next(raw for raw in self.before["Sensor"] if raw["label"] == "Bricklet")
+        self.assertEqual(lookup_writer("tinkerforge-sensors", self.bricklet["id"], compute_revision(bricklet)), USER)
+        self.assertEqual(lookup_writer("hosts", new["id"], None), USER)
+        self.assert_restored()
+
+    def test_failed_transaction(self):
+        """If the database refuses the transaction, the error is classified and the writers are forgotten again."""
+        new = self.repository.create("hosts", host_data(port=5))
+        self.repository.delete("hosts", new["id"], user="other")
+        again = self.repository.database["SensorHost"]
+        again.insert_one({"_id": Binary.from_uuid(uuid4()), "hostname": "192.0.2.7", "port": 1, "label": "Extra"})
+        token = self.backup.preview(self.body)["token"]
+        error = pymongo.errors.OperationFailure("Transaction numbers are only allowed on a replica set member", 20)
+        self.backup.transaction = mock.Mock(side_effect=error)
+        with self.assertRaises(DatabaseRefused) as raised:
+            self.backup.restore(self.body, token, USER)
+        self.assertIn("replica set", str(raised.exception))
+        self.assertEqual(lookup_writer("hosts", new["id"], None), "other")

@@ -1,0 +1,23 @@
+{% extends "base.html" %}{% load modules static %}
+{% block page_class %} page--wide{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/pages/admin.css' %}">{% endblock %}
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>Admin</h1>
+    </div>
+</div>
+<div id="admin-backup" class="admin-page"
+     data-config-url="{% url 'service:backup-config' %}"
+     data-config-restore-url="{% url 'service:restore-config' %}"
+     data-sensors-url="{% url 'service:backup-sensors' %}"
+     data-sensors-restore-url="{% url 'service:restore-sensors' %}"
+     data-sensors-configured="{{ data_database_configured|yesno:'true,false' }}"
+     data-max-file-size="{{ max_file_size|default_if_none:'' }}"
+     data-settings-page-url="{% url 'web:admin-settings' %}"
+     data-backup-page-url="{% url 'web:admin-backup' %}"
+     data-users-page-url="{% url 'web:admin-users' %}"
+     data-user-count="{{ user_count }}"><p class="muted">Loading …</p></div>
+<noscript><p>The admin pages need JavaScript.</p></noscript>
+{% endblock %}
+{% block scripts %}{{ block.super }}{% module_script 'js/pages/admin_backup.js' %}{% endblock %}

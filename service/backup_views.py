@@ -1,0 +1,114 @@
+"""
+Views of the backup JSON API. All endpoints are restricted to admins (superusers).
+
+* ``backup/config/``: ``GET`` the backup of the configuration database as a JSON file, see :mod:`configdb.backup`.
+* ``backup/sensors/``: ``GET`` the backup of the table ``sensors`` of the sensor data database, see
+  :mod:`configdb.data_backup`.
+* ``backup/config/restore/`` and ``backup/sensors/restore/``: ``POST`` a backup file as the body. Without a query, the
+  answer is the preview of the restore and nothing is changed. With ``?confirm=<token>``, the token of the preview,
+  the backup is restored and the answer is ``{"restored": ...}`` with the numbers of changes.
+
+Errors: ``422`` the file is no backup or does not fit the database, ``409`` the database is not as in the preview the
+restore was confirmed with (``details`` holds the new preview), ``502`` and ``503`` the database refused the request or
+is unavailable. A file larger than ``DATA_UPLOAD_MAX_MEMORY_SIZE`` is refused with ``413``, see :mod:`core.bodylimit`.
+
+Every restore is logged at INFO level with the admin and the numbers of changes.
+"""
+
+import logging
+from collections.abc import Callable
+from typing import Any
+
+from django.http import HttpRequest, HttpResponse, JsonResponse
+from django.views.decorators.http import require_GET, require_POST
+
+from configdb.backup import BackupFileError, ConfigBackup, StaleRestore, filename
+from configdb.data_backup import SensorsBackup
+from configdb.datadb import DataDatabaseError
+from configdb.repository import DatabaseRefused, DatabaseUnavailable, get_repository
+from configdb.views import database_error_response
+from core.api import admin_required, error_response
+
+logger = logging.getLogger(__name__)
+
+
+def config_backup() -> ConfigBackup:
+    """Return the backup of the configuration database of the effective settings."""
+    repository = get_repository()
+    return ConfigBackup(repository.client, repository.database_name)
+
+
+def _answer(action: Callable[[], HttpResponse]) -> HttpResponse:
+    """Run the action of a view and translate the errors of the backups and the databases."""
+    try:
+        return action()
+    except BackupFileError as exc:
+        return error_response(str(exc), status=422)
+    except StaleRestore as exc:
+        return error_response(str(exc), status=409, details=exc.preview)
+    except DataDatabaseError as exc:
+        logger.warning("The sensor data database is unavailable: %s", exc)
+        return error_response("The sensor data database is unavailable.", status=503, details=str(exc))
+    except (DatabaseRefused, DatabaseUnavailable) as exc:
+        return database_error_response(exc)
+
+
+def _download(data: dict[str, Any], prefix: str) -> JsonResponse:
+    """Return a backup as a file to save."""
+    response = JsonResponse(data)
+    response["Content-Disposition"] = f'attachment; filename="{filename(prefix, data["created"])}"'
+    return response
+
+
+@require_GET
+@admin_required
+def config(request: HttpRequest) -> HttpResponse:  # pylint: disable=unused-argument
+    """Download the backup of the configuration database."""
+    return _answer(lambda: _download(config_backup().export(), "kraken-config"))
+
+
+@require_GET
+@admin_required
+def sensors(request: HttpRequest) -> HttpResponse:  # pylint: disable=unused-argument
+    """Download the backup of the table ``sensors``."""
+    return _answer(lambda: _download(SensorsBackup().export(), "kraken-sensors"))
+
+
+def _changes(counts: dict[str, int]) -> str:
+    """Return the numbers of changes for the log, e.g. ``2 added, 1 changed``."""
+    return ", ".join(f"{count} {name}" for name, count in counts.items())
+
+
+@require_POST
+@admin_required
+def restore_config(request: HttpRequest) -> HttpResponse:
+    """Preview or, with ``?confirm=<token>``, restore a backup of the configuration database."""
+
+    def action() -> HttpResponse:
+        backup, token = config_backup(), request.GET.get("confirm")
+        if token is None:
+            return JsonResponse(backup.preview(request.body))
+        restored = backup.restore(request.body, token, user=str(request.user.pk))
+        summary = "; ".join(f"{name}: {_changes(counts)}" for name, counts in restored.items())
+        logger.info("service: %s restored a backup of the configuration (%s)", request.user.get_username(), summary)
+        return JsonResponse({"restored": restored})
+
+    return _answer(action)
+
+
+@require_POST
+@admin_required
+def restore_sensors(request: HttpRequest) -> HttpResponse:
+    """Preview or, with ``?confirm=<token>``, restore a backup of the table ``sensors``."""
+
+    def action() -> HttpResponse:
+        backup, token = SensorsBackup(), request.GET.get("confirm")
+        if token is None:
+            return JsonResponse(backup.preview(request.body))
+        restored = backup.restore(request.body, token)
+        logger.info(
+            "service: %s restored a backup of the table sensors (%s)", request.user.get_username(), _changes(restored)
+        )
+        return JsonResponse({"restored": {"Rows": restored}})
+
+    return _answer(action)

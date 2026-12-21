@@ -1,0 +1,551 @@
+"""
+Backup and restore of the configuration database (MongoDB): all documents of the collections ``SensorHost`` and
+``Sensor``.
+
+The backup is a JSON file::
+
+    {"format": "kraken-config-backup", "version": 1, "created": "2026-01-01T12:00:00Z", "webui_version": "1.0.0",
+     "schema_migration": "2026-01-01T120000Z_name", "collections": {"SensorHost": [...], "Sensor": [...]}}
+
+The documents are written as stored, including ``_id``, in MongoDB Extended JSON v2 (canonical mode), which keeps
+every BSON type: a UUID is ``{"$binary": {"base64": "...", "subType": "04"}}``, a date ``{"$date": {"$numberLong":
+"<ms>"}}``, a number ``{"$numberInt": "1"}``. ``schema_migration`` is the schema of the database: the name of the
+schema migration it is on (the entry ``{"is_current": true}`` of its collection ``migrations_log``), null for the
+initial schema.
+
+A restore replaces all documents: afterwards the two collections hold exactly the documents of the backup. It takes
+two requests with the same file, see :class:`ConfigBackup`:
+
+* :meth:`ConfigBackup.preview` checks the file and tells what a restore would change, without changing anything. A
+  backup of another schema is refused. Every document is validated with the model of its collection, like in the
+  editor, and against the unique indexes. With errors, the backup cannot be restored.
+* :meth:`ConfigBackup.restore` takes the token of the preview, a hash of the file and of the documents in the
+  database. If the database changed since, nothing is restored and the new preview is raised. Otherwise all changes are
+  written in one transaction, which needs a replica set: whoever follows the database sees one consistent change.
+
+The rows of the sensors in the sensor data database are not changed, see :mod:`configdb.data_backup` for their backup.
+"""
+
+import hashlib
+import itertools
+import json
+import logging
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any
+
+import bson
+import bson.errors
+import pymongo.errors
+from bson import json_util
+from bson.binary import UuidRepresentation
+from pydantic import ValidationError
+from pydantic_core import to_jsonable_python
+
+from core.version import app_version
+
+from .changes import remember_writer, restore_writer
+from .errors import DuplicateKey, RepositoryError, database_error, json_safe_errors
+from .repository import compute_revision, field_values, from_bson, in_scope, to_bson
+from .schema import COLLECTIONS, CollectionSpec
+
+FORMAT = "kraken-config-backup"
+VERSION = 1
+# The collection with the schema migrations applied to the database
+MIGRATIONS_LOG = "migrations_log"
+# How the collections are called in a preview, by their name
+TITLES = {"SensorHost": "Sensor hosts", "Sensor": "Sensors"}
+
+JSON_OPTIONS = json_util.CANONICAL_JSON_OPTIONS.with_options(uuid_representation=UuidRepresentation.STANDARD)
+
+logger = logging.getLogger(__name__)
+
+Documents = dict[str, dict[str, Any]]
+Transaction = Callable[[Any, Callable[[Any], Any]], Any]
+
+
+class BackupFileError(Exception):
+    """The file is no backup that can be restored to this database. The message says why."""
+
+
+class StaleRestore(Exception):
+    """
+    The database is not, or no longer, as the preview a restore was confirmed with.
+
+    Parameters
+    ----------
+    preview: dict
+        The preview of the restore as it would be now.
+    """
+
+    def __init__(self, preview: dict[str, Any]) -> None:
+        super().__init__("The database was changed since the preview. Check the changes again.")
+        self.preview = preview
+
+
+class DatabaseChanged(Exception):
+    """The database changed between the preview and the transaction of a restore. Raised in the transaction."""
+
+
+def timestamp(now: datetime | None = None) -> str:
+    """Return a time, by default the current one, in UTC as ``2026-01-01T12:00:00Z``."""
+    return (now or datetime.now(UTC)).astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def filename(prefix: str, created: str) -> str:
+    """Return the name of the file of a backup created at `created` (see :func:`timestamp`)."""
+    return f"{prefix}-{created.replace('-', '').replace(':', '')}.json"
+
+
+def header(file_format: str, version: int) -> dict[str, Any]:
+    """Return the first keys of a backup file: its format, when it was created and by which version."""
+    return {"format": file_format, "version": version, "created": timestamp(), "webui_version": app_version()}
+
+
+def parse_file(body: bytes, file_format: str, version: int, object_pairs_hook: Any = None) -> dict[str, Any]:
+    """
+    Parse a backup file and check its header.
+
+    Raises
+    ------
+    BackupFileError
+        If the body is no JSON object, or no backup of this format and version.
+    """
+    try:
+        data = json.loads(body, object_pairs_hook=object_pairs_hook)
+    except (TypeError, ValueError, RecursionError, OverflowError, bson.errors.BSONError) as exc:
+        raise BackupFileError(f"The file cannot be read: {exc}.") from None
+    if not isinstance(data, dict) or data.get("format") != file_format:
+        raise BackupFileError(f"The file is no backup of this kind (format {file_format}).")
+    if data.get("version") != version:
+        raise BackupFileError(
+            f"The backup has version {data.get('version')!r} of the format, this web interface reads version {version}."
+        )
+    return data
+
+
+def canonical(value: Any) -> str:
+    """Return a stored value as Extended JSON with sorted keys: equal for equal values of the same BSON types."""
+    return json_util.dumps(from_bson(value), json_options=JSON_OPTIONS, sort_keys=True)
+
+
+def state_of(stored: Mapping[str, Documents], migration: str | None) -> str:
+    """Return the hash of the documents of the collections and the schema migration of a database."""
+    documents = [canonical(document) for name in sorted(stored) for _, document in sorted(stored[name].items())]
+    return digest(migration or "", *documents)
+
+
+def loose(value: Any) -> str:
+    """Return a value as plain JSON, the same for equal numbers of different integer types, as an index sees them."""
+    return json.dumps(to_jsonable_python(from_bson(value), fallback=str, bytes_mode="base64"), sort_keys=True)
+
+
+def digest(*parts: str | bytes) -> str:
+    """Return the SHA-256 hash of the parts, each with its length so that they cannot run into each other."""
+    result = hashlib.sha256()
+    for part in parts:
+        data = part.encode() if isinstance(part, str) else part
+        result.update(f"{len(data)}:".encode() + data)
+    return result.hexdigest()
+
+
+def spec_of(collection: str, document: Mapping[str, Any]) -> CollectionSpec | None:
+    """Return the spec of a document of a collection, for a sensor the one of its type. None if there is none."""
+    for spec in COLLECTIONS.values():
+        if spec.collection == collection and all(document.get(key) == value for key, value in spec.filter.items()):
+            return spec
+    return None
+
+
+def metadata_of(collection: str) -> Any:
+    """Return the metadata of a collection, with its unique indexes."""
+    return next(spec.metadata for spec in COLLECTIONS.values() if spec.collection == collection)
+
+
+def collection_names() -> list[str]:
+    """Return the names of the collections of a backup."""
+    return list(dict.fromkeys(spec.collection for spec in COLLECTIONS.values()))
+
+
+def describe(document: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a document as an entry of a preview: its id and a name to recognise it by."""
+    doc_id = str(from_bson(document.get("_id")))
+    label = document.get("label") or document.get("hostname") or ""
+    return {"id": doc_id, "label": label if isinstance(label, str) else ""}
+
+
+def index_keys(collection: str, document: Mapping[str, Any]) -> str:
+    """
+    Return the values of a document that the unique indexes of its collection look at: the fields of the indexes and of
+    their filters. A document that keeps them can be replaced in place.
+    """
+    paths = sorted(
+        {path for index in metadata_of(collection).unique_indexes for path in (*index.fields, *(index.filter or {}))}
+    )
+    return loose([field_values(document, path) for path in paths])
+
+
+def validation_messages(spec: CollectionSpec, document: Mapping[str, Any]) -> list[str]:
+    """Return why the model of the collection refuses a document, one message per error. Empty if it is valid."""
+    data = from_bson(dict(document))
+    data["id"] = data.pop("_id", None)
+    try:
+        spec.model.model_validate(data)
+    except ValidationError as exc:
+        return [
+            f"{'.'.join(str(part) for part in error['loc']) or 'document'}: {error['msg']}"
+            for error in json_safe_errors(exc)
+        ]
+    try:
+        bson.encode(to_bson(dict(document)))
+    except (bson.errors.BSONError, OverflowError, TypeError) as exc:
+        return [f"The database cannot store the document: {exc}."]
+    return []
+
+
+def duplicates(collection: str, documents: Documents) -> Iterator[tuple[str, str]]:
+    """
+    Yield the key of every document that shares the value of a unique index of the collection with an earlier one, and
+    the message.
+    """
+    for index in metadata_of(collection).unique_indexes:
+        seen: dict[tuple[str, ...], str] = {}
+        for key, document in documents.items():
+            if not in_scope(document, index.filter or {}):
+                continue
+            values = [{loose(value) for value in field_values(document, name)} for name in index.fields]
+            for combination in itertools.product(*values):
+                if seen.setdefault(combination, key) != key:
+                    spec = spec_of(collection, document)
+                    among = spec.unique_among(index) if spec else ""
+                    other = describe(documents[seen[combination]])
+                    name = other["label"] or other["id"]
+                    yield key, f"{DuplicateKey(index.fields, among)} ({name})"
+                    break
+
+
+@dataclass
+class Plan:  # pylint: disable=too-many-instance-attributes  # A plain record
+    """
+    What a restore changes.
+
+    Parameters
+    ----------
+    backup: dict
+        The parsed file.
+    state: str
+        The hash of the documents and the schema of the database the plan was made for.
+    token: str or None
+        The token that confirms the plan, None if the backup has errors.
+    added, changed, removed: dict
+        By collection: the keys of the documents to insert, to replace and to delete.
+    unchanged: dict
+        By collection: the number of documents that are the same.
+    stored: dict
+        By collection: the documents of the database by key.
+    errors: list
+        The errors of the documents of the backup.
+    """
+
+    backup: dict[str, Any]
+    state: str
+    token: str | None = None
+    added: dict[str, list[str]] = field(default_factory=dict)
+    changed: dict[str, list[str]] = field(default_factory=dict)
+    removed: dict[str, list[str]] = field(default_factory=dict)
+    unchanged: dict[str, int] = field(default_factory=dict)
+    stored: dict[str, Documents] = field(default_factory=dict)
+    errors: list[dict[str, Any]] = field(default_factory=list)
+
+    def documents(self, collection: str) -> Documents:
+        """Return the documents of a collection of the backup by key."""
+        return self.backup["collections"][collection]
+
+    def counts(self) -> dict[str, dict[str, int]]:
+        """Return the number of documents inserted, replaced and deleted by the title of the collection."""
+        return {
+            TITLES.get(name, name): {
+                "added": len(added),
+                "changed": len(self.changed[name]),
+                "removed": len(self.removed[name]),
+            }
+            for name, added in self.added.items()
+        }
+
+    def preview(self) -> dict[str, Any]:
+        """Return the plan for the page, see :meth:`ConfigBackup.preview`."""
+
+        def changed(name: str, key: str) -> dict[str, Any]:
+            new, old = self.documents(name)[key], self.stored[name][key]
+            fields = [
+                path for path in dict.fromkeys((*old, *new)) if canonical(old.get(path)) != canonical(new.get(path))
+            ]
+            return describe(new) | {"details": ", ".join(fields)}
+
+        sections = [
+            {
+                "title": TITLES.get(name, name),
+                "added": [describe(self.documents(name)[key]) for key in added],
+                "changed": [changed(name, key) for key in self.changed[name]],
+                "removed": [describe(self.stored[name][key]) for key in self.removed[name]],
+                "kept": [],
+                "unchanged": self.unchanged[name],
+            }
+            for name, added in self.added.items()
+        ]
+        about = {key: self.backup.get(key) for key in ("created", "webui_version", "schema_migration")}
+        return {"backup": about, "sections": sections, "errors": self.errors, "token": self.token}
+
+
+def run_transaction(client: Any, callback: Callable[[Any], Any]) -> Any:
+    """Run ``callback(session)`` in a transaction of a MongoDB client and return its result."""
+    with client.start_session() as session:
+        return session.with_transaction(callback)
+
+
+class ConfigBackup:
+    """
+    Backup and restore of the configuration database, see the module docstring.
+
+    Parameters
+    ----------
+    client: pymongo.MongoClient
+        The (sync) MongoDB client.
+    database_name: str
+        The name of the database.
+    transaction: callable, default=run_transaction
+        Runs ``callback(session)`` in a transaction of the client.
+    """
+
+    def __init__(self, client: Any, database_name: str, transaction: Transaction = run_transaction) -> None:
+        self.client = client
+        self.database_name = database_name
+        self.database = client[database_name]
+        self.transaction = transaction
+
+    def _read(self, session: Any) -> tuple[dict[str, Documents], str | None]:
+        """Return the documents of the collections by key, and the schema migration the database is on."""
+        stored = {
+            name: {canonical(document["_id"]): document for document in self.database[name].find({}, session=session)}
+            for name in collection_names()
+        }
+        log = self.database[MIGRATIONS_LOG].find_one({"is_current": True}, session=session)
+        return stored, None if log is None else log["name"]
+
+    def _run(self, callback: Callable[[Any], Any]) -> Any:
+        """
+        Run a callback in a transaction.
+
+        Raises
+        ------
+        DatabaseUnavailable
+        DatabaseRefused
+        """
+        try:
+            return self.transaction(self.client, callback)
+        except pymongo.errors.PyMongoError as exc:
+            raise database_error(exc, self.database_name) from exc
+
+    def export(self) -> dict[str, Any]:
+        """
+        Return the backup of the database, read in one transaction.
+
+        Raises
+        ------
+        DatabaseUnavailable
+        DatabaseRefused
+        """
+        stored, migration = self._run(self._read)
+        collections = {
+            name: [
+                json.loads(json_util.dumps(from_bson(document), json_options=JSON_OPTIONS))
+                for document in documents.values()
+            ]
+            for name, documents in stored.items()
+        }
+        return header(FORMAT, VERSION) | {"schema_migration": migration, "collections": collections}
+
+    @staticmethod
+    def _parse(body: bytes) -> dict[str, Any]:
+        """
+        Parse a backup file. Its collections become the documents by key.
+
+        Raises
+        ------
+        BackupFileError
+        """
+        data = parse_file(body, FORMAT, VERSION, lambda pairs: json_util.object_pairs_hook(pairs, JSON_OPTIONS))
+        collections = data.get("collections")
+        names = collection_names()
+        if not isinstance(collections, dict) or sorted(collections) != sorted(names):
+            raise BackupFileError(f"The backup must have the collections {' and '.join(names)}.")
+        for name, documents in collections.items():
+            if not isinstance(documents, list) or not all(
+                isinstance(item, dict) and "_id" in item for item in documents
+            ):
+                raise BackupFileError(f"The collection {name} of the backup must be a list of documents with an _id.")
+            by_key = {canonical(document["_id"]): document for document in documents}
+            if len(by_key) != len(documents):
+                raise BackupFileError(f"The collection {name} of the backup has two documents with the same _id.")
+            collections[name] = by_key
+        return data
+
+    @staticmethod
+    def _errors(backup: dict[str, Any]) -> list[dict[str, Any]]:
+        """Return the errors of the documents of a backup: invalid documents and shared values of unique indexes."""
+        errors = []
+        for name, documents in backup["collections"].items():
+            messages: dict[str, list[str]] = {}
+            for key, document in documents.items():
+                spec = spec_of(name, document)
+                if spec is None:
+                    messages[key] = [f"Unknown type {document.get('type')!r}."]
+                elif found := validation_messages(spec, document):
+                    messages[key] = found
+            for key, message in duplicates(name, documents):
+                messages.setdefault(key, []).append(message)
+            errors += [
+                describe(documents[key]) | {"section": TITLES.get(name, name), "messages": found}
+                for key, found in messages.items()
+            ]
+        return errors
+
+    def _plan(self, body: bytes, session: Any = None) -> Plan:
+        """
+        Compare a backup file with the database.
+
+        Raises
+        ------
+        BackupFileError
+            Also if the backup has another schema than the database.
+        """
+        backup = self._parse(body)
+        stored, migration = self._read(session)
+        if backup.get("schema_migration") != migration:
+            raise BackupFileError(
+                f"The backup has the schema {backup.get('schema_migration') or 'initial'}, the database the schema "
+                f"{migration or 'initial'}. A backup can only be restored to a database of its schema."
+            )
+        plan = Plan(backup, state_of(stored, migration), stored=stored, errors=self._errors(backup))
+        for name, documents in backup["collections"].items():
+            texts = {key: canonical(document) for key, document in stored[name].items()}
+            plan.added[name] = [key for key in documents if key not in texts]
+            plan.changed[name] = [key for key in documents if key in texts and canonical(documents[key]) != texts[key]]
+            plan.removed[name] = [key for key in texts if key not in documents]
+            plan.unchanged[name] = len(documents) - len(plan.added[name]) - len(plan.changed[name])
+        if not plan.errors:
+            plan.token = digest(body, plan.state)
+        return plan
+
+    def preview(self, body: bytes) -> dict[str, Any]:
+        """
+        Tell what restoring a backup file would change. Nothing is written.
+
+        Returns
+        -------
+        dict
+            ``{"backup": {"created", "webui_version", "schema_migration"}, "sections": [...], "errors": [...],
+            "token": str or None}``. A section is ``{"title", "added", "changed", "removed", "kept", "unchanged"}`` of
+            a collection: lists of ``{"id", "label"}`` (``"details"`` names the changed fields) and the number of
+            unchanged documents. An error is ``{"id", "label", "section", "messages"}``. The token confirms the
+            restore; it is None if the backup has errors.
+
+        Raises
+        ------
+        BackupFileError
+        DatabaseUnavailable
+        DatabaseRefused
+        """
+        try:
+            return self._plan(body).preview()
+        except pymongo.errors.PyMongoError as exc:
+            raise database_error(exc, self.database_name) from exc
+
+    def _apply(self, plan: Plan, session: Any) -> None:
+        """Write the changes of a plan in the transaction of `session`, if the database is still as planned."""
+        if state_of(*self._read(session)) != plan.state:
+            raise DatabaseChanged()
+        for name in plan.added:
+            collection, documents, stored = self.database[name], plan.documents(name), plan.stored[name]
+            # A document whose values of a unique index change is deleted and inserted: replaced in place, it could
+            # meet the old values of a document replaced later.
+            moved = [
+                key for key in plan.changed[name] if index_keys(name, documents[key]) != index_keys(name, stored[key])
+            ]
+            deleted = [stored[key]["_id"] for key in (*plan.removed[name], *moved)]
+            if deleted:
+                collection.delete_many({"_id": {"$in": deleted}}, session=session)
+            for key in plan.changed[name]:
+                if key not in moved:
+                    collection.replace_one({"_id": stored[key]["_id"]}, to_bson(documents[key]), session=session)
+            inserted = [to_bson(documents[key]) for key in (*plan.added[name], *moved)]
+            if inserted:
+                collection.insert_many(inserted, session=session)
+
+    @staticmethod
+    def _writers(plan: Plan, user: str | None) -> list[tuple[str, str, str | None, str | None]]:
+        """
+        Remember the user as the writer of the changes of a plan, see :func:`configdb.changes.remember_writer`.
+
+        Returns
+        -------
+        list
+            The entries to set back if the restore fails: slug, id, revision and the writer remembered before.
+        """
+        entries = []
+        for name in plan.added:
+            written = [(plan.documents(name)[key], False) for key in (*plan.added[name], *plan.changed[name])]
+            removed = [(plan.stored[name][key], True) for key in plan.removed[name]]
+            for document, deleted in (*written, *removed):
+                spec = spec_of(name, document)
+                if spec is None:  # A stored document of an unknown type
+                    continue
+                revision = None if deleted else compute_revision(document)
+                doc_id = str(from_bson(document["_id"]))
+                entries.append((spec.slug, doc_id, revision, remember_writer(spec.slug, doc_id, revision, user)))
+        return entries
+
+    def restore(self, body: bytes, token: str, user: str | None = None) -> dict[str, dict[str, int]]:
+        """
+        Replace the documents of the database by those of a backup file, in one transaction.
+
+        Parameters
+        ----------
+        body: bytes
+            The backup file.
+        token: str
+            The token of the preview of the file.
+        user: str or None, default=None
+            The id of the user who restores the backup, see :func:`configdb.changes.remember_writer`.
+
+        Returns
+        -------
+        dict
+            By the title of the collection: the number of documents ``added``, ``changed`` and ``removed``.
+
+        Raises
+        ------
+        BackupFileError
+        StaleRestore
+            If the token is not the one of the preview as it is now. Nothing was changed.
+        DatabaseUnavailable
+        DatabaseRefused
+            Also without a replica set, which the transaction needs.
+        """
+        try:
+            plan = self._plan(body)
+        except pymongo.errors.PyMongoError as exc:
+            raise database_error(exc, self.database_name) from exc
+        if plan.token is None or plan.token != token:
+            raise StaleRestore(plan.preview())
+        writers = self._writers(plan, user)
+        try:
+            self._run(lambda session: self._apply(plan, session))
+        except (DatabaseChanged, RepositoryError) as exc:
+            for slug, doc_id, revision, previous in writers:
+                restore_writer(slug, doc_id, revision, user, previous)
+            if isinstance(exc, DatabaseChanged):
+                raise StaleRestore(self.preview(body)) from None
+            raise
+        return plan.counts()

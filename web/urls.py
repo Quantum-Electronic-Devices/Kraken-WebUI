@@ -15,5 +15,6 @@ urlpatterns = [
     path("config/<slug:slug>/<uuid:doc_id>/", views.config_edit, name="config-edit"),
     path("admin/", admin_views.index, name="admin"),
     path("admin/settings/", admin_views.settings_page, name="admin-settings"),
+    path("admin/backup/", admin_views.backup_page, name="admin-backup"),
     path("admin/users/", admin_views.users_page, name="admin-users"),
 ]

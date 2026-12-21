@@ -10,7 +10,7 @@ from service.models import ServiceSettings, User
 from service.tests.helpers import isolate_settings
 from service.tests.test_mail import CONFIGURED
 
-PAGES = ("web:admin", "web:admin-settings", "web:admin-users")
+PAGES = ("web:admin", "web:admin-settings", "web:admin-backup", "web:admin-users")
 
 
 class AdminPageTests(TestCase):
@@ -100,6 +100,35 @@ class AdminPageTests(TestCase):
             response,
             'data-last-at="2026-12-07T13:02:00+00:00" data-last-user="carol">Live</p>',
         )
+
+    def test_backup_page(self):
+        """The backup page carries the URLs of the backup API, the largest file and whether there is a data database."""
+        isolate_settings(self)
+        self.client.force_login(self.admin)
+        with override_settings(DATA_UPLOAD_MAX_MEMORY_SIZE=4096):
+            response = self.client.get(reverse("web:admin-backup"))
+        self.assertContains(response, 'id="admin-backup"')
+        self.assertContains(response, 'data-config-url="/api/service/backup/config/"')
+        self.assertContains(response, 'data-config-restore-url="/api/service/backup/config/restore/"')
+        self.assertContains(response, 'data-sensors-url="/api/service/backup/sensors/"')
+        self.assertContains(response, 'data-sensors-restore-url="/api/service/backup/sensors/restore/"')
+        self.assertContains(response, 'data-max-file-size="4096"')
+        self.assertContains(response, 'data-sensors-configured="false"')
+        self.assertContains(response, "js/pages/admin_backup.js")
+        self.assertContains(response, "<title>Backup | Admin | Kraken</title>")
+        isolate_settings(self, {"DATABASE_HOST": "db.example.com"})
+        with override_settings(DATA_UPLOAD_MAX_MEMORY_SIZE=None):
+            response = self.client.get(reverse("web:admin-backup"))
+        self.assertContains(response, 'data-sensors-configured="true"')
+        self.assertContains(response, 'data-max-file-size=""')
+
+    def test_tabs(self):
+        """Every admin page knows the pages of the tabs."""
+        self.client.force_login(self.admin)
+        for name in PAGES[1:]:
+            response = self.client.get(reverse(name))
+            for page in ("settings", "backup", "users"):
+                self.assertContains(response, f'data-{page}-page-url="/admin/{page}/"')
 
     def test_users_page(self):
         """The users page carries the users API URL and the start page."""
