@@ -2,8 +2,8 @@
  * Fixtures of the configuration page tests, produced with the real backend:
  *  - config_schema.json: the response of `GET /api/config/schema/` (configdb.schema_ui.describe_model of all
  *    collections)
- *  - config_data.json: documents based on docker/mongo/seed.js as returned by ConfigRepository (including a disabled,
- *    unassigned host and an invalid LabNode document), real pydantic 422 errors, a 409 error and the topology graph.
+ *  - config_data.json: example documents as returned by ConfigRepository (including a disabled, unassigned host and
+ *    an invalid LabNode document), real pydantic 422 errors, a 409 error and the topology graph.
  */
 
 import { readFileSync } from "node:fs";
