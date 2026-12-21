@@ -2,11 +2,11 @@
  * The backup page (templates/web/admin_backup.html), admins only: one card for the configuration database (MongoDB)
  * and one for the table `sensors` of the sensor data database (PostgreSQL).
  *
- * "Download backup" saves the backup of the server as a compressed JSON file (.json.gz). The server makes no backup
- * of a configuration with invalid documents and names them instead. "Restore from a file" sends the chosen file, compressed or not, to the
- * server, which answers with a preview of what the restore would change and changes nothing. The preview is shown in
- * the card; "Restore" sends the file again with the token of the preview. If the database was changed in between, the
- * server refuses with 409 and the new preview, which replaces the one shown.
+ * "Download backup" saves the backup of the server as a compressed JSON file (.json.gz). The server makes no backup of
+ * a configuration with invalid documents and names them instead. "Restore from a file" sends the chosen file,
+ * compressed or not, to the server, which answers with a preview of what the restore would change and changes nothing.
+ * The preview is shown in the card; "Restore" sends the file again with the token of the preview. If the database was
+ * changed in between, the server refuses with 409 and the new preview, which replaces the one shown.
  */
 
 import { getFile, handleAuthError, postFile } from "../lib/api.js";

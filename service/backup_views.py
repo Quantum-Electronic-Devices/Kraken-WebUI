@@ -8,7 +8,8 @@ Views of the backup JSON API. All endpoints are restricted to admins (superusers
   :mod:`configdb.data_backup`.
 * ``backup/config/restore/`` and ``backup/sensors/restore/``: ``POST`` a backup file, compressed or
   not, as the body. Without a query, the answer is the preview of the restore and nothing is changed. With
-  ``?confirm=<token>``, the token of the preview, the backup is restored and the answer is ``{"restored": ...}`` with the numbers of changes.
+  ``?confirm=<token>``, the token of the preview, the backup is restored and the answer is ``{"restored": ...}`` with
+  the numbers of changes.
 
 Errors: ``422`` the file is no backup or does not fit the database, ``409`` the database is not as in the preview the
 restore was confirmed with (``details`` holds the new preview), ``502`` and ``503`` the database refused the request or
