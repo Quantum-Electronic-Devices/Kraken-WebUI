@@ -29,23 +29,9 @@ function insertIfMissing(collection, document) {
 
 // The unique indexes the daemon creates as well (Beanie, from the Settings of each model)
 db.SensorHost.createIndex({ hostname: 1, port: 1 }, { unique: true });
-// All sensors share the collection Sensor: the topics are unique among the enabled sensors, the uid among the sensors of
-// a type and the host among the generic sensors
-db.Sensor.createIndex(
-  { "channels.topic": 1 },
-  {
-    name: "channels.topic_1_enabled_True_channels.topic_exists_True",
-    unique: true,
-    partialFilterExpression: { enabled: true, "channels.topic": { $exists: true } },
-  },
-);
-for (const type of ["tinkerforge", "labnode"]) {
-  db.Sensor.createIndex({ uid: 1 }, { name: `uid_1_type_${type}`, unique: true, partialFilterExpression: { type } });
-}
-db.Sensor.createIndex(
-  { host: 1 },
-  { name: "host_1_type_generic", unique: true, partialFilterExpression: { type: "generic" } },
-);
+db.TinkerforgeSensor.createIndex({ uid: 1 }, { unique: true });
+db.LabnodeSensor.createIndex({ uid: 1 }, { unique: true });
+db.GenericSensor.createIndex({ host: 1 }, { unique: true });
 
 // ---------------------------------------------------------------------------------------------------------------------
 // 1. A generic SCPI device (a digital multimeter) connected via Ethernet
@@ -64,9 +50,8 @@ insertIfMissing("SensorHost", {
   label: "DMM lab 101",
   description: "Keysight 34465A digital multimeter, connected via LAN (SCPI raw socket)",
 });
-insertIfMissing("Sensor", {
+insertIfMissing("GenericSensor", {
   _id: UUID("0d2f6f7e-8a5b-4b8e-b0c1-7f3e2d1c9a01"),
-  type: "generic",
   host: scpiHostId,
   driver: "generic_scpi2",
   interval: 1.0,
@@ -77,8 +62,8 @@ insertIfMissing("Sensor", {
   on_read: { function: "query_number", args: ["READ?"], kwargs: {}, timeout: 2.0 },
   on_after_read: [],
   on_disconnect: [],
-  // One channel per value returned by on_read: the sid is the index of the value
-  channels: [{ sid: 0, topic: "sensors/lab101/dmm/voltage", unit: "V", description: "" }],
+  topic: "sensors/lab101/dmm/voltage",
+  unit: "V",
   enabled: true,
   label: "DMM lab 101 voltage",
   description: "DC voltage reference measurement",
@@ -100,28 +85,26 @@ insertIfMissing("SensorHost", {
   label: "Tinkerforge lab 101",
   description: "Master Brick with Ethernet Extension",
 });
-insertIfMissing("Sensor", {
+insertIfMissing("TinkerforgeSensor", {
   _id: UUID("9f4e8b2a-6c1d-4e3f-a5b7-2d8c0e1f4a33"),
-  type: "tinkerforge",
   uid: 125633, // The Tinkerforge UID (base58 "Hex") as an integer
-  channels: [
-    {
-      sid: 0,
+  config: {
+    // BSON does not allow integer keys, so the sensor ids (sid) are strings
+    0: {
       interval: 1.0,
       trigger_only_on_change: false,
       description: "Relative humidity",
       topic: "sensors/lab101/humidity",
       unit: "%rH",
     },
-    {
-      sid: 1,
+    1: {
       interval: 1.0,
       trigger_only_on_change: false,
       description: "Ambient temperature",
       topic: "sensors/lab101/temperature",
       unit: "°C",
     },
-  ],
+  },
   on_connect: [{ function: "set_moving_average_configuration", args: [5, 5], kwargs: {}, timeout: 1.0 }],
   enabled: true,
   label: "Humidity Bricklet 2.0 lab 101",
@@ -145,28 +128,25 @@ insertIfMissing("SensorHost", {
   description: "LabNode PID controller of the laser table",
 });
 // The id of a LabNode sensor document is the UUID the device reports.
-insertIfMissing("Sensor", {
+insertIfMissing("LabnodeSensor", {
   _id: UUID("5a8c3e1f-7b2d-4c9a-9e0f-3b6d8a2c1e55"),
-  type: "labnode",
   uid: 1,
-  channels: [
-    {
-      sid: 0,
+  config: {
+    0: {
       interval: 1000,
       description: "Board temperature",
       topic: "sensors/lab101/labnode/temperature",
       unit: "K",
       timeout: 1.0,
     },
-    {
-      sid: 17,
+    17: {
       interval: 1000,
       description: "PID output",
       topic: "sensors/lab101/labnode/output",
       unit: "",
       timeout: 1.0,
     },
-  ],
+  },
   on_connect: [],
   enabled: true,
   label: "LabNode lab 101",
