@@ -74,8 +74,8 @@ const MERGED = [
   },
 ];
 
-/** Keyed maps shown as the number of their entries. */
-const COUNTS = { config: "Channels" };
+/** Lists shown as the number of their items. */
+const COUNTS = { channels: "Channels" };
 
 function genericCell(field, collection) {
   if (field.hint === "kraken-node-id") {
@@ -125,12 +125,12 @@ export function listColumns(collection) {
         order: index,
         cell: (doc) => group.cell(doc),
       });
-    } else if (COUNTS[field.name] && field.widget === "keyed-map") {
+    } else if (COUNTS[field.name] && field.widget === "list") {
       columns.push({
         key: field.name,
         title: COUNTS[field.name],
         order: index,
-        cell: (doc) => String(Object.keys(doc[field.name] ?? {}).length),
+        cell: (doc) => String(Array.isArray(doc[field.name]) ? doc[field.name].length : 0),
       });
     } else if (SCALAR_WIDGETS.has(field.widget) && !TITLE_FIELDS.has(field.name) && !consumed.has(field.name)) {
       const cell = genericCell(field, collection);

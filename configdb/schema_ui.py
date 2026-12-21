@@ -52,7 +52,7 @@ Every descriptor is a JSON object with the following keys:
 ``nullable`` (bool)
     Whether ``null`` is an accepted value.
 ``read_only`` (bool)
-    The value is set by the server and must not be edited (``id``, ``date_created``, ``date_modified``).
+    The value is set by the server and must not be edited (``id``, ``date_created``, ``date_modified``, ``type``).
 ``has_default`` (bool) and ``default``
     The default value of the field. ``default`` is only present if ``has_default`` is true.
 ``constraints`` (object)
@@ -74,6 +74,8 @@ Depending on the widget, the following keys are added:
     The accepted values of a ``"select"``.
 ``reference`` (str)
     The slug of the referenced collection.
+``key`` (str)
+    The field of the items of a ``"list"`` that identifies them, e.g. the sid of a channel. It is unique in the list.
 ``hint`` (str)
     Additional semantics of the value. ``"kraken-node-id"`` marks the UUID of a Kraken sensor daemon instance.
 
@@ -93,16 +95,17 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from .schema import GenericSensorModel, HostBaseModel
+from .schema import GenericSensor, HostBaseModel, SensorBase
 
-# Fields of the top level document that are managed by the server.
-READ_ONLY_FIELDS = frozenset({"id", "date_created", "date_modified"})
+# Fields of the top level document that are managed by the server. The type of a sensor is given by its collection.
+READ_ONLY_FIELDS = frozenset({"id", "date_created", "date_modified", "type"})
 
 # Annotations that cannot be derived from the JSON schema. They are applied to the fields of the top level document of
 # the given model class and of its subclasses.
 FIELD_ANNOTATIONS: dict[type[BaseModel], dict[str, dict[str, Any]]] = {
     HostBaseModel: {"node_id": {"hint": "kraken-node-id"}},
-    GenericSensorModel: {"host": {"widget": "reference", "reference": "hosts"}},
+    GenericSensor: {"host": {"widget": "reference", "reference": "hosts"}},
+    SensorBase: {"channels": {"key": "sid"}},
 }
 
 CONSTRAINT_KEYWORDS = (
@@ -275,7 +278,8 @@ def describe_model(model: type[BaseModel]) -> dict[str, Any]:
     dict
         The descriptor of the document, a ``"fieldset"``.
     """
-    descriptor = describe_json_schema(model.model_json_schema())
+    # By field name: the id of a sensor is described as ``id``, not by its alias ``_id``
+    descriptor = describe_json_schema(model.model_json_schema(by_alias=False))
     annotations: dict[str, dict[str, Any]] = {}
     for base in reversed(model.__mro__):
         for field_name, annotation in FIELD_ANNOTATIONS.get(base, {}).items():

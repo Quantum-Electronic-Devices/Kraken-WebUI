@@ -104,13 +104,11 @@ export const MULTILINE_FIELDS = new Set(["description"]);
 /** Text fields that hold machine-readable values and use the monospace font. */
 export const MONO_FIELDS = new Set(["topic", "function", "driver", "hostname"]);
 
-/** Labels of keyed maps, by field name. */
-const MAP_LABELS = {
-  config: { legend: "Channels", sub: "config · map of sid → channel", key: "sid", item: "channel" },
-};
+/** Item nouns of lists that read better than the name of the model of their items, by field name. */
+const LIST_ITEMS = { channels: "channel" };
 
 /** The column order of the list: lower first, default 0 (then the order of the schema). */
-export const COLUMN_PRIORITY = { driver: -1 };
+export const COLUMN_PRIORITY = { driver: -1, channels: 1 };
 
 /** "Trigger Only On Change" → "Trigger only on change", or the title from FIELD_TITLES. */
 export function fieldTitle(desc) {
@@ -123,9 +121,7 @@ export function fieldTitle(desc) {
 /** The legend, sub-title, key label and item noun of a keyed map. */
 export function mapLabels(desc) {
   const item = humanize(desc.values.title || "entry");
-  return (
-    MAP_LABELS[desc.name] ?? { legend: fieldTitle(desc), sub: `${desc.name} · map of key → ${item}`, key: "key", item }
-  );
+  return { legend: fieldTitle(desc), sub: `${desc.name} · map of key → ${item}`, key: "key", item };
 }
 
 /**
@@ -139,10 +135,16 @@ export function fieldsetSub(desc) {
   return desc.model ? `${desc.name} · ${humanize(desc.model)}` : null;
 }
 
-/** The legend, sub-title and item noun of a list. */
+/**
+ * The legend, sub-title and item noun of a list. The items of a list with a `key` are told apart by that field, e.g.
+ * the channels by their sid: the labels name it.
+ */
 export function listLabels(desc) {
-  const item = humanize(desc.items.title || "item");
-  return { legend: fieldTitle(desc), sub: `${desc.name} · list of ${item}s, in order`, item };
+  const item = LIST_ITEMS[desc.name] ?? humanize(desc.items.title || "item");
+  const legend = fieldTitle(desc);
+  return desc.key
+    ? { legend, sub: `${desc.name} · list of ${item}s, by ${desc.key}`, key: desc.key, item }
+    : { legend, sub: `${desc.name} · list of ${item}s, in order`, item };
 }
 
 /** Whether the uid of a collection is a Tinkerforge UID (shown in base58 as well). */

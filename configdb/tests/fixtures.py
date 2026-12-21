@@ -30,22 +30,22 @@ def host_data(**changes: Any) -> dict[str, Any]:
 
 
 def tinkerforge_data(**changes: Any) -> dict[str, Any]:
-    """A Tinkerforge bricklet with one sensor and a function called on connect."""
+    """A Tinkerforge bricklet with one channel and a function called on connect."""
     data = {
         "uid": 12345,
         "label": "Bricklet",
-        "config": {"0": {"interval": 1, "topic": "sensors/t", "unit": "K"}},
+        "channels": [{"sid": 0, "interval": 1, "topic": "sensors/t", "unit": "K"}],
         "on_connect": [{"function": "set_status_led_config", "args": [0], "timeout": 1}],
     }
     return data | changes
 
 
 def labnode_data(**changes: Any) -> dict[str, Any]:
-    """A LabNode with one sensor."""
+    """A LabNode with one channel."""
     data = {
         "uid": 42,
         "label": "LabNode",
-        "config": {"16": {"interval": 1000, "topic": "sensors/labnode", "unit": "V", "timeout": 1.5}},
+        "channels": [{"sid": 16, "interval": 1000, "topic": "sensors/labnode", "unit": "V", "timeout": 1.5}],
     }
     return data | changes
 
@@ -60,7 +60,6 @@ def generic_data(host_id: str, **changes: Any) -> dict[str, Any]:
         "on_connect": [{"function": "write", "args": ["*RST"], "timeout": 1}],
         "on_read": {"function": "query", "args": ["READ?"], "kwargs": {"length": 100}, "timeout": 3},
         "on_after_read": [],
-        "topic": "sensors/dmm",
-        "unit": "V",
+        "channels": [{"sid": 0, "topic": "sensors/dmm", "unit": "V"}],
     }
     return data | changes

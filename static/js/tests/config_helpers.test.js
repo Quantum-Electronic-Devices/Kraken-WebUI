@@ -243,7 +243,9 @@ describe("config presentation", () => {
 
   it("labels maps and lists", () => {
     const tf = collectionOf("tinkerforge-sensors").form.fields;
-    assert.equal(mapLabels(tf.find((item) => item.name === "config")).key, "sid");
+    // The channels are told apart by their sid and called channels, whatever their model is called
+    const channels = listLabels(tf.find((item) => item.name === "channels"));
+    assert.deepEqual([channels.key, channels.item], ["sid", "channel"]);
     const other = { ...field("extra", "keyed-map"), values: field(null, "integer", { title: "" }) };
     assert.deepEqual(mapLabels(other), {
       legend: "Extra",
@@ -333,7 +335,7 @@ describe("config list columns", () => {
   it("shows references by label", () => {
     const [sensor] = documentsOf("generic-sensors");
     const row = cells("generic-sensors", sensor);
-    assert.deepEqual(Object.keys(row), ["Driver", "Host", "Interval", "Topic", "Unit", "Enabled", "Modified"]);
+    assert.deepEqual(Object.keys(row), ["Driver", "Host", "Interval", "Channels", "Enabled", "Modified"]);
     assert.equal(row.Host, "DMM lab 101");
     const host = listColumns(collectionOf("generic-sensors")).find((column) => column.key === "host");
     assert.equal(text(host.cell({ host: "12345678-0000" }, { references: {} })), "12345678");

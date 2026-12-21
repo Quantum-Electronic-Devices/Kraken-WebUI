@@ -25,7 +25,7 @@ import { guardUnload, onPageRestore } from "../lib/page.js";
 import { sharedSocket } from "../lib/socket.js";
 import { loadPage } from "../lib/retry.js";
 import { findCollection, hasHint, readOnlyFields, referencedSlugs } from "../config/descriptors.js";
-import { applyClientErrors, applyErrors } from "../config/errors.js";
+import { applyClientErrors, applyErrors, locText } from "../config/errors.js";
 import {
   DATA_DB_AVAILABLE,
   buildForm,
@@ -732,18 +732,22 @@ export async function mount(
       summaryBox(summary, plural(entries.length, "validation error"), entries);
     } else if (error instanceof ApiError && error.status === 409) {
       const fields = error.details?.fields ?? [];
+      // The fields by their own name, e.g. "topic" for the topics of the channels ("channels.topic")
+      const names = fields.map((name) => name.split(".").pop());
       // e.g. "enabled hosts": the fields are only unique among these documents
       const among = error.details?.among;
+      // Where the value is, if the server knows it, e.g. the topic of the second channel
+      const loc = error.details?.loc;
       const entries = fields.map((name) => {
-        const control = state.form.locate([name]);
+        const control = state.form.locate(loc ?? [name]);
         const message = among
-          ? `Must be unique among ${among}: another one has the same ${fields.join(" and ")}`
-          : `Must be unique: another document has the same ${fields.join(" and ")}`;
+          ? `Must be unique among ${among}: another one has the same ${names.join(" and ")}`
+          : `Must be unique: another document has the same ${names.join(" and ")}`;
         if (control) {
           markControl(control, message);
         }
         return {
-          path: name,
+          path: loc ? locText(loc) : name,
           message: among ? `already used by another of the ${among}` : "already used by another document",
           control,
         };

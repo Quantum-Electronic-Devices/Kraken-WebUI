@@ -6,6 +6,11 @@ are JSON-safe dicts: the MongoDB ``_id`` is returned as ``"id"``, UUIDs as strin
 Documents in the database that do not validate are still returned, but carry the validation errors in the key
 ``"_invalid"``.
 
+The sensors of all types share the collection ``Sensor`` with the daemon and other programs. A slug of the sensors only
+reads and writes the documents of its ``type`` (see :attr:`configdb.schema.CollectionSpec.filter`). A document is
+updated with ``$set`` of the fields that changed, never replaced, so that the fields of the other programs survive:
+unknown fields of a sensor, and unknown fields of a channel that keeps its sid.
+
 Every document returned carries its revision in the key ``"_revision"``, a hash of the document as stored (see
 :func:`compute_revision`). Updates and deletions can be made conditional on the revision (optimistic locking): they
 fail with :class:`RevisionMismatch` if the document was changed in the meantime. The users who write documents are
@@ -67,7 +72,7 @@ from .errors import (  # pylint: disable=unused-import  # RepositoryError: from 
     database_error,
     json_safe_errors,
 )
-from .schema import COLLECTIONS, CollectionSpec, DeviceDocument
+from .schema import COLLECTIONS, CollectionSpec, DeviceDocument, UniqueIndex
 
 # Fields set by the server. They are ignored in the data passed to create and update.
 SERVER_FIELDS = ("id", "date_created", "date_modified", "_revision", "_data_db")
@@ -158,7 +163,7 @@ def version_filter(raw: Mapping[str, Any]) -> dict[str, Any]:
     """
     Return a query that only matches the given version of a stored document.
 
-    The compare-and-swap of conditional writes: ``replace_one`` and ``delete_one`` with this filter change the
+    The compare-and-swap of conditional writes: ``update_one`` and ``delete_one`` with this filter change the
     document only if it is still the one the revision was checked against, atomically on the server.
 
     The filter compares the whole document (``$$ROOT``): a filter on every top-level field would miss added fields
@@ -173,6 +178,60 @@ def version_filter(raw: Mapping[str, Any]) -> dict[str, Any]:
         The document as read from the database with the same client.
     """
     return {"_id": raw["_id"], "$expr": {"$eq": ["$$ROOT", {"$literal": dict(raw)}]}}
+
+
+def field_values(document: Mapping[str, Any], path: str) -> list[Any]:
+    """
+    Return the values of a (dotted) field path of a stored document, like MongoDB indexes them: the path
+    ``channels.topic`` gives the topic of every channel. Empty if the document does not have the field.
+    """
+    values: list[Any] = [document]
+    for key in path.split("."):
+        items = [item for value in values for item in (value if isinstance(value, list) else [value])]
+        values = [item[key] for item in items if isinstance(item, Mapping) and key in item]
+    return values
+
+
+def in_scope(document: Mapping[str, Any], scope: Mapping[str, Any]) -> bool:
+    """
+    Tell whether a document matches the filter (``partialFilterExpression``) of a partial index: plain field values and
+    ``{"$exists": bool}``. With any other operator the answer is False: the index is then left to the database.
+    """
+    for path, condition in scope.items():
+        values = field_values(document, path)
+        if not isinstance(condition, Mapping):
+            matches = condition in values
+        else:
+            matches = set(condition) == {"$exists"} and bool(values) == condition["$exists"]
+        if not matches:
+            return False
+    return True
+
+
+def value_location(document: Mapping[str, Any], path: str, value: Any) -> list[str | int]:
+    """
+    Return where a value of a field path is in a document, like the location of a validation error: ``["uid"]``, or
+    ``["channels", 1, "topic"]`` for the topic of the second channel.
+    """
+    head, _, rest = path.partition(".")
+    items = document.get(head)
+    if rest and isinstance(items, list):
+        for index, item in enumerate(items):
+            if isinstance(item, Mapping) and item.get(rest) == value:
+                return [head, index, rest]
+    return [head]
+
+
+def keep_foreign_channel_fields(document: dict[str, Any], stored: Mapping[str, Any]) -> None:
+    """
+    Copy the fields of the stored channels, that the models do not know, to the channels with the same sid of a
+    document to be written: the settings of other programs, which share the document.
+    """
+    stored_channels = stored.get("channels")
+    if not isinstance(stored_channels, list) or not isinstance(document.get("channels"), list):
+        return
+    by_sid = {channel.get("sid"): channel for channel in stored_channels if isinstance(channel, Mapping)}
+    document["channels"] = [dict(by_sid.get(channel["sid"], {})) | channel for channel in document["channels"]]
 
 
 def _parse_uuid(doc_id: UUID | str) -> UUID:
@@ -231,7 +290,7 @@ class ConfigRepository:
             configured = not isinstance(exc, DataDatabaseNotConfigured)
             document["_data_db"] = {"available": False, "configured": configured, "reason": str(exc)}
             return document
-        insert_states(spec.model, document, states)
+        insert_states(document, states)
         document["_data_db"] = {"available": True, "configured": True, "reason": None}
         return document
 
@@ -296,22 +355,69 @@ class ConfigRepository:
         except ValidationError as exc:
             raise ValidationFailed(json_safe_errors(exc)) from None
 
+    @staticmethod
+    def _duplicate(
+        spec: CollectionSpec, index: UniqueIndex, document: Mapping[str, Any], shared: Mapping[str, Any]
+    ) -> DuplicateKey:
+        """
+        Return the error for a document that violates a unique index.
+
+        Parameters
+        ----------
+        spec: CollectionSpec
+            The collection.
+        index: UniqueIndex
+            The index.
+        document: Mapping
+            The document that was refused.
+        shared: Mapping
+            By the fields of the index: the value, that another document has as well, if it is known.
+        """
+        path = index.fields[0]
+        value = shared.get(path)
+        if len(index.fields) > 1 or value is None:
+            return DuplicateKey(index.fields, spec.unique_among(index))
+        location = value_location(from_bson(dict(document)), path, value)
+        return DuplicateKey(index.fields, spec.unique_among(index), value=value, location=location)
+
     def _check_unique(self, spec: CollectionSpec, document: dict[str, Any]) -> None:
         """
-        Check the unique index of the collection, so that it is enforced even if the index does not exist.
+        Check the unique indexes of the collection, so that they are enforced even if an index does not exist.
 
-        With a ``unique_filter`` (of plain field values), the fields are only unique among the documents that match it:
-        a document that does not match is not checked, and only the documents that match are compared with.
+        The fields of a partial index are only unique among the documents that match its filter: a document that does
+        not match is not checked, and only the documents that match are compared with.
         """
-        if not spec.unique_fields:
-            return
-        scope = spec.unique_filter or {}
-        if any(document.get(field) != value for field, value in scope.items()):
-            return
-        query = {field: document[field] for field in spec.unique_fields} | scope
-        query["_id"] = {"$ne": document["_id"]}
-        if self._collection(spec).find_one(query, projection=["_id"]) is not None:
-            raise DuplicateKey(spec.unique_fields, spec.unique_among)
+        for index in spec.unique_indexes:
+            scope = index.filter or {}
+            values = {name: field_values(document, name) for name in index.fields}
+            if not in_scope(document, scope) or not all(values.values()):
+                continue
+            # The filter may have a condition for a field of the index, so the conditions are not merged
+            shares = {name: {"$in": found} for name, found in values.items()}
+            query = {"$and": [shares, dict(scope)], "_id": {"$ne": document["_id"]}}
+            other = self._collection(spec).find_one(query, projection=list(index.fields))
+            if other is not None:
+                theirs = from_bson(other)
+                shared = {
+                    name: next((value for value in from_bson(found) if value in field_values(theirs, name)), None)
+                    for name, found in values.items()
+                }
+                raise self._duplicate(spec, index, document, shared)
+
+    def _refused_duplicate(
+        self, spec: CollectionSpec, document: Mapping[str, Any], exc: pymongo.errors.DuplicateKeyError
+    ) -> DuplicateKey:
+        """
+        Return the error for a write that a unique index of the database refused, e.g. because another document was
+        written since :meth:`_check_unique`. The server names the index by its fields (``keyPattern``) and the value
+        (``keyValue``); without them the error names the index of the top level fields.
+        """
+        details = exc.details or {}
+        fields = tuple(details.get("keyPattern") or ())
+        index = next((index for index in spec.unique_indexes if index.fields == fields), spec.form_index)
+        if index is None or fields == ("_id",):
+            return DuplicateKey(("id",))
+        return self._duplicate(spec, index, document, from_bson(details.get("keyValue") or {}))
 
     def _conflict(self, spec: CollectionSpec, doc_id: UUID) -> RepositoryError:
         """
@@ -334,15 +440,17 @@ class ConfigRepository:
         if revision is not None and parse_revision(revision) != compute_revision(raw):
             raise self._mismatch(spec, raw)
 
-    def _write(
+    def _write(  # pylint: disable=too-many-arguments
         self,
         spec: CollectionSpec,
         model: DeviceDocument,
         user: str | None,
-        replace_filter: dict[str, Any] | None = None,
+        stored: dict[str, Any] | None = None,
+        *,
+        conditional: bool = False,
     ) -> dict[str, Any]:
         """
-        Insert or replace a validated document, then write the rows of its channels in the sensor data database.
+        Insert or update a validated document, then write the rows of its channels in the sensor data database.
 
         Parameters
         ----------
@@ -352,16 +460,28 @@ class ConfigRepository:
             The validated document.
         user: str or None
             The id of the user who writes the document.
-        replace_filter: dict or None, default=None
-            None to insert the document. Otherwise the query of the stored document that is replaced, either its
-            ``_id`` or a :func:`version_filter`. If nothing matches, :class:`DocumentNotFound` or
-            :class:`RevisionMismatch` is raised, depending on whether the document still exists.
+        stored: dict or None, default=None
+            None to insert the document. Otherwise the stored document, as read: the fields that differ are set, the
+            fields the model does not know are kept.
+        conditional: bool, default=False
+            If True, the document is only updated if it still is `stored`, see :func:`version_filter`. If nothing
+            matches, :class:`DocumentNotFound` or :class:`RevisionMismatch` is raised, depending on whether the
+            document still exists.
         """
         document = model.model_dump(mode="python")
         document["_id"] = document.pop("id")
-        document = to_bson(document)
+        document = to_bson(document) | dict(spec.filter)
+        changes = document
+        if stored is not None:
+            keep_foreign_channel_fields(document, stored)
+            changes = {
+                key: value
+                for key, value in document.items()
+                if key != "_id" and (key not in stored or from_bson(stored[key]) != from_bson(value))
+            }
+            document = stored | changes
         try:
-            bson.encode(document)
+            bson.encode(changes)
         except (bson.errors.BSONError, OverflowError) as exc:
             # A value that BSON cannot hold, e.g. an integer of more than 8 bytes: the driver would refuse it with
             # an error that is none of the database
@@ -372,24 +492,25 @@ class ConfigRepository:
         remember_writer(spec.slug, result["id"], result["_revision"], user)
         try:
             self._check_unique(spec, document)
-            if replace_filter is not None:
-                if self._collection(spec).replace_one(replace_filter, document).matched_count == 0:
+            if stored is not None:
+                query = version_filter(stored) if conditional else {"_id": stored["_id"]}
+                if self._collection(spec).update_one(query, {"$set": changes}).matched_count == 0:
                     raise self._conflict(spec, model.id)
             else:
                 if spec.id_from_device and self._collection(spec).find_one({"_id": document["_id"]}, ["_id"]):
                     raise DuplicateKey(("id",))  # a config of this device exists already
                 self._collection(spec).insert_one(document)
-        except pymongo.errors.DuplicateKeyError:
-            raise DuplicateKey(spec.unique_fields, spec.unique_among) from None
+        except pymongo.errors.DuplicateKeyError as exc:
+            raise self._refused_duplicate(spec, document, exc) from None
         except pymongo.errors.PyMongoError as exc:
             raise database_error(exc, self.database_name) from exc
-        publish_local_change("insert" if replace_filter is None else "update", spec.slug, result["id"], result)
+        publish_local_change("insert" if stored is None else "update", spec.slug, result["id"], result)
         states = requested_states(model)
         return self._with_rows(spec, result, lambda: self.data_database.write(model.id, states))
 
     def _find_raw(self, spec: CollectionSpec, doc_id: UUID) -> dict[str, Any]:
         try:
-            raw = self._collection(spec).find_one({"_id": Binary.from_uuid(doc_id)})
+            raw = self._collection(spec).find_one({"_id": Binary.from_uuid(doc_id)} | dict(spec.filter))
         except pymongo.errors.PyMongoError as exc:
             raise database_error(exc, self.database_name) from exc
         if raw is None:
@@ -418,7 +539,7 @@ class ConfigRepository:
         """
         spec = self.spec(slug)
         try:
-            documents = list(self._collection(spec).find())
+            documents = list(self._collection(spec).find(dict(spec.filter)))
         except pymongo.errors.PyMongoError as exc:
             raise database_error(exc, self.database_name) from exc
         return [self._read(spec, document) for document in documents]
@@ -492,7 +613,8 @@ class ConfigRepository:
         user: str | None = None,
     ) -> dict[str, Any]:
         """
-        Validate and replace a document. The creation date is kept, the modification date is set to now.
+        Validate and update a document: the fields that changed are set (``$set``), the fields that are not part of the
+        schema are kept. The creation date is kept, the modification date is set to now.
 
         Parameters
         ----------
@@ -504,11 +626,11 @@ class ConfigRepository:
             The fields of the document. ``id``, ``date_created``, ``date_modified`` and ``_revision`` are ignored.
         partial: bool
             If True, only the (top level) fields given in ``data`` are changed, otherwise ``data`` replaces the
-            document.
+            fields of the schema: those it does not give get their default.
         revision: str or None, default=None
             The revision the caller based the change on (quotes are stripped). If given, the document is only
-            replaced if it still has this revision; the check and the replacement are atomic, see
-            :func:`version_filter`. If None, the document is replaced unconditionally.
+            updated if it still has this revision; the check and the update are atomic, see
+            :func:`version_filter`. If None, the document is updated unconditionally.
         user: str or None, default=None
             The id of the user of the web interface who changes the document, see
             :func:`configdb.changes.remember_writer`.
@@ -544,9 +666,8 @@ class ConfigRepository:
         if "date_created" in existing:
             data["date_created"] = existing["date_created"]
         data["date_modified"] = datetime.now(UTC)
-        # Without a revision, the document is replaced whatever happened since it was read above.
-        replace_filter = version_filter(raw) if revision is not None else {"_id": raw["_id"]}
-        return self._write(spec, self._validate(spec, data), user, replace_filter)
+        # Without a revision, the document is updated whatever happened since it was read above.
+        return self._write(spec, self._validate(spec, data), user, raw, conditional=revision is not None)
 
     def delete(self, slug: str, doc_id: UUID | str, *, revision: str | None = None, user: str | None = None) -> None:
         """

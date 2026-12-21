@@ -26,7 +26,7 @@ import { ALTERNATIVE } from "../lib/confirm_dialog.js";
 import { FakeLiveSocket, click, fakeFetch, fakeLocation, jsonResponse, type } from "./helpers.js";
 
 const SLUGS = ["hosts", "generic-sensors", "tinkerforge-sensors", "labnode-sensors"];
-const SERVER_FIELDS = ["id", "date_created", "date_modified"];
+const SERVER_FIELDS = ["id", "date_created", "date_modified", "type"];
 const strip = (doc) => Object.fromEntries(Object.entries(doc).filter(([key]) => !SERVER_FIELDS.includes(key)));
 
 /** The server-rendered page: breadcrumbs and the mount element. */
@@ -100,7 +100,9 @@ describe("config editor: loading", () => {
     assert.equal(panel[2], "Created");
     assert.match(panel[3], /^2026-03-11 \d\d:14$/);
     assert.equal(panel[4], "Modified");
-    assert.deepEqual(panel.slice(6), ["Collection", "TinkerforgeSensor"]);
+    // The type of a sensor is given by its collection: it is shown, not edited
+    assert.deepEqual(panel.slice(6), ["Type", "tinkerforge", "Collection", "Sensor"]);
+    assert.equal(root.querySelector("[name=type]"), null);
     assert.deepEqual(preview(root), strip(doc));
     assert.equal(state.summary.hidden, true);
     assert.match(root.querySelector("[name=uid]").closest(".field").textContent, /base58 Dm6/);
@@ -239,8 +241,8 @@ describe("config editor: loading", () => {
       enabled: true,
       label: null,
       description: "",
+      channels: [],
       uid: "",
-      config: {},
       on_connect: [],
     });
     assert.equal(root.querySelectorAll(".config-dl dd")[0].textContent, "Set when saved");
@@ -417,9 +419,10 @@ describe("config editor: saving", () => {
   it("keeps the database settings when a newer version arrives without them", async () => {
     const root = page("generic-sensors", GENERIC_ID);
     const url = `/api/config/generic-sensors/${GENERIC_ID}/`;
+    const [stored] = documentsOf("generic-sensors");
     const loaded = {
-      ...documentsOf("generic-sensors")[0],
-      database: { enabled: true, label: "DMM" },
+      ...stored,
+      channels: [{ ...stored.channels[0], database: { enabled: true, label: "DMM" } }],
       _data_db: { available: true, configured: true, reason: null },
     };
     const state = await mount(root, { fetchFn: fakeFetch(routes({ [url]: loaded })), document });
@@ -430,7 +433,7 @@ describe("config editor: saving", () => {
       document: { ...documentsOf("generic-sensors")[0], label: "Newer", _revision: "r2" },
       user: "bob",
     });
-    assert.deepEqual(state.doc.database, { enabled: true, label: "DMM" });
+    assert.deepEqual(state.doc.channels[0].database, { enabled: true, label: "DMM" });
     assert.equal(state.doc.label, "Newer");
   });
 
@@ -605,7 +608,7 @@ describe("config editor: saving", () => {
     };
     const live = (devices) => ({ nodes: [], hosts: [], devices });
     const options = (root) =>
-      [...root.querySelectorAll("[name='config.channel']")].map((select) =>
+      [...root.querySelectorAll("[name='channels.channel']")].map((select) =>
         select.hidden ? null : select.selectedOptions[0].textContent,
       );
     const note = (root) => root.querySelector(".config-channel-note").textContent;
@@ -640,7 +643,10 @@ describe("config editor: saving", () => {
       socket.update("devices", { nodes: [] });
       socket.update("devices", live([temperature]));
       assert.deepEqual(options(root), ["get_temperature (0)", "(1)"]);
-      assert.deepEqual(Object.keys(state.form.read().value.config), ["0", "1"]);
+      assert.deepEqual(
+        state.form.read().value.channels.map((channel) => channel.sid),
+        [0, 1],
+      );
       assert.deepEqual(
         state.form.read().value.on_connect.map((call) => call.function),
         ["set_moving_average_configuration"],
@@ -655,7 +661,7 @@ describe("config editor: saving", () => {
       await mount(root, { fetchFn, document, socket: null });
       assert.deepEqual(options(root), ["(0)", "(17)"]);
       assert.deepEqual(
-        [...root.querySelector("[name='config.channel']").options].map((option) => option.textContent),
+        [...root.querySelector("[name='channels.channel']").options].map((option) => option.textContent),
         ["GET_INPUT (-1)", "(0)", "Other…"],
       );
     });
@@ -757,7 +763,7 @@ describe("config editor: saving", () => {
     assert.equal(state.summary.querySelector("h2").textContent, "2 validation errors");
     const links = [...state.summary.querySelectorAll("li")].map((li) => li.textContent);
     assert.deepEqual(links, [
-      "config.1.interval: Input should be greater than or equal to 0",
+      "channels.1.interval: Input should be greater than or equal to 0",
       "on_connect.0.timeout: Input should be greater than or equal to 0",
     ]);
     const invalid = [...root.querySelectorAll("[aria-invalid=true]")];
@@ -786,10 +792,56 @@ describe("config editor: saving", () => {
     type(root.querySelector("[name=label]"), "Edited");
     await state.save();
     assert.equal(state.summary.querySelector("h2").textContent, "Duplicate");
-    assert.match(
-      state.summary.textContent,
-      /A document with the same uid already exists\.uid: already used by another document/,
+    assert.match(state.summary.textContent, /uid 125633\.uid: already used by another of the Tinkerforge sensors/);
+    assert.equal(
+      root.querySelector("[name=uid]").closest(".field").querySelector(".field__error").textContent,
+      "Must be unique among Tinkerforge sensors: another one has the same uid",
     );
+  });
+
+  it("marks the topic of the channel that another enabled sensor publishes on", async () => {
+    const root = page("tinkerforge-sensors", TF_ID);
+    const url = `/api/config/tinkerforge-sensors/${TF_ID}/`;
+    const fetchFn = fakeFetch(
+      routes({
+        [url]: (requestUrl, init) =>
+          init.method === "PATCH"
+            ? jsonResponse(data().duplicate_topic, 409)
+            : jsonResponse(documentsOf("tinkerforge-sensors")[0]),
+      }),
+    );
+    const state = await mount(root, { fetchFn, document });
+    type(root.querySelector("[name=label]"), "Edited");
+    await state.save();
+    assert.match(state.summary.textContent, /channels\.1\.topic: already used by another of the enabled sensors/);
+    const topics = [...root.querySelectorAll("[name=topic]")];
+    assert.deepEqual(
+      topics.map((input) => input.getAttribute("aria-invalid")),
+      [null, "true"],
+    );
+    assert.equal(
+      topics[1].closest(".field").querySelector(".field__error").textContent,
+      "Must be unique among enabled sensors: another one has the same topic",
+    );
+    // The entry of the summary leads to the topic
+    click(state.summary.querySelector("li button"));
+    assert.equal(document.activeElement, topics[1]);
+  });
+
+  it("names a duplicate without a known place or group of documents", async () => {
+    const root = page("tinkerforge-sensors", TF_ID);
+    const url = `/api/config/tinkerforge-sensors/${TF_ID}/`;
+    const duplicate = { error: "A document with the same uid already exists.", details: { fields: ["uid"] } };
+    const fetchFn = fakeFetch(
+      routes({
+        [url]: (requestUrl, init) =>
+          init.method === "PATCH" ? jsonResponse(duplicate, 409) : jsonResponse(documentsOf("tinkerforge-sensors")[0]),
+      }),
+    );
+    const state = await mount(root, { fetchFn, document });
+    type(root.querySelector("[name=label]"), "Edited");
+    await state.save();
+    assert.match(state.summary.textContent, /uid: already used by another document/);
     assert.equal(
       root.querySelector("[name=uid]").closest(".field").querySelector(".field__error").textContent,
       "Must be unique: another document has the same uid",
@@ -1059,17 +1111,17 @@ describe("config editor: raw JSON", () => {
     assert.equal(root.querySelector(".config-form__lock").disabled, true);
     const value = JSON.parse(state.rawInput.value);
     value.label = "From JSON";
-    value.config["7"] = { interval: 2, topic: "t", unit: "u" };
+    value.channels.push({ sid: 7, interval: 2, topic: "t", unit: "u" });
     state.rawInput.value = JSON.stringify(value);
     click(state.rawToggle);
     assert.equal(state.raw, false);
     assert.equal(root.querySelector("[name=label]").value, "From JSON");
     assert.deepEqual(
-      [...root.querySelectorAll("[name='config.key']")].map((input) => input.value),
+      [...root.querySelectorAll("[name='channels.key']")].map((input) => input.value),
       ["0", "1", "7"],
     );
     assert.equal(root.querySelector(".config-form__lock").disabled, false);
-    assert.equal(preview(root).config["7"].trigger_only_on_change, true);
+    assert.equal(preview(root).channels[2].trigger_only_on_change, true);
   });
 
   it("keeps raw mode if the JSON is invalid", async () => {
@@ -1146,7 +1198,7 @@ describe("config editor: unsaved changes", () => {
     const state = await mount(root, { fetchFn: fakeFetch(routes()), document });
     state.setRaw(true);
     const value = JSON.parse(state.rawInput.value);
-    delete value.config["1"];
+    value.channels.pop();
     state.rawInput.value = JSON.stringify(value);
     state.setRaw(false);
     assert.equal(state.hasChanges(), true);
@@ -1386,15 +1438,15 @@ describe("config editor: sensor data database", () => {
 
   function sensorRoutes(doc, extra = {}) {
     const withDb = schema();
-    const config = withDb.collections
+    const channels = withDb.collections
       .find((item) => item.slug === "tinkerforge-sensors")
-      .form.fields.find((item) => item.name === "config");
-    config.values.fields.push(DATABASE);
+      .form.fields.find((item) => item.name === "channels");
+    channels.items.fields = [...channels.items.fields.filter((item) => item.name !== "database"), DATABASE];
     return routes({ "/api/config/schema/": withDb, [url]: doc, ...extra });
   }
   const sensor = (dataDb = AVAILABLE) => {
     const doc = documentsOf("tinkerforge-sensors")[0];
-    for (const channel of Object.values(doc.config)) {
+    for (const channel of doc.channels) {
       channel.database = dataDb.available ? { enabled: true, label: "T" } : undefined;
     }
     return { ...doc, _data_db: dataDb };
@@ -1570,7 +1622,7 @@ describe("config editor: sensor data database", () => {
     );
     assert.ok(sections(root).every((el) => el.title === "Locked until the database comes back online"));
     assert.ok(
-      Object.values(preview(root).config).every((channel) => !("database" in channel)),
+      preview(root).channels.every((channel) => !("database" in channel)),
       "left out of the document",
     );
 
@@ -1707,25 +1759,24 @@ describe("config editor: sensor data database", () => {
       }),
     );
     const state = await mount(root, { fetchFn, document, socket: new FakeLiveSocket() });
-    const edited = () => Object.values(state.form.read().value.config).filter((channel) => channel.database);
+    const edited = () => state.form.read().value.channels.filter((channel) => channel.database);
     sections(root)[0].querySelector("input[type=checkbox]").click();
     assert.deepEqual(
       edited().map((channel) => channel.database),
       [{ enabled: false, label: "T" }],
     );
     assert.ok(
-      Object.values(preview(root).config).every((channel) => !("database" in channel)),
+      preview(root).channels.every((channel) => !("database" in channel)),
       "not in the preview",
     );
 
     state.setRaw(true);
     const raw = JSON.parse(state.rawInput.value);
     assert.ok(
-      Object.values(raw.config).every((channel) => !("database" in channel)),
+      raw.channels.every((channel) => !("database" in channel)),
       "not in the raw JSON",
     );
-    const [key] = Object.keys(raw.config);
-    raw.config[key].unit = "K";
+    raw.channels[0].unit = "K";
     state.rawInput.value = JSON.stringify(raw);
     assert.equal(state.setRaw(false), true);
     // The edited section and the unchanged ones are kept
@@ -1733,7 +1784,7 @@ describe("config editor: sensor data database", () => {
       edited().map((channel) => channel.database),
       [{ enabled: false, label: "T" }],
     );
-    assert.equal(state.form.read().value.config[key].unit, "K");
+    assert.equal(state.form.read().value.channels[0].unit, "K");
     assert.ok(sections(root).every((el) => el.querySelector("input[type=text]").value === "T"));
     assert.deepEqual(
       sections(root)
@@ -1745,8 +1796,8 @@ describe("config editor: sensor data database", () => {
     await state.save();
     const patch = fetchFn.calls.find((call) => call.init.method === "PATCH");
     assert.deepEqual(
-      Object.values(JSON.parse(patch.init.body).config)
-        .filter((channel) => channel.database)
+      JSON.parse(patch.init.body)
+        .channels.filter((channel) => channel.database)
         .map((channel) => channel.database),
       [{ enabled: false, label: "T" }],
       "saved",
@@ -1766,12 +1817,12 @@ describe("config editor: sensor data database", () => {
     socket.update("datadb", OFFLINE);
     state.setRaw(true);
     const raw = JSON.parse(state.rawInput.value);
-    raw.config[Object.keys(raw.config)[0]].unit = "K";
+    raw.channels[0].unit = "K";
     state.rawInput.value = JSON.stringify(raw);
     await state.save();
     const patch = fetchFn.calls.find((call) => call.init.method === "PATCH");
     assert.ok(
-      Object.values(JSON.parse(patch.init.body).config).every((channel) => !("database" in channel)),
+      JSON.parse(patch.init.body).channels.every((channel) => !("database" in channel)),
       "rows not changed",
     );
     assert.equal(state.dbAlert.hidden, false);

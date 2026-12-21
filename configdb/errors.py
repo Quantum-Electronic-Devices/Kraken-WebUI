@@ -94,20 +94,32 @@ class DuplicateKey(RepositoryError):
     Parameters
     ----------
     fields: tuple[str, ...]
-        The fields of the unique index.
+        The fields of the unique index, e.g. ``("hostname", "port")`` or ``("channels.topic",)``. The message names
+        them by their own name, e.g. "topic".
     among: str, default=""
-        The human readable name of the documents among which the fields are unique (``CollectionSpec.unique_among``),
-        empty if they are unique among all documents.
+        The human readable name of the documents among which the fields are unique (see
+        :meth:`configdb.schema.CollectionSpec.unique_among`), empty if they are unique among all documents.
+    value: Any, default=None
+        The value that another document has as well, if the index has one field and the value is known.
+    location: list or None, default=None
+        Where the value is in the document, like the location of a validation error, e.g. ``["channels", 1, "topic"]``.
     """
 
-    def __init__(self, fields: tuple[str, ...], among: str = "") -> None:
+    def __init__(
+        self, fields: tuple[str, ...], among: str = "", *, value: Any = None, location: list[str | int] | None = None
+    ) -> None:
+        names = ", ".join(name.rsplit(".", 1)[-1] for name in fields)
+        if location is not None:
+            names += f" {value!r}" if isinstance(value, str) else f" {value}"
         if among:
-            message = f"Another of the {among} has the same {', '.join(fields)}."
+            message = f"Another of the {among} has the same {names}."
         else:
-            message = f"A document with the same {', '.join(fields)} already exists."
+            message = f"A document with the same {names} already exists."
         super().__init__(message)
         self.fields = fields
         self.among = among
+        self.value = value
+        self.location = location
 
 
 class RevisionMismatch(RepositoryError):

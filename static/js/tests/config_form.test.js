@@ -18,7 +18,7 @@ import { FIELD_TOOLTIPS, FUNCTION_CALL_TOOLTIPS, fieldTitle, fieldTooltip } from
 import { NODE_ID, collectionOf, data, documentsOf, fakeCollection, field, schema } from "./config_fixtures.js";
 import { click, type } from "./helpers.js";
 
-const SERVER_FIELDS = ["id", "date_created", "date_modified"];
+const SERVER_FIELDS = ["id", "date_created", "date_modified", "type"];
 const strip = (doc) =>
   Object.fromEntries(Object.entries(doc).filter(([key]) => !SERVER_FIELDS.includes(key) && key !== "_invalid"));
 const ctx = (extra = {}) => ({
@@ -113,14 +113,22 @@ describe("config form: real collections", () => {
   it("renders the Tinkerforge sensor like the design", () => {
     const form = buildForm(collectionOf("tinkerforge-sensors"), documentsOf("tinkerforge-sensors")[0]);
     const legends = [...form.el.querySelectorAll("legend")].map((node) => node.firstChild.textContent);
-    assert.deepEqual(legends, ["General", "Channels", "On connect"]);
+    assert.deepEqual(legends, ["General", "Channels", "Database", "Database", "On connect"]);
     assert.deepEqual(labels(form.el.querySelector(".config-general")), ["Label", "UID", "Description", "Enabled"]);
     assert.equal(
       form.el.querySelector(".config-general").children[1].querySelector(".field__hint").textContent,
-      "integer · required · unique · base58 Dm6",
+      "integer · required · unique among Tinkerforge sensors · 0 … 4\u00a0294\u00a0967\u00a0295 · base58 Dm6",
     );
     const [channel] = form.el.querySelectorAll(".config-item");
-    assert.deepEqual(labels(channel), ["Interval", "Topic", "Unit", "Description", "Publish value only on change"]);
+    assert.deepEqual(labels(channel), [
+      "Topic",
+      "Unit",
+      "Description",
+      "Interval",
+      "Publish value only on change",
+      "Store data in database",
+      "Database label",
+    ]);
     assert.equal(
       channel.querySelector("[name=trigger_only_on_change]").closest("label").title,
       "Uncheck, if you want evenly spaced data",
@@ -227,10 +235,11 @@ describe("config form: real collections", () => {
     const form = buildForm(collectionOf("tinkerforge-sensors"), null);
     const uid = form.el.querySelector("[name=uid]");
     const hint = uid.closest(".field").querySelector(".field__hint");
-    assert.equal(hint.textContent, "integer · required · unique");
+    const fixed = "integer · required · unique among Tinkerforge sensors · 0 … 4\u00a0294\u00a0967\u00a0295";
+    assert.equal(hint.textContent, fixed);
     assert.equal(hint.querySelector(".field__required").textContent, "required");
     type(uid, "125633");
-    assert.equal(hint.textContent, "integer · required · unique · base58 Dm6");
+    assert.equal(hint.textContent, `${fixed} · base58 Dm6`);
     assert.equal(hint.querySelector(".mono").textContent, "Dm6");
     // "required" is marked (red), "optional" is not
     assert.equal(hint.querySelector(".field__required").textContent, "required");
@@ -248,7 +257,7 @@ describe("config form: real collections", () => {
     assert.equal(measure.textContent, interval.value);
     type(interval, "2.5");
     assert.equal(measure.textContent, "2.5");
-    assert.equal(form.read().value.config["0"].interval, 2.5);
+    assert.equal(form.read().value.channels[0].interval, 2.5);
     assert.equal(form.el.querySelector("[name=uid]").closest(".input-unit"), null);
   });
 
@@ -728,9 +737,13 @@ describe("config form: lists and keyed maps", () => {
   });
 
   it("adds map entries with the next free key and checks the keys", () => {
-    const form = buildForm(tf(), documentsOf("tinkerforge-sensors")[0]);
+    const limits = {
+      ...field("limits", "keyed-map"),
+      values: { ...field(null, "fieldset", { title: "Limit" }), fields: [field("upper", "number")] },
+    };
+    const form = buildForm(fakeCollection([limits]), { limits: { 0: { upper: 1 }, 1: { upper: 2 } } });
     click(form.el.querySelector(".config-groups .config-add"));
-    const keys = [...form.el.querySelectorAll("[name='config.key']")];
+    const keys = [...form.el.querySelectorAll("[name='limits.key']")];
     assert.deepEqual(
       keys.map((input) => input.value),
       ["0", "1", "2"],
@@ -741,19 +754,80 @@ describe("config form: lists and keyed maps", () => {
     assert.deepEqual(
       errors.map((error) => [error.path.join("."), error.message]),
       [
-        ["config.", "The key is required"],
-        ["config.0", "Duplicate key"],
-        ["config.0.interval", "This field is required"],
-        ["config.0.topic", "This field is required"],
+        ["limits.", "The key is required"],
+        ["limits.0", "Duplicate key"],
+        ["limits.0.upper", "This field is required"],
       ],
     );
-    assert.deepEqual(Object.keys(value.config), ["0", ""]);
+    assert.deepEqual(Object.keys(value.limits), ["0", ""]);
     applyClientErrors(errors);
     assert.equal(keys[1].getAttribute("aria-invalid"), "true");
     assert.equal(keys[1].closest(".config-item").classList.contains("fieldset--invalid"), true);
     errors[0].control.focus();
+    click(form.el.querySelector("[aria-label='Remove limit']"));
+    assert.equal(form.el.querySelectorAll("[name='limits.key']").length, 2);
+  });
+
+  it("edits the channels by their sid and reads them as a list", () => {
+    const form = buildForm(tf(), documentsOf("tinkerforge-sensors")[0]);
+    const group = form.el.querySelector(".config-groups .config-group");
+    assert.equal(group.querySelector("legend").textContent, "Channelschannels · list of channels, by sid");
+    // The sid is the key of a channel, not one of its fields, and channels are not reordered
+    assert.equal(group.querySelector("[name=sid], [aria-label='Move channel up']"), null);
+    click(group.querySelector(".config-add"));
+    const keys = [...form.el.querySelectorAll("[name='channels.key']")];
+    assert.deepEqual(
+      keys.map((input) => input.value),
+      ["0", "1", "2"],
+    );
+    type(group.querySelectorAll("[name=topic]")[2], "sensors/new");
+    type(group.querySelectorAll("[name=interval]")[2], "3");
+    type(keys[2], "-11");
+    let { value, errors } = form.read();
+    assert.deepEqual(errors, []);
+    assert.deepEqual(
+      value.channels.map((channel) => [channel.sid, channel.topic]),
+      [
+        [0, "sensors/lab101/humidity"],
+        [1, "sensors/lab101/temperature"],
+        [-11, "sensors/new"],
+      ],
+    );
+    // A sid is an integer and unique in the sensor
+    type(keys[2], "01");
+    type(keys[0], "x");
+    ({ value, errors } = form.read());
+    assert.deepEqual(
+      errors.map((error) => [error.path.join("."), error.message]),
+      [
+        ["channels.0.sid", "The sid must be an integer"],
+        ["channels.2.sid", "Duplicate sid"],
+      ],
+    );
+    applyClientErrors(errors);
+    assert.equal(keys[0].getAttribute("aria-invalid"), "true");
+    assert.equal(keys[2].closest(".config-item").classList.contains("fieldset--invalid"), true);
     click(form.el.querySelector("[aria-label='Remove channel']"));
-    assert.equal(form.el.querySelectorAll("[name='config.key']").length, 2);
+    // "01" is the sid 1
+    assert.deepEqual(
+      form.read().value.channels.map((channel) => channel.sid),
+      [1, "01"],
+    );
+  });
+
+  it("renders channels that are no list of objects with a sid", () => {
+    const read = (channels) => buildForm(tf(), { ...documentsOf("tinkerforge-sensors")[0], channels }).read();
+    // Only possible in an invalid document: the entries are shown, without a sid if they have none
+    const { value, errors } = read(["broken", { topic: "sensors/t", interval: 1 }]);
+    assert.deepEqual(
+      value.channels.map((channel) => [channel.sid, channel.topic]),
+      [
+        ["", ""],
+        ["", "sensors/t"],
+      ],
+    );
+    assert.equal(errors.filter((error) => error.message === "The sid must be an integer").length, 2);
+    assert.deepEqual(read("broken").value.channels, []);
   });
 
   describe("channel names", () => {
@@ -769,11 +843,12 @@ describe("config form: lists and keyed maps", () => {
       buildForm(tf(), documentsOf("tinkerforge-sensors")[0], { channelNames: true, channels, ...extra });
     const options = (el) => [...el.options].map((option) => option.textContent);
     const note = (form) => form.el.querySelector(".config-channel-note").textContent;
+    const sids = (form) => form.read().value.channels.map((channel) => channel.sid);
 
     it("chooses the channels by name while the device type is known", () => {
       const form = named(TEMPERATURE);
       globalThis.document.body.append(form.el);
-      const [first, second] = form.el.querySelectorAll("[name='config.channel']");
+      const [first, second] = form.el.querySelectorAll("[name='channels.channel']");
       assert.equal(note(form), "The channels of the Temperature Bricklet 2.0.");
       // A sid the device type does not list stays selectable
       assert.deepEqual(options(first), ["get_temperature (0)", "(2)", "HUMIDITY (3)", "Other…"]);
@@ -786,17 +861,17 @@ describe("config form: lists and keyed maps", () => {
       assert.ok(first.closest(".field").classList.contains("config-span-2"));
       // Choosing a channel changes the key
       select(second, "3");
-      assert.deepEqual(Object.keys(form.read().value.config), ["0", "3"]);
+      assert.deepEqual(sids(form), [0, 3]);
       // "Other…" shows the sid to enter another one
       select(second, "__other__");
-      const input = second.closest(".field").querySelector("[name='config.key']");
+      const input = second.closest(".field").querySelector("[name='channels.key']");
       assert.equal(input.closest(".config-node-field").hidden, false);
       assert.equal(second.closest(".field").querySelector("label").htmlFor, input.id);
       type(input, "7");
-      assert.deepEqual(Object.keys(form.read().value.config), ["0", "7"]);
+      assert.deepEqual(sids(form), [0, 7]);
       // A new entry gets the first unused channel
       click(form.el.querySelector(".config-groups .config-add"));
-      const third = form.el.querySelectorAll("[name='config.channel']")[2];
+      const third = form.el.querySelectorAll("[name='channels.channel']")[2];
       assert.equal(third.value, "2");
       assert.equal(globalThis.document.activeElement, third);
       form.el.remove();
@@ -805,8 +880,8 @@ describe("config form: lists and keyed maps", () => {
     it("updates the channels live, keeping the keys", () => {
       const form = named(null);
       globalThis.document.body.append(form.el);
-      const [first, second] = form.el.querySelectorAll("[name='config.channel']");
-      const [key] = form.el.querySelectorAll("[name='config.key']");
+      const [first, second] = form.el.querySelectorAll("[name='channels.channel']");
+      const [key] = form.el.querySelectorAll("[name='channels.key']");
       // Without a known type, the sids are entered
       assert.equal(note(form), "The channels are named while the device is online.");
       assert.equal([first.hidden, key.closest(".config-node-field").hidden].join(), "true,false");
@@ -820,50 +895,50 @@ describe("config form: lists and keyed maps", () => {
       form.setChannels({ ...TEMPERATURE });
       assert.equal(second.value, "__other__");
       assert.deepEqual(options(second), ["get_temperature (0)", "(2)", "HUMIDITY (3)", "Other…"]);
-      type(second.closest(".field").querySelector("[name='config.key']"), "0");
+      type(second.closest(".field").querySelector("[name='channels.key']"), "0");
       form.setChannels({ ...TEMPERATURE });
       assert.equal(second.value, "0");
       // An empty key in "Other…"
       select(second, "__other__");
-      type(second.closest(".field").querySelector("[name='config.key']"), "");
+      type(second.closest(".field").querySelector("[name='channels.key']"), "");
       form.setChannels({ ...TEMPERATURE, channels: [{ sid: 0, name: "TEMPERATURE" }] });
       assert.equal(second.value, "__other__");
       // A device type without channels: the sids are entered
       form.setChannels({ name: "ESP32 Brick", channels: [] });
       assert.equal(note(form), "The device library lists no channels of the ESP32 Brick: enter the sids.");
       assert.equal(first.hidden, true);
-      assert.deepEqual(Object.keys(form.read().value.config), ["3", ""]);
+      assert.deepEqual(sids(form), [3, ""]);
       // A new entry gets the next integer, entries and replaced maps are forgotten
       click(form.el.querySelector(".config-groups .config-add"));
-      assert.equal(globalThis.document.activeElement, form.el.querySelectorAll("[name='config.key']")[2]);
+      assert.equal(globalThis.document.activeElement, form.el.querySelectorAll("[name='channels.key']")[2]);
       click(form.el.querySelector("[aria-label='Remove channel']"));
-      form.replace("config", { 5: documentsOf("tinkerforge-sensors")[0].config["0"] });
+      form.replace("channels", [{ ...documentsOf("tinkerforge-sensors")[0].channels[0], sid: 5 }]);
       form.setChannels(TEMPERATURE);
       form.setChannels(TEMPERATURE); // no change
-      assert.deepEqual(options(form.el.querySelector("[name='config.channel']")).at(-2), "(5)");
+      assert.deepEqual(options(form.el.querySelector("[name='channels.channel']")).at(-2), "(5)");
       form.el.remove();
     });
 
     it("marks and focuses the visible key", () => {
       const form = named(TEMPERATURE);
       globalThis.document.body.append(form.el);
-      const [, second] = form.el.querySelectorAll("[name='config.key']");
+      const [, second] = form.el.querySelectorAll("[name='channels.key']");
       type(second, "0"); // a duplicate, entered in the hidden input
       const { errors } = form.read();
-      const duplicate = errors.find((error) => error.message === "Duplicate key");
+      const duplicate = errors.find((error) => error.message === "Duplicate sid");
       applyClientErrors([duplicate]);
       duplicate.control.focus();
-      assert.equal(globalThis.document.activeElement.name, "config.channel");
+      assert.equal(globalThis.document.activeElement.name, "channels.channel");
       assert.equal(globalThis.document.activeElement.getAttribute("aria-invalid"), "true");
-      select(form.el.querySelectorAll("[name='config.channel']")[1], "__other__");
+      select(form.el.querySelectorAll("[name='channels.channel']")[1], "__other__");
       duplicate.control.focus();
       assert.equal(globalThis.document.activeElement, second);
       form.el.remove();
     });
 
-    it("names only the channels of the config map", () => {
+    it("names only the channels of a sensor whose device tells its type", () => {
       const form = buildForm(tf(), documentsOf("tinkerforge-sensors")[0], { channels: TEMPERATURE });
-      assert.equal(form.el.querySelector("[name='config.channel'], .config-channel-note"), null);
+      assert.equal(form.el.querySelector("[name='channels.channel'], .config-channel-note"), null);
     });
   });
 
@@ -1020,7 +1095,11 @@ describe("config form: error mapping", () => {
   });
 
   it("drops the errors of the list[None] alternative", () => {
-    const { details } = data().errors["tinkerforge-sensors"];
+    const details = [
+      { type: "greater_than_equal", loc: ["on_connect", "list[FunctionCall]", 0, "timeout"], msg: "m" },
+      { type: "none_required", loc: ["on_connect", "list[none]", 0], msg: "Input should be None" },
+      { type: "greater_than_equal", loc: ["uid"], msg: "m" },
+    ];
     assert.equal(relevantErrors(details).length, 2);
     const only = details.filter((error) => error.loc.includes("list[none]"));
     assert.equal(relevantErrors(only).length, 1);
@@ -1043,7 +1122,7 @@ describe("config form: error mapping", () => {
     const entries = applyErrors(form, data().errors["tinkerforge-sensors"].details);
     assert.deepEqual(
       entries.map((entry) => entry.path),
-      ["config.1.interval", "on_connect.0.timeout"],
+      ["channels.1.interval", "on_connect.0.timeout"],
     );
     const invalid = [...form.el.querySelectorAll("[aria-invalid=true]")].map((input) => input.name);
     assert.deepEqual(invalid, ["interval", "timeout"]);
@@ -1093,7 +1172,7 @@ describe("config form: error mapping", () => {
     const onRead = form.locate(["on_read"]);
     assert.equal(onRead.el.classList.contains("fieldset--invalid"), true);
     assert.equal(onRead.el.querySelector(".config-group-error").textContent, "Deep or Object");
-    const second = form.el.querySelectorAll(".config-item")[1];
+    const second = form.locate(["on_connect", 1]).el;
     assert.equal(second.querySelector(".config-group-error").textContent, "Item or Item field");
     entries[3].control.focus();
     entries[2].control.focus();
@@ -1106,17 +1185,42 @@ describe("config form: error mapping", () => {
   });
 
   it("maps errors of keyed map entries", () => {
-    const form = buildForm(collectionOf("labnode-sensors"), documentsOf("labnode-sensors")[1]);
-    const entries = applyErrors(
-      form,
-      documentsOf("labnode-sensors")[1]._invalid.concat([
-        { type: "x", loc: ["config", "0"], msg: "Entry" },
-        { type: "x", loc: ["config", "9", "x"], msg: "Map" },
-      ]),
-    );
+    const limits = {
+      ...field("limits", "keyed-map"),
+      values: { ...field(null, "fieldset", { title: "Limit" }), fields: [field("upper", "number")] },
+    };
+    const form = buildForm(fakeCollection([limits]), { limits: { low: { upper: 1 } } });
+    const entries = applyErrors(form, [
+      { type: "x", loc: ["limits", "low", "upper"], msg: "Field" },
+      { type: "x", loc: ["limits", "low"], msg: "Entry" },
+      { type: "x", loc: ["limits", "high", "x"], msg: "Map" },
+    ]);
     assert.equal(entries.length, 3);
+    assert.equal(form.el.querySelector("[name=upper]").getAttribute("aria-invalid"), "true");
     assert.equal(form.el.querySelector(".config-item .config-group-error").textContent, "Entry");
-    assert.equal(form.locate(["config"]).el.querySelector(":scope > .config-group-error").textContent, "Map");
+    assert.equal(form.locate(["limits"]).el.querySelector(":scope > .config-group-error").textContent, "Map");
+  });
+
+  it("maps errors of channels by their position, also those of the sid", () => {
+    const form = buildForm(collectionOf("labnode-sensors"), documentsOf("labnode-sensors")[1]);
+    const [invalid] = documentsOf("labnode-sensors")[1]._invalid;
+    assert.deepEqual(invalid.loc, ["channels", 0, "interval"]);
+    const entries = applyErrors(form, [
+      invalid,
+      { type: "x", loc: ["channels", 0], msg: "Entry" },
+      { type: "x", loc: ["channels", 0, "sid"], msg: "Sid" },
+      { type: "x", loc: ["channels", 9, "x"], msg: "List" },
+      { type: "value_error", loc: ["channels"], msg: "Two channels share the topic" },
+    ]);
+    assert.equal(entries.length, 5);
+    assert.equal(form.el.querySelector("[name=interval]").getAttribute("aria-invalid"), "true");
+    assert.equal(form.el.querySelector(".config-item .config-group-error").textContent, "Entry");
+    const key = form.el.querySelector("[name='channels.key']");
+    assert.equal(key.closest(".field").querySelector(".field__error").textContent, "Sid");
+    assert.equal(
+      form.locate(["channels"]).el.querySelector(":scope > .config-group-error").textContent,
+      "List or Two channels share the topic",
+    );
   });
 
   it("maps errors inside lists of scalars", () => {
@@ -1245,7 +1349,7 @@ describe("config form: database section", () => {
   it("finds the database section in a descriptor", () => {
     assert.equal(
       hasDataDbField({
-        fields: [{ name: "config", widget: "keyed-map", values: { widget: "fieldset", fields: [DATABASE] } }],
+        fields: [{ name: "channels", widget: "list", items: { widget: "fieldset", fields: [DATABASE] } }],
       }),
       true,
     );
@@ -1263,31 +1367,40 @@ describe("config form: database section", () => {
   it("leaves out the sections of a document and copies them from another version", () => {
     const doc = {
       label: "S",
-      database: { enabled: true, label: "G" },
-      config: { 0: { unit: "K", database: { enabled: false, label: "T" } }, 1: { unit: "V" }, 2: "invalid" },
+      channels: [{ sid: 0, unit: "K", database: { enabled: false, label: "T" } }, { sid: 1, unit: "V" }, "invalid"],
     };
     const bare = withoutDataDb(doc);
-    assert.deepEqual(bare, { label: "S", config: { 0: { unit: "K" }, 1: { unit: "V" }, 2: "invalid" } });
-    assert.equal(doc.config[0].database.label, "T", "not changed");
+    assert.deepEqual(bare, { label: "S", channels: [{ sid: 0, unit: "K" }, { sid: 1, unit: "V" }, "invalid"] });
+    assert.equal(doc.channels[0].database.label, "T", "not changed");
     assert.deepEqual(withoutDataDb({ label: "Host" }), { label: "Host" });
     assert.deepEqual(copyDataDb(bare, doc), doc);
     // Sections that are undefined (unchanged in the form) are not copied
-    assert.deepEqual(copyDataDb(bare, { database: undefined, config: { 0: { database: undefined } } }), bare);
+    assert.deepEqual(copyDataDb(bare, { channels: [{ sid: 0, database: undefined }] }), bare);
     assert.deepEqual(copyDataDb(bare, null), bare);
   });
 
   it("keeps the sections of the current version for a newer one without them", () => {
     const current = {
       label: "S",
-      database: { enabled: true, label: "G" },
-      config: { 0: { unit: "K", database: { enabled: true, label: "T" } }, 1: { unit: "V" } },
+      channels: [{ sid: 0, unit: "K", database: { enabled: true, label: "T" } }, { sid: 1, unit: "V" }, "invalid"],
       _data_db: DATA_DB_AVAILABLE,
     };
-    const theirs = { label: "S2", config: { 0: { unit: "C" }, 1: { unit: "A" }, 2: { unit: "B" } } };
+    // The channels are matched by their sid, wherever they are in the list
+    const theirs = {
+      label: "S2",
+      channels: [
+        { sid: 1, unit: "A" },
+        { sid: 2, unit: "B" },
+        { sid: 0, unit: "C" },
+      ],
+    };
     assert.deepEqual(keepDataDb(theirs, current), {
       label: "S2",
-      database: { enabled: true, label: "G" },
-      config: { 0: { unit: "C", database: { enabled: true, label: "T" } }, 1: { unit: "A" }, 2: { unit: "B" } },
+      channels: [
+        { sid: 1, unit: "A" },
+        { sid: 2, unit: "B" },
+        { sid: 0, unit: "C", database: { enabled: true, label: "T" } },
+      ],
       _data_db: DATA_DB_AVAILABLE,
     });
     // Read while the sensor data database was unavailable
@@ -1295,7 +1408,10 @@ describe("config form: database section", () => {
       label: "S3",
       _data_db: DATA_DB_AVAILABLE,
     });
-    assert.deepEqual(keepDataDb({ label: "S4", config: "invalid" }, current).config, "invalid");
+    assert.deepEqual(keepDataDb({ label: "S4", channels: "invalid" }, current).channels, "invalid");
+    // A current version whose channels are no list has no sections to keep
+    const broken = { label: "S", channels: "invalid", _data_db: DATA_DB_AVAILABLE };
+    assert.deepEqual(keepDataDb(theirs, broken).channels, theirs.channels);
     // Newer versions with the sections, and documents without channels, are kept as they are
     const fresh = { label: "S5", _data_db: DATA_DB_AVAILABLE };
     assert.equal(keepDataDb(fresh, current), fresh);

@@ -195,8 +195,7 @@
         "driver": "hp3458a",
         "host": "h-gpib",
         "interval": 1.0,
-        "topic": "lab/dmm",
-        "unit": "V"
+        "channels": 1
       },
       "ref": {
         "collection": "generic-sensors",
@@ -238,8 +237,7 @@
         "driver": "keithley",
         "host": "missing",
         "interval": null,
-        "topic": "lab/dmm",
-        "unit": "V"
+        "channels": 1
       },
       "ref": {
         "collection": "generic-sensors",
@@ -260,8 +258,7 @@
         "driver": null,
         "host": "h-off",
         "interval": null,
-        "topic": "lab/old",
-        "unit": null
+        "channels": 1
       },
       "ref": {
         "collection": "generic-sensors",
@@ -301,7 +298,7 @@
       "data": {
         "topic": "lab/dmm",
         "unit": "V",
-        "sid": null,
+        "sid": "0",
         "interval": 1.0,
         "sensor": "s-dmm",
         "description": "Voltage reference",
@@ -309,14 +306,14 @@
           {
             "sensor": "s-dmm",
             "node": "sensor:generic:s-dmm",
-            "sid": null,
+            "sid": "0",
             "interval": 1.0,
             "unit": "V"
           },
           {
             "sensor": "s-orphan",
             "node": "sensor:generic:s-orphan",
-            "sid": null,
+            "sid": "0",
             "interval": null,
             "unit": "V"
           }
@@ -360,7 +357,7 @@
       "data": {
         "topic": "lab/old",
         "unit": null,
-        "sid": null,
+        "sid": "0",
         "interval": null,
         "sensor": "s-old",
         "description": null,
@@ -368,7 +365,7 @@
           {
             "sensor": "s-old",
             "node": "sensor:generic:s-old",
-            "sid": null,
+            "sid": "0",
             "interval": null,
             "unit": null
           }

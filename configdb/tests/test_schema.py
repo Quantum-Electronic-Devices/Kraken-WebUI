@@ -10,16 +10,18 @@ from pydantic import BaseModel, Field, ValidationError
 
 from configdb.schema import (
     COLLECTIONS,
-    GenericSensorModel,
+    Channel,
+    GenericSensor,
     HostBaseModel,
-    LabnodeSensorConfigModel,
+    LabnodeChannel,
+    LabnodeSensor,
     SensorHostModel,
-    TinkerforgeSensorConfigModel,
-    TinkerforgeSensorModel,
+    TinkerforgeChannel,
+    TinkerforgeSensor,
 )
 from configdb.schema_ui import describe_json_schema, describe_model
 
-from .fixtures import generic_data, host_data
+from .fixtures import generic_data, host_data, labnode_data, tinkerforge_data
 
 
 def field(descriptor: dict, name: str) -> dict:
@@ -32,20 +34,49 @@ class SchemaTests(SimpleTestCase):
 
     def test_unique_indexes_of_the_daemon(self):
         """
-        The unique indexes are those of the collection metadata of the daemon. The web interface checks them before
-        saving, which supports filters of plain field values only, and names the documents a filter selects.
+        The unique indexes are those of the collection metadata of the daemon. A slug of the sensors has the indexes
+        of its type and the one of the topics, but not the indexes of the other types.
         """
         self.assertEqual(
             {spec.collection: spec.metadata for spec in COLLECTIONS.values()},
             {metadata.name: metadata for metadata in kraken_config_models.COLLECTIONS},
         )
-        for spec in COLLECTIONS.values():
-            with self.subTest(slug=spec.slug):
-                self.assertEqual(spec.unique_fields, spec.metadata.unique_fields)
-                self.assertEqual(spec.unique_filter, spec.metadata.unique_filter)
-                scope = spec.unique_filter or {}
-                self.assertFalse([value for value in scope.values() if isinstance(value, dict)], "only equality")
-                self.assertEqual(bool(spec.unique_among), bool(scope))
+        sensor_indexes = kraken_config_models.SENSOR.unique_indexes
+        for slug, sensor_type in (
+            ("tinkerforge-sensors", "tinkerforge"),
+            ("labnode-sensors", "labnode"),
+            ("generic-sensors", "generic"),
+        ):
+            with self.subTest(slug=slug):
+                expected = [
+                    index for index in sensor_indexes if (index.filter or {}).get("type") in (None, sensor_type)
+                ]
+                self.assertEqual(list(COLLECTIONS[slug].unique_indexes), expected)
+                self.assertEqual(len(expected), 2)
+                # Every index names the documents among which its fields are unique
+                self.assertTrue(all(COLLECTIONS[slug].unique_among(index) for index in expected))
+        hosts = COLLECTIONS["hosts"]
+        self.assertEqual(hosts.unique_indexes, hosts.metadata.unique_indexes)
+        self.assertEqual(hosts.form_index, hosts.metadata.unique_indexes[0])
+
+    def test_sensors_are_the_shared_models_of_the_daemon(self):
+        """
+        The sensors are the sensors of the shared collection of the daemon, with the channels of the web interface:
+        a document the web interface accepts is one the daemon accepts, with the same type.
+        """
+        host_id = "7e3b0f6c-6f9d-4c8e-9b8a-2a1f5b9d3c11"
+        for model, data in (
+            (TinkerforgeSensor, tinkerforge_data()),
+            (LabnodeSensor, labnode_data()),
+            (GenericSensor, generic_data(host_id)),
+        ):
+            with self.subTest(model=model.__name__):
+                sensor = model.model_validate(data)
+                self.assertIsInstance(sensor, getattr(kraken_config_models, model.__name__))
+                document = sensor.model_dump(by_alias=True)
+                self.assertEqual(COLLECTIONS[f"{document['type']}-sensors"].model, model)
+                shared = kraken_config_models.SENSOR_ADAPTER.validate_python(document)
+                self.assertEqual((shared.id, shared.type), (document["_id"], document["type"]))
 
     def test_valid_secondary_gpib_addresses(self):
         """The secondary address is either disabled (None or 0) or in the range 0x60 to 0x7E."""
@@ -78,10 +109,13 @@ class SchemaTests(SimpleTestCase):
 
     def test_channels_have_a_database_section(self):
         """The web interface adds the database section to the channel models of the daemon."""
-        for model in (TinkerforgeSensorConfigModel, LabnodeSensorConfigModel, GenericSensorModel):
+        for model in (TinkerforgeChannel, LabnodeChannel, Channel):
             with self.subTest(model=model.__name__):
                 self.assertEqual(list(model.model_fields)[-1], "database")
                 self.assertTrue(issubclass(model, getattr(kraken_config_models, model.__name__)))
+        # and it is not written to the configuration database
+        channel = Channel.model_validate({"sid": 0, "topic": "t", "database": {"enabled": True, "label": "T"}})
+        self.assertNotIn("database", channel.model_dump())
 
     def test_new_documents_are_created_and_modified_at_the_same_time(self):
         """date_modified defaults to date_created (as in the daemon), not to a second, slightly later now()."""
@@ -93,25 +127,26 @@ class SchemaTests(SimpleTestCase):
 
     def test_tinkerforge_interval_is_given_in_s(self):
         """The interval of a Tinkerforge sensor is a duration in s, stored as uint32 in ms by the devices."""
-        self.assertEqual(TinkerforgeSensorConfigModel(interval=0.25, topic="t", unit="K").interval, 0.25)
+        self.assertEqual(TinkerforgeChannel(sid=0, interval=0.25, topic="t", unit="K").interval, 0.25)
         with self.assertRaises(ValidationError):
-            TinkerforgeSensorConfigModel(interval=4294967.296, topic="t", unit="K")
+            TinkerforgeChannel(sid=0, interval=4294967.296, topic="t", unit="K")
 
     def test_a_channel_needs_a_topic_but_may_have_no_unit(self):
         """An empty topic cannot be published to (as in the daemon). The unit is optional, e.g. for a PID output."""
-        for model in (TinkerforgeSensorConfigModel, LabnodeSensorConfigModel):
+        for model in (TinkerforgeChannel, LabnodeChannel, Channel):
             with self.subTest(model=model.__name__):
-                self.assertEqual(model.model_validate({"interval": 1, "topic": "t", "timeout": None}).unit, "")
+                valid = {"sid": 0, "interval": 1, "topic": "t", "timeout": None}
+                self.assertEqual(model.model_validate(valid).unit, "")
                 with self.assertRaisesRegex(ValidationError, "topic"):
-                    model.model_validate({"interval": 1, "topic": "", "unit": "K", "timeout": None})
+                    model.model_validate(valid | {"topic": "", "unit": "K"})
 
     def test_drivers_and_functions_must_not_be_empty(self):
         """The driver of a host or a generic sensor and the functions called on a sensor are names, never empty."""
         host_id = "7e3b0f6c-6f9d-4c8e-9b8a-2a1f5b9d3c11"
         for name, create in (
             ("driver", lambda: HostBaseModel(**host_data(driver=""))),
-            ("driver", lambda: GenericSensorModel(**generic_data(host_id, driver=""))),
-            ("function", lambda: GenericSensorModel(**generic_data(host_id, on_read={"function": "", "timeout": 1}))),
+            ("driver", lambda: GenericSensor(**generic_data(host_id, driver=""))),
+            ("function", lambda: GenericSensor(**generic_data(host_id, on_read={"function": "", "timeout": 1}))),
         ):
             with self.subTest(name=name), self.assertRaisesRegex(ValidationError, name):
                 create()
@@ -156,12 +191,18 @@ class DescribeModelTests(SimpleTestCase):
         self.assertFalse(field(descriptor, "label")["read_only"])
 
     def test_tinkerforge(self):
-        """The sensor configs are a keyed map, the functions called on connect a list of fieldsets."""
-        descriptor = describe_model(TinkerforgeSensorModel)
-        config = field(descriptor, "config")
-        self.assertEqual(config["widget"], "keyed-map")
-        self.assertEqual(config["values"]["widget"], "fieldset")
-        self.assertEqual(field(config["values"], "interval")["constraints"]["maximum"], (2**32 - 1) / 1000)
+        """
+        The channels are a list of fieldsets told apart by their sid, the functions called on connect a list of
+        fieldsets. The id and the type are set by the server.
+        """
+        descriptor = describe_model(TinkerforgeSensor)
+        channels = field(descriptor, "channels")
+        self.assertEqual((channels["widget"], channels["key"]), ("list", "sid"))
+        self.assertEqual(channels["items"]["widget"], "fieldset")
+        self.assertEqual(field(channels["items"], "sid")["widget"], "integer")
+        self.assertEqual(field(channels["items"], "interval")["constraints"]["maximum"], (2**32 - 1) / 1000)
+        for name in ("id", "type"):
+            self.assertTrue(field(descriptor, name)["read_only"])
         on_connect = field(descriptor, "on_connect")
         self.assertEqual((on_connect["widget"], on_connect["default"], on_connect["nullable"]), ("list", [], False))
         function_call = on_connect["items"]
@@ -172,7 +213,12 @@ class DescribeModelTests(SimpleTestCase):
 
     def test_generic(self):
         """The host is a reference to the hosts collection, nested models are titled by the field name."""
-        descriptor = describe_model(GenericSensorModel)
+        descriptor = describe_model(GenericSensor)
+        self.assertEqual(field(descriptor, "channels")["key"], "sid")
+        # A generic sensor is read as a whole: its channels have no interval of their own
+        names = [item["name"] for item in field(descriptor, "channels")["items"]["fields"]]
+        self.assertNotIn("interval", names)
+        self.assertIn("database", names)
         host = field(descriptor, "host")
         self.assertEqual((host["widget"], host["reference"]), ("reference", "hosts"))
         on_read = field(descriptor, "on_read")
@@ -219,7 +265,8 @@ class Choice(BaseModel):
 
     mode: Literal["a", "b"]
     number_or_flag: int | bool
-    nested_or_number: TinkerforgeSensorConfigModel | int | None = None
+    nested_or_number: TinkerforgeChannel | int | None = None
+    by_name: dict[str, TinkerforgeChannel] = {}
     only_none_list: list[None] = []
     any_value: object = None
 
@@ -239,6 +286,8 @@ class DescribeJsonSchemaTests(SimpleTestCase):
         only_none = field(descriptor, "only_none_list")
         self.assertEqual((only_none["widget"], only_none["items"]["widget"]), ("list", "json"))
         self.assertEqual(field(descriptor, "any_value")["type"], "any")
+        by_name = field(descriptor, "by_name")
+        self.assertEqual((by_name["widget"], by_name["values"]["widget"]), ("keyed-map", "fieldset"))
 
     def test_hand_written_schema(self):
         """oneOf, references with keywords next to them, enums without type, unknown formats and untitled values."""

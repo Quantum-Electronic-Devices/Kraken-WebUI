@@ -54,15 +54,15 @@ Node ids and kinds
 ``orphans``
     Virtual parent of generic sensors whose ``host`` does not exist. Only present if needed.
 ``sensor:<subkind>:<doc id>``
-    A sensor document, ``subkind`` is ``generic``, ``tinkerforge`` or ``labnode``. ``data``: ``subkind``,
-    ``self_enabled``, ``description`` and for generic sensors ``driver``, ``host``, ``interval``, ``topic``, ``unit``,
-    for the others ``uid`` and ``channels`` (number of config entries). Flagged ``orphan`` if the host is missing.
+    A sensor document, ``subkind`` (its ``type``) is ``generic``, ``tinkerforge`` or ``labnode``. ``data``:
+    ``subkind``, ``self_enabled``, ``description``, ``channels`` (number of channels) and for generic sensors
+    ``driver``, ``host``, ``interval``, for the others ``uid``. Flagged ``orphan`` if the host is missing.
 ``channel:<topic>``
     One per published MQTT topic, so the frontend can derive the live plot link from the id. ``data``: ``topic``,
     ``unit``, ``sid``, ``interval``, ``sensor`` (uuid), ``description`` of the first publisher and ``publishers``, the
     list of all publishers (``{"sensor", "node", "sid", "interval", "unit"}``) in the natural order of the labels of
     their sensors and their sids, the node id last. If more than one sensor (or sid) publishes the topic, the channel is
-    flagged ``conflict``. ``sid`` is None for generic sensors.
+    flagged ``conflict``. The ``interval`` of a channel of a generic sensor is the one of its sensor.
 
 Effective ``enabled``: a host is enabled if its document is; a generic sensor if it and its host are; a
 tinkerforge/labnode sensor if it is and at least one enabled host can discover it; a discovery group if it has an
@@ -272,9 +272,9 @@ class _Channels:
         sensor: dict
             The sensor node publishing the topic.
         sid: str or None
-            The sensor id within a tinkerforge/labnode device, None for generic sensors.
+            The sid of the channel within its sensor, None if it has none (an invalid document).
         entry: dict
-            The document or config entry holding interval, unit and description.
+            The channel holding interval, unit and description.
         enabled: bool
             The effective enabled state of this publisher.
         """
@@ -369,6 +369,20 @@ def _sensor_node(
     if not self_enabled:
         node["flags"].append("disabled")
     return node
+
+
+def _channel_entries(doc: dict[str, Any]) -> list[Any]:
+    """The entries of ``channels`` of a sensor document, empty if it is no list (an invalid document)."""
+    entries = doc.get("channels")
+    return entries if isinstance(entries, list) else []
+
+
+def _add_channels(channels: _Channels, node: dict[str, Any], entries: list[Any], defaults: dict[str, Any]) -> None:
+    """Register the topics of the channels of a sensor node. `defaults` are the settings a channel does not have."""
+    for entry in entries:
+        if isinstance(entry, dict):
+            sid = str(entry["sid"]) if "sid" in entry else None
+            channels.add(entry.get("topic"), node, sid=sid, entry=defaults | entry, enabled=node["enabled"])
 
 
 def _is_uuid(value: str) -> bool:
@@ -470,13 +484,14 @@ def _add_generic_sensors(
     channels: _Channels
         Collects the published topics.
     sensors: Iterable of dict
-        The GenericSensor documents.
+        The generic sensor documents.
     host_nodes: dict
         The host nodes by their normalized document id.
     """
     for doc in sensors:
         host_id = _normalize_uuid(doc.get("host"))
         host = host_nodes.get(host_id) if host_id is not None else None
+        entries = _channel_entries(doc)
         node = _sensor_node(
             graph,
             doc,
@@ -485,8 +500,7 @@ def _add_generic_sensors(
                 "driver": doc.get("driver"),
                 "host": host_id,
                 "interval": doc.get("interval"),
-                "topic": doc.get("topic"),
-                "unit": doc.get("unit"),
+                "channels": len(entries),
             },
             parent_enabled=host is not None and host["enabled"],
         )
@@ -497,7 +511,8 @@ def _add_generic_sensors(
             graph.add_edge(ORPHANS_ID, node["id"], "connects")
         else:
             graph.add_edge(host["id"], node["id"], "connects")
-        channels.add(doc.get("topic"), node, sid=None, entry=doc, enabled=node["enabled"])
+        # The sensor is read as a whole: its channels share its interval
+        _add_channels(channels, node, entries, {"interval": doc.get("interval")})
 
 
 def _add_discovery_group(
@@ -568,8 +583,7 @@ def _add_discovered_sensors(
     if group is None:
         return
     for doc in sensors:
-        config = doc.get("config")
-        entries = config if isinstance(config, dict) else {}
+        entries = _channel_entries(doc)
         node = _sensor_node(
             graph,
             doc,
@@ -578,9 +592,7 @@ def _add_discovered_sensors(
             parent_enabled=group["enabled"],
         )
         graph.add_edge(group["id"], node["id"], "contains")
-        for sid, entry in entries.items():
-            if isinstance(entry, dict):
-                channels.add(entry.get("topic"), node, sid=str(sid), entry=entry, enabled=node["enabled"])
+        _add_channels(channels, node, entries, {})
 
 
 def build_graph(
@@ -597,11 +609,11 @@ def build_graph(
     hosts: list of dict
         The SensorHost documents.
     generic_sensors: list of dict
-        The GenericSensor documents.
+        The generic sensor documents.
     tinkerforge_sensors: list of dict
-        The TinkerforgeSensor documents.
+        The Tinkerforge sensor documents.
     labnode_sensors: list of dict
-        The LabnodeSensor documents.
+        The LabNode sensor documents.
 
     Returns
     -------

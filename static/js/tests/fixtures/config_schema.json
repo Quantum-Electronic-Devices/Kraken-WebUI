@@ -225,6 +225,7 @@
         "type": "integer"
        },
        {
+        "minLength": 1,
         "type": "string"
        }
       ],
@@ -362,19 +363,19 @@
   },
   {
    "slug": "generic-sensors",
-   "collection": "GenericSensor",
+   "collection": "Sensor",
    "label": "Generic sensors",
    "item": "generic sensor",
-   "description": "GPIB and SCPI instruments, read out through a sensor host.",
+   "description": "GPIB and SCPI instruments, read out through a sensor host. Each value read is a channel.",
    "unique_fields": [
     "host"
    ],
-   "unique_among": "",
+   "unique_among": "generic sensors",
    "id_from_device": false,
    "form": {
     "name": null,
-    "title": "GenericSensorModel",
-    "description": "Generic driver config. Used by the GPIB/SCPI devices.",
+    "title": "GenericSensor",
+    "description": "A sensor driven by a generic driver, e.g. a GPIB or SCPI device, connected to a host.",
     "required": true,
     "nullable": false,
     "read_only": false,
@@ -453,6 +454,139 @@
       "read_only": false,
       "has_default": true,
       "default": "",
+      "constraints": {},
+      "type": "string",
+      "widget": "text"
+     },
+     {
+      "name": "channels",
+      "title": "Channels",
+      "description": null,
+      "required": false,
+      "nullable": false,
+      "read_only": false,
+      "has_default": true,
+      "default": [],
+      "constraints": {},
+      "type": "array",
+      "widget": "list",
+      "items": {
+       "name": null,
+       "title": "Channel",
+       "description": null,
+       "required": false,
+       "nullable": false,
+       "read_only": false,
+       "has_default": false,
+       "constraints": {},
+       "type": "object",
+       "widget": "fieldset",
+       "fields": [
+        {
+         "name": "sid",
+         "title": "Sid",
+         "description": null,
+         "required": true,
+         "nullable": false,
+         "read_only": false,
+         "has_default": false,
+         "constraints": {},
+         "type": "integer",
+         "widget": "integer"
+        },
+        {
+         "name": "topic",
+         "title": "Topic",
+         "description": null,
+         "required": true,
+         "nullable": false,
+         "read_only": false,
+         "has_default": false,
+         "constraints": {
+          "minLength": 1
+         },
+         "type": "string",
+         "widget": "text"
+        },
+        {
+         "name": "unit",
+         "title": "Unit",
+         "description": null,
+         "required": false,
+         "nullable": false,
+         "read_only": false,
+         "has_default": true,
+         "default": "",
+         "constraints": {},
+         "type": "string",
+         "widget": "text"
+        },
+        {
+         "name": "description",
+         "title": "Description",
+         "description": null,
+         "required": false,
+         "nullable": false,
+         "read_only": false,
+         "has_default": true,
+         "default": "",
+         "constraints": {},
+         "type": "string",
+         "widget": "text"
+        },
+        {
+         "name": "database",
+         "title": "Database",
+         "description": "Storage backend",
+         "required": false,
+         "nullable": false,
+         "read_only": false,
+         "has_default": false,
+         "constraints": {},
+         "type": "object",
+         "widget": "fieldset",
+         "fields": [
+          {
+           "name": "enabled",
+           "title": "Store data in database",
+           "description": "The data of this channel is stored in the sensor data database. The sensor is read either way.",
+           "required": false,
+           "nullable": false,
+           "read_only": false,
+           "has_default": true,
+           "default": false,
+           "constraints": {},
+           "type": "boolean",
+           "widget": "checkbox"
+          },
+          {
+           "name": "label",
+           "title": "Database label",
+           "description": "The name of the channel in the database.",
+           "required": true,
+           "nullable": false,
+           "read_only": false,
+           "has_default": false,
+           "constraints": {},
+           "type": "string",
+           "widget": "text"
+          }
+         ],
+         "model": "DatabaseConfigModel"
+        }
+       ]
+      },
+      "key": "sid"
+     },
+     {
+      "name": "type",
+      "title": "Type",
+      "description": null,
+      "required": false,
+      "nullable": false,
+      "read_only": true,
+      "has_default": true,
+      "default": "generic",
       "constraints": {},
       "type": "string",
       "widget": "text"
@@ -590,7 +724,6 @@
       "constraints": {},
       "type": "object",
       "widget": "fieldset",
-      "model": "FunctionCall",
       "fields": [
        {
         "name": "function",
@@ -646,16 +779,18 @@
         "type": "number",
         "widget": "number"
        }
-      ]
+      ],
+      "model": "FunctionCall"
      },
      {
       "name": "on_after_read",
       "title": "On After Read",
       "description": null,
-      "required": true,
+      "required": false,
       "nullable": false,
       "read_only": false,
-      "has_default": false,
+      "has_default": true,
+      "default": [],
       "constraints": {},
       "type": "array",
       "widget": "list",
@@ -808,45 +943,74 @@
         }
        ]
       }
-     },
-     {
-      "name": "topic",
-      "title": "Topic",
-      "description": null,
-      "required": true,
-      "nullable": false,
-      "read_only": false,
-      "has_default": false,
-      "constraints": {
-       "minLength": 1
-      },
-      "type": "string",
-      "widget": "text"
-     },
-     {
-      "name": "unit",
-      "title": "Unit",
-      "description": null,
-      "required": false,
-      "nullable": false,
-      "read_only": false,
-      "has_default": true,
-      "constraints": {},
-      "type": "string",
-      "widget": "text",
-      "default": ""
      }
     ]
    },
    "json_schema": {
     "$defs": {
+     "Channel": {
+      "description": "A channel of a sensor: one of the readings of the sensor, published on its own topic.",
+      "properties": {
+       "sid": {
+        "title": "Sid",
+        "type": "integer"
+       },
+       "topic": {
+        "minLength": 1,
+        "title": "Topic",
+        "type": "string"
+       },
+       "unit": {
+        "default": "",
+        "title": "Unit",
+        "type": "string"
+       },
+       "description": {
+        "default": "",
+        "title": "Description",
+        "type": "string"
+       },
+       "database": {
+        "$ref": "#/$defs/DatabaseConfigModel",
+        "description": "Storage backend",
+        "title": "Database"
+       }
+      },
+      "required": [
+       "sid",
+       "topic"
+      ],
+      "title": "Channel",
+      "type": "object"
+     },
+     "DatabaseConfigModel": {
+      "description": "Whether the data of a channel is stored in the sensor data database: its row in the table ``sensors``, see\n:mod:`configdb.datadb`. Not a part of the daemon models.",
+      "properties": {
+       "enabled": {
+        "default": false,
+        "description": "The data of this channel is stored in the sensor data database. The sensor is read either way.",
+        "title": "Store data in database",
+        "type": "boolean"
+       },
+       "label": {
+        "description": "The name of the channel in the database.",
+        "title": "Database label",
+        "type": "string"
+       }
+      },
+      "required": [
+       "label"
+      ],
+      "title": "DatabaseConfigModel",
+      "type": "object"
+     },
      "FunctionCall": {
       "description": "Abstracted function call that can be called on a sensor.",
       "properties": {
        "function": {
+        "minLength": 1,
         "title": "Function",
-        "type": "string",
-        "minLength": 1
+        "type": "string"
        },
        "args": {
         "anyOf": [
@@ -895,7 +1059,7 @@
       "type": "object"
      }
     },
-    "description": "Generic driver config. Used by the GPIB/SCPI devices.",
+    "description": "A sensor driven by a generic driver, e.g. a GPIB or SCPI device, connected to a host.",
     "properties": {
      "id": {
       "format": "uuid",
@@ -940,15 +1104,29 @@
       "default": "",
       "title": "Description"
      },
+     "channels": {
+      "default": [],
+      "items": {
+       "$ref": "#/$defs/Channel"
+      },
+      "title": "Channels",
+      "type": "array"
+     },
+     "type": {
+      "const": "generic",
+      "default": "generic",
+      "title": "Type",
+      "type": "string"
+     },
      "host": {
       "format": "uuid",
       "title": "Host",
       "type": "string"
      },
      "driver": {
+      "minLength": 1,
       "title": "Driver",
-      "type": "string",
-      "minLength": 1
+      "type": "string"
      },
      "interval": {
       "minimum": 0,
@@ -956,70 +1134,31 @@
       "type": "number"
      },
      "on_connect": {
-      "anyOf": [
-       {
-        "items": {
-         "$ref": "#/$defs/FunctionCall"
-        },
-        "type": "array"
-       },
-       {
-        "items": {
-         "type": "null"
-        },
-        "type": "array"
-       }
-      ],
       "default": [],
-      "title": "On Connect"
+      "items": {
+       "$ref": "#/$defs/FunctionCall"
+      },
+      "title": "On Connect",
+      "type": "array"
      },
      "on_read": {
       "$ref": "#/$defs/FunctionCall"
      },
      "on_after_read": {
-      "anyOf": [
-       {
-        "items": {
-         "$ref": "#/$defs/FunctionCall"
-        },
-        "type": "array"
-       },
-       {
-        "items": {
-         "type": "null"
-        },
-        "type": "array"
-       }
-      ],
-      "title": "On After Read"
+      "default": [],
+      "items": {
+       "$ref": "#/$defs/FunctionCall"
+      },
+      "title": "On After Read",
+      "type": "array"
      },
      "on_disconnect": {
-      "anyOf": [
-       {
-        "items": {
-         "$ref": "#/$defs/FunctionCall"
-        },
-        "type": "array"
-       },
-       {
-        "items": {
-         "type": "null"
-        },
-        "type": "array"
-       }
-      ],
       "default": [],
-      "title": "On Disconnect"
-     },
-     "topic": {
-      "title": "Topic",
-      "type": "string",
-      "minLength": 1
-     },
-     "unit": {
-      "title": "Unit",
-      "type": "string",
-      "default": ""
+      "items": {
+       "$ref": "#/$defs/FunctionCall"
+      },
+      "title": "On Disconnect",
+      "type": "array"
      }
     },
     "required": [
@@ -1027,29 +1166,27 @@
      "host",
      "driver",
      "interval",
-     "on_read",
-     "on_after_read",
-     "topic"
+     "on_read"
     ],
-    "title": "GenericSensorModel",
+    "title": "GenericSensor",
     "type": "object"
    }
   },
   {
    "slug": "tinkerforge-sensors",
-   "collection": "TinkerforgeSensor",
+   "collection": "Sensor",
    "label": "Tinkerforge sensors",
    "item": "Tinkerforge sensor",
-   "description": "Tinkerforge bricklets, identified by their uid. Each sensor (sid) is configured separately.",
+   "description": "Tinkerforge bricklets, identified by their uid. Each channel (sid) is configured separately.",
    "unique_fields": [
     "uid"
    ],
-   "unique_among": "",
+   "unique_among": "Tinkerforge sensors",
    "id_from_device": false,
    "form": {
     "name": null,
-    "title": "TinkerforgeSensorModel",
-    "description": "The configuration of a sensor node, which is called a stack by Tinkerforge.",
+    "title": "TinkerforgeSensor",
+    "description": "A sensor made by Tinkerforge GmbH, called a bricklet, identified by its uid.",
     "required": true,
     "nullable": false,
     "read_only": false,
@@ -1133,32 +1270,21 @@
       "widget": "text"
      },
      {
-      "name": "uid",
-      "title": "Uid",
+      "name": "channels",
+      "title": "Channels",
       "description": null,
-      "required": true,
+      "required": false,
       "nullable": false,
       "read_only": false,
-      "has_default": false,
+      "has_default": true,
+      "default": [],
       "constraints": {},
-      "type": "integer",
-      "widget": "integer"
-     },
-     {
-      "name": "config",
-      "title": "Config",
-      "description": null,
-      "required": true,
-      "nullable": false,
-      "read_only": false,
-      "has_default": false,
-      "constraints": {},
-      "type": "object",
-      "widget": "keyed-map",
-      "values": {
+      "type": "array",
+      "widget": "list",
+      "items": {
        "name": null,
-       "title": "TinkerforgeSensorConfigModel",
-       "description": "The configuration of a sensor made by Tinkerforge GmbH.",
+       "title": "TinkerforgeChannel",
+       "description": null,
        "required": false,
        "nullable": false,
        "read_only": false,
@@ -1167,6 +1293,58 @@
        "type": "object",
        "widget": "fieldset",
        "fields": [
+        {
+         "name": "sid",
+         "title": "Sid",
+         "description": null,
+         "required": true,
+         "nullable": false,
+         "read_only": false,
+         "has_default": false,
+         "constraints": {},
+         "type": "integer",
+         "widget": "integer"
+        },
+        {
+         "name": "topic",
+         "title": "Topic",
+         "description": null,
+         "required": true,
+         "nullable": false,
+         "read_only": false,
+         "has_default": false,
+         "constraints": {
+          "minLength": 1
+         },
+         "type": "string",
+         "widget": "text"
+        },
+        {
+         "name": "unit",
+         "title": "Unit",
+         "description": null,
+         "required": false,
+         "nullable": false,
+         "read_only": false,
+         "has_default": true,
+         "default": "",
+         "constraints": {},
+         "type": "string",
+         "widget": "text"
+        },
+        {
+         "name": "description",
+         "title": "Description",
+         "description": null,
+         "required": false,
+         "nullable": false,
+         "read_only": false,
+         "has_default": true,
+         "default": "",
+         "constraints": {},
+         "type": "string",
+         "widget": "text"
+        },
         {
          "name": "interval",
          "title": "Interval",
@@ -1196,47 +1374,76 @@
          "widget": "checkbox"
         },
         {
-         "name": "description",
-         "title": "Description",
-         "description": null,
+         "name": "database",
+         "title": "Database",
+         "description": "Storage backend",
          "required": false,
-         "nullable": true,
-         "read_only": false,
-         "has_default": true,
-         "default": "",
-         "constraints": {},
-         "type": "string",
-         "widget": "text"
-        },
-        {
-         "name": "topic",
-         "title": "Topic",
-         "description": null,
-         "required": true,
          "nullable": false,
          "read_only": false,
          "has_default": false,
-         "constraints": {
-          "minLength": 1
-         },
-         "type": "string",
-         "widget": "text"
-        },
-        {
-         "name": "unit",
-         "title": "Unit",
-         "description": null,
-         "required": false,
-         "nullable": false,
-         "read_only": false,
-         "has_default": true,
          "constraints": {},
-         "type": "string",
-         "widget": "text",
-         "default": ""
+         "type": "object",
+         "widget": "fieldset",
+         "fields": [
+          {
+           "name": "enabled",
+           "title": "Store data in database",
+           "description": "The data of this channel is stored in the sensor data database. The sensor is read either way.",
+           "required": false,
+           "nullable": false,
+           "read_only": false,
+           "has_default": true,
+           "default": false,
+           "constraints": {},
+           "type": "boolean",
+           "widget": "checkbox"
+          },
+          {
+           "name": "label",
+           "title": "Database label",
+           "description": "The name of the channel in the database.",
+           "required": true,
+           "nullable": false,
+           "read_only": false,
+           "has_default": false,
+           "constraints": {},
+           "type": "string",
+           "widget": "text"
+          }
+         ],
+         "model": "DatabaseConfigModel"
         }
        ]
-      }
+      },
+      "key": "sid"
+     },
+     {
+      "name": "type",
+      "title": "Type",
+      "description": null,
+      "required": false,
+      "nullable": false,
+      "read_only": true,
+      "has_default": true,
+      "default": "tinkerforge",
+      "constraints": {},
+      "type": "string",
+      "widget": "text"
+     },
+     {
+      "name": "uid",
+      "title": "Uid",
+      "description": null,
+      "required": true,
+      "nullable": false,
+      "read_only": false,
+      "has_default": false,
+      "constraints": {
+       "minimum": 0,
+       "maximum": 4294967295
+      },
+      "type": "integer",
+      "widget": "integer"
      },
      {
       "name": "on_connect",
@@ -1323,13 +1530,34 @@
    },
    "json_schema": {
     "$defs": {
+     "DatabaseConfigModel": {
+      "description": "Whether the data of a channel is stored in the sensor data database: its row in the table ``sensors``, see\n:mod:`configdb.datadb`. Not a part of the daemon models.",
+      "properties": {
+       "enabled": {
+        "default": false,
+        "description": "The data of this channel is stored in the sensor data database. The sensor is read either way.",
+        "title": "Store data in database",
+        "type": "boolean"
+       },
+       "label": {
+        "description": "The name of the channel in the database.",
+        "title": "Database label",
+        "type": "string"
+       }
+      },
+      "required": [
+       "label"
+      ],
+      "title": "DatabaseConfigModel",
+      "type": "object"
+     },
      "FunctionCall": {
       "description": "Abstracted function call that can be called on a sensor.",
       "properties": {
        "function": {
+        "minLength": 1,
         "title": "Function",
-        "type": "string",
-        "minLength": 1
+        "type": "string"
        },
        "args": {
         "anyOf": [
@@ -1377,9 +1605,28 @@
       "title": "FunctionCall",
       "type": "object"
      },
-     "TinkerforgeSensorConfigModel": {
-      "description": "The configuration of a sensor made by Tinkerforge GmbH.",
+     "TinkerforgeChannel": {
+      "description": "A channel of a sensor made by Tinkerforge GmbH.",
       "properties": {
+       "sid": {
+        "title": "Sid",
+        "type": "integer"
+       },
+       "topic": {
+        "minLength": 1,
+        "title": "Topic",
+        "type": "string"
+       },
+       "unit": {
+        "default": "",
+        "title": "Unit",
+        "type": "string"
+       },
+       "description": {
+        "default": "",
+        "title": "Description",
+        "type": "string"
+       },
        "interval": {
         "maximum": 4294967.295,
         "minimum": 0,
@@ -1398,38 +1645,22 @@
         "default": true,
         "title": "Trigger Only On Change"
        },
-       "description": {
-        "anyOf": [
-         {
-          "type": "string"
-         },
-         {
-          "type": "null"
-         }
-        ],
-        "default": "",
-        "title": "Description"
-       },
-       "topic": {
-        "title": "Topic",
-        "type": "string",
-        "minLength": 1
-       },
-       "unit": {
-        "title": "Unit",
-        "type": "string",
-        "default": ""
+       "database": {
+        "$ref": "#/$defs/DatabaseConfigModel",
+        "description": "Storage backend",
+        "title": "Database"
        }
       },
       "required": [
-       "interval",
-       "topic"
+       "sid",
+       "topic",
+       "interval"
       ],
-      "title": "TinkerforgeSensorConfigModel",
+      "title": "TinkerforgeChannel",
       "type": "object"
      }
     },
-    "description": "The configuration of a sensor node, which is called a stack by Tinkerforge.",
+    "description": "A sensor made by Tinkerforge GmbH, called a bricklet, identified by its uid.",
     "properties": {
      "id": {
       "format": "uuid",
@@ -1474,60 +1705,58 @@
       "default": "",
       "title": "Description"
      },
+     "channels": {
+      "default": [],
+      "items": {
+       "$ref": "#/$defs/TinkerforgeChannel"
+      },
+      "title": "Channels",
+      "type": "array"
+     },
+     "type": {
+      "const": "tinkerforge",
+      "default": "tinkerforge",
+      "title": "Type",
+      "type": "string"
+     },
      "uid": {
+      "maximum": 4294967295,
+      "minimum": 0,
       "title": "Uid",
       "type": "integer"
      },
-     "config": {
-      "additionalProperties": {
-       "$ref": "#/$defs/TinkerforgeSensorConfigModel"
-      },
-      "title": "Config",
-      "type": "object"
-     },
      "on_connect": {
-      "anyOf": [
-       {
-        "items": {
-         "$ref": "#/$defs/FunctionCall"
-        },
-        "type": "array"
-       },
-       {
-        "items": {
-         "type": "null"
-        },
-        "type": "array"
-       }
-      ],
       "default": [],
-      "title": "On Connect"
+      "items": {
+       "$ref": "#/$defs/FunctionCall"
+      },
+      "title": "On Connect",
+      "type": "array"
      }
     },
     "required": [
      "label",
-     "uid",
-     "config"
+     "uid"
     ],
-    "title": "TinkerforgeSensorModel",
+    "title": "TinkerforgeSensor",
     "type": "object"
    }
   },
   {
    "slug": "labnode-sensors",
-   "collection": "LabnodeSensor",
+   "collection": "Sensor",
    "label": "LabNode sensors",
    "item": "LabNode sensor",
-   "description": "LabNode devices, identified by their uid. Each sensor id (sid) is configured separately.",
+   "description": "LabNode devices, identified by their uid. Each channel (sid) is configured separately.",
    "unique_fields": [
     "uid"
    ],
-   "unique_among": "",
+   "unique_among": "LabNode sensors",
    "id_from_device": true,
    "form": {
     "name": null,
-    "title": "LabnodeSensorModel",
-    "description": "Labnode driver config",
+    "title": "LabnodeSensor",
+    "description": "A LabNode, identified by its serial number.",
     "required": true,
     "nullable": false,
     "read_only": false,
@@ -1611,32 +1840,21 @@
       "widget": "text"
      },
      {
-      "name": "uid",
-      "title": "Uid",
+      "name": "channels",
+      "title": "Channels",
       "description": null,
-      "required": true,
+      "required": false,
       "nullable": false,
       "read_only": false,
-      "has_default": false,
+      "has_default": true,
+      "default": [],
       "constraints": {},
-      "type": "integer",
-      "widget": "integer"
-     },
-     {
-      "name": "config",
-      "title": "Config",
-      "description": null,
-      "required": true,
-      "nullable": false,
-      "read_only": false,
-      "has_default": false,
-      "constraints": {},
-      "type": "object",
-      "widget": "keyed-map",
-      "values": {
+      "type": "array",
+      "widget": "list",
+      "items": {
        "name": null,
-       "title": "LabnodeSensorConfigModel",
-       "description": "The configuration of a LabNode sensor.",
+       "title": "LabnodeChannel",
+       "description": null,
        "required": false,
        "nullable": false,
        "read_only": false,
@@ -1646,32 +1864,16 @@
        "widget": "fieldset",
        "fields": [
         {
-         "name": "interval",
-         "title": "Interval",
+         "name": "sid",
+         "title": "Sid",
          "description": null,
          "required": true,
          "nullable": false,
          "read_only": false,
          "has_default": false,
-         "constraints": {
-          "minimum": 0,
-          "maximum": 4294967295
-         },
+         "constraints": {},
          "type": "integer",
          "widget": "integer"
-        },
-        {
-         "name": "description",
-         "title": "Description",
-         "description": null,
-         "required": false,
-         "nullable": true,
-         "read_only": false,
-         "has_default": true,
-         "default": "",
-         "constraints": {},
-         "type": "string",
-         "widget": "text"
         },
         {
          "name": "topic",
@@ -1695,10 +1897,38 @@
          "nullable": false,
          "read_only": false,
          "has_default": true,
+         "default": "",
          "constraints": {},
          "type": "string",
-         "widget": "text",
-         "default": ""
+         "widget": "text"
+        },
+        {
+         "name": "description",
+         "title": "Description",
+         "description": null,
+         "required": false,
+         "nullable": false,
+         "read_only": false,
+         "has_default": true,
+         "default": "",
+         "constraints": {},
+         "type": "string",
+         "widget": "text"
+        },
+        {
+         "name": "interval",
+         "title": "Interval",
+         "description": null,
+         "required": true,
+         "nullable": false,
+         "read_only": false,
+         "has_default": false,
+         "constraints": {
+          "minimum": 0,
+          "maximum": 4294967295
+         },
+         "type": "integer",
+         "widget": "integer"
         },
         {
          "name": "timeout",
@@ -1713,9 +1943,78 @@
          },
          "type": "number",
          "widget": "number"
+        },
+        {
+         "name": "database",
+         "title": "Database",
+         "description": "Storage backend",
+         "required": false,
+         "nullable": false,
+         "read_only": false,
+         "has_default": false,
+         "constraints": {},
+         "type": "object",
+         "widget": "fieldset",
+         "fields": [
+          {
+           "name": "enabled",
+           "title": "Store data in database",
+           "description": "The data of this channel is stored in the sensor data database. The sensor is read either way.",
+           "required": false,
+           "nullable": false,
+           "read_only": false,
+           "has_default": true,
+           "default": false,
+           "constraints": {},
+           "type": "boolean",
+           "widget": "checkbox"
+          },
+          {
+           "name": "label",
+           "title": "Database label",
+           "description": "The name of the channel in the database.",
+           "required": true,
+           "nullable": false,
+           "read_only": false,
+           "has_default": false,
+           "constraints": {},
+           "type": "string",
+           "widget": "text"
+          }
+         ],
+         "model": "DatabaseConfigModel"
         }
        ]
-      }
+      },
+      "key": "sid"
+     },
+     {
+      "name": "type",
+      "title": "Type",
+      "description": null,
+      "required": false,
+      "nullable": false,
+      "read_only": true,
+      "has_default": true,
+      "default": "labnode",
+      "constraints": {},
+      "type": "string",
+      "widget": "text"
+     },
+     {
+      "name": "uid",
+      "title": "Uid",
+      "description": null,
+      "required": true,
+      "nullable": false,
+      "read_only": false,
+      "has_default": false,
+      "constraints": {
+       "minimum": 0,
+       "maximum": 4294967295
+      },
+      "type": "integer",
+      "widget": "integer"
      },
      {
       "name": "on_connect",
@@ -1802,13 +2101,34 @@
    },
    "json_schema": {
     "$defs": {
+     "DatabaseConfigModel": {
+      "description": "Whether the data of a channel is stored in the sensor data database: its row in the table ``sensors``, see\n:mod:`configdb.datadb`. Not a part of the daemon models.",
+      "properties": {
+       "enabled": {
+        "default": false,
+        "description": "The data of this channel is stored in the sensor data database. The sensor is read either way.",
+        "title": "Store data in database",
+        "type": "boolean"
+       },
+       "label": {
+        "description": "The name of the channel in the database.",
+        "title": "Database label",
+        "type": "string"
+       }
+      },
+      "required": [
+       "label"
+      ],
+      "title": "DatabaseConfigModel",
+      "type": "object"
+     },
      "FunctionCall": {
       "description": "Abstracted function call that can be called on a sensor.",
       "properties": {
        "function": {
+        "minLength": 1,
         "title": "Function",
-        "type": "string",
-        "minLength": 1
+        "type": "string"
        },
        "args": {
         "anyOf": [
@@ -1856,36 +2176,33 @@
       "title": "FunctionCall",
       "type": "object"
      },
-     "LabnodeSensorConfigModel": {
-      "description": "The configuration of a LabNode sensor.",
+     "LabnodeChannel": {
+      "description": "A channel of a LabNode.",
       "properties": {
+       "sid": {
+        "title": "Sid",
+        "type": "integer"
+       },
+       "topic": {
+        "minLength": 1,
+        "title": "Topic",
+        "type": "string"
+       },
+       "unit": {
+        "default": "",
+        "title": "Unit",
+        "type": "string"
+       },
+       "description": {
+        "default": "",
+        "title": "Description",
+        "type": "string"
+       },
        "interval": {
         "maximum": 4294967295,
         "minimum": 0,
         "title": "Interval",
         "type": "integer"
-       },
-       "description": {
-        "anyOf": [
-         {
-          "type": "string"
-         },
-         {
-          "type": "null"
-         }
-        ],
-        "default": "",
-        "title": "Description"
-       },
-       "topic": {
-        "title": "Topic",
-        "type": "string",
-        "minLength": 1
-       },
-       "unit": {
-        "title": "Unit",
-        "type": "string",
-        "default": ""
        },
        "timeout": {
         "anyOf": [
@@ -1898,18 +2215,24 @@
          }
         ],
         "title": "Timeout"
+       },
+       "database": {
+        "$ref": "#/$defs/DatabaseConfigModel",
+        "description": "Storage backend",
+        "title": "Database"
        }
       },
       "required": [
-       "interval",
+       "sid",
        "topic",
+       "interval",
        "timeout"
       ],
-      "title": "LabnodeSensorConfigModel",
+      "title": "LabnodeChannel",
       "type": "object"
      }
     },
-    "description": "Labnode driver config",
+    "description": "A LabNode, identified by its serial number.",
     "properties": {
      "id": {
       "format": "uuid",
@@ -1954,42 +2277,40 @@
       "default": "",
       "title": "Description"
      },
+     "channels": {
+      "default": [],
+      "items": {
+       "$ref": "#/$defs/LabnodeChannel"
+      },
+      "title": "Channels",
+      "type": "array"
+     },
+     "type": {
+      "const": "labnode",
+      "default": "labnode",
+      "title": "Type",
+      "type": "string"
+     },
      "uid": {
+      "maximum": 4294967295,
+      "minimum": 0,
       "title": "Uid",
       "type": "integer"
      },
-     "config": {
-      "additionalProperties": {
-       "$ref": "#/$defs/LabnodeSensorConfigModel"
-      },
-      "title": "Config",
-      "type": "object"
-     },
      "on_connect": {
-      "anyOf": [
-       {
-        "items": {
-         "$ref": "#/$defs/FunctionCall"
-        },
-        "type": "array"
-       },
-       {
-        "items": {
-         "type": "null"
-        },
-        "type": "array"
-       }
-      ],
       "default": [],
-      "title": "On Connect"
+      "items": {
+       "$ref": "#/$defs/FunctionCall"
+      },
+      "title": "On Connect",
+      "type": "array"
      }
     },
     "required": [
      "label",
-     "uid",
-     "config"
+     "uid"
     ],
-    "title": "LabnodeSensorModel",
+    "title": "LabnodeSensor",
     "type": "object"
    }
   }

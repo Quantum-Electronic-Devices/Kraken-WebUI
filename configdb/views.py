@@ -5,7 +5,8 @@ The JSON API of the configuration database.
     All collections with their label, description, form descriptors (see :mod:`configdb.schema_ui`), JSON schema and
     the channels of their device types (see :mod:`configdb.device_types`, null for collections without device types).
 ``GET <slug>/``, ``POST <slug>/``
-    List all documents of a collection or create a new one (``201``).
+    List all documents of a collection or create a new one (``201``). The sensors of each type have their own slug;
+    their ``type`` is set by the server.
 ``GET|PUT|PATCH|DELETE <slug>/<uuid>/``
     Read, replace, partially update or delete (``204``) a document.
 
@@ -27,7 +28,9 @@ who changed it (``null`` if unknown, e.g. a change with mongosh; ``"a deleted us
      "details": {"document": {..., "_revision": "..."}, "changed_by": "alice"}}
 
 Errors: ``404`` unknown collection or document, ``422`` validation failed (``details`` holds the pydantic errors),
-``409`` duplicate unique key, ``428`` missing ``If-Match``, ``412`` revision mismatch, ``503`` configuration database
+``409`` duplicate unique key (``details`` names the ``fields`` of the unique index, e.g. ``["channels.topic"]``, the
+documents ``among`` which they are unique, if not all, and the location ``loc`` of the value in the document, if known),
+``428`` missing ``If-Match``, ``412`` revision mismatch, ``503`` configuration database
 unavailable, ``502`` configuration database refused the request (e.g. the user may not write; the message says why),
 ``405`` method not allowed.
 
@@ -88,6 +91,8 @@ def _repository_error_response(exc: RepositoryError) -> JsonResponse:
         details: dict[str, Any] = {"fields": list(exc.fields)}
         if exc.among:
             details["among"] = exc.among
+        if exc.location is not None:
+            details["loc"] = exc.location
         return error_response(str(exc), status=409, details=details)
     if isinstance(exc, RevisionMismatch):
         return error_response(str(exc), status=412, details={"document": exc.document, "changed_by": exc.changed_by})
@@ -163,12 +168,13 @@ def schema(request: HttpRequest) -> HttpResponse:
                 "label": spec.label,
                 "item": spec.item,
                 "description": spec.description,
-                "unique_fields": list(spec.unique_fields),
-                "unique_among": spec.unique_among,
+                # The top level fields, that the form marks as unique. The topics of the channels are unique as well.
+                "unique_fields": list(spec.form_index.fields) if spec.form_index else [],
+                "unique_among": spec.unique_among(spec.form_index) if spec.form_index else "",
                 "id_from_device": spec.id_from_device,
                 "form": describe_model(spec.model),
-                "json_schema": spec.model.model_json_schema(),
-                # The names of the channels (the keys of the `config` map) by the type of the device of a document
+                "json_schema": spec.model.model_json_schema(by_alias=False),
+                # The names of the channels (by their sid) by the type of the device of a document
                 "device_types": device_types().get(spec.slug),
             }
             for spec in COLLECTIONS.values()

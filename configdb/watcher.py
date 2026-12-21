@@ -47,8 +47,8 @@ from .changes import (
     reset_event,
     status_event,
 )
-from .repository import ConfigRepository, client_options, from_bson
-from .schema import COLLECTIONS
+from .repository import ConfigRepository, client_options, from_bson, in_scope
+from .schema import COLLECTIONS, CollectionSpec
 
 logger = logging.getLogger(__name__)
 
@@ -201,7 +201,7 @@ class MongoChangeSource:
         """
         if self._client is None:
             self._client = self._client_factory(self.host, **self.options)
-        collections = [spec.collection for spec in COLLECTIONS.values()]
+        collections = sorted({spec.collection for spec in COLLECTIONS.values()})
         stream: ChangeStream = await self._client[self.database].watch(
             self.pipeline(collections), full_document="updateLookup", resume_after=resume_token
         )
@@ -247,7 +247,10 @@ class ChangeStreamWatcher(BackgroundTask):
         self.hub = hub
         self.source = source
         self.resume_token: Mapping[str, Any] | None = None
-        self._slugs = {spec.collection: spec.slug for spec in COLLECTIONS.values()}
+        # The specs of each MongoDB collection: the sensors of all types share one
+        self._specs: dict[str, list[CollectionSpec]] = {}
+        for spec in COLLECTIONS.values():
+            self._specs.setdefault(spec.collection, []).append(spec)
         self._opened = False
 
     @classmethod
@@ -268,29 +271,38 @@ class ChangeStreamWatcher(BackgroundTask):
     async def handle_change(self, change: Mapping[str, Any]) -> None:
         """
         Publish a change stream event to the hub, if it concerns a collection of the configuration.
+
+        A document of a shared collection belongs to the slug of its ``type``; one of an unknown type is ignored. The
+        event of a deletion does not have the document, so it is published for every slug of the collection: the ids
+        are unique in the collection, so the pages of the other slugs do not know the document and ignore it.
         """
         operation = change.get("operationType")
-        slug = self._slugs.get(change.get("ns", {}).get("coll"))
+        specs = self._specs.get(change.get("ns", {}).get("coll"), [])
         if operation in RESET_OPERATIONS:
-            renamed_to = self._slugs.get(change.get("to", {}).get("coll"))
-            if operation == "dropDatabase" or slug is not None or renamed_to is not None:
+            if operation == "dropDatabase" or specs or change.get("to", {}).get("coll") in self._specs:
                 self.hub.publish(reset_event())
             return
-        if slug is None or operation not in OPERATIONS:
+        if not specs or operation not in OPERATIONS:
             return
         doc_id = str(from_bson(change["documentKey"]["_id"]))
-        document: dict[str, Any] | None = None
-        if operation != "delete":
-            full_document = change.get("fullDocument")
-            if full_document is None:  # Deleted before the lookup. The delete event follows.
-                return
-            document = ConfigRepository.read_document(slug, full_document)
-        revision = document["_revision"] if document is not None else None
-        writer = lookup_writer(slug, doc_id, revision)
+        time = change_time(change)
+        if operation == "delete":
+            # The user who deleted it through the web interface is remembered for the slug of the document
+            writer = next(filter(None, (lookup_writer(spec.slug, doc_id, None) for spec in specs)), None)
+            user = await awriter_label(writer)
+            for spec in specs:
+                self.hub.publish(change_event("delete", spec.slug, doc_id, None, user, writer=writer, time=time))
+            return
+        full_document = change.get("fullDocument")
+        if full_document is None:  # Deleted before the lookup. The delete event follows.
+            return
+        slug = next((spec.slug for spec in specs if in_scope(full_document, spec.filter)), None)
+        if slug is None:
+            return
+        document = ConfigRepository.read_document(slug, full_document)
+        writer = lookup_writer(slug, doc_id, document["_revision"])
         user = await awriter_label(writer)
-        self.hub.publish(
-            change_event(OPERATIONS[operation], slug, doc_id, document, user, writer=writer, time=change_time(change))
-        )
+        self.hub.publish(change_event(OPERATIONS[operation], slug, doc_id, document, user, writer=writer, time=time))
 
     async def _watch(self, missed: bool) -> None:
         """

@@ -133,19 +133,24 @@ describe("topology model", () => {
       { host_uuid: "H-LN", device_uuid: "s-ln", uid: 3, device_type: 0 },
     ];
     const withLost = graph();
-    // A publisher whose sensor is not in the graph
+    // Publishers whose sensor is not in the graph, one of an invalid document without a sid
     withLost.nodes
       .find((node) => node.id === "channel:lab/dmm")
-      .data.publishers.push({ sensor: "x", node: "x", sid: "1" });
+      .data.publishers.push({ sensor: "x", node: "x", sid: "1" }, { sensor: "y", node: "y", sid: null });
     const byId = byIdOf(prepareGraph(withLost, devices, [], [], DEVICE_TYPES));
     assert.equal(byId.get("channel:lab/humidity").channelName, "get_humidity (0)");
     assert.deepEqual(byId.get("channel:lab/humidity").publisherNames, ["Humidity bricklet · get_humidity (0)"]);
     // A sid the device type does not list
     assert.equal(byId.get("channel:lab/temp").channelName, "(1)");
     assert.equal(byId.get("channel:lab/pid").channelName, "(0)");
-    // Generic sensors have no sid, unknown publishers no device
+    // The devices of generic sensors and of unknown publishers do not tell a type: the sids are shown
     assert.equal(byId.get("channel:lab/dmm").channelName, null);
-    assert.deepEqual(byId.get("channel:lab/dmm").publisherNames, ["HP 3458A DMM", "Lost DMM", "x (sid 1)"]);
+    assert.deepEqual(byId.get("channel:lab/dmm").publisherNames, [
+      "HP 3458A DMM (sid 0)",
+      "Lost DMM (sid 0)",
+      "x (sid 1)",
+      "y",
+    ]);
     assert.equal(byId.get(TF).channelName, null);
     // Without the type, the sids are shown
     const plain = byIdOf(prepareGraph(graph(), devices));
@@ -1119,7 +1124,7 @@ describe("topology rendering", () => {
       "Invalid: the document failed schema validation",
     ]);
     assert.deepEqual(nodeWarnings(node("channel:lab/dmm")), [
-      "Conflict: 2 publishers share this topic: HP 3458A DMM, Lost DMM",
+      "Conflict: 2 publishers share this topic: HP 3458A DMM (sid 0), Lost DMM (sid 0)",
     ]);
     assert.deepEqual(nodeWarnings(node(LN)), ["No Labnode host: no host can discover this sensor"]);
     assert.deepEqual(nodeWarnings(node(DMM)), []);
@@ -1535,7 +1540,18 @@ describe("topology rendering", () => {
         urls,
       }),
     );
-    assert.equal(generic.querySelector(".topo-panel__channel-head .mono").textContent, "lab/dmm");
+    assert.equal(generic.querySelector(".topo-panel__channel-head .mono").textContent, "sid 0 · lab/dmm");
+    // A channel of an invalid document without a sid shows its topic only
+    const dmm = node("channel:lab/dmm");
+    const noSid = renderPanel(dmm, {
+      parents: [],
+      channels: [{ ...dmm, data: { ...dmm.data, sid: null } }],
+      topics: ["lab/dmm"],
+      editRef: null,
+      live,
+      urls,
+    });
+    assert.equal(h("aside", {}, noSid).querySelector(".topo-panel__channel-head .mono").textContent, "lab/dmm");
     assert.equal(generic.querySelectorAll(".topo-panel__actions a").length, 1);
     assert.equal(generic.querySelector(".topo-panel__description").textContent, "Voltage reference");
 

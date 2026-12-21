@@ -77,6 +77,15 @@
      "enabled": true,
      "label": "DMM lab 101 voltage",
      "description": "DC voltage reference measurement",
+     "channels": [
+      {
+       "sid": 0,
+       "topic": "sensors/lab101/dmm/voltage",
+       "unit": "V",
+       "description": ""
+      }
+     ],
+     "type": "generic",
      "host": "6b1f2f0e-3c39-4c1e-9a49-0d6f4c2a7b11",
      "driver": "generic_scpi2",
      "interval": 1.0,
@@ -107,9 +116,7 @@
       "timeout": 2.0
      },
      "on_after_read": [],
-     "on_disconnect": [],
-     "topic": "sensors/lab101/dmm/voltage",
-     "unit": "V"
+     "on_disconnect": []
     }
    ]
   },
@@ -122,23 +129,26 @@
      "enabled": true,
      "label": "Humidity Bricklet 2.0 lab 101",
      "description": "Air humidity and temperature next to the optical table",
-     "uid": 125633,
-     "config": {
-      "0": {
-       "interval": 1.0,
-       "trigger_only_on_change": false,
-       "description": "Relative humidity",
+     "channels": [
+      {
+       "sid": 0,
        "topic": "sensors/lab101/humidity",
-       "unit": "%rH"
-      },
-      "1": {
+       "unit": "%rH",
+       "description": "Relative humidity",
        "interval": 1.0,
-       "trigger_only_on_change": false,
-       "description": "Ambient temperature",
+       "trigger_only_on_change": false
+      },
+      {
+       "sid": 1,
        "topic": "sensors/lab101/temperature",
-       "unit": "°C"
+       "unit": "°C",
+       "description": "Ambient temperature",
+       "interval": 1.0,
+       "trigger_only_on_change": false
       }
-     },
+     ],
+     "type": "tinkerforge",
+     "uid": 125633,
      "on_connect": [
       {
        "function": "set_moving_average_configuration",
@@ -162,36 +172,30 @@
      "enabled": true,
      "label": "LabNode lab 101",
      "description": "Temperature controller of the laser table",
-     "uid": 1,
-     "config": {
-      "0": {
-       "interval": 1000,
-       "description": "Board temperature",
+     "channels": [
+      {
+       "sid": 0,
        "topic": "sensors/lab101/labnode/temperature",
        "unit": "K",
+       "description": "Board temperature",
+       "interval": 1000,
        "timeout": 1.0
       },
-      "17": {
-       "interval": 1000,
-       "description": "PID output",
+      {
+       "sid": 17,
        "topic": "sensors/lab101/labnode/output",
        "unit": "",
+       "description": "PID output",
+       "interval": 1000,
        "timeout": 1.0
       }
-     },
+     ],
+     "type": "labnode",
+     "uid": 1,
      "on_connect": []
     },
     {
      "uid": 2,
-     "config": {
-      "0": {
-       "interval": -5,
-       "description": "Broken",
-       "topic": "sensors/lab102/labnode/temperature",
-       "unit": "K",
-       "timeout": 1.0
-      }
-     },
      "on_connect": [],
      "enabled": true,
      "label": "LabNode lab 102",
@@ -199,12 +203,23 @@
      "date_created": "2026-03-11T09:14:00Z",
      "date_modified": "2026-11-28T14:02:00Z",
      "id": "7b9d4f2a-1c3e-4a5b-8d6f-0e2a4c6e8a77",
+     "channels": [
+      {
+       "sid": 0,
+       "interval": -5,
+       "description": "Broken",
+       "topic": "sensors/lab102/labnode/temperature",
+       "unit": "K",
+       "timeout": 1.0
+      }
+     ],
+     "type": "labnode",
      "_invalid": [
       {
        "type": "greater_than_equal",
        "loc": [
-        "config",
-        "0",
+        "channels",
+        0,
         "interval"
        ],
        "msg": "Input should be greater than or equal to 0",
@@ -225,8 +240,8 @@
     {
      "type": "greater_than_equal",
      "loc": [
-      "config",
-      "1",
+      "channels",
+      1,
       "interval"
      ],
      "msg": "Input should be greater than or equal to 0",
@@ -239,7 +254,6 @@
      "type": "greater_than_equal",
      "loc": [
       "on_connect",
-      "list[FunctionCall]",
       0,
       "timeout"
      ],
@@ -247,21 +261,6 @@
      "input": -2,
      "ctx": {
       "ge": 0.0
-     }
-    },
-    {
-     "type": "none_required",
-     "loc": [
-      "on_connect",
-      "list[none]",
-      0
-     ],
-     "msg": "Input should be None",
-     "input": {
-      "function": "f",
-      "args": [],
-      "kwargs": {},
-      "timeout": -2
      }
     }
    ]
@@ -327,33 +326,23 @@
      "type": "string_type",
      "loc": [
       "on_after_read",
-      "list[FunctionCall]",
       0,
       "function"
      ],
      "msg": "Input should be a valid string",
      "input": 1
-    },
-    {
-     "type": "none_required",
-     "loc": [
-      "on_after_read",
-      "list[none]",
-      0
-     ],
-     "msg": "Input should be None",
-     "input": {
-      "function": 1,
-      "timeout": 1
-     }
     }
    ]
   }
  },
  "duplicate": {
-  "error": "A document with the same uid already exists.",
+  "error": "Another of the Tinkerforge sensors has the same uid 125633.",
   "details": {
    "fields": [
+    "uid"
+   ],
+   "among": "Tinkerforge sensors",
+   "loc": [
     "uid"
    ]
   }
@@ -498,15 +487,13 @@
     "id": "discovery:tinkerforge",
     "kind": "discovery",
     "label": "Tinkerforge devices — matched by UID at runtime",
-    "enabled": false,
+    "enabled": true,
     "invalid": false,
-    "flags": [
-     "no_hosts"
-    ],
+    "flags": [],
     "data": {
      "driver": "tinkerforge",
      "collection": "tinkerforge-sensors",
-     "hosts": 0
+     "hosts": 1
     },
     "ref": null
    },
@@ -524,8 +511,7 @@
      "driver": "generic_scpi2",
      "host": "6b1f2f0e-3c39-4c1e-9a49-0d6f4c2a7b11",
      "interval": 1.0,
-     "topic": "sensors/lab101/dmm/voltage",
-     "unit": "V"
+     "channels": 1
     },
     "ref": {
      "collection": "generic-sensors",
@@ -536,7 +522,7 @@
     "id": "sensor:tinkerforge:9f4e8b2a-6c1d-4e3f-a5b7-2d8c0e1f4a33",
     "kind": "sensor",
     "label": "Humidity Bricklet 2.0 lab 101",
-    "enabled": false,
+    "enabled": true,
     "invalid": false,
     "flags": [],
     "data": {
@@ -601,15 +587,15 @@
     "data": {
      "topic": "sensors/lab101/dmm/voltage",
      "unit": "V",
-     "sid": null,
+     "sid": "0",
      "interval": 1.0,
      "sensor": "0d2f6f7e-8a5b-4b8e-b0c1-7f3e2d1c9a01",
-     "description": "DC voltage reference measurement",
+     "description": "",
      "publishers": [
       {
        "sensor": "0d2f6f7e-8a5b-4b8e-b0c1-7f3e2d1c9a01",
        "node": "sensor:generic:0d2f6f7e-8a5b-4b8e-b0c1-7f3e2d1c9a01",
-       "sid": null,
+       "sid": "0",
        "interval": 1.0,
        "unit": "V"
       }
@@ -621,7 +607,7 @@
     "id": "channel:sensors/lab101/humidity",
     "kind": "channel",
     "label": "sensors/lab101/humidity",
-    "enabled": false,
+    "enabled": true,
     "invalid": false,
     "flags": [],
     "data": {
@@ -699,7 +685,7 @@
     "id": "channel:sensors/lab101/temperature",
     "kind": "channel",
     "label": "sensors/lab101/temperature",
-    "enabled": false,
+    "enabled": true,
     "invalid": false,
     "flags": [],
     "data": {
@@ -774,6 +760,12 @@
     "kind": "contains"
    },
    {
+    "id": "may_discover:host:3c0a51e4-2f1d-4f6a-8d2b-5e9c7a1b3d22->discovery:tinkerforge",
+    "source": "host:3c0a51e4-2f1d-4f6a-8d2b-5e9c7a1b3d22",
+    "target": "discovery:tinkerforge",
+    "kind": "may_discover"
+   },
+   {
     "id": "may_discover:host:e2d7c4b1-9a3f-4d5e-8c6b-1f0a2e3d4c44->discovery:labnode",
     "source": "host:e2d7c4b1-9a3f-4d5e-8c6b-1f0a2e3d4c44",
     "target": "discovery:labnode",
@@ -845,12 +837,26 @@
    "hosts": 4,
    "sensors": 4,
    "channels": 6,
-   "disabled": 11,
+   "disabled": 7,
    "invalid": 1,
    "orphans": 0,
    "conflicts": 0,
    "nodes": 18,
-   "edges": 15
+   "edges": 16
+  }
+ },
+ "duplicate_topic": {
+  "error": "Another of the enabled sensors has the same topic 'sensors/lab101/humidity'.",
+  "details": {
+   "fields": [
+    "channels.topic"
+   ],
+   "among": "enabled sensors",
+   "loc": [
+    "channels",
+    1,
+    "topic"
+   ]
   }
  }
 }

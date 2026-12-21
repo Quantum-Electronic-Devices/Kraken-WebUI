@@ -17,7 +17,7 @@ from configdb.schema import COLLECTIONS
 from service.tests.fake_postgres import FakeServer
 from service.tests.helpers import DEFAULT_CONFIG_DATABASE, isolate_settings
 
-from .fixtures import generic_data, host_data, make_repository, tinkerforge_data
+from .fixtures import generic_data, host_data, labnode_data, make_repository, tinkerforge_data
 
 
 class ApiTestCase(TestCase):
@@ -88,9 +88,14 @@ class SchemaViewTests(ApiTestCase):
         self.assertEqual(hosts["collection"], "SensorHost")
         self.assertEqual(hosts["unique_fields"], ["hostname", "port"])
         self.assertEqual(hosts["unique_among"], "enabled hosts")
-        self.assertEqual(collections["tinkerforge-sensors"]["unique_among"], "")
+        # The sensors of all types share a collection; the form marks the unique field of their type
+        self.assertEqual({collections[slug]["collection"] for slug in collections if slug != "hosts"}, {"Sensor"})
+        self.assertEqual(collections["tinkerforge-sensors"]["unique_fields"], ["uid"])
+        self.assertEqual(collections["generic-sensors"]["unique_fields"], ["host"])
         self.assertEqual(hosts["form"]["widget"], "fieldset")
         self.assertEqual(hosts["json_schema"]["title"], "SensorHostModel")
+        # The id of a sensor is described by its name in the API, not as it is stored
+        self.assertIn("id", collections["labnode-sensors"]["json_schema"]["properties"])
         self.assertTrue(hosts["label"] and hosts["description"])
         # The channel names and functions of the device types, keyed by the device type as a JSON string
         self.assertIsNone(hosts["device_types"])
@@ -152,12 +157,27 @@ class CollectionViewTests(ApiTestCase):
         detail = reverse("configdb:document", args=["hosts", response.json()["id"]])
         etag = f'"{response.json()["_revision"]}"'
         self.assertEqual(self.send("patch", detail, {"enabled": True}, If_Match=etag).status_code, 409)
-        # Fields that are unique among all documents
+        # The uid is unique among the sensors of a type, the topics among the enabled sensors of all types: the
+        # response names the field, the documents and where the value is
         url = reverse("configdb:collection", args=["tinkerforge-sensors"])
         self.assertEqual(self.send("post", url, tinkerforge_data()).status_code, 201)
-        response = self.send("post", url, tinkerforge_data())
+        response = self.send("post", url, tinkerforge_data(channels=[]))
         self.assertEqual(response.status_code, 409)
-        self.assertEqual(response.json()["details"], {"fields": ["uid"]})
+        self.assertEqual(
+            response.json()["details"], {"fields": ["uid"], "among": "Tinkerforge sensors", "loc": ["uid"]}
+        )
+        # The id of a LabNode config is the uuid of its device: a second config of the device is refused
+        labnodes = reverse("configdb:collection", args=["labnode-sensors"])
+        labnode = self.send("post", labnodes, labnode_data()).json()
+        response = self.send("post", labnodes, labnode_data(id=labnode["id"], uid=2, channels=[]))
+        self.assertEqual((response.status_code, response.json()["details"]), (409, {"fields": ["id"]}))
+        response = self.send("post", url, tinkerforge_data(uid=1))
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(
+            response.json()["details"],
+            {"fields": ["channels.topic"], "among": "enabled sensors", "loc": ["channels", 0, "topic"]},
+        )
+        self.assertIn("sensors/t", response.json()["error"])
 
         response = self.client.get(reverse("configdb:collection", args=["nope"]))
         self.assertEqual(response.status_code, 404)
