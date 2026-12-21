@@ -1,6 +1,7 @@
 /**
- * The names of the channels of Tinkerforge devices and LabNodes. The `config` map of their sensor configs is keyed by
- * the secondary id (sid) of each channel. The names come from the device libraries of the daemon (`device_types` of the
+ * The names of the channels of Tinkerforge devices and LabNodes. Each entry of the `channels` list of their sensor
+ * configs has the secondary id (sid) of its channel. The names come from the device libraries of the daemon
+ * (`device_types` of the
  * collection in GET schema/, see configdb/device_types.py) and depend on the type of the device, which only the device
  * itself tells: it is published while the device is online (`device_type` of the live devices, see
  * realtime/presence.py). Without it, the sids are shown as they are.
@@ -9,8 +10,8 @@
  * the device object of the library, `function` is the name of one of its methods.
  */
 
-/** The keyed map of a sensor config that is keyed by sid. */
-export const CHANNEL_MAP = "config";
+/** The list of a sensor config whose items are told apart by their sid. */
+export const CHANNEL_LIST = "channels";
 
 /** The list of function calls of a sensor config that are called on the device, and the name of the function. */
 export const FUNCTION_LIST = "on_connect";

@@ -38,31 +38,34 @@ def host(doc_id, driver="generic_ethernet", **kwargs):
 
 
 def generic(doc_id, host_id, topic="sensors/dmm/voltage", **kwargs):
-    """Create a GenericSensor document."""
+    """Create a generic sensor document with one channel, sid 0."""
     doc = {
         "id": doc_id,
+        "type": "generic",
         "label": "DMM",
         "enabled": True,
         "host": host_id,
         "driver": "generic_scpi",
         "interval": 1.0,
-        "topic": topic,
-        "unit": "V",
+        "channels": [{"sid": 0, "topic": topic, "unit": "V"}],
         "on_read": {"function": "read", "timeout": 1},
     }
     doc.update(kwargs)
     return doc
 
 
-def uid_sensor(doc_id, uid, config, **kwargs):
-    """Create a TinkerforgeSensor or LabnodeSensor document."""
-    doc = {"id": doc_id, "label": f"Stack {uid}", "enabled": True, "uid": uid, "config": config}
+def uid_sensor(doc_id, uid, channels, **kwargs):
+    """Create a Tinkerforge or LabNode sensor document. `channels` are its channels by sid."""
+    doc = {"id": doc_id, "label": f"Stack {uid}", "enabled": True, "uid": uid}
+    if isinstance(channels, dict):
+        channels = [{"sid": int(sid)} | entry if isinstance(entry, dict) else entry for sid, entry in channels.items()]
+    doc["channels"] = channels
     doc.update(kwargs)
     return doc
 
 
 def channel(topic, interval=1, unit="°C"):
-    """Create a config entry of a TinkerforgeSensor or LabnodeSensor."""
+    """Create a channel of a Tinkerforge or LabNode sensor, without its sid."""
     return {"interval": interval, "topic": topic, "unit": unit, "description": f"{topic} description"}
 
 
@@ -220,8 +223,7 @@ class FullGraphTests(GraphTestCase):
                 "driver": "generic_scpi",
                 "host": HOST_GPIB,
                 "interval": 1.0,
-                "topic": "sensors/dmm/voltage",
-                "unit": "V",
+                "channels": 1,
             },
         )
         stack = nodes[f"sensor:tinkerforge:{SENSOR_TF}"]
@@ -262,7 +264,8 @@ class FullGraphTests(GraphTestCase):
             },
         )
         voltage = nodes["channel:sensors/dmm/voltage"]["data"]
-        self.assertIsNone(voltage["sid"])
+        # A channel of a generic sensor has the interval of its sensor
+        self.assertEqual(voltage["sid"], "0")
         self.assertEqual((voltage["unit"], voltage["interval"], voltage["sensor"]), ("V", 1.0, SENSOR_DMM))
 
     def test_stats(self):
@@ -549,7 +552,7 @@ class ConflictTests(GraphTestCase):
         self.assertEqual(shared["flags"], ["conflict"])
         self.assertEqual(
             [(publisher["node"], publisher["sid"]) for publisher in shared["data"]["publishers"]],
-            [(f"sensor:generic:{SENSOR_DMM}", None), (f"sensor:tinkerforge:{SENSOR_TF}", "3")],
+            [(f"sensor:generic:{SENSOR_DMM}", "0"), (f"sensor:tinkerforge:{SENSOR_TF}", "3")],
         )
         self.assertEqual(shared["data"]["sensor"], SENSOR_DMM)
         self.assertIn((f"sensor:generic:{SENSOR_DMM}", f"channel:{topic}", "publishes"), self.edges(graph))
@@ -580,9 +583,9 @@ class ConflictTests(GraphTestCase):
         self.assertEqual(
             [(publisher["sensor"], publisher["sid"]) for publisher in shared["data"]["publishers"]],
             [
-                (SENSOR_DMM, None),
-                ("bbbbbbbb-0000-0000-0000-00000000000b", None),
-                ("bbbbbbbb-0000-0000-0000-00000000000a", None),
+                (SENSOR_DMM, "0"),
+                ("bbbbbbbb-0000-0000-0000-00000000000b", "0"),
+                ("bbbbbbbb-0000-0000-0000-00000000000a", "0"),
                 (SENSOR_TF, "2"),
                 (SENSOR_TF, "10"),
             ],
@@ -601,7 +604,9 @@ class InvalidDocumentTests(GraphTestCase):
         tinkerforge = [
             uid_sensor(SENSOR_TF, "x", {"0": "garbage", "1": {"topic": ""}, "2": channel("sensors/ok")}, _invalid=True)
         ]
-        labnode = [uid_sensor(SENSOR_LN, 7, ["not", "a", "dict"], _invalid=True)]
+        # Channels that are no list, and (below) a channel without a sid
+        labnode = [uid_sensor(SENSOR_LN, 7, "garbage", _invalid=True)]
+        tinkerforge[0]["channels"].append({"topic": "sensors/no-sid"})
         graph = build_graph(hosts, generic_sensors, tinkerforge, labnode)
         nodes = self.nodes(graph)
         kraken = nodes["kraken:node-42"]
@@ -611,8 +616,11 @@ class InvalidDocumentTests(GraphTestCase):
         self.assertFalse(nodes[f"host:{HOST_TF}"]["invalid"])
         self.assertEqual(nodes[f"sensor:generic:{SENSOR_DMM}"]["flags"], ["invalid"])
         self.assertTrue(nodes[f"sensor:tinkerforge:{SENSOR_TF}"]["invalid"])
-        self.assertEqual(nodes[f"sensor:tinkerforge:{SENSOR_TF}"]["data"]["channels"], 3)
+        self.assertEqual(nodes[f"sensor:tinkerforge:{SENSOR_TF}"]["data"]["channels"], 4)
         self.assertEqual(nodes[f"sensor:labnode:{SENSOR_LN}"]["data"]["channels"], 0)
-        self.assertEqual([node["id"] for node in graph["nodes"] if node["kind"] == "channel"], ["channel:sensors/ok"])
+        self.assertEqual(
+            {node["id"]: node["data"]["sid"] for node in graph["nodes"] if node["kind"] == "channel"},
+            {"channel:sensors/no-sid": None, "channel:sensors/ok": "2"},
+        )
         self.assertEqual(graph["stats"]["invalid"], 5)
         json.dumps(graph)

@@ -138,12 +138,12 @@ describe("config list page", () => {
       banner.textContent,
       new RegExp(
         "^1 document of LabNode sensors in the database does not match the current schema " +
-          "\\(LabNode lab 102: config\\.0\\.interval: Input should be greater than or equal to 0\\)\\. " +
+          "\\(LabNode lab 102: channels\\.0\\.interval: Input should be greater than or equal to 0\\)\\. " +
           "It is listed, but the daemon skips it until fixed\\.$",
       ),
     );
     const invalid = rows(root).find((row) => row.classList.contains("config-row--invalid"));
-    assert.match(invalid.querySelector(".warning-icon").title, /^Does not match the schema: config\.0\.interval/);
+    assert.match(invalid.querySelector(".warning-icon").title, /^Does not match the schema: channels\.0\.interval/);
   });
 
   it("summarises several invalid documents", async () => {

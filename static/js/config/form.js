@@ -21,7 +21,7 @@
 import { h, warningIcon } from "../lib/dom.js";
 import { hostAddress } from "../lib/format.js";
 import { naturalCompare } from "../lib/sort.js";
-import { CHANNEL_MAP, FUNCTION_FIELD, FUNCTION_LIST, channelLabel, functionText } from "./channels.js";
+import { CHANNEL_LIST, FUNCTION_FIELD, FUNCTION_LIST, channelLabel, functionText } from "./channels.js";
 import { SCALAR_WIDGETS, editableFields, initialValue, isComposite } from "./descriptors.js";
 import { hintParts } from "./hints.js";
 import { RUNTIME_HOST_DRIVERS } from "./sensors.js";
@@ -647,21 +647,24 @@ function dataDbNote(status, settingsUrl) {
 
 const isPlainObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
+/** The channel with the sid `sid` of a version of a document, undefined if it has none. */
+function channelOf(doc, sid) {
+  const channels = Array.isArray(doc?.[CHANNEL_LIST]) ? doc[CHANNEL_LIST] : [];
+  return channels.find((channel) => isPlainObject(channel) && channel.sid === sid);
+}
+
 /**
- * Apply `fn(part, pick)` to a document and to each of its channels (`config`), where `pick(other)` is the same part of
- * another version of the document (or undefined).
+ * A copy of a document with `fn(channel, pick)` applied to each of its channels, where `pick(other)` is the channel
+ * with the same sid of another version of the document (or undefined).
  */
-function eachSection(target, fn) {
-  const out = fn(target, (other) => other);
-  if (isPlainObject(target.config)) {
-    out.config = Object.fromEntries(
-      Object.entries(target.config).map(([key, channel]) => [
-        key,
-        isPlainObject(channel) ? fn(channel, (other) => other?.config?.[key]) : channel,
-      ]),
-    );
+function eachChannel(target, fn) {
+  if (!Array.isArray(target[CHANNEL_LIST])) {
+    return { ...target };
   }
-  return out;
+  const channels = target[CHANNEL_LIST].map((channel) =>
+    isPlainObject(channel) ? fn(channel, (other) => channelOf(other, channel.sid)) : channel,
+  );
+  return { ...target, [CHANNEL_LIST]: channels };
 }
 
 /** Where a database section given to buildForm() was loaded from, if it was edited since: see fieldsetControl(). */
@@ -673,7 +676,7 @@ const DATA_DB_LOADED = Symbol("loaded database section");
  * form is built anew with them (e.g. after raw editing).
  */
 export function copyDataDb(target, source, loaded = null) {
-  return eachSection(target, (part, pick) => {
+  return eachChannel(target, (part, pick) => {
     const section = pick(source)?.[DATA_DB_FIELD];
     if (section === undefined) {
       return { ...part };
@@ -691,7 +694,7 @@ export function copyDataDb(target, source, loaded = null) {
  * in the configuration database (the JSON preview and raw editing).
  */
 export function withoutDataDb(value) {
-  return eachSection(value, (part) => {
+  return eachChannel(value, (part) => {
     const { [DATA_DB_FIELD]: _section, ...rest } = part;
     return rest;
   });
@@ -794,7 +797,7 @@ function toolButton(label, title, onClick) {
 }
 
 /**
- * The first unused key of a keyed map: the first unused channel of the device type, if the channels are named,
+ * The first unused key of a keyed map or list: the first unused channel of the device type, if the channels are named,
  * else the first unused integer ("0", "1", ...).
  */
 function nextKey(items, channels = []) {
@@ -831,9 +834,10 @@ function functionNote(type) {
 }
 
 /**
- * The key of a map entry: a text input, or a select of the channels of the device type if they are named
- * (`named` and `ctx.channels`, see config/channels.js). The text input stays the value of the key: the select writes
- * to it, its "Other…" shows it to enter another sid. A sid the device type does not list stays selectable.
+ * The key of a map entry or of an item of a keyed list: a text input, or a select of the channels of the device type
+ * if they are named (`named` and `ctx.channels`, see config/channels.js). The text input stays the value of the key:
+ * the select writes to it, its "Other…" shows it to enter another sid. A sid the device type does not list stays
+ * selectable.
  */
 function keyField(labels, key, ctx, named) {
   const id = nextId();
@@ -885,15 +889,20 @@ function keyField(labels, key, ctx, named) {
   return { input, control };
 }
 
+/** An integer written with digits and an optional minus sign, e.g. the sid of a channel. */
+const INTEGER_PATTERN = /^-?\d+$/;
+
 /**
  * Lists and keyed maps: a fieldset of item boxes with buttons to add and remove items, and to reorder list items.
- * `entries` are [key, value] pairs (the key is null for lists), or null if the value is null.
+ * `entries` are [key, value] pairs (the key is null for lists), or null if the value is null. The items of a keyed
+ * list (`keyName`, the integer field that tells them apart, e.g. the sid of a channel) are shown like the entries of
+ * a keyed map, with that field as their key, and read as a list.
  */
-function collectionControl(desc, entries, ctx, { labels, childDesc, keyed }) {
+function collectionControl(desc, entries, ctx, { labels, childDesc, keyed, keyName = null }) {
   const itemsEl = h("div", { class: "config-items" });
   const head = legend(labels.legend, labels.sub, fieldTooltip(desc));
   // The channels of a Tinkerforge device or LabNode are named by the type of the device, see config/channels.js
-  const named = keyed && ctx.channelNames && desc.name === CHANNEL_MAP;
+  const named = keyed && ctx.channelNames && desc.name === CHANNEL_LIST;
   // and the functions of its function calls on connect
   const calls = !keyed && ctx.channelNames && desc.name === FUNCTION_LIST && childDesc.widget === "fieldset";
   const note = named || calls ? h("p", { class: `field__hint config-${named ? "channel" : "function"}-note` }) : null;
@@ -995,6 +1004,22 @@ function collectionControl(desc, entries, ctx, { labels, childDesc, keyed }) {
       if (!keyed) {
         return items.map((item, index) => item.body.read(errors, [...path, index]));
       }
+      if (keyName) {
+        const seen = new Set();
+        return items.map((item, index) => {
+          const key = item.keyInput.value.trim();
+          const message = !INTEGER_PATTERN.test(key)
+            ? `The ${keyName} must be an integer`
+            : seen.has(Number(key))
+              ? `Duplicate ${keyName}`
+              : null;
+          if (message) {
+            errors.push({ path: [...path, index, keyName], message, control: item.keyControl });
+          }
+          seen.add(Number(key));
+          return { [keyName]: message ? key : Number(key), ...item.body.read(errors, [...path, index]) };
+        });
+      }
       const out = {};
       for (const item of items) {
         const key = item.keyInput.value.trim();
@@ -1011,9 +1036,13 @@ function collectionControl(desc, entries, ctx, { labels, childDesc, keyed }) {
     },
     locate(loc) {
       const [head2, ...rest] = loc;
-      const index = keyed
-        ? items.findIndex((item) => item.keyInput.value.trim() === String(head2))
-        : items.findIndex((item, i) => i === head2);
+      const index =
+        keyed && !keyName
+          ? items.findIndex((item) => item.keyInput.value.trim() === String(head2))
+          : items.findIndex((item, i) => i === head2);
+      if (index >= 0 && keyName && rest[0] === keyName) {
+        return items[index].keyControl;
+      }
       if (index >= 0) {
         return rest.length || childDesc.widget !== "fieldset" ? items[index].body.locate(rest) : items[index].control;
       }
@@ -1031,6 +1060,18 @@ function listControl(desc, value, ctx) {
   return collectionControl(desc, entries, ctx, { labels: listLabels(desc), childDesc: desc.items, keyed: false });
 }
 
+/** Whether a descriptor is a list of objects that are told apart by one of their fields (`key`, e.g. their sid). */
+function isKeyedList(desc) {
+  return Boolean(desc.key) && desc.items.widget === "fieldset" && desc.items.fields.some((f) => f.name === desc.key);
+}
+
+function keyedListControl(desc, value, ctx) {
+  const keyOf = (item) => String((isPlainObject(item) ? item[desc.key] : null) ?? "");
+  const entries = Array.isArray(value) ? value.map((item) => [keyOf(item), item]) : value === null ? null : [];
+  const childDesc = { ...desc.items, fields: desc.items.fields.filter((field) => field.name !== desc.key) };
+  return collectionControl(desc, entries, ctx, { labels: listLabels(desc), childDesc, keyed: true, keyName: desc.key });
+}
+
 function mapControl(desc, value, ctx) {
   const entries = value && typeof value === "object" ? Object.entries(value) : value === null ? null : [];
   return collectionControl(desc, entries, ctx, { labels: mapLabels(desc), childDesc: desc.values, keyed: true });
@@ -1046,7 +1087,7 @@ export function buildControl(desc, value, ctx, { topLevel = false, parent = null
     return fieldsetControl(desc, value, ctx);
   }
   if (desc.widget === "list") {
-    return listControl(desc, value, ctx);
+    return isKeyedList(desc) ? keyedListControl(desc, value, ctx) : listControl(desc, value, ctx);
   }
   if (desc.widget === "keyed-map") {
     return mapControl(desc, value, ctx);
@@ -1077,9 +1118,9 @@ function generalRank(field) {
  *
  * `collection` is an entry of `GET schema/`, `doc` the document (null for a new one, then the defaults are used) and
  * `options` the context {readOnly, references: {slug: [documents]}, nodeIds: [uuid], dataDb, settingsUrl, channelNames,
- * channels, onChange()}. `channelNames` tells that the channels (the keys of the `config` map) are named by the type of
- * the device and the functions of `on_connect` are listed, `channels` is that type {name, channels: [{sid, name}],
- * functions: [{name, signature}]} while it is known (see config/channels.js).
+ * channels, onChange()}. `channelNames` tells that the channels (by the sid of each item of `channels`) are named by
+ * the type of the device and the functions of `on_connect` are listed, `channels` is that type {name, channels:
+ * [{sid, name}], functions: [{name, signature}]} while it is known (see config/channels.js).
  * `settingsUrl` is the admin settings page, null if the user is no admin. `dataDb` is the status of the sensor data
  * database (see DATA_DB_AVAILABLE): while it is unavailable, the database sections of the channels are greyed out and
  * left out of the value. `setDataDb(status)` changes it in place, keeping the values of the sections.

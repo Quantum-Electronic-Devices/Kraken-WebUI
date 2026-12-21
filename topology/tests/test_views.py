@@ -37,7 +37,13 @@ class GraphViewTests(TestCase):
             {
                 "hosts": [{"id": HOST_ID, "label": "GPIB", "enabled": True, "driver": "linux_gpib", "node_id": None}],
                 "generic-sensors": [
-                    {"id": SENSOR_ID, "label": "DMM", "enabled": True, "host": HOST_ID, "topic": "sensors/dmm"}
+                    {
+                        "id": SENSOR_ID,
+                        "label": "DMM",
+                        "enabled": True,
+                        "host": HOST_ID,
+                        "channels": [{"sid": 0, "topic": "sensors/dmm"}],
+                    }
                 ],
             }
         )

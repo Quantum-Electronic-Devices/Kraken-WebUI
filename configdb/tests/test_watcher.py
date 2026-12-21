@@ -21,7 +21,7 @@ from configdb.changes import (
 )
 from configdb.changes import status_event as make_status
 from configdb.repository import ConfigRepository, to_bson
-from configdb.schema import SensorHostModel
+from configdb.schema import LabnodeSensor, SensorHostModel, TinkerforgeSensor
 from configdb.watcher import (
     NOT_A_REPLICA_SET_REASON,
     ChangeStreamWatcher,
@@ -34,7 +34,7 @@ from configdb.watcher import (
 )
 from service.tests.helpers import SERVER_RESPONSE_PARTS, isolate_settings, refused_by_server
 
-from .fixtures import host_data
+from .fixtures import host_data, labnode_data, tinkerforge_data
 
 NOT_A_REPLICA_SET = pymongo.errors.OperationFailure(
     "The $changeStream stage is only supported on replica sets", code=40573
@@ -102,6 +102,13 @@ class FakeSource:
 def stored_host(**changes):
     """A host as stored in the database."""
     document = SensorHostModel(**host_data(**changes)).model_dump()
+    document["_id"] = document.pop("id")
+    return to_bson(document)
+
+
+def stored_sensor(model, data):
+    """A sensor as stored in the shared collection."""
+    document = model(**data).model_dump()
     document["_id"] = document.pop("id")
     return to_bson(document)
 
@@ -222,6 +229,37 @@ class EventTests(WatcherTestCase, TestCase):
         self.assertEqual((delete["id"], delete["document"], delete["revision"]), (doc_id, None, None))
         self.assertEqual(delete["user"], "a deleted user")
         self.assertEqual((self.hub.last_change or {}).get("writer"), writers[1])
+
+    async def test_sensors_of_the_shared_collection(self):
+        """
+        A sensor of the shared collection is published under the slug of its type. Its deletion does not tell the
+        type, so it is published for the slug of every type, by the user who deleted it through the web interface.
+        """
+        alice = await get_user_model().objects.acreate_user("alice")
+        sensors = [stored_sensor(TinkerforgeSensor, tinkerforge_data()), stored_sensor(LabnodeSensor, labnode_data())]
+        unknown = sensors[0] | {"_id": Binary.from_uuid(uuid4()), "type": "other"}
+        doc_id = str(sensors[1]["_id"].as_uuid())
+        remember_writer("labnode-sensors", doc_id, None, str(alice.pk))
+        stream = FakeStream(
+            (change("insert", sensors[0], coll="Sensor"), {"t": 1}),
+            (change("update", sensors[1], coll="Sensor"), {"t": 2}),
+            (change("insert", unknown, coll="Sensor"), {"t": 3}),
+            (change("delete", doc_id=sensors[1]["_id"], coll="Sensor"), {"t": 4}),
+            resume_token={"t": 0},
+        )
+        await self.run_watcher(FakeSource(stream), lambda watcher: watcher.resume_token == {"t": 4})
+        changes = [data for name, data in self.events()[1:]]
+        self.assertEqual(
+            [(data["op"], data["slug"]) for data in changes[:2]],
+            [("insert", "tinkerforge-sensors"), ("update", "labnode-sensors")],
+        )
+        self.assertEqual(changes[1]["document"], ConfigRepository.read_document("labnode-sensors", sensors[1]))
+        deletions = changes[2:]
+        self.assertEqual(
+            sorted(data["slug"] for data in deletions), ["generic-sensors", "labnode-sensors", "tinkerforge-sensors"]
+        )
+        for data in deletions:
+            self.assertEqual((data["op"], data["id"], data["user"]), ("delete", doc_id, "alice"))
 
     async def test_dropped_collections(self):
         """Dropping or renaming a collection of the configuration or the database resets the clients."""
@@ -399,7 +437,7 @@ class MongoChangeSourceTests(SimpleTestCase):
         await source.open({"_data": "token"})
         client_factory.assert_called_once_with("mongodb://db", tz_aware=True)
         client.__getitem__.assert_called_with("sensors")
-        pipeline = MongoChangeSource.pipeline(["SensorHost", "GenericSensor", "TinkerforgeSensor", "LabnodeSensor"])
+        pipeline = MongoChangeSource.pipeline(["Sensor", "SensorHost"])
         self.assertEqual(
             watch.await_args_list,
             [

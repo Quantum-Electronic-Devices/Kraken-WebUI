@@ -7,11 +7,10 @@ sensor::
     INSERT INTO sensor_data (time, sensor_id, value)
     VALUES ($1, (SELECT id FROM sensors WHERE uuid=$2 and sensor_sid=$3 and enabled), $4)
 
-The channels are the entries of ``config`` of Tinkerforge and LabNode sensors, keyed by their sid, and the generic
-sensors themselves (sid 0). Every channel has a row, disabled by default. The ``database`` section of a channel
-(``{"enabled": bool, "label": str}``, see :class:`configdb.schema.DatabaseConfigModel`) is not stored in the
-configuration database: it is read from the row when a sensor is read, and written to the row when the sensor is
-saved:
+The channels are the entries of ``channels`` of a sensor of any type, each with its sid. Every channel has a row,
+disabled by default. The ``database`` section of a channel (``{"enabled": bool, "label": str}``, see
+:class:`configdb.schema.DatabaseConfigModel`) is not stored in the configuration database: it is read from the row when
+a sensor is read, and written to the row when the sensor is saved:
 
 * A channel with a section: its row gets the label and is enabled or disabled. A sensor keeps its uuid forever, so an
   existing row is reused: the enabled one, otherwise the newest.
@@ -31,7 +30,7 @@ delete dialog of the configuration editor asks for; ``sensor_data`` needs an ind
 Changes of the configuration made outside the web interface (e.g. with mongosh) do not change the rows.
 """
 
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import asdict, dataclass
 from typing import Any
@@ -45,6 +44,8 @@ from service.datapool import DataDatabaseError, DataDatabaseNotConfigured, data_
 
 # The key of the section of a channel in the documents of the API
 SECTION = "database"
+# The key of the list of channels of a sensor
+CHANNELS = "channels"
 
 
 __all__ = [
@@ -52,7 +53,7 @@ __all__ = [
     "DataDatabase",
     "DataDatabaseError",
     "DataDatabaseNotConfigured",
-    "channel_keys",
+    "document_channels",
     "has_channels",
     "insert_states",
     "requested_states",
@@ -82,39 +83,19 @@ DEFAULT_STATE = ChannelState()
 
 def has_channels(model: type[BaseModel]) -> bool:
     """Return True for the models of sensors, whose channels have a row in the sensor data database."""
-    return SECTION in model.model_fields or "config" in model.model_fields
+    return CHANNELS in model.model_fields
 
 
-def channel_keys(model: type[BaseModel], document: Mapping[str, Any]) -> dict[int, str | None]:
+def document_channels(document: Mapping[str, Any]) -> Iterator[tuple[int, dict[str, Any]]]:
     """
-    Return the channels of a document.
-
-    Parameters
-    ----------
-    model: type[BaseModel]
-        The model of the collection.
-    document: Mapping
-        The document, as returned by the API or validated.
-
-    Returns
-    -------
-    dict
-        The key of each channel in ``config`` by its sid, None for a generic sensor (sid 0). Entries of ``config``
-        that are no objects and keys that are not integers are left out.
+    Yield the sid and the channel of each channel of a document of the API. Entries of ``channels`` that are no objects
+    or have no integer sid (only possible in an invalid document) are left out.
     """
-    if SECTION in model.model_fields:
-        return {0: None}
-    config = document.get("config")
-    channels: dict[int, str | None] = {}
-    if isinstance(config, Mapping):
-        for key, channel in config.items():
-            try:
-                sid = int(key)
-            except ValueError:
-                continue
-            if isinstance(channel, Mapping | BaseModel):
-                channels[sid] = key
-    return channels
+    channels = document.get(CHANNELS)
+    for channel in channels if isinstance(channels, list) else []:
+        sid = channel.get("sid") if isinstance(channel, dict) else None
+        if isinstance(sid, int) and not isinstance(sid, bool):
+            yield sid, channel
 
 
 def requested_states(model: BaseModel) -> dict[int, ChannelState | None]:
@@ -127,26 +108,22 @@ def requested_states(model: BaseModel) -> dict[int, ChannelState | None]:
         By sid: the section, None if the channel has none.
     """
 
-    def state(owner: BaseModel) -> ChannelState | None:
-        if SECTION not in owner.model_fields_set:
+    def state(channel: BaseModel) -> ChannelState | None:
+        if SECTION not in channel.model_fields_set:
             return None
-        section = getattr(owner, SECTION)
+        section = getattr(channel, SECTION)
         return ChannelState(section.enabled, section.label)
 
-    if SECTION in type(model).model_fields:
-        return {0: state(model)}
-    config = getattr(model, "config", None) or {}
-    return {sid: state(config[key]) for sid, key in channel_keys(type(model), {"config": config}).items()}
+    return {channel.sid: state(channel) for channel in getattr(model, CHANNELS, [])}
 
 
-def insert_states(model: type[BaseModel], document: dict[str, Any], states: Mapping[int, ChannelState]) -> None:
+def insert_states(document: dict[str, Any], states: Mapping[int, ChannelState]) -> None:
     """
     Add the ``database`` section to every channel of a document of the API, :data:`DEFAULT_STATE` for channels without
     a row.
     """
-    for sid, key in channel_keys(model, document).items():
-        owner = document if key is None else document["config"][key]
-        owner[SECTION] = asdict(states.get(sid, DEFAULT_STATE))
+    for sid, channel in document_channels(document):
+        channel[SECTION] = asdict(states.get(sid, DEFAULT_STATE))
 
 
 # The rows of a sensor. Of several rows of a channel the last one counts: the enabled one, otherwise the newest.

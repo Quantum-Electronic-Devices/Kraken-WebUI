@@ -200,8 +200,8 @@ describe("form: replacing a field", () => {
     // The focused list item is gone: the focus is lost
     const tf = buildForm(collectionOf("tinkerforge-sensors"), documentsOf("tinkerforge-sensors")[0]);
     document.body.append(tf.el);
-    tf.el.querySelectorAll("[name='config.key']")[1].focus();
-    tf.replace("config", {});
+    tf.el.querySelectorAll("[name='channels.key']")[1].focus();
+    tf.replace("channels", []);
     assert.equal(tf.el.contains(document.activeElement), false);
   });
 

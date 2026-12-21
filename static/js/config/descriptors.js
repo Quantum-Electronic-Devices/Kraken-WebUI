@@ -42,7 +42,7 @@ export function readOnlyFields(form) {
 }
 
 /**
- * Turn a model or field title into words: "TinkerforgeSensorConfigModel" -> "tinkerforge sensor config",
+ * Turn a model or field title into words: "TinkerforgeChannelModel" -> "tinkerforge channel",
  * "FunctionCall" -> "function call", "On Connect" -> "on connect".
  */
 export function humanize(title) {

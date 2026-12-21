@@ -2,7 +2,7 @@
 The channels and functions of the device types of Tinkerforge devices and LabNodes, read from the device libraries of
 the daemon.
 
-The ``config`` map of a Tinkerforge or LabNode sensor config is keyed by the secondary id (sid) of each channel: the
+Each channel of a Tinkerforge or LabNode sensor config has the secondary id (sid) of the channel: the
 daemon reads a Tinkerforge channel by the callbacks and the getter of its sid (``tinkerforge_async``) and a LabNode
 channel by the function id ``sid`` (``labnode_async``, ``get_by_function_id(sid)``). The editor and the topology show
 the names of the channels with the sid in brackets, e.g. "get_temperature (0)", if the device of a config

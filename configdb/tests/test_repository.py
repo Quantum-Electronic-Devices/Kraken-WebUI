@@ -9,7 +9,7 @@ import pymongo.errors
 from bson import Binary
 from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase, override_settings
-from kraken_config_models import CollectionMetadata
+from kraken_config_models import CollectionMetadata, UniqueIndex
 
 from configdb import changes
 from configdb import repository as repository_module
@@ -66,8 +66,8 @@ class ConversionTests(SimpleTestCase):
         self.assertIs(from_bson(legacy), legacy)
 
 
-class RepositoryTests(SimpleTestCase):
-    """Reading and writing documents."""
+class RepositoryTestCase(SimpleTestCase):
+    """A repository backed by in-memory fakes."""
 
     def setUp(self):
         self.repository = make_repository()
@@ -75,6 +75,10 @@ class RepositoryTests(SimpleTestCase):
     def raw_collection(self, slug):
         """Return the MongoDB collection of a slug."""
         return self.repository.database[COLLECTIONS[slug].collection]
+
+
+class RepositoryTests(RepositoryTestCase):
+    """Reading and writing documents."""
 
     def test_create_and_read(self):
         """Created documents are validated, get an id and timestamps, and are returned JSON-safe."""
@@ -97,24 +101,7 @@ class RepositoryTests(SimpleTestCase):
         self.assertEqual(generic["on_read"]["kwargs"], {"length": 100})
         self.assertEqual(self.raw_collection("generic-sensors").find_one()["host"], Binary.from_uuid(UUID(host["id"])))
         self.assertEqual(self.repository.create("tinkerforge-sensors", tinkerforge_data())["uid"], 12345)
-        self.assertEqual(self.repository.create("labnode-sensors", labnode_data())["config"]["16"]["interval"], 1000)
-
-    def test_a_labnode_config_is_created_with_the_uuid_of_the_labnode(self):
-        """The daemon finds the config of a LabNode by its id, so the id is kept. Other collections ignore it."""
-        uuid = uuid4()
-        labnode = self.repository.create("labnode-sensors", labnode_data(id=str(uuid)))
-        self.assertEqual(labnode["id"], str(uuid))
-        self.assertNotEqual(
-            self.repository.create("tinkerforge-sensors", tinkerforge_data(id=str(uuid)))["id"], str(uuid)
-        )
-        # Without an id, one is created
-        UUID(self.repository.create("labnode-sensors", labnode_data(uid=2))["id"])
-        # A second config of the same LabNode is refused
-        with self.assertRaises(DuplicateKey) as context:
-            self.repository.create("labnode-sensors", labnode_data(id=str(uuid), uid=3))
-        self.assertEqual(context.exception.fields, ("id",))
-        with self.assertRaises(ValidationFailed):
-            self.repository.create("labnode-sensors", labnode_data(id="not-a-uuid", uid=4))
+        self.assertEqual(self.repository.create("labnode-sensors", labnode_data())["channels"][0]["interval"], 1000)
 
     def test_read_documents_written_by_the_daemon(self):
         """Documents written with naive datetimes (as returned by pymongo without tz_aware) are read as UTC."""
@@ -181,7 +168,7 @@ class RepositoryTests(SimpleTestCase):
         self.assertGreater(updated["date_modified"], host["date_modified"])
         self.assertEqual(self.repository.list("hosts"), [updated])
 
-        # A full update replaces the document, so missing fields take their default
+        # A full update replaces the fields of the schema, so missing fields take their default
         updated = self.repository.update("hosts", host["id"], host_data(description="Lab 1"))
         self.assertEqual(updated["description"], "Lab 1")
         self.assertEqual(updated["port"], 1234)
@@ -234,16 +221,6 @@ class RepositoryTests(SimpleTestCase):
         with self.assertRaises(ValidationFailed):
             self.repository.create("hosts", host_data(hostname="   "))
 
-        self.repository.create("generic-sensors", generic_data(host["id"]))
-        with self.assertRaises(DuplicateKey):
-            self.repository.create("generic-sensors", generic_data(host["id"]))
-        self.repository.create("tinkerforge-sensors", tinkerforge_data())
-        with self.assertRaises(DuplicateKey):
-            self.repository.create("tinkerforge-sensors", tinkerforge_data())
-        self.repository.create("labnode-sensors", labnode_data())
-        with self.assertRaises(DuplicateKey):
-            self.repository.create("labnode-sensors", labnode_data())
-
     def test_unique_among_enabled_hosts(self):
         """Only enabled hosts must have a unique hostname and port: an old, disabled host may keep them."""
         old = self.repository.create("hosts", host_data(enabled=False))
@@ -260,12 +237,15 @@ class RepositoryTests(SimpleTestCase):
         self.repository.update("hosts", old["id"], {"enabled": True}, partial=True)
         self.assertEqual(len(self.repository.list("hosts")), 3)
 
-    def test_duplicate_key_error_of_the_database(self):
-        """A violated unique index of the database, e.g. due to a race, is reported as well."""
-        self.raw_collection("tinkerforge-sensors").create_index("uid", unique=True)
-        self.repository.create("tinkerforge-sensors", tinkerforge_data())
-        with mock.patch.object(self.repository, "_check_unique"), self.assertRaises(DuplicateKey):
-            self.repository.create("tinkerforge-sensors", tinkerforge_data())
+    def test_index_with_a_filter_the_web_interface_cannot_evaluate(self):
+        """An index whose filter uses another operator than $exists is left to the database."""
+        index = UniqueIndex(("port",), {"port": {"$gt": 1000}})
+        metadata = CollectionMetadata(name="Ports", model=SensorHostModel, unique_indexes=(index,))
+        spec = CollectionSpec("ports", metadata, SensorHostModel, "Ports", "port", "A filter with an operator")
+        with mock.patch.dict(COLLECTIONS, {"ports": spec}):
+            self.repository.create("ports", host_data())
+            self.repository.create("ports", host_data())
+            self.assertEqual(len(self.repository.list("ports")), 2)
 
     def test_collection_without_unique_index(self):
         """Collections without a unique index accept identical documents."""
@@ -275,18 +255,25 @@ class RepositoryTests(SimpleTestCase):
             self.repository.create("copies", host_data())
             self.repository.create("copies", host_data())
             self.assertEqual(len(self.repository.list("copies")), 2)
+            # Only the id can be a duplicate
+            error = pymongo.errors.DuplicateKeyError("E11000 duplicate key error", 11000, None)
+            collection = self.repository.database["Copies"]
+            with mock.patch.object(type(collection), "insert_one", side_effect=error):
+                with self.assertRaises(DuplicateKey) as context:
+                    self.repository.create("copies", host_data())
+            self.assertEqual(context.exception.fields, ("id",))
 
     def test_deleted_while_updating(self):
-        """A document deleted between reading and replacing it is not found."""
+        """A document deleted between reading and updating it is not found."""
         host = self.repository.create("hosts", host_data())
         collection = self.raw_collection("hosts")
-        original_replace = collection.replace_one
+        original_update = collection.update_one
 
-        def delete_then_replace(*args, **kwargs):
+        def delete_then_update(*args, **kwargs):
             collection.delete_many({})
-            return original_replace(*args, **kwargs)
+            return original_update(*args, **kwargs)
 
-        with mock.patch.object(type(collection), "replace_one", side_effect=delete_then_replace, autospec=False):
+        with mock.patch.object(type(collection), "update_one", side_effect=delete_then_update, autospec=False):
             with self.assertRaises(DocumentNotFound):
                 self.repository.update("hosts", host["id"], host_data())
 
@@ -295,7 +282,7 @@ class RepositoryTests(SimpleTestCase):
         error = pymongo.errors.ServerSelectionTimeoutError("No servers found")
         self.repository.database = mock.MagicMock()
         collection = self.repository.database.__getitem__.return_value
-        for name in ("find", "find_one", "insert_one", "replace_one", "delete_one"):
+        for name in ("find", "find_one", "insert_one", "update_one", "delete_one"):
             getattr(collection, name).side_effect = error
         doc_id = uuid4()
         calls = (
@@ -324,6 +311,226 @@ class RepositoryTests(SimpleTestCase):
             "The configuration database refused the request (Unauthorized): not authorized on sensor_config to "
             "execute command insert. The database user needs the role readWrite on the database sensor_config.",
         )
+
+
+class SensorTests(RepositoryTestCase):
+    """The sensors of all types in the shared collection."""
+
+    def test_sensors_share_a_collection(self):
+        """The sensors of all types are stored in one collection with their type; a slug only has those of its type."""
+        host = self.repository.create("hosts", host_data())
+        generic = self.repository.create("generic-sensors", generic_data(host["id"]))
+        bricklet = self.repository.create("tinkerforge-sensors", tinkerforge_data())
+        labnode = self.repository.create("labnode-sensors", labnode_data())
+        stored = {str(from_bson(raw["_id"])): raw["type"] for raw in self.repository.database["Sensor"].find()}
+        self.assertEqual(stored, {generic["id"]: "generic", bricklet["id"]: "tinkerforge", labnode["id"]: "labnode"})
+        for slug, sensor in (
+            ("tinkerforge-sensors", bricklet),
+            ("labnode-sensors", labnode),
+            ("generic-sensors", generic),
+        ):
+            self.assertEqual([found["id"] for found in self.repository.list(slug)], [sensor["id"]])
+        # A sensor is not found under the slug of another type, whatever the request
+        with self.assertRaises(DocumentNotFound):
+            self.repository.get("labnode-sensors", bricklet["id"])
+        with self.assertRaises(DocumentNotFound):
+            self.repository.update("generic-sensors", bricklet["id"], {"label": "x"}, partial=True)
+        with self.assertRaises(DocumentNotFound):
+            self.repository.delete("labnode-sensors", bricklet["id"])
+        self.assertEqual(self.repository.get("tinkerforge-sensors", bricklet["id"])["uid"], 12345)
+
+    def test_the_type_of_a_sensor_cannot_be_changed(self):
+        """The type is given by the slug: another one is refused, when a sensor is created or updated."""
+        with self.assertRaises(ValidationFailed) as context:
+            self.repository.create("tinkerforge-sensors", tinkerforge_data(type="labnode"))
+        self.assertEqual([error["loc"] for error in context.exception.errors], [["type"]])
+        bricklet = self.repository.create("tinkerforge-sensors", tinkerforge_data(type="tinkerforge"))
+        with self.assertRaises(ValidationFailed):
+            self.repository.update("tinkerforge-sensors", bricklet["id"], {"type": "generic"}, partial=True)
+        self.assertEqual(self.repository.get("tinkerforge-sensors", bricklet["id"])["type"], "tinkerforge")
+
+    def test_channels_of_a_sensor(self):
+        """A generic sensor has a list of channels; no two channels of a sensor share a sid or a topic."""
+        host = self.repository.create("hosts", host_data())
+        channels = [{"sid": 0, "topic": "sensors/dmm/v", "unit": "V"}, {"sid": 1, "topic": "sensors/dmm/t"}]
+        generic = self.repository.create("generic-sensors", generic_data(host["id"], channels=channels))
+        self.assertEqual([channel["topic"] for channel in generic["channels"]], ["sensors/dmm/v", "sensors/dmm/t"])
+        self.assertEqual(generic["channels"][1]["unit"], "")
+        for shared in ({"sid": 0}, {"topic": "sensors/dmm/v"}):
+            with self.subTest(shared=shared), self.assertRaises(ValidationFailed) as context:
+                self.repository.update(
+                    "generic-sensors", generic["id"], {"channels": [channels[0], channels[1] | shared]}, partial=True
+                )
+            self.assertEqual([error["loc"] for error in context.exception.errors], [["channels"]])
+        # An invalid id of a LabNode is named "id", like in the API
+        with self.assertRaises(ValidationFailed) as context:
+            self.repository.create("labnode-sensors", labnode_data(id="not-a-uuid"))
+        self.assertEqual([error["loc"] for error in context.exception.errors], [["id"]])
+
+    def test_update_sets_only_the_changed_fields(self):
+        """A document is updated with $set of the fields that differ, so a field nobody changed is not written."""
+        bricklet = self.repository.create("tinkerforge-sensors", tinkerforge_data())
+        collection = self.raw_collection("tinkerforge-sensors")
+        with mock.patch.object(type(collection), "update_one", wraps=collection.update_one) as update_one:
+            self.repository.update("tinkerforge-sensors", bricklet["id"], {"label": "Renamed"}, partial=True)
+            self.repository.update("tinkerforge-sensors", bricklet["id"], tinkerforge_data(uid=6))
+        first, second = (call.args[1] for call in update_one.call_args_list)
+        self.assertEqual(set(first), {"$set"})
+        # The modification date is only written if it changed, at the millisecond precision of the database
+        self.assertEqual(set(first["$set"]) - {"date_modified"}, {"label"})
+        self.assertEqual(set(second["$set"]) - {"date_modified"}, {"label", "uid"})
+
+    def test_update_keeps_the_fields_of_other_programs(self):
+        """
+        Fields that are not part of the schema, e.g. the settings of another program, survive an update: those of the
+        sensor, and those of a channel as long as the sensor has a channel with its sid.
+        """
+        bricklet = self.repository.create("tinkerforge-sensors", tinkerforge_data())
+        collection = self.raw_collection("tinkerforge-sensors")
+        collection.find_one_and_update(
+            {}, {"$set": {"retention": 30, "channels.0.colour": "red", "on_connect.0.note": "theirs"}}
+        )
+        channels = [
+            {"sid": 1, "interval": 2, "topic": "sensors/h"},
+            {"sid": 0, "interval": 5, "topic": "sensors/t", "unit": "K"},
+        ]
+        updated = self.repository.update("tinkerforge-sensors", bricklet["id"], tinkerforge_data(channels=channels))
+        stored = collection.find_one()
+        self.assertEqual(stored["retention"], 30)
+        self.assertEqual([channel.get("colour") for channel in stored["channels"]], [None, "red"])
+        self.assertEqual([channel["interval"] for channel in stored["channels"]], [2, 5])
+        # Only channels are matched by their sid: any other list is replaced
+        self.assertNotIn("note", stored["on_connect"][0])
+        # The document returned is the one stored
+        self.assertEqual(updated, self.repository.get("tinkerforge-sensors", bricklet["id"]))
+        self.assertEqual(updated["_revision"], compute_revision(stored))
+        # A channel that was removed takes its fields along
+        self.repository.update("tinkerforge-sensors", bricklet["id"], {"channels": channels[:1]}, partial=True)
+        self.assertEqual(collection.find_one()["channels"], [stored["channels"][0]])
+
+    def test_update_of_a_sensor_with_invalid_channels(self):
+        """A stored sensor whose channels are no list of channels can be repaired by an update."""
+        doc_id = uuid4()
+        collection = self.raw_collection("tinkerforge-sensors")
+        for broken in ("none", ["none", {"sid": 0, "colour": "red"}]):
+            with self.subTest(broken=broken):
+                collection.delete_many({})
+                collection.insert_one({"_id": Binary.from_uuid(doc_id), "type": "tinkerforge", "channels": broken})
+                self.assertIn("_invalid", self.repository.get("tinkerforge-sensors", doc_id))
+                repaired = self.repository.update("tinkerforge-sensors", doc_id, tinkerforge_data())
+                self.assertNotIn("_invalid", repaired)
+                self.assertEqual(collection.find_one()["channels"][0]["topic"], "sensors/t")
+
+    def test_unique_host_and_uid_of_sensors(self):
+        """
+        The host of a generic sensor and the uid of a Tinkerforge sensor or LabNode are unique per type, also for
+        disabled sensors. The error names the field and the value.
+        """
+        host = self.repository.create("hosts", host_data())
+        self.repository.create("generic-sensors", generic_data(host["id"]))
+        with self.assertRaises(DuplicateKey) as context:
+            self.repository.create("generic-sensors", generic_data(host["id"], channels=[], enabled=False))
+        self.assertEqual(context.exception.fields, ("host",))
+        self.assertEqual(context.exception.location, ["host"])
+        self.assertIn(host["id"], str(context.exception))
+        self.repository.create("tinkerforge-sensors", tinkerforge_data())
+        with self.assertRaises(DuplicateKey) as context:
+            self.repository.create("tinkerforge-sensors", tinkerforge_data(channels=[], enabled=False))
+        self.assertEqual(context.exception.fields, ("uid",))
+        self.assertEqual(context.exception.value, 12345)
+        self.assertIn("uid 12345", str(context.exception))
+        # A LabNode may have the uid of a Tinkerforge sensor, but not the one of another LabNode
+        labnode = self.repository.create("labnode-sensors", labnode_data(uid=12345))
+        other = self.repository.create("labnode-sensors", labnode_data(uid=1, channels=[]))
+        with self.assertRaises(DuplicateKey) as context:
+            self.repository.update("labnode-sensors", other["id"], {"uid": 12345}, partial=True)
+        self.assertEqual(context.exception.fields, ("uid",))
+        self.repository.update("labnode-sensors", labnode["id"], {"label": "Renamed"}, partial=True)
+
+    def test_unique_topics_among_enabled_sensors(self):
+        """
+        A topic is unique among the enabled sensors of all types. A disabled sensor may keep the topics of the sensor
+        that replaced it, until it is enabled. The error names the topic and where it is.
+        """
+        self.repository.create("tinkerforge-sensors", tinkerforge_data())
+        channels = [
+            {"sid": 1, "interval": 1, "topic": "sensors/labnode", "timeout": 1},
+            {"sid": 2, "interval": 1, "topic": "sensors/t", "timeout": 1},
+        ]
+        with self.assertRaises(DuplicateKey) as context:
+            self.repository.create("labnode-sensors", labnode_data(channels=channels))
+        self.assertEqual(context.exception.fields, ("channels.topic",))
+        self.assertEqual(context.exception.among, "enabled sensors")
+        self.assertEqual(context.exception.location, ["channels", 1, "topic"])
+        self.assertIn("topic 'sensors/t'", str(context.exception))
+        old = self.repository.create("labnode-sensors", labnode_data(channels=channels, enabled=False))
+        with self.assertRaises(DuplicateKey):
+            self.repository.update("labnode-sensors", old["id"], {"enabled": True}, partial=True)
+        # Sensors without channels do not collide
+        self.repository.create("labnode-sensors", labnode_data(uid=2, channels=[]))
+        self.repository.create("labnode-sensors", labnode_data(uid=3, channels=[]))
+        # Without the conflicting channel the old sensor can be enabled
+        self.repository.update("labnode-sensors", old["id"], {"enabled": True, "channels": channels[:1]}, partial=True)
+
+    def refused(self, details):
+        """Let the database refuse the next insert with a duplicate key error with the given details."""
+        error = pymongo.errors.DuplicateKeyError("E11000 duplicate key error", 11000, details)
+        collection = self.raw_collection("tinkerforge-sensors")
+        return mock.patch.object(type(collection), "insert_one", side_effect=error)
+
+    def test_duplicate_key_error_of_the_database(self):
+        """
+        A violated unique index of the database, e.g. due to a race, is reported as well, with the field and the value
+        the server names.
+        """
+        channels = [{"sid": 4, "interval": 1, "topic": "sensors/a"}, {"sid": 5, "interval": 1, "topic": "sensors/b"}]
+        data = tinkerforge_data(channels=channels)
+        details = {"keyPattern": {"channels.topic": 1}, "keyValue": {"channels.topic": "sensors/b"}}
+        with self.refused(details), self.assertRaises(DuplicateKey) as context:
+            self.repository.create("tinkerforge-sensors", data)
+        self.assertEqual(context.exception.fields, ("channels.topic",))
+        self.assertEqual(context.exception.among, "enabled sensors")
+        self.assertEqual(context.exception.location, ["channels", 1, "topic"])
+        # A value that the document does not have (it should not happen) is located at its list
+        details = {"keyPattern": {"channels.topic": 1}, "keyValue": {"channels.topic": "sensors/other"}}
+        with self.refused(details), self.assertRaises(DuplicateKey) as context:
+            self.repository.create("tinkerforge-sensors", data)
+        self.assertEqual(context.exception.location, ["channels"])
+        with self.refused({"keyPattern": {"uid": 1}, "keyValue": {"uid": 12345}}):
+            with self.assertRaises(DuplicateKey) as context:
+                self.repository.create("tinkerforge-sensors", data)
+        self.assertEqual((context.exception.fields, context.exception.value), (("uid",), 12345))
+        with self.refused({"keyPattern": {"_id": 1}}), self.assertRaises(DuplicateKey) as context:
+            self.repository.create("tinkerforge-sensors", data)
+        self.assertEqual(context.exception.fields, ("id",))
+        # A server that does not name the index: the index of the top level fields is the likely one
+        with self.refused(None), self.assertRaises(DuplicateKey) as context:
+            self.repository.create("tinkerforge-sensors", data)
+        self.assertEqual(context.exception.fields, ("uid",))
+        self.assertIsNone(context.exception.location)
+
+    def test_a_labnode_config_is_created_with_the_uuid_of_the_labnode(self):
+        """The daemon finds the config of a LabNode by its id, so the id is kept. Other collections ignore it."""
+        uuid = uuid4()
+        labnode = self.repository.create("labnode-sensors", labnode_data(id=str(uuid)))
+        self.assertEqual(labnode["id"], str(uuid))
+        self.assertNotEqual(
+            self.repository.create("tinkerforge-sensors", tinkerforge_data(id=str(uuid), uid=7, channels=[]))["id"],
+            str(uuid),
+        )
+        # Without an id, one is created
+        UUID(self.repository.create("labnode-sensors", labnode_data(uid=2, channels=[]))["id"])
+        # A second config of the same LabNode is refused
+        with self.assertRaises(DuplicateKey) as context:
+            self.repository.create("labnode-sensors", labnode_data(id=str(uuid), uid=3, channels=[]))
+        self.assertEqual(context.exception.fields, ("id",))
+        # and so is the id of a sensor of another type: the ids are unique in the shared collection
+        bricklet = self.repository.create("tinkerforge-sensors", tinkerforge_data())
+        with self.assertRaises(DuplicateKey) as context:
+            self.repository.create("labnode-sensors", labnode_data(id=bricklet["id"], uid=3, channels=[]))
+        self.assertEqual(context.exception.fields, ("id",))
+        with self.assertRaises(ValidationFailed):
+            self.repository.create("labnode-sensors", labnode_data(id="not-a-uuid", uid=4, channels=[]))
 
 
 class StorableTests(SimpleTestCase):
@@ -449,7 +656,7 @@ class ConditionalWriteTests(TestCase):
         original = getattr(self.collection, method)
 
         def change_then_call(*args, **kwargs):
-            self.collection.update_one({}, {"$set": {"label": "theirs"}})
+            self.collection.find_one_and_update({}, {"$set": {"label": "theirs"}})
             return original(*args, **kwargs)
 
         return mock.patch.object(type(self.collection), method, side_effect=change_then_call, autospec=False)
@@ -502,7 +709,7 @@ class ConditionalWriteTests(TestCase):
 
     def test_update_race(self):
         """A change between the check and the write is detected atomically: nothing is written."""
-        with self.change_before("replace_one"), self.assertRaises(RevisionMismatch) as context:
+        with self.change_before("update_one"), self.assertRaises(RevisionMismatch) as context:
             self.repository.update("hosts", self.host["id"], {"label": "mine"}, True, revision=self.host["_revision"])
         self.assertEqual(context.exception.document["label"], "theirs")
         self.assertIsNone(context.exception.changed_by)
@@ -510,19 +717,19 @@ class ConditionalWriteTests(TestCase):
 
     def test_update_without_revision_overwrites(self):
         """Without a revision, a change in between is overwritten (the former behaviour)."""
-        with self.change_before("replace_one"):
+        with self.change_before("update_one"):
             updated = self.repository.update("hosts", self.host["id"], {"label": "mine"}, partial=True)
         self.assertEqual(self.repository.get("hosts", self.host["id"]), updated)
 
     def test_deleted_during_conditional_update(self):
         """A document deleted between the check and the write is not found."""
-        original = self.collection.replace_one
+        original = self.collection.update_one
 
-        def delete_then_replace(*args, **kwargs):
+        def delete_then_update(*args, **kwargs):
             self.collection.delete_many({})
             return original(*args, **kwargs)
 
-        with mock.patch.object(type(self.collection), "replace_one", side_effect=delete_then_replace, autospec=False):
+        with mock.patch.object(type(self.collection), "update_one", side_effect=delete_then_update, autospec=False):
             with self.assertRaises(DocumentNotFound):
                 self.repository.update("hosts", self.host["id"], {}, partial=True, revision=self.host["_revision"])
 
