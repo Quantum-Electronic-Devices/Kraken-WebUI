@@ -12,6 +12,7 @@ from django.core import mail
 from django.test import Client, override_settings
 from django.urls import reverse
 
+from core import ratelimit
 from service.models import ServiceSettings
 from service.tests.base import PASSWORD, ApiTestCase
 from service.tests.fake_postgres import FakeServer
@@ -723,6 +724,53 @@ class ConnectionTestTests(ApiTestCase):
         with mock.patch.dict(os.environ, {"MQTT_HOST": "env"}):
             response = self.send("post", TEST_URL, {"target": "mqtt", "overrides": {"mqtt_hosts": "other"}})
         self.assertEqual(response.status_code, 409)
+
+
+@override_settings(KRAKEN_MQTT=DEFAULT_MQTT, EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+class ConnectionTestLimitTests(ApiTestCase):
+    """An admin can start only so many connection tests and test emails per minute, so that they scan no network."""
+
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(self.admin)
+        self.admin.email = "admin@example.com"
+        self.admin.save()
+        patcher = mock.patch("service.views.check_mqtt", mock.AsyncMock(return_value={"ok": True}))
+        self.check_mqtt = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test(self, host="broker"):
+        """Start a connection test of the MQTT broker `host`."""
+        return self.send("post", TEST_URL, {"target": "mqtt", "overrides": {"mqtt_hosts": host}})
+
+    def test_limit(self):
+        """The tests over the limit are refused without a connection, test emails too; other admins are not."""
+        limit = ratelimit.CONNECTION_TESTS_PER_USER.limit
+        for port in range(limit - 1):
+            self.assertEqual(self.test(f"192.0.2.1:{port + 1}").status_code, 200)
+        overrides = {"email_host": "smtp+tls://smtp.example.com", "email_from": "kraken@example.com"}
+        self.assertTrue(self.send("post", TEST_EMAIL_URL, {"overrides": overrides}).json()["ok"])
+        mail.outbox.clear()
+        with self.assertLogs("service.views", "WARNING") as logs:
+            response = self.test()
+            email = self.send("post", TEST_EMAIL_URL, {"overrides": overrides})
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.json()["error"], "Too many connection tests. Try again in a minute.")
+        self.assertEqual(email.status_code, 429)
+        self.assertEqual(logs.output, ["WARNING:service.views:service: admin started too many connection tests"] * 2)
+        self.assertEqual(self.check_mqtt.await_count, limit - 1)
+        self.assertEqual(mail.outbox, [])
+
+        carol = get_user_model().objects.create_user("carol", password=PASSWORD, is_superuser=True)
+        self.client.force_login(carol)
+        self.assertEqual(self.test().status_code, 200)
+
+    def test_invalid_tests_are_not_counted(self):
+        """A test that is refused before it connects does not count."""
+        for _ in range(ratelimit.CONNECTION_TESTS_PER_USER.limit + 1):
+            self.assertEqual(self.send("post", TEST_URL, {"target": "nope"}).status_code, 422)
+            self.assertEqual(self.send("post", TEST_EMAIL_URL, {"overrides": []}).status_code, 422)
+        self.assertEqual(self.test().status_code, 200)
 
 
 @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")

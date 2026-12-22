@@ -5,6 +5,7 @@ import json
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 
+from core import ratelimit
 from service.models import User
 from service.tests.helpers import isolate_settings
 
@@ -28,6 +29,8 @@ class ApiTestCase(TestCase):
 
     def setUp(self):
         isolate_settings(self)
+        ratelimit.reset_all()
+        self.addCleanup(ratelimit.reset_all)
 
     def send(self, method, url, data=None, client=None, **extra):
         """Send a JSON request."""

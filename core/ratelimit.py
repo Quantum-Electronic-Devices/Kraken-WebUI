@@ -159,6 +159,10 @@ PASSWORD_CHECKS_PER_USER = RateLimit(5, 15 * 60)
 # The attempts to enter the password of a server (stored or set in the environment) on the settings page to use another
 # host, per password in 15 minutes (service.validation), so that it cannot be guessed
 SERVER_PASSWORD_ATTEMPTS = RateLimit(10, 15 * 60)
+# The connection tests and test emails an admin may start per minute on the settings page (service.views): a test
+# connects to any host and port the admin enters and tells whether it answers, so the limit keeps it from scanning
+# the network of the server
+CONNECTION_TESTS_PER_USER = RateLimit(10, 60)
 
 LIMITS = (
     MAILS_PER_ADDRESS,
@@ -168,6 +172,7 @@ LIMITS = (
     LOGIN_ATTEMPTS,
     PASSWORD_CHECKS_PER_USER,
     SERVER_PASSWORD_ATTEMPTS,
+    CONNECTION_TESTS_PER_USER,
 )
 
 

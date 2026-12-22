@@ -43,6 +43,7 @@ from core.api import (
     error_response,
     json_body,
 )
+from core.ratelimit import CONNECTION_TESTS_PER_USER
 from core.version import app_version
 from realtime import events
 from service import datapool, effective, mail, verification, welcome
@@ -238,7 +239,7 @@ async def test_connection(request: HttpRequest, data: dict[str, Any]) -> HttpRes
     The optional overrides are unsaved values of the settings page, validated like ``PATCH settings/``; they replace
     the stored values for this test only. Returns
     ``{"ok": bool, "message": str, "latency_ms": float | null, "warning": bool}``, also
-    if the connection fails.
+    if the connection fails, or ``429`` if the admin started too many tests (see :func:`_test_limited`).
     """
     target = data.get("target")
     errors = {}
@@ -247,6 +248,8 @@ async def test_connection(request: HttpRequest, data: dict[str, Any]) -> HttpRes
     cleaned = _test_overrides(data, ("target", "overrides"), errors)
     if isinstance(cleaned, JsonResponse):
         return cleaned
+    if (limited := _test_limited(await request.auser())) is not None:
+        return limited
     if target == effective.GROUP_EMAIL:
         config = await sync_to_async(effective.email_settings)(cleaned)
         result = await sync_to_async(check_email, thread_sensitive=False)(config)
@@ -276,6 +279,20 @@ def _report_data_read(config: dict[str, Any], result: dict[str, Any]) -> None:
     saved = {key: value for key, value in effective.data_database_settings().items() if key != "timeout"}
     if result["ok"] and connection == saved:
         datapool.report_data_read(not result["warning"])
+
+
+TESTS_EXCEEDED = "Too many connection tests. Try again in a minute."
+
+
+def _test_limited(user: Any) -> JsonResponse | None:
+    """
+    Count a valid test of an admin; the ``429`` response if :data:`core.ratelimit.CONNECTION_TESTS_PER_USER` are
+    reached, so that the tests cannot scan hosts and ports.
+    """
+    if CONNECTION_TESTS_PER_USER.hit(str(user.pk)):
+        return None
+    logger.warning("service: %s started too many connection tests", user.get_username())
+    return error_response(TESTS_EXCEEDED, status=429)
 
 
 def _test_overrides(
@@ -330,7 +347,7 @@ async def test_email(request: HttpRequest, data: dict[str, Any]) -> HttpResponse
     Send a test email to the address of the admin.
 
     The body is ``{"overrides": {"<field>": <value>, ...}}``, unsaved values of the settings page like for
-    :func:`test_connection`. Returns
+    :func:`test_connection`, and counted with its tests. Returns
     ``{"ok": bool, "message": str, "latency_ms": float | null, "warning": bool}``, also if sending
     fails.
     """
@@ -340,6 +357,8 @@ async def test_email(request: HttpRequest, data: dict[str, Any]) -> HttpResponse
     user: Any = await request.auser()  # An admin, see async_admin_required
     if not user.email:
         return JsonResponse(failure("Your account has no email address. Add one on your profile page."))
+    if (limited := _test_limited(user)) is not None:
+        return limited
     config = await sync_to_async(effective.email_settings)(cleaned)
     result = await _send_test_email(user, config)
     if result["ok"]:
