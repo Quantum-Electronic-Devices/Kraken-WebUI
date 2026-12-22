@@ -1,16 +1,25 @@
 """
 An in-memory fake of the sensor data database: the table ``sensors`` and the statements of :mod:`configdb.datadb`,
 :mod:`configdb.data_backup` and :func:`service.connection.check_data_database`. Transactions are emulated like
-``with psycopg.connect(...)``.
+``with psycopg.connect(...)``. The table has the unique index ``sensors_enabled_label_key ON sensors (label) WHERE
+enabled IS TRUE``.
 """
 
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field, fields
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
 import psycopg
+
+
+class LabelViolation(psycopg.errors.UniqueViolation):
+    """The error of the unique index of the labels, with the name of the index like the server reports it."""
+
+    diag = SimpleNamespace(constraint_name="sensors_enabled_label_key")  # type: ignore[assignment]
 
 
 @dataclass
@@ -112,6 +121,8 @@ class FakeServer:  # pylint: disable=too-many-instance-attributes
         The name of the sequence, None if ``id`` has none.
     database: str
         The name of the database.
+    on_statement: callable or None
+        Called with every statement before it is run, e.g. to change the rows like another client.
     """
 
     rows: list[Row] = field(default_factory=list)
@@ -127,6 +138,7 @@ class FakeServer:  # pylint: disable=too-many-instance-attributes
     sequence: int = 0
     database: str = "sensors"
     sequence_name: str | None = "public.sensors_id_seq"
+    on_statement: Callable[[str], None] | None = None
 
     def add(self, label: str, enabled: bool, sensor_sid: int, uuid: Any) -> Row:
         """Insert a row with the next value of the sequence as its id."""
@@ -189,6 +201,22 @@ class FakeConnection:
             self.server.rows, self.server.sequence = self.snapshot
             raise psycopg.OperationalError("commit failed")
 
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        """A savepoint: the rows are set back if the block fails."""
+        snapshot = [Row(**vars(row)) for row in self.server.rows]
+        try:
+            yield
+        except BaseException:
+            self.server.rows = snapshot
+            raise
+
+    def check_label(self, label: str, enabled: bool, row_id: int | None = None) -> None:
+        """The unique index: refuse an enabled row with the label of another enabled row."""
+        others = (row for row in self.server.rows if row.enabled and row.id != row_id)
+        if enabled and any(row.label == label for row in others):
+            raise LabelViolation(f"duplicate key value violates unique constraint: Key (label)=({label})")
+
     def with_data(self, uuids: list[Any]) -> FakeCursor:
         """The sensors of `uuids` with stored data, unless ``sensor_data`` may not be read."""
         if not self.server.reads_data:
@@ -219,10 +247,14 @@ class FakeConnection:
             *values, row_id = params
             for row in server.rows:
                 if row.id == row_id:
-                    vars(row).update(typed(columns, values))
+                    new = vars(row) | typed(columns, values)
+                    self.check_label(new["label"], new["enabled"], row_id)
+                    vars(row).update(new)
             return FakeCursor([])
         if statement.startswith('INSERT INTO "sensors"'):
-            server.insert(Row(**typed(QUOTED.findall(statement)[1:], params)))
+            row = Row(**typed(QUOTED.findall(statement)[1:], params))
+            self.check_label(row.label, row.enabled)
+            server.insert(row)
             return FakeCursor([])
         if statement.startswith("SELECT DISTINCT uuid FROM sensors"):
             return FakeCursor(list({(row.uuid,) for row in server.rows if row.uuid in params[0] and row.enabled}))
@@ -238,6 +270,8 @@ class FakeConnection:
         # pylint: disable=too-many-return-statements,too-many-branches
         statement = " ".join(statement.split())
         self.server.statements.append(statement)
+        if self.server.on_statement:
+            self.server.on_statement(statement)
         if self.server.fail_on and statement.startswith(self.server.fail_on):
             raise psycopg.errors.InsufficientPrivilege("permission denied for table sensors")
         rows = self.server.rows
@@ -257,16 +291,9 @@ class FakeConnection:
                 (row for row in rows if row.uuid == uuid), key=lambda row: (row.sensor_sid, row.enabled, row.id)
             )
             return FakeCursor([(row.sensor_sid, row.label, row.enabled) for row in matches])
-        if statement.startswith("SELECT pg_advisory_xact_lock"):
-            return FakeCursor([])
-        if statement.startswith("SELECT label, uuid, sensor_sid FROM sensors"):
-            labels, uuid, kept = params
-            matches = [
-                row
-                for row in rows
-                if row.enabled and row.label in labels and not (row.uuid == uuid and row.sensor_sid not in kept)
-            ]
-            return FakeCursor([(row.label, row.uuid, row.sensor_sid) for row in matches])
+        if statement.startswith("SELECT uuid, sensor_sid FROM sensors WHERE enabled AND label"):
+            (label,) = params
+            return FakeCursor([(row.uuid, row.sensor_sid) for row in rows if row.enabled and row.label == label])
         if statement.startswith("SELECT id, label, enabled FROM sensors"):
             uuid, sid = params
             matches = sorted(
@@ -277,10 +304,11 @@ class FakeConnection:
             return FakeCursor([(row.id, row.label, row.enabled) for row in matches[:1]])
         if statement.startswith("INSERT INTO sensors"):
             label, enabled, sid, uuid = params
-            self.server.add(label, enabled, sid, uuid)
-            return FakeCursor([])
+            self.check_label(label, enabled)
+            return FakeCursor([(self.server.add(label, enabled, sid, uuid).id,)])
         if statement.startswith("UPDATE sensors SET label"):
             label, enabled, row_id = params
+            self.check_label(label, enabled, row_id)
             for row in rows:
                 if row.id == row_id:
                     row.label, row.enabled = label, enabled

@@ -17,8 +17,9 @@ fail with :class:`RevisionMismatch` if the document was changed in the meantime.
 remembered and the writes are published to the change hub, see :mod:`configdb.changes`.
 
 The ``database`` sections of the channels of the sensors are the rows of the channels in the sensor data database, see
-:mod:`configdb.datadb`. They are read with a sensor and written after it was saved. A sensor whose channel would store
-its data with the label of another channel that does so is not saved (:class:`ValidationFailed`). The sensors returned
+:mod:`configdb.datadb`. They are read with a sensor. A sensor is saved in the transaction that writes its rows: a
+sensor whose channel would store its data with the label of another channel that does so is not saved
+(:class:`ValidationFailed`), and the rows are rolled back if the sensor cannot be saved. The sensors returned
 by :meth:`ConfigRepository.get`, :meth:`ConfigRepository.create` and :meth:`ConfigRepository.update` carry the key
 ``"_data_db"``: ``{"available": bool, "configured": bool, "reason": str or None}``. If the sensor data database is not
 available, the sections are left out and the rows are not changed; the configuration is saved all the same.
@@ -290,12 +291,17 @@ class ConfigRepository:
         try:
             states = rows()
         except DataDatabaseError as exc:
-            logger.warning("The sensor data database is unavailable: %s", exc)
-            configured = not isinstance(exc, DataDatabaseNotConfigured)
-            document["_data_db"] = {"available": False, "configured": configured, "reason": str(exc)}
-            return document
+            return ConfigRepository._without_rows(document, exc)
         insert_states(document, states)
         document["_data_db"] = {"available": True, "configured": True, "reason": None}
+        return document
+
+    @staticmethod
+    def _without_rows(document: dict[str, Any], exc: DataDatabaseError) -> dict[str, Any]:
+        """Add to a sensor, which has no sections, why its rows were not read or written."""
+        logger.warning("The sensor data database is unavailable: %s", exc)
+        configured = not isinstance(exc, DataDatabaseNotConfigured)
+        document["_data_db"] = {"available": False, "configured": configured, "reason": str(exc)}
         return document
 
     @staticmethod
@@ -454,7 +460,8 @@ class ConfigRepository:
         conditional: bool = False,
     ) -> dict[str, Any]:
         """
-        Insert or update a validated document, then write the rows of its channels in the sensor data database.
+        Insert or update a validated document, in the transaction that writes the rows of its channels in the sensor
+        data database, see :mod:`configdb.datadb`.
 
         Parameters
         ----------
@@ -492,59 +499,92 @@ class ConfigRepository:
             message = f"The database cannot store the document: {exc}."
             raise ValidationFailed([{"type": "value_error", "loc": [], "msg": message, "input": None}]) from None
         result = self._read(spec, document)
-        states = requested_states(model)
-        self._check_labels(spec, model, states)
-        # Remember the writer before writing: the change stream event can arrive before this method returns.
-        remember_writer(spec.slug, result["id"], result["_revision"], user)
-        try:
-            self._check_unique(spec, document)
-            if stored is not None:
-                query = version_filter(stored) if conditional else {"_id": stored["_id"]}
-                if self._collection(spec).update_one(query, {"$set": changes}).matched_count == 0:
-                    raise self._conflict(spec, model.id)
-            else:
-                if spec.id_from_device and self._collection(spec).find_one({"_id": document["_id"]}, ["_id"]):
-                    raise DuplicateKey(("id",))  # a config of this device exists already
-                self._collection(spec).insert_one(document)
-        except pymongo.errors.DuplicateKeyError as exc:
-            raise self._refused_duplicate(spec, document, exc) from None
-        except pymongo.errors.PyMongoError as exc:
-            raise database_error(exc, self.database_name) from exc
-        publish_local_change("insert" if stored is None else "update", spec.slug, result["id"], result)
-        return self._with_rows(spec, result, lambda: self.data_database.write(model.id, states))
 
-    def _check_labels(
-        self, spec: CollectionSpec, model: DeviceDocument, states: dict[int, ChannelState | None]
-    ) -> None:
+        def save() -> None:
+            # Remember the writer before writing: the change stream event can arrive before this method returns.
+            remember_writer(spec.slug, result["id"], result["_revision"], user)
+            try:
+                self._check_unique(spec, document)
+                if stored is not None:
+                    query = version_filter(stored) if conditional else {"_id": stored["_id"]}
+                    if self._collection(spec).update_one(query, {"$set": changes}).matched_count == 0:
+                        raise self._conflict(spec, model.id)
+                else:
+                    if spec.id_from_device and self._collection(spec).find_one({"_id": document["_id"]}, ["_id"]):
+                        raise DuplicateKey(("id",))  # a config of this device exists already
+                    self._collection(spec).insert_one(document)
+            except pymongo.errors.DuplicateKeyError as exc:
+                raise self._refused_duplicate(spec, document, exc) from None
+            except pymongo.errors.PyMongoError as exc:
+                raise database_error(exc, self.database_name) from exc
+            publish_local_change("insert" if stored is None else "update", spec.slug, result["id"], result)
+
+        return self._save_with_rows(spec, model, result, save)
+
+    def _save_with_rows(
+        self, spec: CollectionSpec, model: DeviceDocument, result: dict[str, Any], save: Callable[[], None]
+    ) -> dict[str, Any]:
         """
-        Refuse a sensor whose channel would store its data with the label of another channel that does so, before
-        anything is written. If the sensor data database is not available, only the channels of the sensor itself
-        are compared: its rows are not written then.
+        Run ``save``, which writes the configuration ``result`` of ``model``, in the transaction that writes the rows
+        of its channels, and return the document with its sections. Without the sensor data database, the
+        configuration is saved without its rows.
 
         Raises
         ------
         ValidationFailed
-            With an error at the label of each such channel that names the channel that has the label.
+            If a channel would store its data with the label of another channel that does so. Nothing is saved.
         """
-        conflicts = {sid: (model.id, other) for sid, other in duplicate_labels(states).items()}
-        if not conflicts:
-            try:
-                self.data_database.check(model.id, states)
-            except DuplicateLabel as exc:
-                conflicts = exc.conflicts
-            except DataDatabaseError:
-                return
-        if not conflicts:
-            return
+        if not has_channels(spec.model):
+            save()
+            return result
+        states = requested_states(model)
+        conflicts: Mapping[int, tuple[UUID, int] | None] = {
+            sid: (model.id, other) for sid, other in duplicate_labels(states).items()
+        }
+        if conflicts:
+            raise self._duplicate_labels(spec, model, states, conflicts)
+        saved = False
+        try:
+            with self.data_database.writing(model.id, states) as rows:
+                save()
+                saved = True
+        except DuplicateLabel as exc:
+            raise self._duplicate_labels(spec, model, states, exc.conflicts) from None
+        except DataDatabaseError as exc:
+            # Unavailable: the sensor is saved without its rows. Not undone: a commit that fails after the save.
+            if not saved:
+                save()
+            return self._without_rows(copy.deepcopy(result), exc)
+        return self._with_rows(spec, result, lambda: rows)
+
+    def _duplicate_labels(
+        self,
+        spec: CollectionSpec,
+        model: DeviceDocument,
+        states: Mapping[int, ChannelState | None],
+        conflicts: Mapping[int, tuple[UUID, int] | None],
+    ) -> ValidationFailed:
+        """
+        Return the error of a sensor whose channels would store their data with the label of another channel that
+        does so: an error at the label of each such channel that names the channel that has the label.
+
+        Parameters
+        ----------
+        conflicts: Mapping
+            By the sid of each refused channel: the uuid and the sid of the channel that has its label, if known.
+        """
         sids = [channel.sid for channel in getattr(model, "channels")]
         errors = []
-        for sid, (uuid, other) in conflicts.items():
-            used_by = (
-                f"channel {other} of this sensor" if uuid == model.id else self._describe_channel(spec, uuid, other)
-            )
+        for sid, used in conflicts.items():
+            if used is None:
+                used_by = "another channel"
+            elif used[0] == model.id:
+                used_by = f"channel {used[1]} of this sensor"
+            else:
+                used_by = self._describe_channel(spec, *used)
             label = states[sid].label  # type: ignore[union-attr]  # Only channels with a section conflict
             errors.append(duplicate_label_error(["channels", sids.index(sid), "database", "label"], used_by, label))
-        raise ValidationFailed(errors)
+        return ValidationFailed(errors)
 
     def _describe_channel(self, spec: CollectionSpec, uuid: UUID, sid: int) -> str:
         """

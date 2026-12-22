@@ -4,6 +4,7 @@ from unittest import mock
 from uuid import UUID, uuid4
 
 import mongomock
+import psycopg
 import pymongo.errors
 from bson import Binary
 from django.test import SimpleTestCase, TestCase
@@ -17,7 +18,13 @@ from configdb.datadb import (
     insert_states,
     requested_states,
 )
-from configdb.repository import ConfigRepository, DatabaseUnavailable, DuplicateKey, ValidationFailed
+from configdb.repository import (
+    ConfigRepository,
+    DatabaseUnavailable,
+    DuplicateKey,
+    RevisionMismatch,
+    ValidationFailed,
+)
 from configdb.schema import DatabaseConfigModel, GenericSensor, TinkerforgeSensor
 from service.tests.fake_postgres import FakeServer
 
@@ -185,6 +192,12 @@ class RowTests(RowTestCase):  # pylint: disable=too-many-public-methods
         self.update(sensor, channel({"enabled": False, "label": "B"}))
         self.assertEqual(self.server.table(), [(1, "A", False, 0), (2, "B", False, 0)])
 
+    def test_relabelled_while_disabled(self):
+        """A channel that stops storing its data can get another label with the same save."""
+        sensor = self.create(channel(store("A")))
+        self.update(sensor, channel({"enabled": False, "label": "B"}))
+        self.assertEqual(self.server.table(), [(1, "B", False, 0)])
+
     def test_hosts_have_no_rows(self):
         """Hosts have no channels: the sensor data database is not connected."""
         host = self.repository.create("hosts", host_data())
@@ -264,6 +277,19 @@ class RowTests(RowTestCase):  # pylint: disable=too-many-public-methods
                 self.repository.delete("tinkerforge-sensors", sensor["id"])
         self.assertEqual(self.server.table(), [(1, "T", True, 0)])
 
+    def test_rows_are_rolled_back(self):
+        """If the configuration is not saved, e.g. because it was changed in the meantime, the rows are not either."""
+        sensor = self.create(channel(store("T")))
+        newer = self.update(sensor, channel(store("T"), unit="°C"))
+        with self.assertRaises(RevisionMismatch):
+            self.update(sensor, channel(store("Stale")), channel(store("H"), sid=1))
+        collection = type(self.mongo["sensor_config"]["Sensor"])
+        error = pymongo.errors.ServerSelectionTimeoutError("No servers found")
+        with mock.patch.object(collection, "update_one", side_effect=error):
+            with self.assertRaises(DatabaseUnavailable):
+                self.update(newer, channel({"enabled": False, "label": "T"}))
+        self.assertEqual(self.server.table(), [(1, "T", True, 0)])
+
     def test_list_without_sections(self):
         """The list and the stream do not read the rows."""
         self.create(channel(store("T")))
@@ -338,6 +364,7 @@ class UniqueLabelTests(RowTestCase):
                 "channels.1.database.label": "The database label is already used by channel 0 of this sensor.",
             },
         )
+        self.assertEqual(self.server.connections, [])  # Refused before anything is written
 
     def test_same_sensor_without_data_database(self):
         """The channels of the sensor itself are compared even if the sensor data database is down."""
@@ -400,31 +427,41 @@ class UniqueLabelTests(RowTestCase):
                 self.create(channel(store("T")))
 
     def test_enabled_in_the_meantime(self):
-        """
-        A label that another save enables between the check and the write is refused in the transaction of the
-        write, under the lock: the configuration is saved without the rows.
-        """
+        """A label that another client enables while the sensor is saved is refused: the sensor is not saved."""
         other = uuid4()
 
-        def check(*_args):
-            self.server.add("T", True, 0, other)
+        def enable(statement):
+            if statement.startswith("SELECT id, label, enabled") and not self.server.rows:
+                self.server.add("T", True, 3, other)
 
-        with mock.patch.object(self.repository.data_database, "check", side_effect=check):
-            with self.assertLogs("configdb.repository", "WARNING"):
-                sensor = self.create(channel(store("T")), channel(sid=1))
-        self.assertEqual(self.server.table(), [(1, "T", True, 0)])
-        self.assertEqual(sensor["_data_db"]["reason"], "Another enabled row has the database label of channel 0.")
+        self.server.on_statement = enable
+        with self.assertRaises(ValidationFailed) as context:
+            self.create(channel(store("T")), channel(sid=1))
+        self.assertRegex(context.exception.errors[0]["msg"], f"channel 3 of a sensor .*{other}")
+        self.assertIsNone(self.stored())
+
+    def test_label_free_again(self):
+        """A refused label whose row is disabled before it is looked up is refused without naming the row."""
+        self.server.add("T", True, 0, uuid4())
+
+        def disable(statement):
+            if statement.startswith("SELECT uuid, sensor_sid"):
+                self.server.rows[0].enabled = False
+
+        self.server.on_statement = disable
+        errors = self.refused(lambda: self.create(channel(store("T"))))
+        self.assertRegex(errors["channels.0.database.label"], "another channel")
+
+    def test_other_unique_index(self):
+        """Only the index of the labels refuses a sensor: another one is an error of the sensor data database."""
+
+        def refuse(statement):
+            if statement.startswith("UPDATE sensors SET label"):
+                raise psycopg.errors.UniqueViolation("duplicate key value violates unique constraint")
+
+        self.server.on_statement = refuse
+        with self.assertLogs("configdb.repository", "WARNING"):
+            sensor = self.create(channel(store("T")))
+        self.assertFalse(sensor["_data_db"]["available"])
         self.assertIsNotNone(self.stored())
-        statements = self.server.statements
-        self.assertLess(
-            statements.index("SELECT pg_advisory_xact_lock(118139004872046)"),
-            next(index for index, statement in enumerate(statements) if statement.startswith("SELECT label, uuid")),
-        )
-
-    def test_no_check_without_labels(self):
-        """A sensor that stores no data is saved without the check and the lock."""
-        self.create(channel({"enabled": False, "label": "T"}), channel(sid=1))
-        self.assertEqual(len(self.server.connections), 1)
-        self.assertFalse(
-            [statement for statement in self.server.statements if "lock" in statement or "label = ANY" in statement]
-        )
+        self.assertEqual(self.server.rows, [])
