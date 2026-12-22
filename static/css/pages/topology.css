@@ -43,8 +43,8 @@
   stroke: var(--border-grey);
   stroke-width: 1.6;
   transition:
-    opacity 0.25s ease,
-    stroke 0.25s ease;
+    opacity 0.1s ease-in,
+    stroke 0.1s ease-in;
 }
 .topo-edge--live {
   stroke: var(--accent);
@@ -100,7 +100,7 @@
   color: var(--text);
   cursor: pointer;
   transition:
-    opacity 0.25s ease,
+    opacity 0.1s ease-in,
     box-shadow 0.15s;
 }
 .topo-node:hover {
