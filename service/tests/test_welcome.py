@@ -18,6 +18,7 @@ from service.password_change import must_change_password
 from service.tests.base import PASSWORD, ApiTestCase
 from service.tests.helpers import DEFAULT_EMAIL
 from service.tests.test_mail import CONFIGURED
+from service.users import PASSWORD_TRIES_EXCEEDED
 
 User = get_user_model()
 USERS_URL = reverse("service:users")
@@ -115,6 +116,24 @@ class WelcomeApiTests(ApiTestCase):
         response = self.send("post", self.url, "{")
         self.assertEqual(response.status_code, 400)
         self.assertEqual(django_mail.outbox, [])
+
+    def test_password_checks_are_limited(self):
+        """The answer tells whether a password is the one of the user, so an admin gets only a few checks per user."""
+        guess = {"include_password": True, "password": "Some-other-text-1"}
+        for _ in range(ratelimit.WELCOME_PASSWORD_CHECKS.limit):
+            self.assertEqual(self.welcome(**guess).json()["details"], {"password": [welcome.WRONG_PASSWORD]})
+        with self.assertLogs("service.views", "WARNING") as logs:
+            response = self.welcome(include_password=True, password=PASSWORD)  # Not even the right one
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json()["details"], {"password": [PASSWORD_TRIES_EXCEEDED]})
+        self.assertEqual(
+            logs.output,
+            ["WARNING:service.views:service: admin checked the password of 'bob' for a welcome email too often"],
+        )
+        self.assertEqual(django_mail.outbox, [])
+        # The email without the password needs no check
+        with self.assertLogs("service.welcome", "INFO"):
+            self.assertTrue(self.welcome().json()["sent"])
 
     def test_no_address(self):
         """The user needs an email address."""

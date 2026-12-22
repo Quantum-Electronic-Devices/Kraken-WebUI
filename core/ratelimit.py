@@ -156,6 +156,9 @@ LOGIN_ATTEMPTS = StallGate(1.0)
 # address and the old password of a password change on the profile (web.forms), and when an admin demotes their own
 # account (service.views), so that they cannot be used to guess the password
 PASSWORD_CHECKS_PER_USER = RateLimit(5, 15 * 60)
+# The checks of the password of a user for the welcome email per user in 15 minutes (service.views.user_welcome): an
+# admin enters the password to include, so without the limit an admin could guess the password a user chose
+WELCOME_PASSWORD_CHECKS = RateLimit(5, 15 * 60)
 # The attempts to enter the password of a server (stored or set in the environment) on the settings page to use another
 # host, per password in 15 minutes (service.validation), so that it cannot be guessed
 SERVER_PASSWORD_ATTEMPTS = RateLimit(10, 15 * 60)
@@ -171,6 +174,7 @@ LIMITS = (
     PASSWORD_RESETS_PER_IP,
     LOGIN_ATTEMPTS,
     PASSWORD_CHECKS_PER_USER,
+    WELCOME_PASSWORD_CHECKS,
     SERVER_PASSWORD_ATTEMPTS,
     CONNECTION_TESTS_PER_USER,
 )
