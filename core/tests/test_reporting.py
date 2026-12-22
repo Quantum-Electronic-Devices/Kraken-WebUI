@@ -8,8 +8,8 @@ from django.views.debug import ExceptionReporter
 from core.reporting import Masked, UrlCredentialsFilter, redact_urls
 
 # The passwords are joined at runtime: the error page shows the source lines around the frames, i.e. of these tests.
-MONGO, SMTP, PG, SETTING, REDIS, AMQP, PASSWORD, HEADER = (
-    name + "-secret" for name in ("mongo", "smtp@p", "pg", "setting", "redis", "amqp", "pw", "header")
+MONGO, SMTP, PG, SETTING, REDIS, AMQP, PASSWORD, HEADER, EARLIER_KEY = (
+    name + "-secret" for name in ("mongo", "smtp@p", "pg", "setting", "redis", "amqp", "pw", "header", "earlier-key")
 )
 
 
@@ -37,14 +37,18 @@ def error_page(**headers):
     KRAKEN_CONFIG_DATABASE={"host": f"mongodb://kraken:{SETTING}@db/?authSource=admin", "password": PASSWORD},
     KRAKEN_CACHE_URL=f"redis://cache-user:{REDIS}@cache:6379/0",
     KRAKEN_HOSTS=[f"amqp://guest:{AMQP}@broker//"],
+    SECRET_KEY_FALLBACKS=[EARLIER_KEY],
 )
 class DebugPageTests(SimpleTestCase):
     """The passwords of connection strings are masked on the error page, the rest stays visible."""
 
     def test_settings(self):
-        """Passwords in URLs of the settings are masked, in nested dicts and lists too, and the user name is kept."""
+        """
+        Passwords in URLs of the settings are masked, in nested dicts and lists too, and the user name is kept. The
+        earlier secret keys are hidden.
+        """
         page = error_page()
-        for secret in (SETTING, REDIS, AMQP, PASSWORD):
+        for secret in (SETTING, REDIS, AMQP, PASSWORD, EARLIER_KEY):
             self.assertNotIn(secret, page)
         self.assertIn("mongodb://kraken:********@db/?authSource=admin", page)
         self.assertIn("redis://cache-user:********@cache:6379/0", page)
