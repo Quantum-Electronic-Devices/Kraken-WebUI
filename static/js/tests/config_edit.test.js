@@ -1661,6 +1661,33 @@ describe("config editor: sensor data database", () => {
     );
   });
 
+  it("shows a label that another channel already uses at the label of the channel", async () => {
+    const root = page("tinkerforge-sensors", TF_ID);
+    const message = 'The database label is already used by channel 1 of the Tinkerforge sensor "Bricklet".';
+    const refused = {
+      error: "The document is invalid.",
+      details: [
+        { type: "duplicate_label", loc: ["channels", 0, "database", "label"], msg: message, input: "lab101_pressure" },
+      ],
+    };
+    const fetchFn = fakeFetch(
+      sensorRoutes(null, {
+        [url]: (requestUrl, init) => (init.method === "PATCH" ? jsonResponse(refused, 422) : jsonResponse(sensor())),
+      }),
+    );
+    const state = await mount(root, { fetchFn, document });
+    const label = sections(root)[0].querySelector("input[type=text]");
+    type(label, "lab101_pressure");
+    assert.equal(await state.save(), null);
+    assert.equal(label.getAttribute("aria-invalid"), "true");
+    assert.equal(label.closest(".field").querySelector(".field__error").textContent, message);
+    assert.equal(root.querySelectorAll("[aria-invalid=true]").length, 1);
+    assert.deepEqual(
+      [...state.summary.querySelectorAll("li")].map((li) => li.textContent),
+      [`channels.0.database.label: ${message}`],
+    );
+  });
+
   it("warns while the configuration database is read-only, only if the user may edit", async () => {
     const root = page("tinkerforge-sensors", TF_ID);
     const socket = new FakeLiveSocket();

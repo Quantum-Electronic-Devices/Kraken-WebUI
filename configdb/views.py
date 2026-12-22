@@ -37,6 +37,10 @@ unavailable, ``502`` configuration database refused the request (e.g. the user m
 The sensors returned by ``GET <slug>/<uuid>/``, ``PUT``, ``PATCH`` and ``POST`` carry the ``database`` section of each
 channel, its row in the sensor data database, and ``"_data_db"``: whether that database was available. If it is not,
 the sections are left out and a save does not change the rows, see :mod:`configdb.repository`.
+
+A database label is unique among the channels that store their data. A sensor with a label that another such channel
+has is not saved: ``422`` with an error of the type ``duplicate_label`` at the label, e.g. at
+``["channels", 1, "database", "label"]``, which names the channel that has it.
 """
 
 import logging

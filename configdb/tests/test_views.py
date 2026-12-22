@@ -439,3 +439,32 @@ class InvalidHostTests(TestCase):
                     self.assertEqual(
                         response.json(), {"error": "The configuration database is unavailable.", "details": reason}
                     )
+
+
+class DuplicateLabelTests(ApiTestCase):
+    """A database label is unique among the channels that store their data."""
+
+    def test_refused(self):
+        """A sensor with the label of another channel that stores its data is not saved: 422 at the label."""
+        url = reverse("configdb:collection", args=["tinkerforge-sensors"])
+        channel = {"interval": 1, "topic": "sensors/t", "unit": "K", "database": {"enabled": True, "label": "T"}}
+        first = tinkerforge_data(channels=[channel | {"sid": 1}])
+        self.assertEqual(self.send("post", url, first).status_code, 201)
+        second = [
+            {"sid": 2, "interval": 1, "topic": "sensors/h", "unit": "%"},
+            channel | {"sid": 0, "topic": "sensors/p"},
+        ]
+        response = self.send("post", url, tinkerforge_data(uid=2, channels=second))
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(
+            response.json()["details"],
+            [
+                {
+                    "type": "duplicate_label",
+                    "loc": ["channels", 1, "database", "label"],
+                    "msg": 'The database label is already used by channel 1 of the Tinkerforge sensor "Bricklet".',
+                    "input": "T",
+                }
+            ],
+        )
+        self.assertEqual(len(self.client.get(url).json()["documents"]), 1)

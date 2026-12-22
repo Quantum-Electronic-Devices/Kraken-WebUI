@@ -178,3 +178,30 @@ def json_safe_errors(exc: ValidationError) -> list[dict[str, Any]]:
     """
     errors = [error for error in exc.errors(include_url=False) if error["type"] not in FOLLOW_UP_ERRORS]
     return to_jsonable_python(errors, fallback=str, bytes_mode="base64")
+
+
+def duplicate_label_error(loc: list[str | int], used_by: str, label: str) -> dict[str, Any]:
+    """
+    Return the validation error of a channel that would store its data with the database label of another channel
+    that does so, for :class:`ValidationFailed`.
+
+    Parameters
+    ----------
+    loc: list[str | int]
+        The path of the label in the document, e.g. ``["channels", 1, "database", "label"]``.
+    used_by: str
+        The channel that has the label, for the message.
+    label: str
+        The refused label.
+
+    Returns
+    -------
+    dict
+        The error with the keys ``type`` (``duplicate_label``), ``loc``, ``msg`` and ``input``.
+    """
+    return {
+        "type": "duplicate_label",
+        "loc": loc,
+        "msg": f"The database label is already used by {used_by}.",
+        "input": label,
+    }

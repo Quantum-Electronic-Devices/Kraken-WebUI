@@ -282,8 +282,8 @@ The URL is `postgres://[user[:password]@]host[:port][/dbname][?params]`. Several
 directory of a UNIX socket is percent-encoded (`postgres://%2Fvar%2Frun%2Fpostgresql/sensors`), and the parameters
 are passed to libpq.
 
-The web interface uses the table `sensors` and, of the data in `sensor_data`, only asks whether a sensor has any
-before the sensor is deleted. For example, with the user `kraken-webui`, in the sensor data database:
+The web interface uses the tables `sensors` and `sensor_data`. For the user `kraken-webui`, set the following
+privileges:
 
 ```sql
 CREATE ROLE "kraken-webui" LOGIN PASSWORD 'secret';

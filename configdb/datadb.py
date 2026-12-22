@@ -19,9 +19,18 @@ a sensor is read, and written to the row when the sensor is saved:
 * The rows of channels the sensor no longer has, and all rows of a deleted sensor, are disabled. Rows are never
   deleted, the stored data references them.
 
-The configuration database is written first. If the sensor data database is not configured, cannot be reached or
-refuses the write, the configuration is saved all the same and the rows are left as they are; saving the sensor again
-later creates the missing rows.
+A label is unique among the enabled rows, compared as stored: stripped (see the model) and case-sensitive. The database
+decides: the unique index :data:`LABEL_INDEX` of its schema refuses a row that would store data with the label of
+another enabled row. A sensor is saved in this order (:meth:`DataDatabase.writing`):
+
+1. The rows are written in a transaction. A row that the index refuses is a :class:`DuplicateLabel`: nothing is saved.
+2. The configuration database is written. If that fails, the rows are rolled back.
+3. The transaction is committed.
+
+If the sensor data database is not configured, cannot be reached or refuses the write for another reason, the
+configuration is saved all the same and the rows are left as they are; saving the sensor again later creates the
+missing rows. The same holds for a commit that fails after the configuration was written: the configuration is not
+undone.
 
 The web interface needs ``SELECT``, ``INSERT`` and ``UPDATE`` on ``sensors`` and ``USAGE`` on the sequence of its
 ``id``. With ``SELECT`` on ``sensor_data`` it also tells which sensors have stored data (:data:`WITH_DATA`), which the
@@ -31,7 +40,7 @@ Changes of the configuration made outside the web interface (e.g. with mongosh) 
 """
 
 from collections.abc import Callable, Collection, Iterator, Mapping
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, contextmanager
 from dataclasses import asdict, dataclass
 from typing import Any
 from uuid import UUID
@@ -53,6 +62,7 @@ __all__ = [
     "DataDatabase",
     "DataDatabaseError",
     "DataDatabaseNotConfigured",
+    "DuplicateLabel",
     "document_channels",
     "has_channels",
     "insert_states",
@@ -79,6 +89,23 @@ class ChannelState:
 
 # The state of a channel without a row
 DEFAULT_STATE = ChannelState()
+
+
+class DuplicateLabel(DataDatabaseError):
+    """
+    Channels would store their data with a label that another enabled row has.
+
+    Parameters
+    ----------
+    conflicts: dict
+        By the sid of each refused channel: the uuid and the sid of the row that has its label, None if that row is
+        gone again.
+    """
+
+    def __init__(self, conflicts: dict[int, tuple[UUID, int] | None]) -> None:
+        sids = ", ".join(str(sid) for sid in conflicts)
+        super().__init__(f"Another enabled row has the database label of channel {sids}.")
+        self.conflicts = conflicts
 
 
 def has_channels(model: type[BaseModel]) -> bool:
@@ -126,6 +153,12 @@ def insert_states(document: dict[str, Any], states: Mapping[int, ChannelState]) 
         channel[SECTION] = asdict(states.get(sid, DEFAULT_STATE))
 
 
+# The unique index of the schema of the database: ON sensors (label) WHERE enabled IS TRUE
+LABEL_INDEX = "sensors_enabled_label_key"
+
+# The enabled row with a label; at most one, see LABEL_INDEX
+FIND_LABEL = "SELECT uuid, sensor_sid FROM sensors WHERE enabled AND label = %s"
+
 # The rows of a sensor. Of several rows of a channel the last one counts: the enabled one, otherwise the newest.
 READ_ROWS = "SELECT sensor_sid, label, enabled FROM sensors WHERE uuid = %s ORDER BY sensor_sid, enabled, id"
 
@@ -134,7 +167,7 @@ FIND_ROW = """
     ORDER BY enabled DESC, id DESC LIMIT 1 FOR UPDATE
 """
 
-INSERT_ROW = "INSERT INTO sensors (label, enabled, sensor_sid, uuid) VALUES (%s, %s, %s, %s)"
+INSERT_ROW = "INSERT INTO sensors (label, enabled, sensor_sid, uuid) VALUES (%s, %s, %s, %s) RETURNING id"
 
 UPDATE_ROW = "UPDATE sensors SET label = %s, enabled = %s WHERE id = %s"
 
@@ -156,9 +189,34 @@ def read_rows(connection: Any, uuid: UUID) -> dict[int, ChannelState]:
     return {sid: ChannelState(enabled, label) for sid, label, enabled in rows}
 
 
+def duplicate_labels(states: Mapping[int, ChannelState | None]) -> dict[int, int]:
+    """
+    Return the channels of a document that store their data with the same label.
+
+    Returns
+    -------
+    dict
+        By the sid of each such channel: the sid of another channel with its label.
+    """
+    by_label: dict[str, list[int]] = {}
+    for sid, state in states.items():
+        if state is not None and state.enabled:
+            by_label.setdefault(state.label, []).append(sid)
+    return {
+        sid: next(other for other in sids if other != sid)
+        for sids in by_label.values()
+        if len(sids) > 1
+        for sid in sids
+    }
+
+
 def write_rows(connection: Any, uuid: UUID, states: Mapping[int, ChannelState | None]) -> None:
     """
     Write the rows of a sensor in the current transaction of ``connection``.
+
+    The rows that stop storing data or change their label are disabled first, so that a label can move between the
+    channels of the sensor. Each row that stores data is then enabled in a savepoint: every refused channel is found,
+    and the transaction can still read which row has its label.
 
     Parameters
     ----------
@@ -168,20 +226,37 @@ def write_rows(connection: Any, uuid: UUID, states: Mapping[int, ChannelState | 
         The id of the configuration document, the uuid of the sensor.
     states: Mapping
         The result of :func:`requested_states`. The rows of the other channels are disabled.
+
+    Raises
+    ------
+    DuplicateLabel
+        If another enabled row has the label of a channel that stores its data. The transaction must be rolled back.
     """
+    connection.execute(DISABLE_OTHERS, (uuid, list(states)))
+    enabling: list[tuple[str, int, int]] = []
     for sid, state in states.items():
         row = connection.execute(FIND_ROW, (uuid, sid)).fetchone()
         if row is None:
             state = state or DEFAULT_STATE
-            connection.execute(INSERT_ROW, (state.label, state.enabled, sid, uuid))
+            row = (*connection.execute(INSERT_ROW, (state.label, False, sid, uuid)).fetchone(), state.label, False)
+        if state is None or (row[1], row[2]) == (state.label, state.enabled):
             continue
-        if state is None:
-            continue
-        if not state.enabled:  # Including other enabled rows of the channel
-            connection.execute(DISABLE_CHANNEL, (uuid, sid))
-        if (row[1], row[2]) != (state.label, state.enabled):
-            connection.execute(UPDATE_ROW, (state.label, state.enabled, row[0]))
-    connection.execute(DISABLE_OTHERS, (uuid, list(states)))
+        connection.execute(DISABLE_CHANNEL, (uuid, sid))  # Including other enabled rows of the channel
+        if state.enabled:
+            enabling.append((state.label, sid, row[0]))
+        elif row[1] != state.label:
+            connection.execute(UPDATE_ROW, (state.label, False, row[0]))
+    conflicts: dict[int, tuple[UUID, int] | None] = {}
+    for label, sid, row_id in sorted(enabling):  # By label: two saves take the labels in the same order
+        try:
+            with connection.transaction():
+                connection.execute(UPDATE_ROW, (label, True, row_id))
+        except psycopg.errors.UniqueViolation as exc:
+            if exc.diag.constraint_name != LABEL_INDEX:
+                raise
+            conflicts[sid] = connection.execute(FIND_LABEL, (label,)).fetchone()
+    if conflicts:
+        raise DuplicateLabel(conflicts)
 
 
 class DataDatabase:
@@ -225,20 +300,25 @@ class DataDatabase:
         """
         return self._run(lambda connection: read_rows(connection, uuid))
 
-    def write(self, uuid: UUID, states: Mapping[int, ChannelState | None]) -> dict[int, ChannelState]:
+    @contextmanager
+    def writing(self, uuid: UUID, states: Mapping[int, ChannelState | None]) -> Iterator[dict[int, ChannelState]]:
         """
-        Write the rows of a sensor, see :func:`write_rows`, and return their state by sid.
+        Write the rows of a sensor, see :func:`write_rows`, and yield their state by sid. The rows are committed
+        if the block succeeds and rolled back if it raises: the block writes the configuration.
 
         Raises
         ------
+        DuplicateLabel
+            Before the block is run.
         DataDatabaseError
+            Before the block is run, or after it if the commit fails: the block is not undone then.
         """
-
-        def action(connection: Any) -> dict[int, ChannelState]:
-            write_rows(connection, uuid, states)
-            return read_rows(connection, uuid)
-
-        return self._run(action)
+        try:
+            with self.connection() as connection:
+                write_rows(connection, uuid, states)
+                yield read_rows(connection, uuid)
+        except psycopg.Error as exc:
+            raise data_error(exc) from exc
 
     def disable(self, uuid: UUID) -> None:
         """
