@@ -311,6 +311,13 @@ describe("config list page", () => {
     assert.equal(matchesSearch(doc, columns, "42", {}), true);
     assert.equal(matchesSearch(doc, columns, "BENCH", {}), true);
     assert.equal(matchesSearch(doc, columns, "lab", {}), false);
+    // The UUIDs of the document, its Kraken node and its host
+    const uuids = { id: "0d2f6f7e-8a5b", node_id: "a4777632-3de5", host: "6b1f2f0e-3c39" };
+    for (const query of ["0D2F6F7E", "3de5", "6b1f2f0e-3c39"]) {
+      assert.equal(matchesSearch({ ...doc, ...uuids }, columns, query, {}), true);
+      assert.equal(matchesSearch(doc, columns, query, {}), false);
+    }
+    assert.equal(matchesSearch({ ...doc, ...uuids }, columns, "0d", {}), false);
     assert.equal(parseSearch(""), "");
     assert.equal(parseSearch("?sort=-port&q=a%20b"), "a b");
     assert.equal(listQuery(DEFAULT_SORT), "");

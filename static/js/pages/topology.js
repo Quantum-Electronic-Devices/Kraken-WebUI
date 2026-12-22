@@ -176,7 +176,7 @@ export async function mount(
     unwatchLogs: null,
   };
 
-  const search = h("input", { class: "search-box__input", type: "search", placeholder: "Search label, topic, UID…" });
+  const search = h("input", { class: "search-box__input", type: "search", placeholder: "Label, topic, UID or UUID…" });
   search.value = state.query;
   // The filters are options of the "Filters" dropdown, the number of those that differ from the default on its button
   const keepView = () => replaceQuery(viewParams(state), { location, history });

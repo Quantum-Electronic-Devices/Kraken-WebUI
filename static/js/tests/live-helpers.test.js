@@ -420,8 +420,8 @@ describe("channel grouping", () => {
 
   it("indexes the channels of the graph", () => {
     const index = indexGraph(graph);
-    assert.deepEqual(index.get("lab/p"), { group: "PID", enabled: false, inConfig: true });
-    assert.deepEqual(index.get("lab/x"), { group: NOT_IN_CONFIG, enabled: true, inConfig: true });
+    assert.deepEqual(index.get("lab/p"), { group: "PID", enabled: false, inConfig: true, uuids: [] });
+    assert.deepEqual(index.get("lab/x"), { group: NOT_IN_CONFIG, enabled: true, inConfig: true, uuids: [] });
     assert.equal(indexGraph(null).size, 0);
   });
 
@@ -445,6 +445,7 @@ describe("channel grouping", () => {
     };
     const index = indexGraph(conflict);
     assert.equal(index.get("lab/c").group, "sensor 2");
+    assert.deepEqual(index.get("lab/c").uuids, ["y", "z"]);
     // Without a known first publisher, the first edge
     assert.equal(index.get("lab/e").group, "Sensor 10");
     assert.equal(index.get("lab/o").group, "Sensor 10");
@@ -505,6 +506,11 @@ describe("channel grouping", () => {
     assert.equal(matchesFilter("lab1/Temp", "DMM", " temp "), true);
     assert.equal(matchesFilter("lab1/Temp", "DMM", "dmm"), true);
     assert.equal(matchesFilter("lab1/Temp", "DMM", "volt"), false);
+    const uuids = ["0d2f6f7e-8a5b-4b8e-b0c1-7f3e2d1c9a01", undefined];
+    assert.equal(matchesFilter("lab1/Temp", "DMM", " 0D2F6F7E-8a5b ", uuids), true);
+    assert.equal(matchesFilter("lab1/Temp", "DMM", "0d2f6f7f", uuids), false);
+    // Too short for a part of a UUID
+    assert.equal(matchesFilter("lab1/Temp", "DMM", "0d", uuids), false);
   });
 });
 

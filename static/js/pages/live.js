@@ -136,7 +136,7 @@ class LivePage {
       graph: root.dataset.graphUrl,
       status: root.dataset.statusUrl,
     };
-    this.meta = new Map(); // topic -> {unit, value, timestamp, rate} from the channels API
+    this.meta = new Map(); // topic -> {uuid, unit, value, timestamp, rate} from the channels API
     this.index = new Map(); // topic -> {group, enabled} from the topology graph
     this.groups = [];
     this.selected = [];
@@ -186,7 +186,7 @@ class LivePage {
     this.filterInput = h("input", {
       type: "search",
       class: "live-filter__input",
-      placeholder: "Filter topics…",
+      placeholder: "Filter by topic or UUID…",
       on: { input: () => this.applyFilter() },
     });
     this.filterMenu = filterMenu(
@@ -465,7 +465,7 @@ class LivePage {
 
   ensureMeta(topic) {
     if (!this.meta.has(topic)) {
-      this.meta.set(topic, { unit: null, value: null, timestamp: null, rate: null });
+      this.meta.set(topic, { uuid: null, unit: null, value: null, timestamp: null, rate: null });
     }
     return this.meta.get(topic);
   }
@@ -476,6 +476,7 @@ class LivePage {
     for (const channel of channels) {
       added ||= !this.rows.has(channel.topic);
       this.meta.set(channel.topic, {
+        uuid: channel.uuid,
         unit: channel.unit,
         value: channel.value,
         timestamp: channel.timestamp,
@@ -712,7 +713,9 @@ class LivePage {
     for (const { el, group, toggle, channels } of this.groupEls) {
       let visible = 0;
       for (const topic of group.topics) {
-        const show = matchesFilter(topic, group.label, text) && !hidden(topic);
+        // The sensor of the last message too: it may be missing in the configuration
+        const uuids = [...(this.index.get(topic)?.uuids ?? []), this.meta.get(topic)?.uuid];
+        const show = matchesFilter(topic, group.label, text, uuids) && !hidden(topic);
         this.rows.get(topic).label.hidden = !show;
         visible += show ? 1 : 0;
       }

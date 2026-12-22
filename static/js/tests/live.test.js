@@ -120,7 +120,7 @@ const CHANNELS = [
   channel("lab1/humidity", "%", 41.2, NOW - 1),
   channel("lab1/dmm/voltage", "V", 9.99987, NOW - 0.5, 2),
   channel("lab1/pid/setpoint", "°C", 22.5, NOW - 30, 0.1),
-  channel("lab2/pressure", "hPa", 1013.2, NOW - 2, 0.5),
+  { ...channel("lab2/pressure", "hPa", 1013.2, NOW - 2, 0.5), uuid: "5a8c3e1f-7b2d-4c9a-9e0f-3b6d8a2c1e55" },
 ];
 
 const HISTORY = {
@@ -411,6 +411,15 @@ describe("live page sidebar", () => {
     input.value = "humidity bricklet";
     input.dispatchEvent(new Event("input"));
     assert.equal([...root.querySelectorAll(".live-channel")].filter((row) => !row.hidden).length, 2);
+  });
+
+  it("filters by the UUID of a sensor that is not in the configuration", async () => {
+    const { root } = await setup();
+    const input = root.querySelector("input[type=search]");
+    input.value = "5A8C3E1F";
+    input.dispatchEvent(new Event("input"));
+    const visible = [...root.querySelectorAll(".live-channel")].filter((row) => !row.hidden);
+    assert.deepEqual(visible, [rowOf(root, "lab2/pressure")]);
   });
 
   it("says that no channel matches the filter text", async () => {
