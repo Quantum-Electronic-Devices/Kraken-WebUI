@@ -173,8 +173,8 @@ def parse_json_body(request: HttpRequest) -> dict[str, Any]:
     Parse the JSON object sent in the request body.
 
     Numbers that are not finite are refused: ``NaN`` and ``Infinity`` are no JSON, and a number too large for a float,
-    e.g. ``1e999``, would become infinity. Stored and sent back, they are no JSON either, so no browser could read the
-    response.
+    e.g. ``1e999``, would become infinity. An error that quotes such an input would be no JSON either, so the client
+    could not read it.
 
     Raises
     ------

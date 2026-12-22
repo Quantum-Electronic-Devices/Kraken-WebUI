@@ -131,8 +131,8 @@ class CollectionViewTests(ApiTestCase):
 
     def test_numbers_that_are_not_finite(self):
         """
-        An interval of infinity is refused: stored, it would be sent back as ``Infinity``, which is no JSON, and no
-        browser could read the list of the collection anymore.
+        An interval of infinity is refused with an error the client can read. The error of the model would quote the
+        input as ``Infinity``, which is no JSON.
         """
         url = reverse("configdb:collection", args=["hosts"])
         for number in ("1e999", "Infinity", "NaN"):
