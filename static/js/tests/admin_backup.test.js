@@ -18,10 +18,9 @@ const preview = (changes = {}) => ({
       added: [{ id: "a1", label: "Gateway" }],
       changed: [{ id: "c1", label: "Stack", details: "label, port" }],
       removed: [{ id: "r1", label: "" }],
-      kept: [],
       unchanged: 4,
     },
-    { title: "Sensors", added: [], changed: [], removed: [], kept: [], unchanged: 2 },
+    { title: "Sensors", added: [], changed: [], removed: [], unchanged: 2 },
   ],
   errors: [],
   token: "token-1",
@@ -30,9 +29,7 @@ const preview = (changes = {}) => ({
 
 const unchanged = () =>
   preview({
-    sections: [
-      { title: "Rows", added: [], changed: [], removed: [], kept: [{ id: "9", label: "Extra" }], unchanged: 3 },
-    ],
+    sections: [{ title: "Rows", added: [], changed: [], removed: [], unchanged: 3 }],
   });
 
 /** A chosen file: the page sends the object itself, whatever its bytes are. */
@@ -156,7 +153,40 @@ describe("backup helpers", () => {
     const same = previewPanel(unchanged(), { name: "b.json" });
     assert.equal(same.confirmButton, null);
     assert.ok(same.el.querySelector(".alert--info"));
-    assert.equal(same.el.querySelector("[data-group=kept] li").textContent, "Extra9");
+  });
+});
+
+describe("backup deletions", () => {
+  const rows = (deletes, removed) =>
+    preview({
+      sections: [{ title: "Rows", added: [], changed: [], removed, unchanged: 3 }],
+      deletes,
+    });
+  const panel = (data) => previewPanel(data, { name: "b.sql.gz", confirmLabel: "Restore the rows" });
+
+  it("warns about the rows and measurements a restore deletes, also on the button", () => {
+    const removed = [
+      { id: "6", label: "Oven", details: "1200 measurements" },
+      { id: "7", label: "Spare", details: "0 measurements" },
+    ];
+    const { el, confirmButton } = panel(rows({ rows: 2, measurements: 1200 }, removed));
+    const warning = el.querySelector(".admin-backup__deletes");
+    assert.match(warning.className, /alert--error/);
+    assert.match(warning.textContent, /2 rows with 1200 measurements/);
+    assert.equal(confirmButton.textContent, "Restore and delete 2 rows with 1200 measurements");
+    assert.match(el.querySelector("[data-group=removed] li").textContent, /Oven.*6.*1200 measurements/);
+    const one = panel(rows({ rows: 1, measurements: 1 }, removed.slice(0, 1)));
+    assert.equal(one.confirmButton.textContent, "Restore and delete 1 row with 1 measurement");
+  });
+
+  it("keeps the usual button without deletions", () => {
+    for (const deletes of [{ rows: 0, measurements: 0 }, undefined]) {
+      const data = rows(deletes, []);
+      data.sections[0].added = [{ id: "5", label: "Laser" }];
+      const { el, confirmButton } = panel(data);
+      assert.equal(el.querySelector(".admin-backup__deletes"), null);
+      assert.equal(confirmButton.textContent, "Restore the rows");
+    }
   });
 });
 

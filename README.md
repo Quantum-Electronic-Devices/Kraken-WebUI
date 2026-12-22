@@ -291,6 +291,8 @@ GRANT SELECT, INSERT, UPDATE ON sensors TO "kraken-webui";
 -- The name of the sequence: SELECT pg_get_serial_sequence('sensors', 'id');
 GRANT USAGE ON SEQUENCE sensors_id_seq TO "kraken-webui";
 GRANT SELECT ON sensor_data TO "kraken-webui";
+-- Only to restore a backup that deletes rows, with their data:
+GRANT DELETE ON sensors, sensor_data TO "kraken-webui";
 ```
 
 `SELECT` on `sensor_data` is optional. Without it, the dialog that deletes a sensor always warns that its data stays

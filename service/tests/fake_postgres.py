@@ -115,6 +115,12 @@ class FakeServer:  # pylint: disable=too-many-instance-attributes
         The results of the checks of the connection test.
     data: set[int]
         The ids of the rows with stored data (the table ``sensor_data``).
+    measurements: dict[int, int]
+        The number of rows of ``sensor_data`` by the id of their row of ``sensors``, which they reference: a row
+        with measurements cannot be deleted.
+    has_data_table, may_delete, may_delete_data: bool
+        Whether there is a table ``sensor_data``, and whether the user may delete rows of ``sensors`` and read and
+        delete those of ``sensor_data``.
     sequence: int
         The last value of the sequence of ``id``. Rolled back with the rows, unlike the one of PostgreSQL.
     sequence_name: str or None
@@ -135,6 +141,10 @@ class FakeServer:  # pylint: disable=too-many-instance-attributes
     privileged: bool = True
     reads_data: bool = True
     data: set[int] = field(default_factory=set)
+    measurements: dict[int, int] = field(default_factory=dict)
+    has_data_table: bool = True
+    may_delete: bool = True
+    may_delete_data: bool = True
     sequence: int = 0
     database: str = "sensors"
     sequence_name: str | None = "public.sensors_id_seq"
@@ -152,6 +162,32 @@ class FakeServer:  # pylint: disable=too-many-instance-attributes
         self.rows.append(row)
         return row
 
+    def check_labels(self) -> None:
+        """The unique index of the labels of the enabled rows (``sensors_enabled_label_key``)."""
+        labels = [row.label for row in self.rows if row.enabled]
+        for label in labels:
+            if labels.count(label) > 1:
+                raise psycopg.errors.UniqueViolation(
+                    'duplicate key value violates unique constraint "sensors_enabled_label_key"\n'
+                    f"DETAIL:  Key (label)=({label}) already exists."
+                )
+
+    def delete(self, ids: list[int]) -> None:
+        """Delete rows, unless ``sensor_data`` references one of them."""
+        if not self.may_delete:
+            raise psycopg.errors.InsufficientPrivilege("permission denied for table sensors")
+        if any(self.measurements.get(row_id) for row_id in ids):
+            raise psycopg.errors.ForeignKeyViolation(
+                'update or delete on table "sensors" violates foreign key constraint "sensor_data_sensor_id_fkey"'
+            )
+        self.rows = [row for row in self.rows if row.id not in ids]
+
+    def delete_data(self, ids: list[int]) -> int:
+        """Delete the measurements of rows and return their number."""
+        if not self.may_delete_data:
+            raise psycopg.errors.InsufficientPrivilege("permission denied for table sensor_data")
+        return sum(self.measurements.pop(row_id, 0) for row_id in ids)
+
     def table(self) -> list[tuple[int, str, bool, int]]:
         """Return the rows as (id, label, enabled, sid)."""
         return [(row.id, row.label, row.enabled, row.sensor_sid) for row in self.rows]
@@ -168,8 +204,9 @@ class FakeServer:  # pylint: disable=too-many-instance-attributes
 class FakeCursor:
     """The result of a statement."""
 
-    def __init__(self, rows: list[tuple[Any, ...]]) -> None:
+    def __init__(self, rows: list[tuple[Any, ...]], rowcount: int = 0) -> None:
         self.rows = rows
+        self.rowcount = rowcount
 
     def fetchone(self) -> tuple[Any, ...] | None:
         """Return the first row or None."""
@@ -187,18 +224,19 @@ class FakeConnection:
         self.server = server
         self.options = options
         self.closed = False
-        self.snapshot: tuple[list[Row], int] = ([], 0)
+        self.snapshot: tuple[list[Row], int, dict[int, int]] = ([], 0, {})
 
     def __enter__(self) -> "FakeConnection":
-        self.snapshot = ([Row(**vars(row)) for row in self.server.rows], self.server.sequence)
+        server = self.server
+        self.snapshot = ([Row(**vars(row)) for row in server.rows], server.sequence, dict(server.measurements))
         return self
 
     def __exit__(self, exc_type: Any, exc: Any, traceback: Any) -> None:
         self.closed = True
         if exc_type is not None:
-            self.server.rows, self.server.sequence = self.snapshot
+            self.server.rows, self.server.sequence, self.server.measurements = self.snapshot
         elif self.server.fail_commit:
-            self.server.rows, self.server.sequence = self.snapshot
+            self.server.rows, self.server.sequence, self.server.measurements = self.snapshot
             raise psycopg.OperationalError("commit failed")
 
     @contextmanager
@@ -230,7 +268,7 @@ class FakeConnection:
 
     def backup_statement(self, statement: str, params: tuple[Any, ...]) -> FakeCursor | None:
         """Run a statement of :mod:`configdb.data_backup`, None for another one."""
-        # pylint: disable=too-many-return-statements
+        # pylint: disable=too-many-return-statements,too-many-branches
         server = self.server
         if statement.startswith("SELECT current_database()"):
             return FakeCursor([(server.database,)])
@@ -238,23 +276,32 @@ class FakeConnection:
             return FakeCursor(list(TYPES.items()))
         if statement.startswith(("COPY (SELECT * FROM sensors ORDER BY id) TO STDOUT", "SELECT id FROM sensors")):
             return FakeCursor([])
-        if statement.startswith("SELECT CAST("):
-            for value, type_name in zip(params, re.findall(r"AS (\w+)\)", statement)):
-                cast(value, type_name)
+        if statement.startswith("SELECT has_table_privilege('sensors', 'DELETE')"):
+            return FakeCursor([(server.may_delete, server.has_data_table, server.may_delete_data)])
+        if statement.startswith("SELECT sensor_id, count(*) FROM sensor_data"):
+            return FakeCursor(
+                [(row_id, server.measurements[row_id]) for row_id in params[0] if row_id in server.measurements]
+            )
+        if statement.startswith("DELETE FROM sensor_data"):
+            return FakeCursor([], server.delete_data(params[0]))
+        if statement.startswith("DELETE FROM sensors"):
+            server.delete(params[0])
+            return FakeCursor([])
+        if statement.startswith("UPDATE sensors SET enabled = false WHERE id = ANY"):
+            for row in server.rows:
+                row.enabled = row.enabled and row.id not in params[0]
             return FakeCursor([])
         if statement.startswith('UPDATE "sensors" SET'):
             *columns, _ = QUOTED.findall(statement)[1:]
             *values, row_id = params
             for row in server.rows:
                 if row.id == row_id:
-                    new = vars(row) | typed(columns, values)
-                    self.check_label(new["label"], new["enabled"], row_id)
-                    vars(row).update(new)
+                    vars(row).update(typed(columns, values))
+            server.check_labels()
             return FakeCursor([])
         if statement.startswith('INSERT INTO "sensors"'):
-            row = Row(**typed(QUOTED.findall(statement)[1:], params))
-            self.check_label(row.label, row.enabled)
-            server.insert(row)
+            server.insert(Row(**typed(QUOTED.findall(statement)[1:], params)))
+            server.check_labels()
             return FakeCursor([])
         if statement.startswith("SELECT DISTINCT uuid FROM sensors"):
             return FakeCursor(list({(row.uuid,) for row in server.rows if row.uuid in params[0] and row.enabled}))

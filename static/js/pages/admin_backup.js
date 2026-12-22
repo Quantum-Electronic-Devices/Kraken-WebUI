@@ -15,18 +15,17 @@ import { alertBox, clear, errorAlert, h } from "../lib/dom.js";
 import { formatDateTime, plural } from "../lib/format.js";
 import { adminTabs } from "../admin/common.js";
 
-/** The lists of a section of a preview: key, heading and whether its entries change the database. */
+/** The lists of a section of a preview: key and heading. */
 const GROUPS = [
-  { key: "added", title: "Will be added", changes: true },
-  { key: "changed", title: "Will be changed", changes: true },
-  { key: "removed", title: "Will be removed", changes: true },
-  { key: "kept", title: "Not in the backup, kept as they are", changes: false },
+  { key: "added", title: "Will be added" },
+  { key: "changed", title: "Will be changed" },
+  { key: "removed", title: "Will be removed" },
 ];
 
 /** The number of entries of a preview that a restore writes. */
 export function changeCount(preview) {
   return preview.sections
-    .flatMap((section) => GROUPS.filter((group) => group.changes).map((group) => section[group.key].length))
+    .flatMap((section) => GROUPS.map((group) => section[group.key].length))
     .reduce((sum, count) => sum + count, 0);
 }
 
@@ -98,7 +97,8 @@ function aboutText(backup, name) {
 
 /**
  * The preview of a restore of the file `name`: what the backup is, its errors and the changes by section. `note` is a
- * warning above it, e.g. that the database was changed. `onConfirm` restores, `onCancel` closes the preview.
+ * warning above it, e.g. that the database was changed. A preview that deletes rows with their measurements says so in
+ * a warning and on the button that restores. `onConfirm` restores, `onCancel` closes the preview.
  */
 export function previewPanel(preview, { name, note = null, confirmLabel, onConfirm, onCancel }) {
   const changes = changeCount(preview);
@@ -129,13 +129,26 @@ export function previewPanel(preview, { name, note = null, confirmLabel, onConfi
         { class: "admin-backup__rows" },
       )
     : null;
+  // What a restore deletes for good: rows that are not in the backup, with their measurements
+  const deletes = preview.deletes?.rows ? preview.deletes : null;
+  const deleted = deletes ? `${plural(deletes.rows, "row")} with ${plural(deletes.measurements, "measurement")}` : null;
+  const deletesNote = deletes
+    ? alertBox(
+        "error",
+        "warning",
+        `The restore deletes ${deleted}: the rows that are not in the backup and all data stored for them. ` +
+          "This cannot be undone.",
+        { class: "admin-backup__deletes" },
+      )
+    : null;
   const same =
     !errors && changes === 0
       ? alertBox("info", "check", "The database already has everything as in the backup.")
       : null;
+  const label = deletes ? `Restore and delete ${deleted}` : confirmLabel;
   const confirmButton =
     preview.token && changes > 0
-      ? h("button", { type: "button", class: "button button--danger", on: { click: onConfirm } }, confirmLabel)
+      ? h("button", { type: "button", class: "button button--danger", on: { click: onConfirm } }, label)
       : null;
   const cancelButton = h("button", { type: "button", class: "button", on: { click: onCancel } }, "Cancel");
   const el = h(
@@ -148,6 +161,7 @@ export function previewPanel(preview, { name, note = null, confirmLabel, onConfi
     preview.sections.map(sectionEl),
     rowsNote,
     rowsUnknown,
+    deletesNote,
     h("div", { class: "admin-backup__buttons" }, cancelButton, confirmButton),
   );
   return { el, confirmButton, cancelButton };
@@ -312,7 +326,8 @@ export function mount(
         subtitle: "PostgreSQL",
         text:
           "All rows of the table sensors of the sensor data database: the labels under which the data is stored. " +
-          "A restore updates and adds rows and never removes one, as the stored data refers to them.",
+          "A restore makes the table equal to the backup: rows that are not in the backup are deleted, with the " +
+          "data stored for them.",
         downloadUrl: dataset.sensorsUrl,
         restoreUrl: dataset.sensorsRestoreUrl,
         hint: "The backup is a signed .sql.gz script that psql can restore as well.",

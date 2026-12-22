@@ -228,9 +228,7 @@ class BackupTestCase(TestCase):  # pylint: disable=too-many-instance-attributes 
         """The ids of the preview by collection and kind of change."""
         preview = self.backup.preview(body or self.body)
         return {
-            section["title"]: {
-                key: [item["id"] for item in section[key]] for key in ("added", "changed", "removed", "kept")
-            }
+            section["title"]: {key: [item["id"] for item in section[key]] for key in ("added", "changed", "removed")}
             | {"unchanged": section["unchanged"]}
             for section in preview["sections"]
         }
@@ -349,7 +347,7 @@ class PreviewTests(BackupTestCase):
         self.assertEqual(preview["errors"], [])
         self.assertTrue(preview["token"])
         self.assertEqual(preview["backup"]["created"], self.created)
-        empty: dict[str, object] = {"added": [], "changed": [], "removed": [], "kept": []}
+        empty: dict[str, object] = {"added": [], "changed": [], "removed": []}
         self.assertEqual(
             self.sections(), {"Sensor hosts": empty | {"unchanged": 2}, "Sensors": empty | {"unchanged": 3}}
         )
@@ -364,7 +362,7 @@ class PreviewTests(BackupTestCase):
         sections = self.sections()
         self.assertEqual(
             sections["Sensor hosts"],
-            {"added": [], "changed": [self.other["id"]], "removed": [new["id"]], "kept": [], "unchanged": 1},
+            {"added": [], "changed": [self.other["id"]], "removed": [new["id"]], "unchanged": 1},
         )
         self.assertEqual(sections["Sensors"]["added"], [self.bricklet["id"]])
         self.assertEqual(sections["Sensors"]["unchanged"], 2)
