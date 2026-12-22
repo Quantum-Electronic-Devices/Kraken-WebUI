@@ -11,6 +11,7 @@ import { ApiError, getJSON } from "../lib/api.js";
 import { alertBox, h, icon, updateChildren, warningIcon } from "../lib/dom.js";
 import { plural } from "../lib/format.js";
 import { findInSearchField, onPageRestore } from "../lib/page.js";
+import { matchesUuid } from "../lib/search.js";
 import { naturalCompare, naturalKeyCompare } from "../lib/sort.js";
 import { sharedSocket } from "../lib/socket.js";
 import { loadPage } from "../lib/retry.js";
@@ -140,7 +141,8 @@ export function sortDocuments(documents, columns, sort, ctx) {
 
 /**
  * Whether a document matches the search `query`: the text of one of its cells (the label and the description in the
- * first column) contains it, case insensitive, like the search of the topology graph. An empty query matches all.
+ * first column) or a UUID contains it, case insensitive, like the search of the topology graph. The UUIDs are those of
+ * the document, of the Kraken node of a host and of the host of a sensor. An empty query matches all.
  */
 export function matchesSearch(doc, columns, query, ctx) {
   const needle = query.trim().toLowerCase();
@@ -148,7 +150,10 @@ export function matchesSearch(doc, columns, query, ctx) {
     return true;
   }
   const texts = [doc.label, doc.description, ...columns.map((column) => cellText(column.cell(doc, ctx)))];
-  return texts.some((text) => typeof text === "string" && text.toLowerCase().includes(needle));
+  return (
+    texts.some((text) => typeof text === "string" && text.toLowerCase().includes(needle)) ||
+    matchesUuid([doc.id, doc.node_id, doc.host], needle)
+  );
 }
 
 /** A column header that sorts the table by its column, see renderTable(). */

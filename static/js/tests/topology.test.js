@@ -674,6 +674,17 @@ describe("topology model", () => {
     assert.equal(matchesQuery(byId.get(LN), "3"), true);
   });
 
+  it("matches the search query against the UUID of a node", () => {
+    const uuid = "0d2f6f7e-8a5b-4b8e-b0c1-7f3e2d1c9a01";
+    const matches = (node, query = "0D2F6F7E-8a5b") => matchesQuery({ label: "Lab", data: {}, ...node }, query);
+    assert.equal(matches({ kind: "sensor", ref: { collection: "generic-sensors", id: uuid } }), true);
+    assert.equal(matches({ kind: "sensor", ref: null, data: { device_uuid: uuid } }), true);
+    assert.equal(matches({ kind: "kraken", data: { node_id: uuid } }), true);
+    // A host is not found by the UUID of its Kraken node, nor by a text too short for a part of a UUID
+    assert.equal(matches({ kind: "host", ref: { collection: "hosts", id: "h1" }, data: { node_id: uuid } }), false);
+    assert.equal(matches({ kind: "sensor", ref: { collection: "generic-sensors", id: uuid } }, "0d"), false);
+  });
+
   it("keeps only the branches with a hit of the search", () => {
     const prepared = prepareGraph(graph(), DEVICES);
     const ids = (result) => result.nodes.map((node) => node.id).sort();

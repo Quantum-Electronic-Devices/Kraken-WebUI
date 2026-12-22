@@ -26,6 +26,7 @@
 import { channelLabel, deviceTypeOf } from "../config/channels.js";
 import { knownNode } from "../config/nodes.js";
 import { base58 } from "../lib/format.js";
+import { matchesUuid } from "../lib/search.js";
 import { naturalCompare } from "../lib/sort.js";
 
 /** The column of each node kind: Kraken nodes, hosts, sensors, channels. */
@@ -415,7 +416,10 @@ export function formatUid(uid, subkind) {
   return String(uid);
 }
 
-/** True if the node matches the search query (label, topic, hostname or UID, also in base58). */
+/**
+ * True if the node matches the search query (label, topic, hostname, UID, also in base58, or the UUID of a Kraken node,
+ * host, sensor or device).
+ */
 export function matchesQuery(node, query) {
   const needle = query.trim().toLowerCase();
   if (!needle) {
@@ -425,7 +429,12 @@ export function matchesQuery(node, query) {
   if (node.data.uid !== undefined) {
     fields.push(formatUid(node.data.uid, node.data.subkind));
   }
-  return fields.some((field) => typeof field === "string" && field.toLowerCase().includes(needle));
+  // The node id of a host is the UUID of its Kraken node, not its own
+  const uuids = [node.ref?.id, node.data.device_uuid, node.kind === "kraken" ? node.data.node_id : null];
+  return (
+    fields.some((field) => typeof field === "string" && field.toLowerCase().includes(needle)) ||
+    matchesUuid(uuids, needle)
+  );
 }
 
 /**

@@ -1,14 +1,15 @@
 /** The channel list of the sidebar: channels grouped by the sensor publishing them, from the topology graph. */
 
+import { matchesUuid } from "../lib/search.js";
 import { naturalCompare } from "../lib/sort.js";
 
 export const NOT_IN_CONFIG = "Not in config database";
 
 /**
- * Index the channels of a topology graph (see topology/graph.py): topic -> {group, enabled}. The group is the label
- * of the first sensor of the channel's ``data.publishers``, in the order of the server like the conflict tooltip of
- * the topology (by label, then sid), or else of the first sensor with a ``publishes`` edge to the channel. A null
- * graph gives an empty index.
+ * Index the channels of a topology graph (see topology/graph.py): topic -> {group, enabled, uuids}. The group is the
+ * label of the first sensor of the channel's ``data.publishers``, in the order of the server like the conflict tooltip
+ * of the topology (by label, then sid), or else of the first sensor with a ``publishes`` edge to the channel. `uuids`
+ * are the ids of the sensors that publish the channel. A null graph gives an empty index.
  */
 export function indexGraph(graph) {
   const index = new Map();
@@ -29,6 +30,7 @@ export function indexGraph(graph) {
         group: sensor ? sensor.label : NOT_IN_CONFIG,
         enabled: node.enabled,
         inConfig: true,
+        uuids: (node.data.publishers ?? []).map((item) => item.sensor),
       });
     }
   }
@@ -54,8 +56,16 @@ export function groupTopics(topics, index) {
  */
 export const MAX_PLOTTED = 20;
 
-/** Whether a topic matches the filter text (case-insensitive substring of the topic or its group label). */
-export function matchesFilter(topic, group, text) {
+/**
+ * Whether a topic matches the filter text: a case-insensitive substring of the topic, its group label or the UUID of a
+ * sensor that publishes it (`uuids`).
+ */
+export function matchesFilter(topic, group, text, uuids = []) {
   const needle = text.trim().toLowerCase();
-  return !needle || topic.toLowerCase().includes(needle) || group.toLowerCase().includes(needle);
+  return (
+    !needle ||
+    topic.toLowerCase().includes(needle) ||
+    group.toLowerCase().includes(needle) ||
+    matchesUuid(uuids, needle)
+  );
 }
