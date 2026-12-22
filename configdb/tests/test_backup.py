@@ -13,12 +13,14 @@ import pymongo.errors
 from bson import Binary, Int64
 from bson.binary import UuidRepresentation
 from bson.codec_options import CodecOptions
-from django.test import SimpleTestCase, TestCase
+from django.conf import settings
+from django.test import SimpleTestCase, TestCase, override_settings
 
 from configdb.backup import (
     ABOUT,
     FORMAT,
     MIGRATIONS_LOG,
+    SIGNATURE,
     BackupFileError,
     ConfigBackup,
     FileTooLarge,
@@ -30,6 +32,7 @@ from configdb.backup import (
     filename,
     parse_file,
     run_transaction,
+    signed_archive,
     timestamp,
     write_archive,
 )
@@ -204,10 +207,18 @@ class BackupTestCase(TestCase):  # pylint: disable=too-many-instance-attributes 
             files[f"sensor_config/{name}.bson"] = b"".join(
                 bson.encode(item, codec_options=OPTIONS) for item in documents
             )
-        return write_archive(files | {ABOUT: json.dumps(data).encode()}, self.created)
+        del files[SIGNATURE]
+        return signed_archive(files | {ABOUT: json.dumps(data).encode()}, self.created)
 
     def with_files(self, edit):
-        """The backup archive after `edit` changed its files by path."""
+        """The backup archive after `edit` changed its files by path, signed again."""
+        files = self.files(self.body)
+        del files[SIGNATURE]
+        edit(files)
+        return signed_archive(files, self.created)
+
+    def tampered(self, edit):
+        """The backup archive after `edit` changed its files by path, with the signature it had."""
         files = self.files(self.body)
         edit(files)
         return write_archive(files, self.created)
@@ -242,7 +253,11 @@ class ExportTests(BackupTestCase):
         directory = "sensor_config"
         self.assertEqual(
             list(files),
-            [ABOUT, *(f"{directory}/{name}{suffix}" for name in ("Sensor", "SensorHost") for suffix in SUFFIXES)],
+            [
+                ABOUT,
+                SIGNATURE,
+                *(f"{directory}/{name}{suffix}" for name in ("Sensor", "SensorHost") for suffix in SUFFIXES),
+            ],
         )
         about = json.loads(files[ABOUT])
         self.assertEqual((about["format"], about["created"], about["database"]), (FORMAT, created, directory))
@@ -401,16 +416,60 @@ class PreviewTests(BackupTestCase):
         ]
         renamed = archive(("./lab", tarfile.DIRTYPE, b""), *files)
         self.assertEqual(self.sections(renamed), self.sections())
-        for extra in (("lab/Sensor.bson", tarfile.SYMTYPE, b""), ("lab/Sensor.bson", tarfile.LNKTYPE, b""), files[1]):
+        for extra in (("lab/Sensor.bson", tarfile.SYMTYPE, b""), ("lab/Sensor.bson", tarfile.LNKTYPE, b""), files[2]):
             with self.subTest(extra=extra[:2]), self.assertRaises(BackupFileError) as raised:
-                self.backup.preview(archive(*files[:1], extra, *files[1:]))
+                self.backup.preview(archive(*files[:2], extra, *files[2:]))
             self.assertIn("Sensor.bson", str(raised.exception))
 
     def test_dump_of_mongodump(self):
-        """A dump without the file about the backup is refused: its schema is not known. The error says so."""
-        with self.assertRaises(BackupFileError) as raised:
-            self.backup.preview(self.with_files(lambda files: files.pop(ABOUT)))
-        self.assertIn(ABOUT, str(raised.exception))
+        """A dump without the signature is refused, and the error says what is missing."""
+
+        def dump_only(files):
+            del files[ABOUT], files[SIGNATURE]
+
+        for edit in (dump_only, lambda files: files.pop(SIGNATURE)):
+            with self.assertRaises(BackupFileError) as raised:
+                self.backup.preview(self.tampered(edit))
+            self.assertIn(SIGNATURE, str(raised.exception))
+
+    def test_changed_files(self):
+        """An archive with one byte of any file changed, or with files left out or exchanged, is not as signed."""
+
+        def change(files, path):
+            files[path] = files[path][:-2] + bytes([files[path][-2] ^ 1]) + files[path][-1:]
+
+        def remove(files, path):
+            del files[path]
+
+        def exchange(files, path):
+            other = path.replace("Sensor.", "SensorHost.")
+            files[path], files[other] = files[other], files[path]
+
+        for path in self.files(self.body):
+            edits = [change]
+            if path != SIGNATURE:
+                edits.append(remove)
+            if "Sensor." in path:
+                edits.append(exchange)
+            for edit in edits:
+                with self.subTest(path=path, edit=edit.__name__), self.assertRaises(BackupFileError):
+                    self.backup.preview(self.tampered(lambda files, edit=edit, path=path: edit(files, path)))
+        for signature in (b"", b"[]", b'{"signature": 1}', b'{"other": "x"}', b"\xff"):
+            with self.subTest(signature=signature), self.assertRaises(BackupFileError):
+                self.backup.preview(self.tampered(lambda files, new=signature: files.update({SIGNATURE: new})))
+        self.assertEqual(stored(self.repository), self.before)
+
+    def test_secret_keys(self):
+        """A backup signed with a key that was the secret key before is restored, one signed with another key not."""
+        with override_settings(SECRET_KEY="new-key", SECRET_KEY_FALLBACKS=[settings.SECRET_KEY]):
+            self.assertTrue(self.backup.preview(self.body)["token"])
+            _, new = self.backup.export()
+            self.assertTrue(self.backup.preview(new)["token"])
+        with override_settings(SECRET_KEY="new-key"), self.assertRaises(BackupFileError) as raised:
+            self.backup.preview(self.body)
+        self.assertIn("another installation", str(raised.exception))
+        with self.assertRaises(BackupFileError):
+            self.backup.preview(new)
 
     def test_documents(self):
         """Documents without an id, or with the id of another one, are refused."""

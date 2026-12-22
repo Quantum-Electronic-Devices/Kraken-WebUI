@@ -3,10 +3,11 @@
 from unittest import mock
 from uuid import UUID
 
-from django.test import SimpleTestCase
+from django.conf import settings
+from django.test import SimpleTestCase, override_settings
 
 from configdb.backup import BackupFileError, StaleRestore
-from configdb.data_backup import SensorsBackup, decode_field, parse, render
+from configdb.data_backup import SensorsBackup, decode_field, parse, render, signed
 from configdb.datadb import DataDatabaseError
 from service.tests.fake_postgres import TYPES, FakeServer
 
@@ -18,7 +19,7 @@ COLUMNS = ["id", "label", "enabled", "sensor_sid", "uuid"]
 
 def script(data, columns=None, version="1.2.3"):
     """A backup with the rows `data`, the text of the COPY."""
-    return render(CREATED, version, columns or COLUMNS, data.encode())
+    return signed(render(CREATED, version, columns or COLUMNS, data.encode()))
 
 
 class ScriptTests(SimpleTestCase):
@@ -65,9 +66,9 @@ class ScriptTests(SimpleTestCase):
                 decode_field(field)
 
     def test_changed_statements(self):
-        """A script whose statements are not exactly those of a backup is refused: nothing of it is ever run."""
-        good = script(f"1\tTemperature\tt\t0\t{FIRST}\n")
-        self.assertTrue(parse(good))
+        """A signed script whose statements are not exactly those of a backup is refused: nothing of it is ever run."""
+        good = render(CREATED, "1.2.3", COLUMNS, f"1\tTemperature\tt\t0\t{FIRST}\n".encode())
+        self.assertTrue(parse(signed(good)))
         changes = (
             lambda text: text.replace(b"COMMIT;", b"DROP TABLE sensor_data;\nCOMMIT;"),
             lambda text: text + b"DROP TABLE sensor_data;\n",
@@ -81,7 +82,6 @@ class ScriptTests(SimpleTestCase):
             lambda text: text.replace(b"-- web interface: 1.2.3", b"-- web interface: 1\nDROP TABLE x;"),
             lambda text: text.replace(b"FROM stdin;\n", b"FROM stdin; \n"),
             lambda text: text.replace(b"\\.\n", b""),
-            lambda text: text[:-1],
             lambda text: b"\n" + text,
             lambda text: text.replace(b"version 2", b"version 3"),
             lambda text: text.replace(b"version 2", b"version 12345"),
@@ -90,8 +90,46 @@ class ScriptTests(SimpleTestCase):
         for index, change in enumerate(changes):
             changed = change(good)
             self.assertNotEqual(changed, good)
-            with self.subTest(index=index), self.assertRaises(BackupFileError):
-                parse(changed)
+            with self.subTest(index=index), self.assertRaises(BackupFileError) as raised:
+                parse(signed(changed))
+            self.assertNotIn("sign", str(raised.exception))
+
+    def test_signature(self):
+        """A script with a changed byte, a changed or no signature, or anything after it is refused."""
+        good = script(f"1\tTemperature\tt\t0\t{FIRST}\n")
+        unsigned, _, line = good.rpartition(b"-- signature: ")
+        self.assertEqual(len(line), 65)
+        self.assertEqual(parse(good)["rows"][1]["label"], "Temperature")
+        changed = (
+            good.replace(b"Temperature", b"Temperaturf"),
+            good.replace(b"COMMIT;", b"DROP TABLE sensor_data;\nCOMMIT;"),
+            unsigned + b"-- signature: " + bytes([line[0] ^ 1]) + line[1:],
+            unsigned + b"-- signature: " + line[:-2] + b"\n",
+            unsigned,
+            unsigned + b"-- signature: \n",
+            unsigned + b"-- signature: " + line.upper(),
+            good + b"DROP TABLE sensor_data;\n",
+            good + line,
+            good[:-1],
+            b"",
+        )
+        for index, body in enumerate(changed):
+            with self.subTest(index=index), self.assertRaises(BackupFileError) as raised:
+                parse(body)
+            self.assertIn("sign", str(raised.exception))
+
+    def test_secret_keys(self):
+        """A script signed with a key that was the secret key before is restored, one signed with another key not."""
+        good = script("1\tA\tt\t0\t\\N\n")
+        with override_settings(SECRET_KEY="new-key", SECRET_KEY_FALLBACKS=[settings.SECRET_KEY]):
+            self.assertTrue(parse(good))
+            new = script("1\tA\tt\t0\t\\N\n")
+            self.assertNotEqual(new, good)
+            self.assertTrue(parse(new))
+        with override_settings(SECRET_KEY="new-key"), self.assertRaises(BackupFileError):
+            parse(good)
+        with self.assertRaises(BackupFileError):
+            parse(new)
 
     def test_columns(self):
         """The columns have the id, each once, and names that need no quoting."""
@@ -109,7 +147,7 @@ class ScriptTests(SimpleTestCase):
             "1\t\xff\tt\t0\t\\N\n",
         )
         for data in (*rows, *more):
-            body = render(CREATED, "1", COLUMNS, data.encode("latin-1"))
+            body = signed(render(CREATED, "1", COLUMNS, data.encode("latin-1")))
             with self.subTest(data=data), self.assertRaises(BackupFileError):
                 parse(body)
 
@@ -132,7 +170,7 @@ class DataBackupTests(SimpleTestCase):  # pylint: disable=too-many-public-method
 
     def with_rows(self, data, columns=None):
         """A backup made at the same time with other rows."""
-        return render(self.created, "1.2.3", columns or COLUMNS, data.encode())
+        return signed(render(self.created, "1.2.3", columns or COLUMNS, data.encode()))
 
     def section(self, body=None):
         """The ids of the preview by kind of change."""

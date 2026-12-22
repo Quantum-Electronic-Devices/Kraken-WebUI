@@ -18,6 +18,10 @@ A restore never deletes a row, the stored data references them. The rows are mat
   ``USAGE`` on the sequence is enough.
 * A row that is not in the backup is kept as it is.
 
+The last line of the script is a comment with its signature, ``-- signature: <hex>``: the signature of everything
+before that line, see :func:`configdb.backup.sign`. The web interface restores only scripts with its own signature.
+``psql`` does not look at it.
+
 The web interface never runs an uploaded script. :func:`parse` takes the time, the version, the columns and the data
 of the ``COPY`` out of it, and accepts it only if the script made of them is the uploaded one, byte for byte. The rows
 are then written with the statements of this module. Like the restore of the configuration (:mod:`configdb.backup`) it
@@ -36,7 +40,7 @@ from psycopg import sql
 
 from core.version import app_version
 
-from .backup import BackupFileError, DatabaseChanged, StaleRestore, digest, timestamp
+from .backup import BackupFileError, DatabaseChanged, StaleRestore, digest, sign, timestamp, verify
 from .datadb import DataDatabase
 
 FORMAT = "kraken-sensors-backup"
@@ -73,6 +77,8 @@ HEAD = re.compile(
 # The data of the COPY of a script is between these lines
 DATA_START = b" FROM stdin;\n"
 DATA_END = b"\\.\n"
+# The last line of a script: the signature of all before it, in hex
+SIGNATURE_LINE = re.compile(rb"-- signature: ([0-9a-f]{1,200})\n")
 # The escapes of the text format of COPY that the server writes
 ESCAPES = {"\\": "\\", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v"}
 ESCAPE = re.compile(r"\\(.?)")
@@ -135,6 +141,28 @@ COMMIT;
     return head.encode() + data + tail.encode()
 
 
+def signed(script: bytes) -> bytes:
+    """Return a script with its signature as the last line."""
+    return script + f"-- signature: {sign(script)}\n".encode()
+
+
+def verified(body: bytes) -> bytes:
+    """
+    Return the script of a backup file without the line of its signature.
+
+    Raises
+    ------
+    BackupFileError
+        If the last line is no signature, or not the one of the script.
+    """
+    start = body.rfind(b"\n", 0, -1) + 1
+    match = SIGNATURE_LINE.fullmatch(body, start)
+    if match is None:
+        raise BackupFileError("The file is not signed by this web interface: its last line is no signature.")
+    verify(body[:start], match[1].decode())
+    return body[:start]
+
+
 def decode_field(field: str) -> str | None:
     """
     Return a value of the text format of ``COPY``: None for ``\\N``, else the text without its escapes.
@@ -183,7 +211,7 @@ def decode_rows(data: bytes, columns: list[str]) -> Rows:
 
 def parse(body: bytes) -> dict[str, Any]:
     """
-    Parse the script of a backup, without running anything of it.
+    Check the signature of a backup file and parse its script, without running anything of it.
 
     Returns
     -------
@@ -193,8 +221,9 @@ def parse(body: bytes) -> dict[str, Any]:
     Raises
     ------
     BackupFileError
-        If the body is not exactly a script as :func:`render` writes it.
+        If the body is not signed, or not exactly a script as :func:`render` writes it.
     """
+    body = verified(body)
     match = HEAD.match(body)
     start = body.find(DATA_START)
     if match is None or start < 0:
@@ -327,7 +356,7 @@ class SensorsBackup(DataDatabase):
         Returns
         -------
         tuple
-            When the backup was made (see :func:`configdb.backup.timestamp`) and the script, not compressed.
+            When the backup was made (see :func:`configdb.backup.timestamp`) and the signed script, not compressed.
 
         Raises
         ------
@@ -339,7 +368,7 @@ class SensorsBackup(DataDatabase):
         if unsupported := [name for name in types if not COLUMN_NAME.fullmatch(name)]:
             raise BackupFileError(f"No backup was made: the name of the column {unsupported[0]!r} is not supported.")
         created = timestamp()
-        return created, render(created, app_version(), list(types), data)
+        return created, signed(render(created, app_version(), list(types), data))
 
     def enabled(self, uuids: Collection[UUID]) -> set[UUID]:
         """

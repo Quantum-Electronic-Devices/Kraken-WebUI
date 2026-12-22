@@ -7,6 +7,7 @@ that ``mongorestore`` restores it without the web interface (the database is ``s
 otherwise)::
 
     kraken-backup.json                      what the backup is, see below
+    kraken-backup.sig                       the signature of the other files, see below
     sensor_config/SensorHost.bson           the documents as stored, one BSON document after the other
     sensor_config/SensorHost.metadata.json  the indexes of the collection
     sensor_config/Sensor.bson
@@ -24,12 +25,18 @@ another name: ``--nsFrom='sensor_config.*' --nsTo='<name>.*'``.
 ``{"is_current": true}`` of its collection ``migrations_log``), null for the initial schema. The same documents give
 the same archive, but for ``created``.
 
+The web interface signs its backups and restores only what it signed (:func:`sign`, :func:`verify`): an HMAC-SHA256
+with the secret key of the installation (``SECRET_KEY``; the keys in ``SECRET_KEY_FALLBACKS`` are accepted as well, so
+that backups stay valid after the key was changed). ``kraken-backup.sig`` is ``{"algorithm": "HMAC-SHA256",
+"signature": "<hex>"}``, the signature of the names and contents of the other files (:func:`archive_message`), not
+of the archive around them or the name of their directory. ``mongorestore`` does not look at it.
+
 A backup is only made of a database whose documents are all valid (see below): a backup with an invalid document
 could not be restored here. :meth:`ConfigBackup.export` raises :class:`InvalidDocuments` otherwise.
 
 The web interface reads the archive without unpacking it to disk (:func:`read_archive`): only the five files, below
-one directory, and no links. An archive without ``kraken-backup.json``, like a dump made with ``mongodump``, is refused,
-as its schema is not known.
+one directory, and no links. An archive without a valid signature, like a dump made with ``mongodump`` or a backup of
+another installation, is refused.
 
 A restore replaces all documents: afterwards the two collections hold exactly the documents of the backup. It takes
 two requests with the same file, see :class:`ConfigBackup`:
@@ -65,6 +72,8 @@ import pymongo.errors
 from bson import json_util
 from bson.binary import UuidRepresentation
 from bson.codec_options import CodecOptions
+from django.conf import settings
+from django.utils.crypto import constant_time_compare, salted_hmac
 from pydantic import ValidationError
 from pydantic_core import to_jsonable_python
 
@@ -80,6 +89,11 @@ FORMAT = "kraken-config-backup"
 VERSION = 2
 # The file of the archive that says what the backup is
 ABOUT = "kraken-backup.json"
+# The file of the archive with the signature of the other files
+SIGNATURE = "kraken-backup.sig"
+ALGORITHM = "HMAC-SHA256"
+# Keeps the signatures of backups apart from everything else signed with the secret key
+SALT = "kraken.backup"
 # The collection with the schema migrations applied to the database
 MIGRATIONS_LOG = "migrations_log"
 # How the collections are called in a preview, by their name
@@ -229,6 +243,46 @@ def parse_file(body: bytes, file_format: str, version: int) -> dict[str, Any]:
     return data
 
 
+def sign(message: bytes, key: str | bytes | None = None) -> str:
+    """Return the signature of a message, in hex: its HMAC-SHA256 with a secret key, by default ``SECRET_KEY``."""
+    return salted_hmac(SALT, message, secret=key, algorithm="sha256").hexdigest()
+
+
+def verify(message: bytes, signature: str) -> None:
+    """
+    Check the signature of a message against the secret key and the keys that were the secret key before
+    (``SECRET_KEY_FALLBACKS``), in constant time.
+
+    Raises
+    ------
+    BackupFileError
+        If the signature is none of them.
+    """
+    keys = (settings.SECRET_KEY, *settings.SECRET_KEY_FALLBACKS)
+    # Every key is compared, whether an earlier one fits or not
+    fits = [constant_time_compare(sign(message, key), signature) for key in keys]
+    if not any(fits):
+        raise BackupFileError(
+            "The signature of the file does not fit: the file was changed or comes from another installation of the "
+            "web interface."
+        )
+
+
+def archive_message(files: Mapping[str, bytes]) -> bytes:
+    """
+    Return what the signature of an archive signs: the files in the order of their names, each as its name (without
+    the directory), its length and its content.
+    """
+    named = sorted((path.rpartition("/")[2], content) for path, content in files.items())
+    return b"".join(f"{name}\0{len(content)}\0".encode() + content for name, content in named)
+
+
+def signed_archive(files: Mapping[str, bytes], created: str) -> bytes:
+    """Return a tar archive of the files and :data:`SIGNATURE`, their signature. See :func:`write_archive`."""
+    signature = {"algorithm": ALGORITHM, "signature": sign(archive_message(files))}
+    return write_archive({**files, SIGNATURE: dump(signature)}, created)
+
+
 def write_archive(files: Mapping[str, bytes], created: str) -> bytes:
     """
     Return a tar archive of files by their path. The same files and time give the same bytes.
@@ -252,7 +306,7 @@ def write_archive(files: Mapping[str, bytes], created: str) -> bytes:
 
 def read_archive(body: bytes, names: Collection[str]) -> tuple[dict[str, Any], dict[str, bytes]]:
     """
-    Read a backup archive in memory.
+    Read a backup archive in memory and check its signature.
 
     Parameters
     ----------
@@ -269,8 +323,9 @@ def read_archive(body: bytes, names: Collection[str]) -> tuple[dict[str, Any], d
     Raises
     ------
     BackupFileError
-        If the body is no tar archive, or holds anything but :data:`ABOUT` and, below one directory, the files of the
-        collections: another file, a link, a file twice. Directories are passed over.
+        If the body is no tar archive, or holds anything but :data:`ABOUT`, :data:`SIGNATURE` and, below one directory,
+        the files of the collections: another file, a link, a file twice. Directories are passed over. If the
+        signature is missing or not the one of the files.
     """
     expected = {f"{name}{suffix}" for name in names for suffix in (".bson", ".metadata.json")}
     files: dict[str, bytes] = {}
@@ -281,20 +336,26 @@ def read_archive(body: bytes, names: Collection[str]) -> tuple[dict[str, Any], d
                 directory, _, name = member.name.removeprefix("./").rpartition("/")
                 if member.isdir():
                     continue
-                known = (name == ABOUT and not directory) or (name in expected and directory and "/" not in directory)
+                top = name in (ABOUT, SIGNATURE) and not directory
+                known = top or (name in expected and directory and "/" not in directory)
                 if not member.isreg() or member.issparse() or not known or name in files:
                     raise BackupFileError(f"The archive is no backup: it has the unexpected entry {member.name!r}.")
-                if name != ABOUT:
+                if not top:
                     directories.add(directory)
                 # Never more than the archive itself: a regular file is stored as it is
                 files[name] = archive.extractfile(member).read()  # type: ignore[union-attr]
     except (tarfile.TarError, EOFError, ValueError) as exc:
         raise BackupFileError(f"The file is no backup: it is no tar archive ({exc}).") from None
-    if ABOUT not in files:
+    if SIGNATURE not in files:
         raise BackupFileError(
-            f"The archive is no backup of the web interface: it has no file {ABOUT}, so its schema is not known. "
-            "A dump made with mongodump is restored with mongorestore."
+            f"The archive is not signed by this web interface: it has no file {SIGNATURE}. A dump made with mongodump "
+            "is restored with mongorestore."
         )
+    try:
+        signature = json.loads(files.pop(SIGNATURE))["signature"]
+    except (ValueError, TypeError, KeyError, RecursionError):
+        signature = None
+    verify(archive_message(files), signature if isinstance(signature, str) else "")
     if set(files) != expected | {ABOUT} or len(directories) != 1:
         raise BackupFileError("The archive is no backup: it must have the files of both collections in one directory.")
     about = parse_file(files.pop(ABOUT), FORMAT, VERSION)
@@ -563,7 +624,7 @@ class ConfigBackup:
                 files[f"{path}.metadata.json"] = self._indexes(name)
         except pymongo.errors.PyMongoError as exc:
             raise database_error(exc, self.database_name) from exc
-        return about["created"], write_archive(files, about["created"])
+        return about["created"], signed_archive(files, about["created"])
 
     @staticmethod
     def _parse(body: bytes) -> dict[str, Any]:

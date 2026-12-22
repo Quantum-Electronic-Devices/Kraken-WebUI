@@ -45,6 +45,8 @@ A web interface for the [LabKraken sensor daemon](https://github.com/PatrickBaus
   gunzip -c kraken-sensors-<time>.sql.gz | psql -v ON_ERROR_STOP=1 -d sensors
   ```
 
+  The web interface signs the files with `DJANGO_SECRET_KEY` and restores only files it signed.
+
 The web interface is a Django application served by [uvicorn](https://www.uvicorn.org/) as a single process. Its own
 SQLite database holds the user accounts, the sessions and the admin settings.
 
