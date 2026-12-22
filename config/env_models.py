@@ -81,6 +81,8 @@ class DjangoSettings(KrakenSettings):
     django_debug: bool = False
     # Signs the sessions. Without it, a random key is used, which logs out all users at every restart.
     django_secret_key: SecretStr | None = None
+    # Earlier keys: what they signed stays valid after a change of the key, until they are removed here
+    django_secret_key_fallbacks: Annotated[list[SecretStr], NoDecode] = []
     django_allowed_hosts: CommaSeparated = ["localhost", "127.0.0.1"]
     django_csrf_trusted_origins: CommaSeparated = []
     # The sub-path the web interface is served from behind a reverse proxy, see core.urlprefix
@@ -94,7 +96,9 @@ class DjangoSettings(KrakenSettings):
     # Set by "python manage.py serve --reload", see core.management.commands.serve
     kraken_serve_reload: bool = False
 
-    @field_validator("django_allowed_hosts", "django_csrf_trusted_origins", mode="before")
+    @field_validator(
+        "django_allowed_hosts", "django_csrf_trusted_origins", "django_secret_key_fallbacks", mode="before"
+    )
     @classmethod
     def split_lists(cls, value: Any) -> Any:
         """Split the comma-separated lists."""

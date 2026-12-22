@@ -208,6 +208,7 @@ The web interface is configured with environment variables. Locally, they can al
 | Variable                      | Default               | Description                                                                                          |
 | ----------------------------- | --------------------- | ---------------------------------------------------------------------------------------------------- |
 | `DJANGO_SECRET_KEY`           | random at each start  | Signs the sessions. Without a fixed key, every restart signs out all users. See `.env.example`.      |
+| `DJANGO_SECRET_KEY_FALLBACKS` | (none)                | Comma-separated earlier keys: their sessions stay valid after a change of the key                    |
 | `DJANGO_ALLOWED_HOSTS`        | `localhost,127.0.0.1` | Comma-separated host names the web interface is served under                                         |
 | `DJANGO_CSRF_TRUSTED_ORIGINS` | (empty)               | Comma-separated origins, e.g. `https://kraken.example.com`. Required behind a reverse proxy with TLS |
 | `KRAKEN_URL_PREFIX`           | (none)                | The path the web interface is served below, e.g. `/kraken`                                           |

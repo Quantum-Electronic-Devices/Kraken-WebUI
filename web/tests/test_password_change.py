@@ -4,7 +4,7 @@ import json
 from unittest import mock
 
 from django.contrib.auth import get_user_model
-from django.test import Client
+from django.test import Client, override_settings
 from django.urls import reverse
 
 from service.models import UserProfile
@@ -182,3 +182,24 @@ class AdminPasswordEndsSessionsTests(ProfileTestCase):
         self.assertTrue(self.client.login(username="alice", password=NEW_PASSWORD))
         self.assertIs(self.client.session[SESSION_FLAG], True)
         self.assertRedirects(self.client.get(reverse("web:topology")), self.url, fetch_redirect_response=False)
+
+    def test_sessions_of_an_earlier_key_end(self):
+        """The sessions that an earlier secret key (DJANGO_SECRET_KEY_FALLBACKS) keeps valid end as well."""
+        admin = Client()
+        admin.force_login(get_user_model().objects.create_superuser("root", password=PASSWORD))
+        with override_settings(SECRET_KEY="earlier-key"):
+            used, unused = Client(), Client()
+            used.force_login(self.alice)
+            unused.force_login(self.alice)
+        with override_settings(SECRET_KEY_FALLBACKS=["earlier-key"]):
+            # Used after the change of the key, a session is signed with the new key from then on
+            self.assertEqual(used.get(reverse("web:topology")).status_code, 200)
+            response = admin.patch(
+                reverse("service:user", args=[self.alice.pk]),
+                json.dumps({"password": NEW_PASSWORD}),
+                content_type="application/json",
+            )
+            self.assertEqual(response.status_code, 200)
+            for client in (used, unused):
+                response = client.get(reverse("web:topology"))
+                self.assertRedirects(response, f"{reverse('login')}?next=/", fetch_redirect_response=False)

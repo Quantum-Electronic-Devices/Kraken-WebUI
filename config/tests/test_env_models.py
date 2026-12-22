@@ -112,6 +112,23 @@ class EnvModelsTests(SimpleTestCase):
         os.environ["DJANGO_ALLOWED_HOSTS"] = ""  # Not set: the default
         self.assertEqual(DjangoSettings().django_allowed_hosts, ["localhost", "127.0.0.1"])
 
+    def test_secret_key_fallbacks(self):
+        """The earlier secret keys are a comma-separated list, also from a secret file, and never shown."""
+        self.assertEqual(DjangoSettings().django_secret_key_fallbacks, [])
+        os.environ["DJANGO_SECRET_KEY_FALLBACKS"] = " earlier-key-1, ,earlier-key-2,\n"
+        django = DjangoSettings()
+        self.assertEqual(
+            [secret(key) for key in django.django_secret_key_fallbacks], ["earlier-key-1", "earlier-key-2"]
+        )
+        self.assertNotIn("earlier-key", repr(django))
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            file = Path(tmp_dir) / "fallbacks"
+            file.write_text("from-file-1,from-file-2\n", encoding="utf-8")
+            os.environ["DJANGO_SECRET_KEY_FALLBACKS_FILE"] = str(file)
+            django = DjangoSettings()
+        self.assertEqual([secret(key) for key in django.django_secret_key_fallbacks], ["from-file-1", "from-file-2"])
+        self.assertNotIn("from-file", repr(django))
+
     def test_django_settings(self):
         """The settings of Django itself, with their defaults."""
         django = DjangoSettings()

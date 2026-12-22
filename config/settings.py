@@ -25,6 +25,8 @@ DEFAULT_EXCEPTION_REPORTER_FILTER = "core.reporting.UrlCredentialsFilter"
 
 # Sessions are signed with this key. Without a fixed key every restart logs out all users.
 SECRET_KEY = secret(django_env.django_secret_key) or get_random_secret_key()
+# Earlier keys, which still verify what they signed: sessions, links to reset a password, ...
+SECRET_KEY_FALLBACKS = [key.get_secret_value() for key in django_env.django_secret_key_fallbacks]
 
 ALLOWED_HOSTS = django_env.django_allowed_hosts
 CSRF_TRUSTED_ORIGINS = django_env.django_csrf_trusted_origins
