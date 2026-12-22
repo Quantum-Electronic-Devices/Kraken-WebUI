@@ -110,6 +110,8 @@ class FakeServer:  # pylint: disable=too-many-instance-attributes
         The last value of the sequence of ``id``. Rolled back with the rows, unlike the one of PostgreSQL.
     sequence_name: str or None
         The name of the sequence, None if ``id`` has none.
+    database: str
+        The name of the database.
     """
 
     rows: list[Row] = field(default_factory=list)
@@ -123,6 +125,7 @@ class FakeServer:  # pylint: disable=too-many-instance-attributes
     reads_data: bool = True
     data: set[int] = field(default_factory=set)
     sequence: int = 0
+    database: str = "sensors"
     sequence_name: str | None = "public.sensors_id_seq"
 
     def add(self, label: str, enabled: bool, sensor_sid: int, uuid: Any) -> Row:
@@ -201,6 +204,8 @@ class FakeConnection:
         """Run a statement of :mod:`configdb.data_backup`, None for another one."""
         # pylint: disable=too-many-return-statements
         server = self.server
+        if statement.startswith("SELECT current_database()"):
+            return FakeCursor([(server.database,)])
         if statement.startswith("SELECT attname, format_type"):
             return FakeCursor(list(TYPES.items()))
         if statement.startswith(("COPY (SELECT * FROM sensors ORDER BY id) TO STDOUT", "SELECT id FROM sensors")):

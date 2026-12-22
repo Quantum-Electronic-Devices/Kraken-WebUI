@@ -20,6 +20,7 @@ from configdb.backup import (
     ABOUT,
     FORMAT,
     MIGRATIONS_LOG,
+    README,
     SIGNATURE,
     BackupFileError,
     ConfigBackup,
@@ -254,6 +255,7 @@ class ExportTests(BackupTestCase):
         self.assertEqual(
             list(files),
             [
+                README,
                 ABOUT,
                 SIGNATURE,
                 *(f"{directory}/{name}{suffix}" for name in ("Sensor", "SensorHost") for suffix in SUFFIXES),
@@ -270,6 +272,22 @@ class ExportTests(BackupTestCase):
         index = next(index for index in metadata["indexes"] if index["name"] != "_id_")
         self.assertEqual(index["key"], {"hostname": {"$numberInt": "1"}, "port": {"$numberInt": "1"}})
         self.assertEqual((index["unique"], index["partialFilterExpression"]), (True, {"enabled": True}))
+
+    def test_readme(self):
+        """The archive says how it is restored without the web interface: with its own file and the database."""
+        backup = ConfigBackup(self.repository.client, "lab_config", without_transaction)
+        self.repository.database.client["lab_config"][MIGRATIONS_LOG].insert_one(
+            {"name": "2026-02-01T000000Z_new", "is_current": True}
+        )
+        created, body = backup.export()
+        text = self.files(body)[README].decode()
+        name = f"kraken-config-{created.replace('-', '').replace(':', '')}.tar.gz"
+        self.assertIn(f"\n    mkdir dump && tar -xzf {name} -C dump\n", text)
+        self.assertIn("\n    mongorestore --drop --nsInclude='lab_config.*' dump\n", text)
+        self.assertIn("--nsFrom='lab_config.*' --nsTo='<name>.*'", text)
+        self.assertIn("2026-02-01T000000Z_new", text)
+        self.assertIn(created, text)
+        self.assertIn("initial", self.files(self.body)[README].decode())
 
     def test_same_archive(self):
         """The same documents give the same archive, but for the time it is made."""
@@ -415,10 +433,11 @@ class PreviewTests(BackupTestCase):
             for path, data in self.files(self.body).items()
         ]
         renamed = archive(("./lab", tarfile.DIRTYPE, b""), *files)
+        twice = next(file for file in files if file[0] == "./lab/Sensor.bson")
         self.assertEqual(self.sections(renamed), self.sections())
-        for extra in (("lab/Sensor.bson", tarfile.SYMTYPE, b""), ("lab/Sensor.bson", tarfile.LNKTYPE, b""), files[2]):
+        for extra in (("lab/Sensor.bson", tarfile.SYMTYPE, b""), ("lab/Sensor.bson", tarfile.LNKTYPE, b""), twice):
             with self.subTest(extra=extra[:2]), self.assertRaises(BackupFileError) as raised:
-                self.backup.preview(archive(*files[:2], extra, *files[2:]))
+                self.backup.preview(archive(extra, *files))
             self.assertIn("Sensor.bson", str(raised.exception))
 
     def test_dump_of_mongodump(self):

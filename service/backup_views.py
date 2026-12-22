@@ -26,6 +26,8 @@ from functools import wraps
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.views.decorators.http import require_GET, require_POST
 
+from configdb import backup as config_files
+from configdb import data_backup as sensors_files
 from configdb.backup import (
     BackupFileError,
     ConfigBackup,
@@ -81,14 +83,14 @@ def _download(backup: tuple[str, bytes], prefix: str, suffix: str) -> HttpRespon
 @admin_required
 def config(request: HttpRequest) -> HttpResponse:  # pylint: disable=unused-argument
     """Download the backup of the configuration database."""
-    return _answer(lambda: _download(config_backup().export(), "kraken-config", ".tar.gz"))
+    return _answer(lambda: _download(config_backup().export(), config_files.FILE_PREFIX, config_files.FILE_SUFFIX))
 
 
 @require_GET
 @admin_required
 def sensors(request: HttpRequest) -> HttpResponse:  # pylint: disable=unused-argument
     """Download the backup of the table ``sensors``."""
-    return _answer(lambda: _download(SensorsBackup().export(), "kraken-sensors", ".sql.gz"))
+    return _answer(lambda: _download(SensorsBackup().export(), sensors_files.FILE_PREFIX, sensors_files.FILE_SUFFIX))
 
 
 def file_body(view: Callable[..., HttpResponse]) -> Callable[..., HttpResponse]:

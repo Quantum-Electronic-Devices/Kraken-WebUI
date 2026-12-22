@@ -19,7 +19,7 @@ COLUMNS = ["id", "label", "enabled", "sensor_sid", "uuid"]
 
 def script(data, columns=None, version="1.2.3"):
     """A backup with the rows `data`, the text of the COPY."""
-    return signed(render(CREATED, version, columns or COLUMNS, data.encode()))
+    return signed(render(CREATED, version, "sensors", columns or COLUMNS, data.encode()))
 
 
 class ScriptTests(SimpleTestCase):
@@ -67,7 +67,7 @@ class ScriptTests(SimpleTestCase):
 
     def test_changed_statements(self):
         """A signed script whose statements are not exactly those of a backup is refused: nothing of it is ever run."""
-        good = render(CREATED, "1.2.3", COLUMNS, f"1\tTemperature\tt\t0\t{FIRST}\n".encode())
+        good = render(CREATED, "1.2.3", "sensors", COLUMNS, f"1\tTemperature\tt\t0\t{FIRST}\n".encode())
         self.assertTrue(parse(signed(good)))
         changes = (
             lambda text: text.replace(b"COMMIT;", b"DROP TABLE sensor_data;\nCOMMIT;"),
@@ -80,6 +80,9 @@ class ScriptTests(SimpleTestCase):
             lambda text: text.replace(b"-- columns: id, label", b"-- columns: id, label\nDROP TABLE x; --"),
             lambda text: text.replace(b"-- created: ", b"-- created: 2026\nDROP TABLE x; --"),
             lambda text: text.replace(b"-- web interface: 1.2.3", b"-- web interface: 1\nDROP TABLE x;"),
+            lambda text: text.replace(b"-- database: sensors", b"-- database: sensors\nDROP TABLE x;"),
+            lambda text: text.replace(b"-- database: sensors", b"-- database: other"),
+            lambda text: text.replace(b"-d sensors", b"-d sensors; rm -rf /"),
             lambda text: text.replace(b"FROM stdin;\n", b"FROM stdin; \n"),
             lambda text: text.replace(b"\\.\n", b""),
             lambda text: b"\n" + text,
@@ -147,7 +150,7 @@ class ScriptTests(SimpleTestCase):
             "1\t\xff\tt\t0\t\\N\n",
         )
         for data in (*rows, *more):
-            body = signed(render(CREATED, "1", COLUMNS, data.encode("latin-1")))
+            body = signed(render(CREATED, "1", "sensors", COLUMNS, data.encode("latin-1")))
             with self.subTest(data=data), self.assertRaises(BackupFileError):
                 parse(body)
 
@@ -170,7 +173,7 @@ class DataBackupTests(SimpleTestCase):  # pylint: disable=too-many-public-method
 
     def with_rows(self, data, columns=None):
         """A backup made at the same time with other rows."""
-        return signed(render(self.created, "1.2.3", columns or COLUMNS, data.encode()))
+        return signed(render(self.created, "1.2.3", "sensors", columns or COLUMNS, data.encode()))
 
     def section(self, body=None):
         """The ids of the preview by kind of change."""
@@ -191,6 +194,24 @@ class DataBackupTests(SimpleTestCase):  # pylint: disable=too-many-public-method
         self.assertEqual(list(backup["rows"]), [1, 2, 3])
         self.assertEqual(backup["rows"][2], dict(zip(COLUMNS, ["2", "Humi\tdity\\", "t", "1", str(FIRST)])))
         self.assertIn(f"\n3\tPressure\tf\t0\t{SECOND}\n\\.\n".encode(), self.body)
+
+    def test_command(self):
+        """The script says how it is restored without the web interface: with its own file and the database."""
+        self.server.database = "lab_data"
+        created, body = self.backup.export()
+        name = f"kraken-sensors-{created.replace('-', '').replace(':', '')}.sql.gz"
+        self.assertIn(f"\n--     gunzip -c {name} | psql -v ON_ERROR_STOP=1 -d lab_data\n".encode(), body)
+        self.assertEqual(self.section(body)["unchanged"], 3)
+        # The comments are a part of the script that is checked
+        with self.assertRaises(BackupFileError):
+            parse(signed(body.rpartition(b"-- signature: ")[0].replace(b"-d lab_data", b"-d lab_data; rm -rf /")))
+
+    def test_unsupported_database(self):
+        """No backup is made of a database whose name could change the command."""
+        self.server.database = "lab; rm -rf /"
+        with self.assertRaises(BackupFileError) as raised:
+            self.backup.export()
+        self.assertIn("lab; rm", str(raised.exception))
 
     def test_unsupported_column(self):
         """No backup is made of a table with a column whose name could change the script."""

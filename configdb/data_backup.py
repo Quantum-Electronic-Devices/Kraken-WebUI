@@ -6,7 +6,8 @@ without the web interface::
 
     gunzip -c kraken-sensors-<time>.sql.gz | psql -v ON_ERROR_STOP=1 -d sensors
 
-The script (see :func:`render`) holds all rows and all columns of the table as the data of a ``COPY``, in the text
+The script names this command, with the name of its file and of the database, in the comments at its start. It (see
+:func:`render`) holds all rows and all columns of the table as the data of a ``COPY``, in the text
 format of PostgreSQL and as the server wrote it. It loads them into a temporary table and writes them to ``sensors``
 in one transaction.
 
@@ -40,10 +41,13 @@ from psycopg import sql
 
 from core.version import app_version
 
-from .backup import BackupFileError, DatabaseChanged, StaleRestore, digest, sign, timestamp, verify
+from .backup import BackupFileError, DatabaseChanged, StaleRestore, digest, filename, sign, timestamp, verify
 from .datadb import DataDatabase
 
 FORMAT = "kraken-sensors-backup"
+# The name of a backup file starts with it
+FILE_PREFIX = "kraken-sensors"
+FILE_SUFFIX = ".sql.gz"
 VERSION = 2
 TABLE = sql.Identifier("sensors")
 KEY = "id"
@@ -55,6 +59,9 @@ COLUMNS = """
     SELECT attname, format_type(atttypid, atttypmod) FROM pg_attribute
     WHERE attrelid = 'sensors'::regclass AND attnum > 0 AND NOT attisdropped ORDER BY attnum
 """
+DATABASE = "SELECT current_database()"
+# A name of a database the script can name in a command
+DATABASE_NAME = re.compile(r"[A-Za-z0-9_-]{1,63}")
 # The rows as the server writes them, see decode_rows()
 COPY_ROWS = "COPY (SELECT * FROM sensors ORDER BY id) TO STDOUT"
 # The rows are locked until the restore is committed
@@ -72,6 +79,7 @@ HEAD = re.compile(
     rb"-- kraken-sensors-backup, version (?P<version>\d{1,4})\n"
     rb"-- created: (?P<created>[0-9TZ:-]{1,30})\n"
     rb"-- web interface: (?P<webui_version>[A-Za-z0-9.+_-]{1,100})\n"
+    rb"-- database: (?P<database>[A-Za-z0-9_-]{1,63})\n"
     rb"-- columns: (?P<columns>[A-Za-z0-9_, ]+)\n"
 )
 # The data of the COPY of a script is between these lines
@@ -92,7 +100,7 @@ def quoted(names: Collection[str], prefix: str = "") -> str:
     return ", ".join(f'{prefix}"{name}"' for name in names)
 
 
-def render(created: str, webui_version: str, columns: list[str], data: bytes) -> bytes:
+def render(created: str, webui_version: str, database: str, columns: list[str], data: bytes) -> bytes:
     """
     Return the script of a backup.
 
@@ -102,6 +110,8 @@ def render(created: str, webui_version: str, columns: list[str], data: bytes) ->
         When the backup was made, see :func:`configdb.backup.timestamp`.
     webui_version: str
         The version of the web interface that made it.
+    database: str
+        The name of the database of the table, for the command that restores the backup.
     columns: list[str]
         The columns of the table, :data:`KEY` among them.
     data: bytes
@@ -118,11 +128,15 @@ def render(created: str, webui_version: str, columns: list[str], data: bytes) ->
     head = f"""-- {FORMAT}, version {VERSION}
 -- created: {created}
 -- web interface: {webui_version}
+-- database: {database}
 -- columns: {", ".join(columns)}
 --
--- All rows of the table sensors. Restore them as the owner of the table:
---     gunzip -c <this file> | psql -v ON_ERROR_STOP=1 -d <database>
--- Rows are updated or inserted by their id. No row is deleted.
+-- All rows of the table sensors. Restore them with psql, as the owner of the table:
+--
+--     gunzip -c {filename(FILE_PREFIX, created, FILE_SUFFIX)} | psql -v ON_ERROR_STOP=1 -d {database}
+--
+-- Rows are updated or inserted by their id, and no row is deleted. The sequence of the id is moved
+-- past the ids of the table. Another server or user: add -h <host> -p <port> -U <user> to psql.
 
 BEGIN;
 CREATE TEMP TABLE {STAGE} (LIKE sensors INCLUDING DEFAULTS) ON COMMIT DROP;
@@ -237,10 +251,11 @@ def parse(body: bytes) -> dict[str, Any]:
             f"The backup has version {int(match['version'])} of the format, this web interface reads version {VERSION}."
         )
     created, webui_version = match["created"].decode(), match["webui_version"].decode()
+    database = match["database"].decode()
     columns = match["columns"].decode().split(", ")
     if len(set(columns)) != len(columns) or KEY not in columns or not all(map(COLUMN_NAME.fullmatch, columns)):
         raise BackupFileError(f"The backup must name its columns, with the column {KEY}.")
-    if render(created, webui_version, columns, data) != body:
+    if render(created, webui_version, database, columns, data) != body:
         raise BackupFileError(
             "The file is not a backup as the web interface makes it: its statements were changed. The web interface "
             "does not run them. Restore the file with psql if it is to be run as it is."
@@ -257,6 +272,12 @@ def copy_rows(connection: Any) -> bytes:
     """Return all rows of the table in the text format of ``COPY``, as the server writes them."""
     with connection.cursor() as cursor, cursor.copy(COPY_ROWS) as copy:
         return b"".join(bytes(chunk) for chunk in copy)
+
+
+def read_backup(connection: Any) -> tuple[str, dict[str, str], bytes]:
+    """Return the name of the database and :func:`read_table`."""
+    (database,) = connection.execute(DATABASE).fetchone()
+    return database, *read_table(connection)
 
 
 def read_table(connection: Any) -> tuple[dict[str, str], bytes]:
@@ -361,14 +382,16 @@ class SensorsBackup(DataDatabase):
         Raises
         ------
         BackupFileError
-            If the table has a column whose name the script cannot hold.
+            If the table has a column, or the database a name, that the script cannot hold.
         DataDatabaseError
         """
-        types, data = self._run(read_table)
+        database, types, data = self._run(read_backup)
         if unsupported := [name for name in types if not COLUMN_NAME.fullmatch(name)]:
             raise BackupFileError(f"No backup was made: the name of the column {unsupported[0]!r} is not supported.")
+        if not DATABASE_NAME.fullmatch(database):
+            raise BackupFileError(f"No backup was made: the name of the database {database!r} is not supported.")
         created = timestamp()
-        return created, signed(render(created, app_version(), list(types), data))
+        return created, signed(render(created, app_version(), database, list(types), data))
 
     def enabled(self, uuids: Collection[UUID]) -> set[UUID]:
         """
