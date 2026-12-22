@@ -69,9 +69,11 @@ describe("admin common", () => {
   });
 
   it("renders the tab row with the user count", () => {
-    const tabs = adminTabs({ active: "users", settingsUrl: "/s/", usersUrl: "/u/", userCount: 4 });
-    const [settingsTab, usersTab] = tabs.el.querySelectorAll(".tabs__tab");
+    const tabs = adminTabs({ active: "users", settingsUrl: "/s/", backupUrl: "/b/", usersUrl: "/u/", userCount: 4 });
+    const [settingsTab, backupTab, usersTab] = tabs.el.querySelectorAll(".tabs__tab");
     assert.equal(settingsTab.getAttribute("href"), "/s/");
+    assert.equal(backupTab.getAttribute("href"), "/b/");
+    assert.equal(backupTab.hasAttribute("aria-current"), false);
     assert.equal(settingsTab.hasAttribute("aria-current"), false);
     assert.equal(usersTab.getAttribute("aria-current"), "page");
     assert.equal(usersTab.textContent, "Users and roles 4");

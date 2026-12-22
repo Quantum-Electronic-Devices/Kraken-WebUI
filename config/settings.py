@@ -168,6 +168,9 @@ KRAKEN_DATA_DATABASE = {
 
 # The web interface itself. Both can be overridden on the admin settings page, unless given in the environment.
 # Lifetime of a login with "keep me signed in". Without it, the session ends when the browser is closed.
+# The largest body in bytes of the requests that restore a backup, which may be larger than the other requests
+# (DATA_UPLOAD_MAX_MEMORY_SIZE), see core.bodylimit
+RESTORE_MAX_SIZE = django_env.kraken_restore_max_mb * 1024 * 1024
 SESSION_DAYS = web_env.django_session_days
 LOG_LEVEL = web_env.log_level
 KRAKEN_WEB = {"session_days": SESSION_DAYS, "log_level": LOG_LEVEL}

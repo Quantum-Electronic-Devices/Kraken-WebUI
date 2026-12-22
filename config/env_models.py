@@ -93,6 +93,8 @@ class DjangoSettings(KrakenSettings):
     # The address of the web interface as the users open it, for the links in emails
     kraken_base_url: str | None = None
     tz: str = "UTC"
+    # The largest backup file that can be restored, in MB, see core.bodylimit
+    kraken_restore_max_mb: Annotated[int, Field(ge=1, le=1024)] = 20
     # Set by "python manage.py serve --reload", see core.management.commands.serve
     kraken_serve_reload: bool = False
 

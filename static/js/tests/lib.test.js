@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { ApiError, csrfToken, getJSON, handleAuthError, loginRedirect, loginUrl, sendJSON } from "../lib/api.js";
+import {
+  ApiError,
+  csrfToken,
+  getFile,
+  getJSON,
+  handleAuthError,
+  loginRedirect,
+  loginUrl,
+  postFile,
+  sendJSON,
+} from "../lib/api.js";
 import { CONNECTION_EVENT, connectionState, reportConnection } from "../lib/connection.js";
 import { COPY_FEEDBACK_MS, copyButton } from "../lib/clipboard.js";
 import { alertBox, clear, errorAlert, h, icon, s, stateBadge, updateChildren, warningIcon } from "../lib/dom.js";
@@ -154,6 +164,41 @@ describe("api", () => {
     );
     // A document without a body, e.g. while it is parsed
     assert.equal(loginUrl({ pathname: "/", search: "" }, { body: null }), "/accounts/login/?next=%2F");
+  });
+});
+
+describe("api files", () => {
+  it("posts a file unchanged with the CSRF token", async () => {
+    const fetchFn = fakeFetch({ "/restore/": { token: "t" } });
+    const text = { name: "backup.json.gz", size: 3 };
+    const answer = await postFile("/restore/", text, { fetchFn, doc: { cookie: "kraken_csrftoken=secret" } });
+    assert.deepEqual(answer, { token: "t" });
+    const [{ init }] = fetchFn.calls;
+    assert.equal(init.method, "POST");
+    assert.equal(init.body, text);
+    assert.equal(init.headers["X-CSRFToken"], "secret");
+    await assert.rejects(postFile("/other/", text, { fetchFn, doc: { cookie: "" } }), ApiError);
+  });
+
+  it("gets a file with the name the server gives it", async () => {
+    const blob = { size: 2 };
+    const file = (disposition) => async () => ({
+      ok: true,
+      status: 200,
+      headers: { get: (name) => (name === "Content-Disposition" ? disposition : null) },
+      blob: async () => blob,
+    });
+    const fetchFn = fakeFetch({
+      "/named/": file('attachment; filename="kraken-config-20261221T220509Z.json"'),
+      "/plain/": file(null),
+      "/down/": () => jsonResponse({ error: "The database is unavailable." }, 503),
+    });
+    assert.deepEqual(await getFile("/named/", "fallback.json", { fetchFn }), {
+      blob,
+      filename: "kraken-config-20261221T220509Z.json",
+    });
+    assert.deepEqual(await getFile("/plain/", "fallback.json", { fetchFn }), { blob, filename: "fallback.json" });
+    await assert.rejects(getFile("/down/", "fallback.json", { fetchFn }), { status: 503, fromApi: true });
   });
 });
 

@@ -151,6 +151,7 @@ export async function mount(
   const tabs = adminTabs({
     active: "users",
     settingsUrl: root.dataset.settingsPageUrl,
+    backupUrl: root.dataset.backupPageUrl,
     usersUrl: root.dataset.usersPageUrl,
     userCount: users.length,
   });

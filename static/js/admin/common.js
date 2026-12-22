@@ -1,4 +1,4 @@
-/** Building blocks shared by the admin pages (pages/admin_settings.js and pages/admin_users.js). */
+/** Building blocks shared by the admin pages (pages/admin_settings.js, admin_backup.js and admin_users.js). */
 
 import { h, icon } from "../lib/dom.js";
 
@@ -28,7 +28,7 @@ export function errorsSlot() {
  * Returns {el, actions, setCount}: `actions` is the container of the page's save controls, `setCount(n)` updates the
  * number of users shown on the "Users and roles" tab.
  */
-export function adminTabs({ active, settingsUrl, usersUrl, userCount }) {
+export function adminTabs({ active, settingsUrl, backupUrl, usersUrl, userCount }) {
   const count = h("span", { class: ["count", active === "users" ? "count--current" : null] }, String(userCount));
   const tab = (name, href, ...label) =>
     h("a", { class: "tabs__tab", href, aria: active === name ? { current: "page" } : null }, ...label);
@@ -40,6 +40,7 @@ export function adminTabs({ active, settingsUrl, usersUrl, userCount }) {
       "nav",
       { class: "tabs tabbar__tabs", aria: { label: "Admin sections" } },
       tab("settings", settingsUrl, "Service settings"),
+      tab("backup", backupUrl, "Backup"),
       tab("users", usersUrl, "Users and roles ", count),
     ),
     actions,

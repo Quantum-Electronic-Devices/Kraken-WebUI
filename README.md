@@ -36,6 +36,16 @@ A web interface for the [LabKraken sensor daemon](https://github.com/PatrickBaus
   _admin_ (may also change the connection settings and the user accounts). Users sign in with their username or email
   address and can reset a forgotten password by email.
 - **Admin settings**: change the connections to the databases, the MQTT broker and the SMTP server without a restart.
+- **Backup**: admins download the sensor configuration (MongoDB) and the table `sensors` (PostgreSQL) and restore
+  them, after a preview of the changes. Restoring the configuration needs a MongoDB replica set. The files can be
+  restored without the web interface as well:
+
+  ```sh
+  tar -xzf kraken-config-<time>.tar.gz -C dump && mongorestore --drop --nsInclude='sensor_config.*' dump
+  gunzip -c kraken-sensors-<time>.sql.gz | psql -v ON_ERROR_STOP=1 -d sensors
+  ```
+
+  The web interface signs the files with `DJANGO_SECRET_KEY` and restores only files it signed.
 
 The web interface is a Django application served by [uvicorn](https://www.uvicorn.org/) as a single process. Its own
 SQLite database holds the user accounts, the sessions and the admin settings.
@@ -215,6 +225,7 @@ The web interface is configured with environment variables. Locally, they can al
 | `KRAKEN_BASE_URL`             | host of the request   | The address of the web interface for the links in emails, e.g. `https://kraken.example.com`          |
 | `DJANGO_SECURE_COOKIES`       | `true` unless debug   | Send the cookies only via HTTPS. Set to `false` to use plain HTTP on another host than `localhost`   |
 | `DJANGO_DATABASE_PATH`        | `data/webui.sqlite3`  | The SQLite database of the web interface. In the image: `/data/webui.sqlite3`                        |
+| `KRAKEN_RESTORE_MAX_MB`       | `20`                  | The largest backup file in MB (1 to 1024) that the backup page restores                              |
 | `DJANGO_SESSION_DAYS`         | `14`                  | Lifetime in days (1 to 365) of a login with "keep me signed in"                                      |
 | `LOG_LEVEL`                   | `INFO`                | `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL`                                                    |
 | `TZ`                          | `UTC`                 | Time zone used to display dates, e.g. `Europe/Berlin`                                                |

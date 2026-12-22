@@ -1,4 +1,4 @@
-/* Admin pages: service settings (admin_settings.js) and users and roles (admin_users.js). */
+/* Admin pages: service settings (admin_settings.js), backup (admin_backup.js), users and roles (admin_users.js). */
 
 .admin-page {
   display: flex;
@@ -603,4 +603,72 @@ input[type="radio"] {
 }
 .admin-role-conflict__values .merge-theirs__value {
   font-weight: 600;
+}
+
+/* ---- Backup ---- */
+.admin-backup__text,
+.admin-backup__about {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-soft);
+}
+.admin-backup__hint {
+  margin: -8px 0 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.admin-backup__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.admin-backup__slot:empty {
+  display: none;
+}
+/* The preview of a restore */
+.admin-backup__preview {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.admin-backup__about {
+  overflow-wrap: anywhere;
+}
+.admin-backup__section h3,
+.admin-backup__group h4 {
+  margin: 0 0 4px;
+  font-size: 0.85rem;
+}
+.admin-backup__group h4 {
+  margin-top: 8px;
+  font-weight: 500;
+  color: var(--text-soft);
+}
+.admin-backup__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  font-size: 0.82rem;
+}
+.admin-backup__list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  padding: 5px 10px;
+  overflow-wrap: anywhere;
+}
+.admin-backup__list li + li {
+  border-top: 1px solid var(--border);
+}
+.admin-backup__id {
+  color: var(--muted);
+}
+.admin-backup__errors {
+  margin: 4px 0 0;
+  padding-left: 18px;
 }
