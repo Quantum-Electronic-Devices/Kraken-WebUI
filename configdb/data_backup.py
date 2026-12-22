@@ -11,13 +11,19 @@ The script names this command, with the name of its file and of the database, in
 format of PostgreSQL and as the server wrote it. It loads them into a temporary table and writes them to ``sensors``
 in one transaction.
 
-A restore never deletes a row, the stored data references them. The rows are matched by their ``id``:
+A restore is a clean restore: afterwards the table has exactly the rows of the backup.
 
+* A row that is not in the backup is deleted, with its measurements in the table ``sensor_data``.
 * A row of the backup that differs gets the values of the backup in all columns of the backup.
 * A row of the backup that is missing is inserted with its ``id``, and the sequence of ``id`` is moved past the
   inserted ids. The script sets it (``setval``), which the owner may. The web interface calls ``nextval``, for which
   ``USAGE`` on the sequence is enough.
-* A row that is not in the backup is kept as it is.
+
+The table may have unique indexes on its enabled rows, e.g. of their labels. A row is therefore written disabled and
+enabled at the end, when no other row has its old values any more: rows may exchange their labels.
+
+The web interface needs ``DELETE`` on ``sensors``, and ``SELECT`` and ``DELETE`` on ``sensor_data``, only for a
+restore that deletes rows; without them such a restore is refused (:class:`MissingPrivileges`).
 
 The last line of the script is a comment with its signature, ``-- signature: <hex>``: the signature of everything
 before that line, see :func:`configdb.backup.sign`. The web interface restores only scripts with its own signature.
@@ -26,9 +32,9 @@ before that line, see :func:`configdb.backup.sign`. The web interface restores o
 The web interface never runs an uploaded script. :func:`parse` takes the time, the version, the columns and the data
 of the ``COPY`` out of it, and accepts it only if the script made of them is the uploaded one, byte for byte. The rows
 are then written with the statements of this module. Like the restore of the configuration (:mod:`configdb.backup`) it
-takes two requests with the same file: :meth:`SensorsBackup.preview` tells what would change,
-:meth:`SensorsBackup.restore` takes the token of the preview and writes the changes in one transaction, unless the
-table changed since.
+takes two requests with the same file: :meth:`SensorsBackup.preview` tells what would change and how many measurements
+would be deleted, :meth:`SensorsBackup.restore` takes the token of the preview and writes the changes in one
+transaction, unless the rows of the table changed since.
 """
 
 import re
@@ -48,9 +54,12 @@ FORMAT = "kraken-sensors-backup"
 # The name of a backup file starts with it
 FILE_PREFIX = "kraken-sensors"
 FILE_SUFFIX = ".sql.gz"
-VERSION = 2
+VERSION = 3
 TABLE = sql.Identifier("sensors")
 KEY = "id"
+# The column that says whether the data of a row is stored. Unique indexes of the table are on the enabled rows.
+ENABLED_COLUMN = "enabled"
+FALSE = "f"
 # The temporary table of the script
 STAGE = "kraken_sensors_backup"
 
@@ -69,6 +78,17 @@ LOCK_ROWS = "SELECT id FROM sensors ORDER BY id FOR UPDATE"
 SEQUENCE = "SELECT pg_get_serial_sequence('sensors', 'id')"
 NEXT_VALUE = "SELECT nextval(%s::regclass)"
 SKIP_VALUES = "SELECT max(nextval(%s::regclass)) FROM generate_series(1, %s)"
+# Whether the user may delete rows, whether there is a table with measurements, and may read and delete them
+ACCESS = """
+    SELECT has_table_privilege('sensors', 'DELETE'), to_regclass('sensor_data') IS NOT NULL,
+        COALESCE(has_table_privilege(to_regclass('sensor_data'), 'SELECT'), false)
+        AND COALESCE(has_table_privilege(to_regclass('sensor_data'), 'DELETE'), false)
+"""
+COUNT_DATA = "SELECT sensor_id, count(*) FROM sensor_data WHERE sensor_id = ANY(%s) GROUP BY sensor_id"
+DELETE_DATA = "DELETE FROM sensor_data WHERE sensor_id = ANY(%s)"
+DELETE_ROWS = "DELETE FROM sensors WHERE id = ANY(%s)"
+# Rows that a restore deletes only take part in a dry run as disabled rows
+DISABLE_ROWS = "UPDATE sensors SET enabled = false WHERE id = ANY(%s)"
 # The sensors, of those given, with an enabled row
 ENABLED = "SELECT DISTINCT uuid FROM sensors WHERE uuid = ANY(%s) AND enabled"
 
@@ -117,7 +137,11 @@ def render(created: str, webui_version: str, database: str, columns: list[str], 
     data: bytes
         The rows in the text format of ``COPY``, each with its line break.
     """
-    others = [name for name in columns if name != KEY]
+    staged = ENABLED_COLUMN in columns
+    # Written disabled first and enabled at the end: a unique index on the enabled rows, e.g. of their labels, is then
+    # never met by a row that still has its old values
+    others = [name for name in columns if name not in (KEY, ENABLED_COLUMN)]
+    selected = ", ".join("false" if name == ENABLED_COLUMN else f'"{name}"' for name in columns)
     update = "NOTHING"
     if others:
         assignments = ", ".join(f'"{name}" = EXCLUDED."{name}"' for name in others)
@@ -125,6 +149,17 @@ def render(created: str, webui_version: str, database: str, columns: list[str], 
             f"UPDATE SET {assignments}\n"
             f"    WHERE ({quoted(others, 'sensors.')}) IS DISTINCT FROM ({quoted(others, 'EXCLUDED.')})"
         )
+    disable = enable = ""
+    if staged:
+        compared = [name for name in columns if name != KEY]
+        disable = f"""UPDATE sensors SET "{ENABLED_COLUMN}" = false FROM {STAGE}
+    WHERE sensors."{KEY}" = {STAGE}."{KEY}" AND sensors."{ENABLED_COLUMN}"
+    AND ({quoted(compared, 'sensors.')}) IS DISTINCT FROM ({quoted(compared, f'{STAGE}.')});
+"""
+        enable = f"""UPDATE sensors SET "{ENABLED_COLUMN}" = {STAGE}."{ENABLED_COLUMN}" FROM {STAGE}
+    WHERE sensors."{KEY}" = {STAGE}."{KEY}"
+    AND sensors."{ENABLED_COLUMN}" IS DISTINCT FROM {STAGE}."{ENABLED_COLUMN}";
+"""
     head = f"""-- {FORMAT}, version {VERSION}
 -- created: {created}
 -- web interface: {webui_version}
@@ -135,18 +170,22 @@ def render(created: str, webui_version: str, database: str, columns: list[str], 
 --
 --     gunzip -c {filename(FILE_PREFIX, created, FILE_SUFFIX)} | psql -v ON_ERROR_STOP=1 -d {database}
 --
--- Rows are updated or inserted by their id, and no row is deleted. The sequence of the id is moved
--- past the ids of the table. Another server or user: add -h <host> -p <port> -U <user> to psql.
+-- Afterwards the table has exactly these rows: rows that are not in this file are DELETED, with
+-- their measurements in the table sensor_data. The other rows are updated or inserted by their id,
+-- and the sequence of the id is moved past the ids of the table.
+-- Another server or user: add -h <host> -p <port> -U <user> to psql.
 
 BEGIN;
 CREATE TEMP TABLE {STAGE} (LIKE sensors INCLUDING DEFAULTS) ON COMMIT DROP;
 COPY {STAGE} ({quoted(columns)}) FROM stdin;
 """
     tail = f"""\\.
-INSERT INTO sensors ({quoted(columns)}) OVERRIDING SYSTEM VALUE
-    SELECT {quoted(columns)} FROM {STAGE}
+DELETE FROM sensor_data WHERE sensor_id NOT IN (SELECT "{KEY}" FROM {STAGE});
+DELETE FROM sensors WHERE "{KEY}" NOT IN (SELECT "{KEY}" FROM {STAGE});
+{disable}INSERT INTO sensors ({quoted(columns)}) OVERRIDING SYSTEM VALUE
+    SELECT {selected} FROM {STAGE}
     ON CONFLICT ("{KEY}") DO {update};
--- The next new row gets an id after those of the table
+{enable}-- The next new row gets an id after those of the table
 SELECT setval(seq, GREATEST((SELECT max("{KEY}") FROM sensors), nextval(seq)))
     FROM (SELECT pg_get_serial_sequence('sensors', '{KEY}')::regclass AS seq) AS sequence
     WHERE seq IS NOT NULL AND EXISTS (SELECT FROM sensors);
@@ -286,6 +325,48 @@ def read_table(connection: Any) -> tuple[dict[str, str], bytes]:
     return columns, copy_rows(connection)
 
 
+class MissingPrivileges(BackupFileError):
+    """The user of the web interface may not delete the rows, or their measurements, that a restore deletes."""
+
+    def __init__(self, count: int) -> None:
+        super().__init__(
+            f"The table has {count} row{'s' if count != 1 else ''} that {'are' if count != 1 else 'is'} not in the "
+            "backup. A restore deletes them with their measurements, which the database user of the web interface "
+            "may not: it needs DELETE on the table sensors, and SELECT and DELETE on the table sensor_data."
+        )
+
+
+class DryRun(Exception):
+    """Ends the transaction of a dry run, which is rolled back."""
+
+
+def write(connection: Any, statement: str, params: tuple[Any, ...], row_id: int | None = None) -> Any:
+    """
+    Run a statement that writes rows.
+
+    Raises
+    ------
+    BackupFileError
+        If the table refuses the values: of another type than the column, or against one of its constraints. The
+        error names the row, if given.
+    """
+    try:
+        return connection.execute(statement, params)
+    except (psycopg.DataError, psycopg.IntegrityError) as exc:
+        reason = " ".join(line.strip() for line in str(exc).splitlines()[:2]).rstrip(".")
+        where = "The backup" if row_id is None else f"The row {row_id} of the backup"
+        raise BackupFileError(f"{where} does not fit the table: {reason}.") from None
+
+
+def move_sequence(connection: Any, last: int) -> None:
+    """Move the sequence of the id past `last`, an id that was inserted, so that the next row gets a free id."""
+    (sequence,) = connection.execute(SEQUENCE).fetchone()
+    if sequence is not None:
+        (value,) = connection.execute(NEXT_VALUE, (sequence,)).fetchone()
+        if value < last:
+            connection.execute(SKIP_VALUES, (sequence, last - value))
+
+
 class Plan:  # pylint: disable=too-many-instance-attributes  # A plain record
     """
     What a restore changes.
@@ -310,7 +391,6 @@ class Plan:  # pylint: disable=too-many-instance-attributes  # A plain record
         self.columns: list[str] = self.backup["columns"]
         if unknown := [name for name in self.columns if name not in types]:
             raise BackupFileError(f"The table sensors has no column {', '.join(unknown)}: the backup does not fit.")
-        self.types = types
         self.new: Rows = self.backup["rows"]
         self.old = decode_rows(data, list(types))
         self.added = [row_id for row_id in self.new if row_id not in self.old]
@@ -319,34 +399,43 @@ class Plan:  # pylint: disable=too-many-instance-attributes  # A plain record
             for row_id, row in self.new.items()
             if row_id in self.old and any(self.old[row_id][name] != value for name, value in row.items())
         ]
+        self.removed = [row_id for row_id in self.old if row_id not in self.new]
+        # The number of measurements of the removed rows by row, and whether there is a table of them
+        self.measurements: dict[int, int] = {}
+        self.has_data = False
+        # The measurements arriving for a row that is removed do not change the token: it could never be confirmed
         self.token = digest(body, "\n".join(types), data)
+
+    def read_measurements(self, connection: Any) -> None:
+        """
+        Count the measurements of the rows a restore deletes.
+
+        Raises
+        ------
+        MissingPrivileges
+            If the user may not delete the rows or their measurements.
+        """
+        if not self.removed:
+            return
+        may_delete, self.has_data, may_delete_data = connection.execute(ACCESS).fetchone()
+        if not may_delete or (self.has_data and not may_delete_data):
+            raise MissingPrivileges(len(self.removed))
+        if self.has_data:
+            self.measurements = dict(connection.execute(COUNT_DATA, (self.removed,)).fetchall())
 
     @staticmethod
     def describe(row: dict[str, str | None]) -> dict[str, Any]:
         """Return a row as an entry of a preview."""
         return {"id": row[KEY], "label": row.get("label") or ""}
 
-    def counts(self) -> dict[str, int]:
-        """Return the number of rows inserted and updated."""
-        return {"added": len(self.added), "changed": len(self.changed)}
-
-    def check_values(self, connection: Any) -> None:
-        """
-        Let the server read the values of the rows to write as the types of their columns, without writing them.
-
-        Raises
-        ------
-        BackupFileError
-            If a value is none of its column. The error names the row.
-        """
-        # The types are those the server names for the columns
-        statement = "SELECT " + ", ".join(f"CAST(%s AS {self.types[name]})" for name in self.columns)
-        for row_id in (*self.added, *self.changed):
-            try:
-                connection.execute(statement, tuple(self.new[row_id][name] for name in self.columns))
-            except psycopg.DataError as exc:
-                reason = str(exc).splitlines()[0]
-                raise BackupFileError(f"The row {row_id} of the backup does not fit the table: {reason}.") from None
+    def counts(self, measurements: int) -> dict[str, int]:
+        """Return the number of rows inserted, updated and deleted, and of the measurements deleted with them."""
+        return {
+            "added": len(self.added),
+            "changed": len(self.changed),
+            "removed": len(self.removed),
+            "measurements": measurements,
+        }
 
     def preview(self) -> dict[str, Any]:
         """Return the plan for the page, see :meth:`SensorsBackup.preview`."""
@@ -355,16 +444,20 @@ class Plan:  # pylint: disable=too-many-instance-attributes  # A plain record
             new, old = self.new[row_id], self.old[row_id]
             return self.describe(new) | {"details": ", ".join(name for name in new if new[name] != old[name])}
 
+        def removed(row_id: int) -> dict[str, Any]:
+            count = self.measurements.get(row_id, 0)
+            return self.describe(self.old[row_id]) | {"details": f"{count} measurement{'s' if count != 1 else ''}"}
+
         section = {
             "title": "Rows",
             "added": [self.describe(self.new[row_id]) for row_id in self.added],
             "changed": [changed(row_id) for row_id in self.changed],
-            "removed": [],
-            "kept": [self.describe(row) for row_id, row in self.old.items() if row_id not in self.new],
+            "removed": [removed(row_id) for row_id in self.removed],
             "unchanged": len(self.new) - len(self.added) - len(self.changed),
         }
         about = {key: self.backup[key] for key in ("created", "webui_version")}
-        return {"backup": about, "sections": [section], "errors": [], "token": self.token}
+        deletes = {"rows": len(self.removed), "measurements": sum(self.measurements.values())}
+        return {"backup": about, "sections": [section], "errors": [], "token": self.token, "deletes": deletes}
 
 
 class SensorsBackup(DataDatabase):
@@ -404,41 +497,81 @@ class SensorsBackup(DataDatabase):
         rows = self._run(lambda connection: connection.execute(ENABLED, (list(uuids),)).fetchall())
         return {row[0] for row in rows}
 
+    @staticmethod
+    def _plan(connection: Any, body: bytes) -> Plan:
+        """Compare a backup file with the table, and count the measurements a restore deletes."""
+        plan = Plan(body, *read_table(connection))
+        plan.read_measurements(connection)
+        return plan
+
     def preview(self, body: bytes) -> dict[str, Any]:
         """
-        Tell what restoring a backup file would change. Nothing is written.
+        Tell what restoring a backup file would change. The rows are written like in a restore, but for the deletions,
+        and the transaction is rolled back: what the table refuses is an error of the preview already.
 
         Returns
         -------
         dict
             Like :meth:`configdb.backup.ConfigBackup.preview`, with one section: the rows to insert (``added``), to
-            update (``changed``) and those that are not in the backup and stay as they are (``kept``).
+            update (``changed``) and to delete (``removed``, with the number of their measurements as ``details``).
+            ``"deletes"`` is ``{"rows": int, "measurements": int}``: how much a restore deletes.
 
         Raises
         ------
         BackupFileError
+            Also if a value of the backup is none of its column or against a constraint of the table.
+        MissingPrivileges
         DataDatabaseError
         """
         parse(body)  # A file that is no backup is refused without asking the database
+        plans: list[Plan] = []
 
-        def action(connection: Any) -> Plan:
-            plan = Plan(body, *read_table(connection))
-            plan.check_values(connection)
-            return plan
+        def action(connection: Any) -> None:
+            plans.append(self._plan(connection, body))
+            self._write(connection, plans[0], dry_run=True)
+            raise DryRun()
 
-        return self._run(action).preview()
+        try:
+            self._run(action)
+        except DryRun:
+            pass
+        return plans[0].preview()
 
     @staticmethod
-    def _apply(connection: Any, plan: Plan) -> None:
-        """Write the changes of a plan in the transaction of the connection."""
-        others = [name for name in plan.columns if name != KEY]
-        if plan.changed:
+    def _write(connection: Any, plan: Plan, dry_run: bool = False) -> int:
+        """
+        Write the changes of a plan in the transaction of the connection.
+
+        The rows that are not in the backup are deleted with their measurements; in a dry run they are disabled
+        instead, and the sequence is left alone. The rows of the backup are written disabled and enabled at the end,
+        so that a unique index on the enabled rows only sees them with their new values.
+
+        Returns
+        -------
+        int
+            The number of measurements deleted.
+
+        Raises
+        ------
+        BackupFileError
+            If the table refuses a value, see :func:`write`.
+        """
+        measurements = 0
+        if plan.removed and dry_run:
+            connection.execute(DISABLE_ROWS, (plan.removed,))
+        elif plan.removed:
+            if plan.has_data:
+                measurements = connection.execute(DELETE_DATA, (plan.removed,)).rowcount
+            connection.execute(DELETE_ROWS, (plan.removed,))
+        staged = ENABLED_COLUMN in plan.columns
+        others = [name for name in plan.columns if name not in (KEY, ENABLED_COLUMN)]
+        if staged and plan.changed:
+            connection.execute(DISABLE_ROWS, (plan.changed,))
+        if others and plan.changed:
             assignments = sql.SQL(", ").join(sql.SQL("{} = %s").format(sql.Identifier(name)) for name in others)
             update = sql.SQL("UPDATE {} SET {} WHERE {} = %s").format(TABLE, assignments, sql.Identifier(KEY))
             for row_id in plan.changed:
-                connection.execute(update.as_string(), (*(plan.new[row_id][name] for name in others), row_id))
-        if not plan.added:
-            return
+                write(connection, update.as_string(), (*(plan.new[row_id][name] for name in others), row_id), row_id)
         # OVERRIDING SYSTEM VALUE: the id of the backup also if the column is an identity column
         insert = sql.SQL("INSERT INTO {} ({}) OVERRIDING SYSTEM VALUE VALUES ({})").format(
             TABLE,
@@ -446,17 +579,23 @@ class SensorsBackup(DataDatabase):
             sql.SQL(", ").join(sql.Placeholder() for _ in plan.columns),
         )
         for row_id in plan.added:
-            connection.execute(insert.as_string(), tuple(plan.new[row_id][name] for name in plan.columns))
-        # The sequence does not know the inserted ids: move it past them, so that the next row gets a free id
-        (sequence,) = connection.execute(SEQUENCE).fetchone()
-        if sequence is not None:
-            (value,) = connection.execute(NEXT_VALUE, (sequence,)).fetchone()
-            if value < max(plan.added):
-                connection.execute(SKIP_VALUES, (sequence, max(plan.added) - value))
+            values = tuple(FALSE if name == ENABLED_COLUMN else plan.new[row_id][name] for name in plan.columns)
+            write(connection, insert.as_string(), values, row_id)
+        if staged:
+            enable = sql.SQL("UPDATE {} SET {} = %s WHERE {} = %s").format(
+                TABLE, sql.Identifier(ENABLED_COLUMN), sql.Identifier(KEY)
+            )
+            for row_id in (*plan.changed, *plan.added):
+                if plan.new[row_id][ENABLED_COLUMN] != FALSE:
+                    write(connection, enable.as_string(), (plan.new[row_id][ENABLED_COLUMN], row_id), row_id)
+        if plan.added and not dry_run:
+            move_sequence(connection, max(plan.added))
+        return measurements
 
     def restore(self, body: bytes, token: str) -> dict[str, int]:
         """
-        Write the rows of a backup file to the table, in one transaction.
+        Make the table equal to a backup file, in one transaction: the rows that are not in the backup are deleted
+        with their measurements.
 
         Parameters
         ----------
@@ -468,25 +607,25 @@ class SensorsBackup(DataDatabase):
         Returns
         -------
         dict
-            The number of rows ``added`` and ``changed``.
+            The number of rows ``added``, ``changed`` and ``removed``, and of the ``measurements`` deleted.
 
         Raises
         ------
         BackupFileError
+        MissingPrivileges
         StaleRestore
             If the token is not the one of the preview as it is now. Nothing was changed.
         DataDatabaseError
         """
 
-        def action(connection: Any) -> Plan:
+        def action(connection: Any) -> dict[str, int]:
             connection.execute(LOCK_ROWS)
-            plan = Plan(body, *read_table(connection))
+            plan = self._plan(connection, body)
             if plan.token != token:
                 raise DatabaseChanged()
-            self._apply(connection, plan)
-            return plan
+            return plan.counts(self._write(connection, plan))
 
         try:
-            return self._run(action).counts()
+            return self._run(action)
         except DatabaseChanged:
             raise StaleRestore(self.preview(body)) from None

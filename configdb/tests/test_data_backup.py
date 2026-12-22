@@ -7,7 +7,7 @@ from django.conf import settings
 from django.test import SimpleTestCase, override_settings
 
 from configdb.backup import BackupFileError, StaleRestore
-from configdb.data_backup import SensorsBackup, decode_field, parse, render, signed
+from configdb.data_backup import MissingPrivileges, SensorsBackup, decode_field, parse, render, signed
 from configdb.datadb import DataDatabaseError
 from service.tests.fake_postgres import TYPES, FakeServer
 
@@ -26,10 +26,10 @@ class ScriptTests(SimpleTestCase):
     """The script of a backup and its strict reading."""
 
     def test_render(self):
-        """The script loads the rows into a temporary table and writes them by id, in one transaction."""
+        """The script loads the rows into a temporary table and makes the table equal to them, in one transaction."""
         text = script(f"1\tTemperature\tt\t0\t{FIRST}\n").decode()
         lines = text.splitlines()
-        self.assertEqual(lines[0], "-- kraken-sensors-backup, version 2")
+        self.assertEqual(lines[0], "-- kraken-sensors-backup, version 3")
         self.assertIn(f"-- created: {CREATED}", lines)
         self.assertIn("-- columns: id, label, enabled, sensor_sid, uuid", lines)
         statements = [line for line in lines if line and not line.startswith(("--", " "))]
@@ -37,10 +37,23 @@ class ScriptTests(SimpleTestCase):
         self.assertTrue(statements[2].startswith('COPY kraken_sensors_backup ("id", "label", "enabled", '))
         self.assertEqual(statements[3:5], [f"1\tTemperature\tt\t0\t{FIRST}", "\\."])
         self.assertEqual(statements[-1], "COMMIT;")
-        self.assertIn('ON CONFLICT ("id") DO UPDATE SET "label" = EXCLUDED."label", ', text)
-        self.assertNotIn("DELETE", text)
-        # Without other columns there is nothing to update
+        # The rows that are not in the backup go, their measurements first; the comments say so
+        self.assertLess(text.index("DELETE FROM sensor_data"), text.index("DELETE FROM sensors"))
+        self.assertIn("DELETED", text.split("BEGIN;")[0])
+        # The rows are disabled before they are written, written disabled, and enabled at the end
+        order = [
+            text.index(part) for part in ('SET "enabled" = false', "INSERT INTO sensors", 'SET "enabled" = kraken')
+        ]
+        self.assertEqual(order, sorted(order))
+        self.assertIn('SELECT "id", "label", false, "sensor_sid", "uuid" FROM', text)
+        self.assertIn('ON CONFLICT ("id") DO UPDATE SET "label" = EXCLUDED."label", "sensor_sid" = ', text)
+        self.assertNotIn('"enabled" = EXCLUDED', text)
+        # Without the column of the enabled rows the rows are written at once, without other columns nothing is updated
+        plain = script("1\tA\n", ["id", "label"]).decode()
+        self.assertNotIn("enabled", plain)
+        self.assertIn('ON CONFLICT ("id") DO UPDATE SET "label" = EXCLUDED."label"\n', plain)
         self.assertIn('ON CONFLICT ("id") DO NOTHING;', script("1\n", ["id"]).decode())
+        self.assertIn('ON CONFLICT ("id") DO NOTHING;', script("1\tt\n", ["id", "enabled"]).decode())
 
     def test_parse(self):
         """A script is read back: when and by which version it was made, its columns and its rows as text."""
@@ -75,6 +88,8 @@ class ScriptTests(SimpleTestCase):
             lambda text: text.replace(b"BEGIN;", b"BEGIN; DROP TABLE sensor_data;"),
             lambda text: text.replace(b"INSERT INTO sensors", b"INSERT INTO users"),
             lambda text: text.replace(b"DO UPDATE SET", b"DO UPDATE  SET"),
+            lambda text: text.replace(b"DELETE FROM sensor_data WHERE", b"DELETE FROM sensor_data; --"),
+            lambda text: text.replace(b"NOT IN (SELECT", b"IN (SELECT", 1),
             lambda text: text.replace(b"\\.\n", b"\\.\nDELETE FROM sensors;\n\\.\n"),
             lambda text: text.replace(b' ("id", "label"', b' ("id", "label; DROP TABLE x"'),
             lambda text: text.replace(b"-- columns: id, label", b"-- columns: id, label\nDROP TABLE x; --"),
@@ -86,8 +101,8 @@ class ScriptTests(SimpleTestCase):
             lambda text: text.replace(b"FROM stdin;\n", b"FROM stdin; \n"),
             lambda text: text.replace(b"\\.\n", b""),
             lambda text: b"\n" + text,
-            lambda text: text.replace(b"version 2", b"version 3"),
-            lambda text: text.replace(b"version 2", b"version 12345"),
+            lambda text: text.replace(b"version 3", b"version 2"),
+            lambda text: text.replace(b"version 3", b"version 12345"),
             lambda text: text.replace(b"sensors-backup", b"config-backup"),
         )
         for index, change in enumerate(changes):
@@ -178,7 +193,7 @@ class DataBackupTests(SimpleTestCase):  # pylint: disable=too-many-public-method
     def section(self, body=None):
         """The ids of the preview by kind of change."""
         (section,) = self.backup.preview(body or self.body)["sections"]
-        return {key: [item["id"] for item in section[key]] for key in ("added", "changed", "removed", "kept")} | {
+        return {key: [item["id"] for item in section[key]] for key in ("added", "changed", "removed")} | {
             "unchanged": section["unchanged"]
         }
 
@@ -224,33 +239,125 @@ class DataBackupTests(SimpleTestCase):  # pylint: disable=too-many-public-method
         preview = self.backup.preview(self.body)
         self.assertEqual(preview["backup"]["created"], self.created)
         self.assertEqual(preview["errors"], [])
-        self.assertEqual(self.section(), {"added": [], "changed": [], "removed": [], "kept": [], "unchanged": 3})
+        self.assertEqual(self.section(), {"added": [], "changed": [], "removed": [], "unchanged": 3})
 
     def test_preview(self):
-        """Rows that differ are changed, missing ones added, and rows that are not in the backup are kept."""
+        """Rows that differ are changed, missing ones added, and rows that are not in the backup removed."""
         self.server.rows[0].label = "Renamed"
         self.server.rows[0].enabled = False
         del self.server.rows[1]
         self.server.add("New", True, 5, SECOND)
+        self.server.add("Unused", False, 6, SECOND)
+        self.server.measurements = {1: 7, 4: 1200}
         now = self.rows()
-        self.assertEqual(
-            self.section(), {"added": ["2"], "changed": ["1"], "removed": [], "kept": ["4"], "unchanged": 1}
-        )
-        (section,) = self.backup.preview(self.body)["sections"]
+        self.assertEqual(self.section(), {"added": ["2"], "changed": ["1"], "removed": ["4", "5"], "unchanged": 1})
+        preview = self.backup.preview(self.body)
+        (section,) = preview["sections"]
         self.assertEqual(section["changed"], [{"id": "1", "label": "Temperature", "details": "label, enabled"}])
-        self.assertEqual(section["kept"], [{"id": "4", "label": "New"}])
-        self.assertEqual(self.rows(), now)
+        self.assertEqual(
+            section["removed"],
+            [
+                {"id": "4", "label": "New", "details": "1200 measurements"},
+                {"id": "5", "label": "Unused", "details": "0 measurements"},
+            ],
+        )
+        self.assertEqual(preview["deletes"], {"rows": 2, "measurements": 1200})
+        self.assertEqual((self.rows(), self.server.measurements), (now, {1: 7, 4: 1200}))
+        self.server.measurements[5] = 1
+        self.assertEqual(self.backup.preview(self.body)["sections"][0]["removed"][1]["details"], "1 measurement")
 
     def test_restore(self):
-        """The rows of the backup get their values back, other rows are never removed or changed."""
+        """Afterwards the table has exactly the rows of the backup: the others are deleted with their measurements."""
         self.server.rows[0].label = "Renamed"
         self.server.rows[2].enabled = True
         del self.server.rows[1]
-        new = self.server.add("New", True, 5, SECOND)
-        self.assertEqual(self.restore(), {"added": 1, "changed": 2})
-        self.assertCountEqual(self.rows(), [*self.before, (new.id, "New", True, 5, SECOND)])
+        self.server.add("New", True, 5, SECOND)
+        self.server.add("Unused", False, 6, SECOND)
+        self.server.measurements = {1: 7, 4: 1200}
+        self.assertEqual(self.restore(), {"added": 1, "changed": 2, "removed": 2, "measurements": 1200})
+        self.assertCountEqual(self.rows(), self.before)
+        self.assertEqual(self.server.measurements, {1: 7})
         self.assertEqual(self.section()["unchanged"], 3)
-        self.assertEqual(self.restore(), {"added": 0, "changed": 0})
+        self.assertEqual(self.restore(), {"added": 0, "changed": 0, "removed": 0, "measurements": 0})
+
+    def test_exchanged_labels(self):
+        """Enabled rows that exchanged their labels since the backup get them back, despite the unique index."""
+        first, second = self.server.rows[:2]
+        first.label, second.label = second.label, first.label
+        self.assertEqual(self.section()["changed"], ["1", "2"])
+        self.assertEqual(self.restore()["changed"], 2)
+        self.assertEqual(self.rows(), self.before)
+
+    def test_label_of_a_new_row(self):
+        """A row added since the backup may have the label of a row the backup enables: it is deleted first."""
+        self.server.rows[0].enabled = False
+        self.server.add("Temperature", True, 5, SECOND)
+        self.server.rows[2].label = "Humi\tdity\\"
+        self.server.rows[1].enabled = False
+        self.assertEqual(self.section(), {"added": [], "changed": ["1", "2", "3"], "removed": ["4"], "unchanged": 0})
+        self.restore()
+        self.assertEqual(self.rows(), self.before)
+
+    def test_backup_against_the_index(self):
+        """A backup with one label for two enabled rows is refused in the preview: the error names row and label."""
+        body = self.with_rows(f"1\tSame\tt\t0\t{FIRST}\n2\tSame\tt\t1\t{FIRST}\n9\tSame\tt\t1\t{FIRST}\n")
+        with self.assertRaises(BackupFileError) as raised:
+            self.backup.preview(body)
+        self.assertIn("row 2 ", str(raised.exception))
+        self.assertIn("(Same)", str(raised.exception))
+        with self.assertRaises(BackupFileError):
+            self.backup.restore(body, "token")
+        self.assertEqual(self.rows(), self.before)
+        # A new row with the label of an enabled one is refused as well, when it is enabled
+        body = self.with_rows(f"1\tTemperature\tt\t0\t{FIRST}\n9\tTemperature\tt\t1\t{FIRST}\n")
+        with self.assertRaises(BackupFileError) as raised:
+            self.backup.preview(body)
+        self.assertIn("row 9 ", str(raised.exception))
+
+    def test_privileges(self):
+        """A restore that deletes rows needs the privileges for it, and says so in the preview already."""
+        self.server.add("New", True, 5, SECOND)
+        self.server.measurements = {4: 3}
+        now = self.rows()
+        for missing in ("may_delete", "may_delete_data"):
+            setattr(self.server, missing, False)
+            with self.subTest(missing=missing):
+                with self.assertRaises(MissingPrivileges) as raised:
+                    self.backup.preview(self.body)
+                self.assertIn("DELETE", str(raised.exception))
+                self.assertIn("1 row ", str(raised.exception))
+                with self.assertRaises(MissingPrivileges):
+                    self.backup.restore(self.body, "token")
+            setattr(self.server, missing, True)
+        self.assertEqual((self.rows(), self.server.measurements), (now, {4: 3}))
+        # Nothing to delete: nothing more is needed
+        del self.server.rows[3]
+        self.server.rows[0].label = "Renamed"
+        self.server.may_delete = self.server.may_delete_data = False
+        self.assertEqual(self.restore()["changed"], 1)
+
+    def test_no_table_of_measurements(self):
+        """Without a table of measurements the rows are deleted all the same."""
+        self.server.add("New", True, 5, SECOND)
+        self.server.has_data_table = self.server.may_delete_data = False
+        self.assertEqual(self.backup.preview(self.body)["deletes"], {"rows": 1, "measurements": 0})
+        self.assertEqual(self.restore(), {"added": 0, "changed": 0, "removed": 1, "measurements": 0})
+        self.assertEqual(self.rows(), self.before)
+
+    def test_token_and_measurements(self):
+        """The token is of the rows: one more row to delete is a change, more measurements of one are none."""
+        self.server.add("New", True, 5, SECOND)
+        self.server.measurements = {4: 3}
+        token = self.backup.preview(self.body)["token"]
+        self.server.measurements[4] = 5
+        self.assertEqual(self.backup.preview(self.body)["token"], token)
+        self.server.add("Newer", False, 6, SECOND)
+        with self.assertRaises(StaleRestore) as raised:
+            self.backup.restore(self.body, token)
+        self.assertEqual(raised.exception.preview["deletes"], {"rows": 2, "measurements": 5})
+        self.assertEqual(len(self.server.rows), 5)
+        del self.server.rows[4]
+        self.assertEqual(self.backup.restore(self.body, token)["measurements"], 5)
 
     def test_null(self):
         """A value that is null in the backup is null again."""
@@ -284,27 +391,40 @@ class DataBackupTests(SimpleTestCase):  # pylint: disable=too-many-public-method
         self.server.rows[0].enabled = False
         del self.server.rows[2]
         columns = ["id", "enabled", "sensor_sid", "uuid"]
-        self.restore(self.with_rows(f"1\tt\t0\t{FIRST}\n3\tf\t0\t{SECOND}\n", columns))
+        self.restore(self.with_rows(f"1\tt\t0\t{FIRST}\n2\tt\t1\t{FIRST}\n3\tf\t0\t{SECOND}\n", columns))
         self.assertEqual(self.rows()[0], (1, "Renamed", True, 0, FIRST))
         self.assertEqual(self.rows()[2], (3, "", False, 0, SECOND))
         with self.assertRaises(BackupFileError) as raised:
             self.backup.preview(self.with_rows("1\tred\n", ["id", "colour"]))
         self.assertIn("colour", str(raised.exception))
 
-    def test_only_ids(self):
-        """A backup of the ids alone changes no row."""
+    def test_without_the_enabled_column(self):
+        """A backup without the column of the enabled rows writes the rows as they are."""
         self.server.rows[0].label = "Renamed"
-        self.assertEqual(self.restore(self.with_rows("1\n2\n3\n", ["id"])), {"added": 0, "changed": 0})
+        del self.server.rows[2]
+        body = self.with_rows("1\tTemperature\n2\tOther\n3\tPressure\n", ["id", "label"])
+        self.assertEqual(self.restore(body), {"added": 1, "changed": 2, "removed": 0, "measurements": 0})
+        self.assertEqual(
+            [(row.label, row.enabled) for row in self.server.rows[:2]], [("Temperature", True), ("Other", True)]
+        )
+
+    def test_only_ids(self):
+        """A backup of the ids alone changes no row, and one of the ids and the enabled rows only those."""
+        self.server.rows[0].label = "Renamed"
+        counts = {"added": 0, "changed": 0, "removed": 0, "measurements": 0}
+        self.assertEqual(self.restore(self.with_rows("1\n2\n3\n", ["id"])), counts)
+        self.assertEqual(self.restore(self.with_rows("1\tf\n2\tt\n3\tt\n", ["id", "enabled"]))["changed"], 2)
+        self.assertEqual(
+            [(row.label, row.enabled) for row in self.server.rows[::2]], [("Renamed", False), ("Pressure", True)]
+        )
 
     def test_values_of_other_types(self):
         """A value that is none of the type of its column is refused in the preview, and the error names the row."""
+        rest = f"2\tHumidity\tt\t1\t{FIRST}\n3\tPressure\tf\t0\t{SECOND}\n"
         for data in (f"1\tA\tmaybe\t0\t{FIRST}\n", f"9\tA\tt\tzero\t{FIRST}\n", "9\tA\tt\t0\tno-uuid\n"):
             with self.subTest(data=data), self.assertRaises(BackupFileError) as raised:
-                self.backup.preview(self.with_rows(data))
+                self.backup.preview(self.with_rows(data + rest))
             self.assertIn(f"row {data[0]} ", str(raised.exception))
-        # The values of rows that stay as they are need no check
-        unchanged = self.with_rows(f"1\tTemperature\tt\t0\t{FIRST}\n")
-        self.assertEqual(self.section(unchanged)["unchanged"], 1)
         self.assertEqual(self.rows(), self.before)
 
     def test_not_a_backup(self):

@@ -237,7 +237,9 @@ class SensorsBackupTests(BackupApiTestCase):
         self.assertEqual(self.server.rows[0].label, "Renamed")
         with self.assertLogs("service.backup_views", "INFO") as logs:
             response = self.post(RESTORE_SENSORS_URL, body, preview.json()["token"])
-        self.assertEqual(response.json(), {"restored": {"Rows": {"added": 0, "changed": 1}}})
+        self.assertEqual(
+            response.json(), {"restored": {"Rows": {"added": 0, "changed": 1, "removed": 0, "measurements": 0}}}
+        )
         self.assertEqual(self.server.rows[0].label, "Temperature")
         [record] = logs.records
         self.assertIn(self.admin.username, record.getMessage())

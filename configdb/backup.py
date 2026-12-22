@@ -563,7 +563,6 @@ class Plan:  # pylint: disable=too-many-instance-attributes  # A plain record
                 "added": [describe(self.documents(name)[key]) for key in added],
                 "changed": [changed(name, key) for key in self.changed[name]],
                 "removed": [describe(self.stored[name][key]) for key in self.removed[name]],
-                "kept": [],
                 "unchanged": self.unchanged[name],
             }
             for name, added in self.added.items()
@@ -749,7 +748,7 @@ class ConfigBackup:
         -------
         dict
             ``{"backup": {"created", "webui_version", "schema_migration"}, "sections": [...], "errors": [...],
-            "token": str or None}``. A section is ``{"title", "added", "changed", "removed", "kept", "unchanged"}`` of
+            "token": str or None}``. A section is ``{"title", "added", "changed", "removed", "unchanged"}`` of
             a collection: lists of ``{"id", "label"}`` (``"details"`` names the changed fields) and the number of
             unchanged documents. An error is ``{"id", "label", "section", "messages"}``. The token confirms the
             restore; it is None if the backup has errors. ``"enabled_rows"`` is ``{"sensors": [{"id", "label"}],
