@@ -333,6 +333,10 @@
   color: var(--accent-text);
 }
 
+/* As wide as the table with its border: the "New user" panel goes below it before the table is cut off */
+.admin-users-main {
+  flex-basis: 902px;
+}
 .admin-users {
   min-width: 900px;
 }
