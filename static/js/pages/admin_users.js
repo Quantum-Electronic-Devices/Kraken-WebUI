@@ -52,9 +52,16 @@ import { guardUnload } from "../lib/page.js";
 import { passwordDialog } from "../lib/password_dialog.js";
 import { naturalCompare } from "../lib/sort.js";
 import { sharedSocket } from "../lib/socket.js";
-import { sameValue, threeWay } from "../config/merge.js";
-import { conflictBox, markUpdated, mergeBanner, statusSetter } from "../config/merge_ui.js";
-import { clockTime } from "../config/stream.js";
+import { sameValue, threeWay } from "../lib/merge.js";
+import {
+  clockTime,
+  fieldConflicts,
+  isStale,
+  markUpdated,
+  mergeBanner,
+  resolveText,
+  statusSetter,
+} from "../lib/conflicts.js";
 import { adminTabs } from "../admin/common.js";
 import {
   canChangeOwnRole,
@@ -84,8 +91,7 @@ export const MERGED_TEXT =
   "Changed by someone else meanwhile. Their changes were taken; check the form and save again.";
 
 /** The current user of a refusal of a change of the user `id` that was changed by someone else (412), or null. */
-const staleUser = (error, id) =>
-  error instanceof ApiError && error.status === 412 && error.details?.id === id ? error.details : null;
+const staleUser = (error, id) => (isStale(error) && error.details?.id === id ? error.details : null);
 
 /** The content of the dialog before deleting a user (lib/confirm_dialog.js), like before deleting a configuration. */
 function deleteUserDialog(user) {
@@ -197,7 +203,11 @@ export async function mount(
       const form = editForm(user, { onSubmit: (data) => saveDetails(user, data), onCancel: () => openEdit(null) });
       const box = h("div", { class: "admin-edit__theirs" });
       // revision: the version of the user the edits are based on
-      state.edit = { id: user.id, form, box, base: editValues(user), revision: user.revision, conflicts: new Map() };
+      const conflicts = new Map();
+      const fieldOf = (name) => form.fields[name].el;
+      // show, resolve: those of the conflicts of this form
+      const handling = fieldConflicts("admin", conflicts, { banner, fieldOf, onChange: refreshEdit });
+      state.edit = { id: user.id, form, box, base: editValues(user), revision: user.revision, conflicts, ...handling };
       form.el.addEventListener("input", refreshEdit);
     }
     return state.edit;
@@ -351,7 +361,7 @@ export async function mount(
   async function saveDetails(user, data) {
     const conflicts = state.edit?.conflicts.size ?? 0;
     if (conflicts) {
-      return `Resolve ${plural(conflicts, "conflict")} to save`;
+      return resolveText(conflicts);
     }
     startAction(user);
     let saved;
@@ -369,7 +379,7 @@ export async function mount(
         mergeEdit(theirs);
         render();
         flush();
-        return edit.conflicts.size ? `Resolve ${plural(edit.conflicts.size, "conflict")} to save` : MERGED_TEXT;
+        return edit.conflicts.size ? resolveText(edit.conflicts.size) : MERGED_TEXT;
       }
       flush();
       if (error instanceof ApiError && error.status === 422) {
@@ -480,7 +490,7 @@ export async function mount(
       try {
         return await send(userUrl(id), "PATCH", body, ifMatch(base.revision));
       } catch (error) {
-        const current = error instanceof ApiError && error.status === 412 ? error.details : null;
+        const current = isStale(error) ? error.details : null;
         if (current?.role !== base.role) {
           throw error;
         }
@@ -574,8 +584,9 @@ export async function mount(
         }
       } catch (error) {
         setLeaving(false);
-        if (error instanceof ApiError && error.status === 412 && error.details?.id === id) {
-          staleRole(error.details, role);
+        const theirs = staleUser(error, id);
+        if (theirs) {
+          staleRole(theirs, role);
           continue;
         }
         if (self && error instanceof ApiError && error.status === 422 && error.details?.current_password) {
@@ -657,35 +668,17 @@ export async function mount(
     }
   }
 
-  const resolve = (name) => {
-    const edit = state.edit;
-    edit.conflicts.get(name)?.remove();
-    edit.conflicts.delete(name);
-    edit.form.fields[name].el.classList.remove("admin-conflict");
-    // The banner was about the conflicts: it goes with the last one
-    banner.hidden ||= edit.conflicts.size === 0;
-    refreshEdit();
-  };
   /** Show the new value of a field of the edit form both changed, below the form. */
   const showConflict = (name, value) => {
     const edit = state.edit;
-    const field = edit.form.fields[name];
-    const box = conflictBox("admin", {
+    edit.show(name, {
       title: `${capitalize(SOMEONE)} set ${EDIT_LABELS[name]}`,
       value,
       empty: "empty",
-      onUseTheirs: () => ((field.control.value = value), resolve(name)),
-      onKeepMine: () => resolve(name),
+      useTheirs: () => (edit.form.fields[name].control.value = value),
+      // A conflict that changed again keeps its place
+      place: (box, previous) => (previous ? previous.replaceWith(box) : edit.box.append(box)),
     });
-    field.el.classList.add("admin-conflict");
-    // A conflict that changed again keeps its place
-    const previous = edit.conflicts.get(name);
-    if (previous) {
-      previous.replaceWith(box);
-    } else {
-      edit.box.append(box);
-    }
-    edit.conflicts.set(name, box);
   };
   /** Merge the new version of the user of the open edit form into it, see the module docstring. */
   const mergeEdit = (user) => {
@@ -706,7 +699,7 @@ export async function mount(
       markUpdated("admin", fields[name].el, fields[name].el.firstChild);
     }
     for (const name of result.same) {
-      resolve(name);
+      edit.resolve(name);
     }
     for (const name of result.conflicts) {
       showConflict(name, theirs[name]);
@@ -725,7 +718,7 @@ export async function mount(
     const edit = state.edit;
     if (edit) {
       for (const name of [...edit.conflicts.keys()]) {
-        resolve(name);
+        edit.resolve(name);
       }
       for (const [name, input] of Object.entries(edit.form.inputs)) {
         input.value = edit.base[name];

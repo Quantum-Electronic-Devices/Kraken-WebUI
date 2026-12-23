@@ -658,7 +658,7 @@ h2 {
 .alert[hidden] {
   display: none;
 }
-/* A confirmation next to a save button, e.g. "Saved", fading away (config/merge_ui.js statusSetter) */
+/* A confirmation next to a save button, e.g. "Saved", fading away (lib/conflicts.js statusSetter) */
 .status-fading {
   opacity: 0;
   transition: opacity 0.6s ease;
@@ -879,7 +879,7 @@ input[type="checkbox"] {
   grid-column: 1 / -1;
 }
 
-/* ---- A version saved elsewhere while editing (three-way merge, js/config/merge_ui.js) ----
+/* ---- A version saved elsewhere while editing (three-way merge, js/lib/conflicts.js) ----
    The banner "… changed … while you were editing", the box of the other value below a field both changed, and the
    mark of a field that took the new value. Shared by the configuration editor, the service settings, the users and the
    profile; how a field in conflict is outlined is up to the page (.config-conflict, .admin-conflict). */

@@ -10,7 +10,7 @@ import {
   mergeBanner,
   resolveText,
   statusSetter,
-} from "../config/merge_ui.js";
+} from "../lib/conflicts.js";
 import { h } from "../lib/dom.js";
 
 describe("conflictBox", () => {

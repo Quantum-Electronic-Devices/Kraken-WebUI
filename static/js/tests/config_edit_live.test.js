@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 
 import { DELETED_USER, OUTSIDE, bannerSummary, displayValue, mount } from "../pages/config_edit.js";
-import { clockTime } from "../config/stream.js";
-import { NO_CHANGES } from "../config/merge.js";
+import { clockTime } from "../lib/conflicts.js";
+import { NO_CHANGES } from "../lib/merge.js";
 import { HOST_ID, data, schema } from "./config_fixtures.js";
 import { FakeLiveSocket, changeStream, click, fakeFetch, fakeLocation, jsonResponse, tick, type } from "./helpers.js";
 
