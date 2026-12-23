@@ -1266,7 +1266,7 @@ export function buildForm(collection, doc, options = {}) {
       groups.append(control.el);
     }
   }
-  /** Show, require or hide the fields that depend on the value of another one (`by_value`), e.g. the address of a host. */
+  /** Show, require or hide the fields that depend on the value of another one (`by_value`), e.g. a host address. */
   const syncDependent = () => {
     for (const { name, by_value: rules } of fields.filter((field) => field.by_value)) {
       const current = children.get(name).read([], [name]);

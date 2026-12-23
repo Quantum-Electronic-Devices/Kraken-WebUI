@@ -41,7 +41,10 @@ export function nodeCell(nodeId) {
   );
 }
 
-/** "192.168.1.40:1234 · pad 22", an IPv6 address in brackets, or "board gpib0 · pad 5". A `sad` of 0 is a disabled one. */
+/**
+ * "192.168.1.40:1234 · pad 22", an IPv6 address in brackets, or "board gpib0 · pad 5". A `sad` of 0 is disabled and
+ * left out.
+ */
 export function addressText(doc) {
   const parts = [
     sensorHostAddress(doc),
