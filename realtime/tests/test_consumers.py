@@ -308,7 +308,7 @@ class StreamTests(SocketTestCase):
         with mock.patch("service.datapool.get_status", return_value=limited):
             communicator = await self.login_and_connect()
             await self.subscribe(communicator, "datadb")
-            self.assertEqual((await self.receive(communicator))["data"], limited | {"reason": None})
+            self.assertEqual((await self.receive(communicator))["data"], limited | {"reason": None, "message": None})
             await sync_to_async(get_user_model().objects.filter(pk=self.user.pk).update)(is_superuser=True)
             await self.subscribe(communicator, "datadb", kind="unsubscribe")
             await self.subscribe(communicator, "datadb")
@@ -331,13 +331,14 @@ class StreamTests(SocketTestCase):
             message = await self.receive(communicator)
             self.assertEqual(message["type"], "update")
             received[message["stream"]] = message["data"]
-        self.assertEqual(received["status"], snapshots.status())
+        # The user is no admin: without the names of the servers and the texts of the errors
+        self.assertEqual(received["status"], snapshots.for_user("status", snapshots.status(), admin=False))
         self.assertEqual(received["status"]["channels"], 1)
         self.ensure_monitor_started.assert_called_once()
-        self.assertEqual(received["datadb"], snapshots.data_db())
+        self.assertEqual(received["datadb"], snapshots.for_user("datadb", snapshots.data_db(), admin=False))
         self.assertEqual(received["datadb"]["state"], "connecting")
         self.get_repository.assert_called_once_with()  # The client reports the status of the configuration database
-        self.assertEqual(received["configdb"], snapshots.config_db())
+        self.assertEqual(received["configdb"], snapshots.for_user("configdb", snapshots.config_db(), admin=False))
         self.assertEqual(received["devices"], self.registry.as_dict())
         self.assertEqual(received["devices"]["nodes"][0]["label"], "Lab 1")
         self.assertEqual(received["channels"], snapshots.channels())
@@ -604,11 +605,39 @@ class StreamTests(SocketTestCase):
         events.notify(events.USERS)
         events.notify(events.SETTINGS)
         events.notify(events.STATUS)
+        self.assertEqual((await self.receive(admin))["stream"], "status")  # As the user may see it now
         self.assertTrue(await admin.receive_nothing(0.2))
         await self.subscribe(admin, "users", "status")
         message = await self.receive(admin)
         self.assertEqual((message["type"], message["stream"]), ("error", "users"))
         self.assertEqual((await self.receive(admin))["stream"], "status")
+
+    async def test_details_for_admins_only(self):
+        """
+        Only admins get the names of the servers and the texts of the errors of the services; the other users get the
+        state and a text for an error. The role is read for every update.
+        """
+        mqtt = {"state": "disconnected", "broker": "broker.example.com:1883", "brokers": ["b:1"], "last_error": "no"}
+        mongo = {"state": "disconnected", "connected": False, "reason": "db.example.com:27017: refused"}
+        postgres = {"state": "read-only", "connected": False, "configured": True, "reason": "pg.example.com: standby"}
+        communicator = await self.login_and_connect()
+        with (
+            mock.patch.object(snapshots, "get_listener_status", return_value=mqtt),
+            mock.patch.object(snapshots.config_status, "get_status", return_value=mongo),
+            mock.patch.object(snapshots.datapool, "get_status", return_value=postgres),
+        ):
+            await self.subscribe(communicator, "status", "configdb", "datadb")
+            for state, failed in (("disconnected", True), ("disconnected", True), ("read-only", False)):
+                data = (await self.receive(communicator))["data"]
+                self.assertEqual(data["state"], state)
+                self.assertEqual(bool(data["message"]), failed)  # A read-only database is available
+                self.assertNotRegex(str(data), "example.com|b:1|refused")
+            counts = {"channels": 0, "subscribers": 0}
+            self.user.is_superuser = True
+            await self.save_user()
+            for stream, data in (("status", mqtt | counts), ("configdb", mongo), ("datadb", postgres)):
+                events.notify(stream)
+                self.assertEqual(await self.receive(communicator), {"type": "update", "stream": stream, "data": data})
 
     async def test_promoted_admin(self):
         """A user who becomes an admin while connected can subscribe to the streams of the admins."""
@@ -805,6 +834,7 @@ class ConsumerUnitTests(SimpleTestCase):
         with (
             self.assertLogs("realtime.consumers", level="DEBUG"),
             mock.patch.object(consumers, "snapshot", return_value={}),
+            mock.patch.object(consumers, "is_admin", mock.AsyncMock(return_value=True)),
         ):
             await consumer.push("status")
         consumer._closed = True  # pylint: disable=protected-access

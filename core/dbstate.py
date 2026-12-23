@@ -10,6 +10,9 @@ CONNECTED = "connected"
 READ_ONLY = "read-only"
 DISCONNECTED = "disconnected"
 
+# The error of either database for users who are no admins: which database fails, and why, is for admins only
+UNAVAILABLE_MESSAGE = "The database is unavailable."
+
 
 def log_state(
     logger: logging.Logger, database: str, state: str, reason: str | None = None, server: str | None = None

@@ -337,11 +337,14 @@ class LivePage {
     this.root.replaceChildren(this.unavailableEl, aside, main);
   }
 
-  /** Disable the page while the MQTT listener is not connected (`state`, e.g. "disconnected"); null enables it. */
-  setBrokerState(state) {
+  /**
+   * Disable the page while the MQTT listener is not connected (`state`, e.g. "disconnected"); null enables it. Users
+   * who are no admins get the `message` of the server for it.
+   */
+  setBrokerState(state, message = null) {
     this.brokerState = state;
     this.unavailableText.textContent = state
-      ? `The MQTT broker is ${state}. The live data is shown again as soon as the broker is connected.`
+      ? `${message ?? `The MQTT broker is ${state}`}. The live data is shown again as soon as the broker is connected.`
       : "";
     this.unavailableEl.hidden = !state;
     for (const el of this.content) {
@@ -368,7 +371,7 @@ class LivePage {
    * connected.
    */
   async onBrokerStatus(status) {
-    this.setBrokerState(status.connected ? null : status.state);
+    this.setBrokerState(status.connected ? null : status.state, status.message);
     if (status.connected && !this.started) {
       await this.begin();
     }

@@ -24,6 +24,7 @@ from configdb.repository import ConfigRepository, to_bson
 from configdb.schema import LabnodeSensor, SensorHostModel, TinkerforgeSensor
 from configdb.watcher import (
     NOT_A_REPLICA_SET_REASON,
+    UNREACHABLE_REASON,
     ChangeStreamWatcher,
     MongoChangeSource,
     change_time,
@@ -302,7 +303,7 @@ class ReconnectTests(WatcherTestCase):
         self.assertEqual([name for name, _ in events], ["status", "change", "status", "status"])
         self.assertEqual(
             events[2][1],
-            {"live": False, "reason": "The configuration database is unreachable."},
+            {"live": False, "reason": UNREACHABLE_REASON},
         )
         self.assertEqual(events[3][1], {"live": True})
         self.assertEqual(self.sleeps, [watcher_module.RECONNECT_INTERVAL_MIN])
@@ -316,7 +317,7 @@ class ReconnectTests(WatcherTestCase):
         self.assertEqual(
             self.events(),
             [
-                ("status", {"live": False, "reason": "The configuration database is unreachable."}),
+                ("status", {"live": False, "reason": UNREACHABLE_REASON}),
                 ("status", {"live": True}),
                 ("reset", {}),
             ],

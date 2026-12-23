@@ -1312,6 +1312,10 @@ describe("live page without the MQTT broker", () => {
     const push = (state) => socket.update("status", { state, connected: state === "connected" });
     await push("stopped");
     assert.match(notice(root).textContent, /The MQTT broker is stopped\./);
+    // The text for users who are no admins
+    await socket.update("status", { state: "stopped", connected: false, message: "Down" });
+    assert.match(notice(root).textContent, /Down\./);
+    assert.doesNotMatch(notice(root).textContent, /stopped/);
     await push("connected");
     await settle();
     assert.equal(page.started, true);

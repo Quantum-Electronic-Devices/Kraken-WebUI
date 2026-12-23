@@ -16,7 +16,7 @@ from django.http.response import HttpResponseBase
 from django.views.decorators.http import require_GET
 
 from core.api import async_api_login_required, error_response
-from realtime import snapshots
+from realtime import events, snapshots
 from realtime.hub import get_hub, json_safe
 from realtime.mqtt import ensure_listener_started
 from realtime.topics import parse_topic_filters
@@ -142,9 +142,10 @@ async def node_logs(request: HttpRequest, node_id: UUID) -> HttpResponseBase:  #
 
 @require_GET
 @async_api_login_required
-async def status(request: HttpRequest) -> HttpResponseBase:  # pylint: disable=unused-argument
+async def status(request: HttpRequest) -> HttpResponseBase:
     """
-    Return the state of the MQTT listener.
+    Return the state of the MQTT listener. Only admins get the brokers and the last error, see
+    :data:`realtime.snapshots.ADMIN_ONLY`.
 
     Returns
     -------
@@ -153,4 +154,5 @@ async def status(request: HttpRequest) -> HttpResponseBase:  # pylint: disable=u
         ``subscribers`` of the hub.
     """
     ensure_listener_started()
-    return _json_response(snapshots.status())
+    user: Any = await request.auser()
+    return _json_response(snapshots.for_user(events.STATUS, snapshots.status(), user.is_superuser))

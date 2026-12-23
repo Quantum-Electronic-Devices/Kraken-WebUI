@@ -10,6 +10,8 @@ from django.urls import reverse
 
 from configdb.repository import reset_repository
 from core import ratelimit
+from core.dbstate import UNAVAILABLE_MESSAGE
+from realtime.snapshots import MQTT_UNAVAILABLE
 from service import effective
 from service.models import ServiceSettings, User
 from service.tests.helpers import DEFAULT_CONFIG_DATABASE, DEFAULT_WEB, isolate_settings
@@ -22,11 +24,13 @@ class PageTests(TestCase):
     # Created in setUpTestData()
     user: User
     staff: User
+    admin: User
 
     @classmethod
     def setUpTestData(cls):
         cls.user = get_user_model().objects.create_user("alice", password="pw-123456!")
         cls.staff = get_user_model().objects.create_user("bob", password="pw-123456!", is_staff=True)
+        cls.admin = get_user_model().objects.create_superuser("erin", password="pw-123456!")
 
     def test_pages_require_login(self):
         """Anonymous users are redirected to the login page."""
@@ -80,7 +84,7 @@ class PageTests(TestCase):
 
     def test_header_mqtt_state(self):
         """The header is rendered with the state of the MQTT listener, so that it does not change on every page."""
-        self.client.force_login(self.user)
+        self.client.force_login(self.admin)
         stopped = {"state": "stopped", "connected": False}
         with mock.patch("realtime.context_processors.get_listener_status", return_value=stopped):
             response = self.client.get(reverse("web:topology"))
@@ -94,7 +98,7 @@ class PageTests(TestCase):
 
     def test_header_data_db_state(self):
         """The header is rendered with the state of the sensor data database: grey without a host."""
-        self.client.force_login(self.user)
+        self.client.force_login(self.admin)
         for state, reason, css, text, title in (
             ("connected", None, "status-dot status-dot--ok", "PostgreSQL connected", ""),
             ("disconnected", "refused", "status-dot status-dot--error", "PostgreSQL disconnected", "&#10;refused"),
@@ -125,9 +129,28 @@ class PageTests(TestCase):
                     response = self.client.get(reverse("web:topology"))
                 self.assertContains(response, f'{dot}{title}" {label}')
 
+    def test_header_reasons_for_admins_only(self):
+        """Only admins get the errors of the services in the tooltips, which name servers, the others one plain text."""
+        mqtt = {"state": "disconnected", "connected": False}
+        mongo = {"state": "disconnected", "reason": "db.example.com:27017 is down"}
+        postgres = {"state": "read-only", "reason": "pg.example.com:5432 is a standby", "limited": False}
+        for user in (self.user, self.staff):
+            self.client.force_login(user)
+            with (
+                mock.patch("realtime.context_processors.get_listener_status", return_value=mqtt),
+                mock.patch("configdb.status.get_status", return_value=mongo),
+                mock.patch("service.datapool.get_status", return_value=postgres),
+            ):
+                response = self.client.get(reverse("web:topology"))
+            self.assertContains(response, f'title="{MQTT_UNAVAILABLE}" aria-label=')
+            self.assertContains(response, f'title="{UNAVAILABLE_MESSAGE}" aria-label=')
+            self.assertContains(response, 'title="PostgreSQL read-only" aria-label="PostgreSQL read-only">')
+            self.assertNotContains(response, "is down")
+            self.assertNotContains(response, "standby")
+
     def test_header_config_db_state(self):
         """The header is rendered with the state of the configuration database."""
-        self.client.force_login(self.user)
+        self.client.force_login(self.admin)
         for state, reason, css, title in (
             ("connected", None, "status-dot status-dot--ok", "MongoDB connected"),
             ("disconnected", "refused", "status-dot status-dot--error", "MongoDB disconnected&#10;refused"),
@@ -202,7 +225,7 @@ class PageTests(TestCase):
         url = reverse("web:config-edit", args=["generic-sensors", uuid4()])
         self.client.force_login(self.staff)
         self.assertContains(self.client.get(url), 'data-settings-url=""')
-        admin = get_user_model().objects.create_superuser("carol", password="pw-123456!")
+        admin = get_user_model().objects.create_superuser("frank", password="pw-123456!")
         self.client.force_login(admin)
         self.assertContains(self.client.get(url), f'data-settings-url="{reverse("web:admin-settings")}"')
 

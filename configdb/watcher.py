@@ -34,6 +34,7 @@ import pymongo
 import pymongo.errors
 from bson import Timestamp
 
+from core.dbstate import UNAVAILABLE_MESSAGE
 from core.subscription import BackgroundTask, ProcessService
 from service import effective
 from service.mongo_errors import error_message
@@ -61,7 +62,7 @@ UNSUPPORTED_RETRY_INTERVAL = 60.0
 NOT_A_REPLICA_SET_CODE = 40573
 NOT_A_REPLICA_SET_MESSAGE = "only supported on replica sets"
 NOT_A_REPLICA_SET_REASON = "The configuration database is not a replica set, so it does not support change streams."
-UNREACHABLE_REASON = "The configuration database is unreachable."
+UNREACHABLE_REASON = UNAVAILABLE_MESSAGE  # Sent to all users
 # The error codes of MongoDB if a change stream cannot be resumed: InvalidResumeToken, ChangeStreamFatalError,
 # ChangeStreamHistoryLost and the code used by MongoDB 4.0 if the resume point is no longer in the oplog.
 RESUME_FAILED_CODES = frozenset({260, 280, 286, 40576})

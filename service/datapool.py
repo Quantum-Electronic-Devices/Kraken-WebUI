@@ -120,8 +120,7 @@ def make_status(state: str, reason: str | None = None, limited: bool = False) ->
     reason: str or None, default=None
         Why it is disconnected, read-only or limited.
     limited: bool, default=False
-        Connected, but something optional does not work: a warning. The reason is for admins only, see
-        :func:`for_user`.
+        Connected, but something optional does not work: a warning.
 
     Returns
     -------
@@ -135,14 +134,6 @@ def make_status(state: str, reason: str | None = None, limited: bool = False) ->
         "reason": reason,
         "limited": limited,
     }
-
-
-def for_user(status: dict[str, Any], admin: bool) -> dict[str, Any]:
-    """
-    Return a status as the user may see it: what a limited database lacks names its tables and privileges, which is
-    for admins only.
-    """
-    return status if admin or not status["limited"] else status | {"reason": None}
 
 
 async def write_problem(conn: Any) -> str | None:

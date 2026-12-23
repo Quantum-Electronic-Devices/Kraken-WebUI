@@ -68,7 +68,7 @@ def _answer(action: Callable[[], HttpResponse]) -> HttpResponse:
         logger.warning("The sensor data database is unavailable: %s", exc)
         return error_response("The sensor data database is unavailable.", status=503, details=str(exc))
     except (DatabaseRefused, DatabaseUnavailable) as exc:
-        return database_error_response(exc)
+        return database_error_response(exc, admin=True)  # The views are for admins only
 
 
 def _download(backup: tuple[str, bytes], prefix: str, suffix: str) -> HttpResponse:

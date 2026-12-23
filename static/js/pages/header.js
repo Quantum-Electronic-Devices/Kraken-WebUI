@@ -29,20 +29,21 @@ export const EXPIRED_TEXT = "Your session has expired. Please sign in again to c
 /**
  * Show a status of the header: the name next to a dot coloured by the state (`ok` green, `warning` yellow, `error`
  * red, else grey). The state, and the reason of an error or warning, are the tooltip and are read by screen readers.
+ * The server sends users who are no admins a `message` for an error, which is the tooltip instead.
  */
-function showDot(el, name, stateText, { ok, error, warning = false, reason = null }) {
-  const label = `${name} ${stateText}`;
+function showDot(el, name, stateText, { ok, error, warning = false, reason = null, message = null }) {
+  const label = `${name} ${message ? "unavailable" : stateText}`;
   el.classList.toggle("status-dot--ok", ok);
   el.classList.toggle("status-dot--warning", warning);
   el.classList.toggle("status-dot--error", error);
   el.textContent = name;
-  el.title = reason ? `${label}\n${reason}` : label;
+  el.title = message ?? (reason ? `${label}\n${reason}` : label);
   el.setAttribute("aria-label", label);
 }
 
 /** Show a listener state ("connected", "disconnected", ..., or "unreachable"/"unknown" without a connection). */
-export function renderStatus(el, state) {
-  showDot(el, "MQTT", state, { ok: state === "connected", error: state !== "connected" });
+export function renderStatus(el, state, message = null) {
+  showDot(el, "MQTT", state, { ok: state === "connected", error: state !== "connected", message });
 }
 
 /**
@@ -50,13 +51,14 @@ export function renderStatus(el, state) {
  * "read-only" (connected to a secondary member of a replica set, see configdb/status.py) is a warning: the
  * configuration can be read, but not saved.
  */
-export function renderConfigDb(el, state, reason = null) {
+export function renderConfigDb(el, state, reason = null, message = null) {
   const warning = state === "read-only";
   showDot(el, "MongoDB", state, {
     ok: state === "connected",
     warning,
     error: state !== "connected" && !warning,
     reason,
+    message,
   });
 }
 
@@ -65,7 +67,7 @@ export function renderConfigDb(el, state, reason = null) {
  * be read, but not saved, see service/datapool.py) or `limited` (connected, but something optional does not work; the
  * `reason` says what, to admins only), otherwise like the listener state.
  */
-export function renderDataDb(el, state, reason = null, limited = false) {
+export function renderDataDb(el, state, reason = null, limited = false, message = null) {
   const configured = state !== "unconfigured";
   const warning = state === "read-only" || limited;
   const text = limited ? `${state} (limited)` : state;
@@ -74,6 +76,7 @@ export function renderDataDb(el, state, reason = null, limited = false) {
     warning,
     error: state !== "connected" && configured && !warning,
     reason,
+    message,
   });
 }
 
@@ -209,19 +212,19 @@ export function mount(
   if (mqtt) {
     socket.subscribe("status", (status) => {
       mqtt.hidden = false;
-      renderStatus(mqtt, status.connected ? "connected" : status.state);
+      renderStatus(mqtt, status.connected ? "connected" : status.state, status.message);
     });
   }
   if (configDb) {
     socket.subscribe("configdb", (status) => {
       configDb.hidden = false;
-      renderConfigDb(configDb, status.state, status.reason);
+      renderConfigDb(configDb, status.state, status.reason, status.message);
     });
   }
   if (dataDb) {
     socket.subscribe("datadb", (status) => {
       dataDb.hidden = false;
-      renderDataDb(dataDb, status.state, status.reason, status.limited);
+      renderDataDb(dataDb, status.state, status.reason, status.limited, status.message);
     });
   }
   if (role) {

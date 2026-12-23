@@ -11,6 +11,7 @@ from typing import Any
 
 from configdb import status as config_status
 from configdb.changes import stream_state
+from configdb.watcher import UNREACHABLE_REASON
 from service import effective
 from service.users import last_change as users_last_change
 
@@ -73,12 +74,14 @@ def config_live_line() -> dict[str, Any]:
     """
     Return the "Live" line of the configuration lists: the status of the change stream and its last change. Before the
     stream has started, the line follows the configuration database; while its client is still connecting (e.g. right
-    after the start), it is live, as the stream reports a failure a moment later anyway.
+    after the start), it is live, as the stream reports a failure a moment later anyway. The reason of a disconnected
+    database is the one the stream reports, not the error of the driver: that names the servers, which only admins get
+    (see :data:`realtime.snapshots.ADMIN_ONLY`).
     """
     status, change = stream_state()
     if status is None:
-        database = config_status.get_status()
-        status = {"live": database["state"] != config_status.DISCONNECTED, "reason": database["reason"]}
+        live = config_status.get_status()["state"] != config_status.DISCONNECTED
+        status = {"live": live, "reason": None if live else UNREACHABLE_REASON}
     last = last_change(change["at"], change["user"], outside=True) if change is not None else None
     return live_line(bool(status["live"]), status.get("reason"), last, CONFIG_HINT)
 

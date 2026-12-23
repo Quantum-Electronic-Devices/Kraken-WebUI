@@ -408,7 +408,15 @@ describe("config editor: saving", () => {
       state.status.textContent,
       "Saved without the database settings: the sensor data database is unavailable",
     );
+    const lost = { available: false, configured: true, reason: null, message: "Down." };
+    response = { ...loaded, _data_db: available };
+    type(root.querySelector("[name=label]"), "Again");
+    await state.save();
+    response = { ...loaded, _data_db: lost };
+    type(root.querySelector("[name=label]"), "Once more");
+    await state.save();
     assert.ok(state.status.classList.contains("config-status--warning"));
+    assert.doesNotMatch(state.status.textContent, /sensor data/);
     // Unavailable before: no warning
     response = { ...loaded, _data_db: unavailable, label: "Again" };
     type(root.querySelector("[name=label]"), "Again");
@@ -1608,6 +1616,11 @@ describe("config editor: sensor data database", () => {
     assert.equal(state.dbAlert.hidden, true);
     assert.ok(sections(root).every((el) => !el.disabled));
 
+    // The text for users who are no admins
+    socket.update("datadb", { ...OFFLINE, reason: null, message: "Down." });
+    assert.match(state.dbAlert.textContent, /^Down\./);
+    assert.ok(notes(root).every((text) => text.startsWith("Down.")));
+
     socket.update("datadb", OFFLINE);
     assert.equal(state.dbAlert.hidden, false);
     assert.match(
@@ -1651,6 +1664,9 @@ describe("config editor: sensor data database", () => {
     assert.ok(sections(root).every((el) => el.disabled));
     assert.ok(notes(root).every((text) => text === "The sensor data database is read-only. Updating it is locked."));
     assert.ok(sections(root).every((el) => el.title === "Locked while the database is read-only"));
+    // Only admins get the reason
+    socket.update("datadb", { state: "read-only", connected: false, configured: true, reason: null });
+    assert.doesNotMatch(state.dbAlert.textContent, /null|standby/);
 
     // The database is no longer configured
     socket.update("datadb", { state: "unconfigured", connected: false, configured: false, reason: null });
@@ -1704,6 +1720,9 @@ describe("config editor: sensor data database", () => {
       "The configuration database is read-only: Connected to a secondary member of a replica set. " +
         "Changes cannot be saved.",
     );
+    // Only admins get the reason
+    socket.update("configdb", { state: "read-only", connected: false, reason: null });
+    assert.doesNotMatch(state.configDbAlert.textContent, /null|secondary/);
     socket.update("configdb", { state: "connected", connected: true, reason: null });
     assert.equal(state.configDbAlert.hidden, true);
     // Viewers cannot save anyway
