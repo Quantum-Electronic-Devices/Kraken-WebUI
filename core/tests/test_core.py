@@ -165,6 +165,22 @@ class ApiHelperTests(TestCase):
         invalid = (400, {"error": "The request body must be a JSON object."})
         self.assertEqual(results, [(200, {"body": {"a": 1}})] * 2 + [invalid] * 2)
 
+    def test_parse_json_body_refuses_numbers_that_are_not_finite(self):
+        """NaN and Infinity are no JSON, and a number too large for a float would become infinity."""
+        for number in (b"NaN", b"Infinity", b"-Infinity", b"1e999", b"-1e999"):
+            request = self.factory.post("/", data=b'{"a": [' + number + b"]}", content_type="application/json")
+            with self.subTest(number), self.assertRaisesMessage(ValueError, "NaN, Infinity and numbers too large"):
+                parse_json_body(request)
+        request = self.factory.post("/", data=b'{"a": 1.5e300, "b": -0.0}', content_type="application/json")
+        self.assertEqual(parse_json_body(request), {"a": 1.5e300, "b": 0.0})
+
+    def test_json_body_refuses_numbers_that_are_not_finite(self):
+        """The decorators answer such a body themselves, like any other invalid body."""
+        view = json_body(lambda request, data: JsonResponse(data))
+        response = view(self.factory.post("/", data=b'{"a": 1e999}', content_type="application/json"))
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("NaN, Infinity and numbers too large", json.loads(response.content)["error"])
+
 
 class AsgiTests(SimpleTestCase):
     """The ASGI entry point used by the production server."""
