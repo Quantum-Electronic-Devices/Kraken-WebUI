@@ -399,7 +399,7 @@ describe("live page sidebar", () => {
   it("filters the channels and hides empty groups", async () => {
     const { root } = await setup({ search: "?hideDisabled=0" });
     const input = root.querySelector("input[type=search]");
-    assert.equal(root.querySelector(".live-filter .icon--search").getAttribute("aria-hidden"), "true");
+    assert.equal(root.querySelector(".search-box .icon--search").getAttribute("aria-hidden"), "true");
     input.value = "pid";
     input.dispatchEvent(new Event("input"));
     const visible = [...root.querySelectorAll(".live-channel")]
@@ -558,7 +558,7 @@ describe("live page sidebar", () => {
       [...root.querySelectorAll(".live-channel")]
         .filter((row) => !row.hidden)
         .map((row) => row.querySelector(".live-channel__topic").textContent);
-    const menu = root.querySelector(".live-side .live-filter + details.filters");
+    const menu = root.querySelector(".live-side .search-box + details.filters");
     const button = menu.querySelector("summary");
     const toggle = menu.querySelector(".filters__option input[data-filter=hideDisabled]");
     assert.equal(button.textContent, "Filters");

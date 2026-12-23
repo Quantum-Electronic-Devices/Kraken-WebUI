@@ -175,15 +175,32 @@ export function warningIcon(title) {
 /**
  * An alert box (.alert of kraken.css): the icon `iconName` and `message`, a text or nodes. `kind` is "warning",
  * "error", "info" or "note", `role` "note" (an explanation), "status" or "alert" (read out at once); `class` adds
- * classes.
+ * classes. A `hidden` box is shown by setAlert().
  */
-export function alertBox(kind, iconName, message, { role = "note", class: extra = null } = {}) {
-  return h("div", { class: ["alert", `alert--${kind}`, extra], role }, icon(iconName), h("span", {}, message));
+export function alertBox(kind, iconName, message, { role = "note", class: extra = null, hidden = false } = {}) {
+  const attrs = { class: ["alert", `alert--${kind}`, extra], role, hidden };
+  return h("div", attrs, icon(iconName), h("span", {}, message));
+}
+
+/** Show `message` in an alertBox() instead of its message, or hide the box for null. */
+export function setAlert(box, message) {
+  box.hidden = message === null;
+  box.lastElementChild.textContent = message ?? "";
 }
 
 /** The red error alert of a failed load or action: a cross and `message`. */
 export function errorAlert(message) {
   return alertBox("error", "cross", message, { role: "alert" });
+}
+
+/**
+ * A search field with the magnifier (.search-box of kraken.css): {el, input}. `label` is its accessible name, `attrs`
+ * are those of the input, e.g. the placeholder.
+ */
+export function searchBox(label, attrs) {
+  const input = h("input", { class: "search-box__input", type: "search", ...attrs });
+  const el = h("label", { class: "search-box" }, icon("search"), h("span", { class: "visually-hidden" }, label), input);
+  return { el, input };
 }
 
 /**

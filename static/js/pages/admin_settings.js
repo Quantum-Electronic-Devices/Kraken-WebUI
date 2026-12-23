@@ -32,7 +32,7 @@
  */
 
 import { ApiError, getJSON, handleAuthError, ifMatch, sendJSON } from "../lib/api.js";
-import { clear, errorAlert, h } from "../lib/dom.js";
+import { alertBox, clear, errorAlert, h, setAlert } from "../lib/dom.js";
 import { sentenceSubject } from "../lib/format.js";
 import {
   findLiveLine,
@@ -46,7 +46,7 @@ import {
 import { guardUnload } from "../lib/page.js";
 import { passwordDialog } from "../lib/password_dialog.js";
 import { sharedSocket } from "../lib/socket.js";
-import { adminTabs, setAlert } from "../admin/common.js";
+import { adminTabs } from "../admin/common.js";
 import { changedValues, displayText, passwordsToEnter, sectionsOf, sourceLegend } from "../admin/fields.js";
 import { NO_CHANGES, threeWay } from "../config/merge.js";
 import { conflictBox, mergeBanner, resolveText, statusSetter } from "../config/merge_ui.js";
@@ -120,7 +120,7 @@ export async function mount(
   const status = h("span", { class: "admin-status", role: "status" });
   const saveButton = h("button", { type: "button", class: "button button--primary admin-save" }, "Save changes");
   tabs.actions.append(status, saveButton);
-  const alert = h("div", { class: "alert alert--error", role: "alert", hidden: true });
+  const alert = alertBox("error", "warning", null, { role: "alert", hidden: true });
   const mergeNote = mergeBanner("admin", {
     onReview: () => controlOf(state.conflicts.keys().next().value).control.focus(),
     onDiscard: () => render(state.body),

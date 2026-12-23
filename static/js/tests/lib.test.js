@@ -14,7 +14,18 @@ import {
 } from "../lib/api.js";
 import { CONNECTION_EVENT, connectionState, reportConnection } from "../lib/connection.js";
 import { COPY_FEEDBACK_MS, copyButton } from "../lib/clipboard.js";
-import { alertBox, clear, errorAlert, h, icon, s, stateBadge, updateChildren, warningIcon } from "../lib/dom.js";
+import {
+  alertBox,
+  clear,
+  errorAlert,
+  h,
+  icon,
+  s,
+  setAlert,
+  stateBadge,
+  updateChildren,
+  warningIcon,
+} from "../lib/dom.js";
 import {
   base58,
   capitalize,
@@ -319,6 +330,18 @@ describe("dom", () => {
     assert.equal(status.className, "alert alert--info config-x");
     assert.equal(status.getAttribute("role"), "status");
     assert.equal(status.querySelector("span").innerHTML, "1 <b>new</b>");
+  });
+
+  it("shows a message in a hidden alert box and hides it again", () => {
+    const box = alertBox("error", "warning", null, { role: "alert", hidden: true });
+    assert.equal(box.hidden, true);
+    setAlert(box, "Bad");
+    assert.equal(box.hidden, false);
+    assert.equal(box.textContent, "Bad");
+    assert.ok(box.querySelector("svg.icon--warning"));
+    setAlert(box, null);
+    assert.equal(box.hidden, true);
+    assert.equal(box.textContent, "");
   });
 
   it("renders the error alert", () => {
