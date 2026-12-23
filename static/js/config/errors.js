@@ -3,7 +3,7 @@
 import { markControl } from "./form.js";
 
 // Tags of union members in pydantic locations: "list[FunctionCall]", "function-after[...]", or scalar type names.
-const SCALAR_TAGS = new Set(["int", "str", "float", "bool", "none"]);
+const SCALAR_TAGS = new Set(["int", "str", "constrained-int", "constrained-str", "float", "bool", "none"]);
 
 function isTag(segment, index, loc) {
   return (

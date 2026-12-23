@@ -417,15 +417,22 @@ export function formatUid(uid, subkind) {
 }
 
 /**
- * True if the node matches the search query (label, topic, hostname, UID, also in base58, or the UUID of a Kraken node,
- * host, sensor or device).
+ * True if the node matches the search query (label, topic, hostname, GPIB board, UID, also in base58, or the UUID of a
+ * Kraken node, host, sensor or device).
  */
 export function matchesQuery(node, query) {
   const needle = query.trim().toLowerCase();
   if (!needle) {
     return true;
   }
-  const fields = [node.label, node.data.topic, node.data.hostname, node.status?.hostname, node.status?.address];
+  const fields = [
+    node.label,
+    node.data.topic,
+    node.data.hostname,
+    node.data.board,
+    node.status?.hostname,
+    node.status?.address,
+  ];
   if (node.data.uid !== undefined) {
     fields.push(formatUid(node.data.uid, node.data.subkind));
   }

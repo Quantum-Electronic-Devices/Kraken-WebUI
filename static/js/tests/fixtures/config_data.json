@@ -5,8 +5,9 @@
     {
      "hostname": "192.168.1.50",
      "port": 5025,
+     "board": null,
      "pad": null,
-     "sad": null,
+     "sad": 0,
      "driver": "generic_ethernet2",
      "node_id": "a4777632-3de5-4682-a0a7-3f86d879c74d",
      "reconnect_interval": 5.0,
@@ -21,8 +22,9 @@
     {
      "hostname": "192.168.1.60",
      "port": 4223,
+     "board": null,
      "pad": null,
-     "sad": null,
+     "sad": 0,
      "driver": "tinkerforge2",
      "node_id": "a4777632-3de5-4682-a0a7-3f86d879c74d",
      "reconnect_interval": 3.0,
@@ -37,9 +39,10 @@
     {
      "hostname": "192.168.1.40",
      "port": 1234,
+     "board": null,
      "pad": 22,
-     "sad": null,
-     "driver": "prologix_gpib",
+     "sad": 0,
+     "driver": "prologix_gpib2",
      "node_id": "a4777632-3de5-4682-a0a7-3f86d879c74d",
      "reconnect_interval": 3.0,
      "enumeration_interval": null,
@@ -53,8 +56,9 @@
     {
      "hostname": "10.0.0.5",
      "port": 4223,
+     "board": null,
      "pad": null,
-     "sad": null,
+     "sad": 0,
      "driver": "labnode",
      "node_id": "00000000-0000-0000-0000-000000000000",
      "reconnect_interval": 3.0,
@@ -269,24 +273,6 @@
    "error": "The document is invalid.",
    "details": [
     {
-     "type": "int_from_float",
-     "loc": [
-      "hostname",
-      "int"
-     ],
-     "msg": "Input should be a valid integer, got a number with a fractional part",
-     "input": 1.5
-    },
-    {
-     "type": "string_type",
-     "loc": [
-      "hostname",
-      "str"
-     ],
-     "msg": "Input should be a valid string",
-     "input": 1.5
-    },
-    {
      "type": "greater_than_equal",
      "loc": [
       "port"
@@ -296,6 +282,24 @@
      "ctx": {
       "ge": 1
      }
+    },
+    {
+     "type": "int_from_float",
+     "loc": [
+      "board",
+      "constrained-int"
+     ],
+     "msg": "Input should be a valid integer, got a number with a fractional part",
+     "input": 1.5
+    },
+    {
+     "type": "string_type",
+     "loc": [
+      "board",
+      "constrained-str"
+     ],
+     "msg": "Input should be a valid string",
+     "input": 1.5
     },
     {
      "type": "value_error",
@@ -385,8 +389,9 @@
     "data": {
      "hostname": "192.168.1.50",
      "port": 5025,
+     "board": null,
      "pad": null,
-     "sad": null,
+     "sad": 0,
      "driver": "generic_ethernet2",
      "node_id": "a4777632-3de5-4682-a0a7-3f86d879c74d",
      "description": "Keysight 34465A digital multimeter, connected via LAN (SCPI raw socket)",
@@ -410,8 +415,9 @@
     "data": {
      "hostname": "10.0.0.5",
      "port": 4223,
+     "board": null,
      "pad": null,
-     "sad": null,
+     "sad": 0,
      "driver": "labnode",
      "node_id": "00000000-0000-0000-0000-000000000000",
      "description": "PID controllers, laser table",
@@ -433,9 +439,10 @@
     "data": {
      "hostname": "192.168.1.40",
      "port": 1234,
+     "board": null,
      "pad": 22,
-     "sad": null,
-     "driver": "prologix_gpib",
+     "sad": 0,
+     "driver": "prologix_gpib2",
      "node_id": "a4777632-3de5-4682-a0a7-3f86d879c74d",
      "description": "GPIB-Ethernet adapter, DMM bench",
      "reconnect_interval": 3.0,
@@ -456,8 +463,9 @@
     "data": {
      "hostname": "192.168.1.60",
      "port": 4223,
+     "board": null,
      "pad": null,
-     "sad": null,
+     "sad": 0,
      "driver": "tinkerforge2",
      "node_id": "a4777632-3de5-4682-a0a7-3f86d879c74d",
      "description": "Master Brick with Ethernet Extension",

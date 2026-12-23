@@ -465,8 +465,9 @@ describe("config editor: saving", () => {
     assert.deepEqual(JSON.parse(post.init.body), {
       hostname: "10.0.0.1",
       port: 4223,
+      board: null,
       pad: null,
-      sad: null,
+      sad: 0,
       driver: "labnode",
       node_id: "00000000-0000-0000-0000-000000000000",
       reconnect_interval: null,

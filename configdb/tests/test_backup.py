@@ -531,7 +531,7 @@ class PreviewTests(BackupTestCase):
         self.assertEqual(set(errors), {"Host", "Other", "DMM"})
         self.assertEqual((errors["Host"]["section"], errors["Host"]["id"]), ("Sensor hosts", self.host["id"]))
         self.assertTrue(errors["Host"]["messages"][0].startswith("port: "))
-        self.assertTrue(errors["Other"]["messages"][0].startswith("hostname: "))
+        self.assertTrue(errors["Other"]["messages"][0].endswith("needs the fields: hostname."))
         self.assertIn("abacus", errors["DMM"]["messages"][0])
 
     def test_unique_indexes(self):

@@ -1213,6 +1213,10 @@ describe("topology rendering", () => {
     assert.equal(onlineState({ ...node("host:h-tf"), online: false }), false);
     assert.equal(nodeSubtitle({ ...node("host:h-null"), data: { hostname: null } }), "");
     assert.equal(nodeSubtitle({ ...node("host:h-null"), data: {} }), "");
+    const board = { ...node("host:h-null"), data: { hostname: null, board: "gpib0", pad: 5, sad: 0 } };
+    assert.equal(nodeSubtitle(board), "board gpib0 · pad 5");
+    assert.equal(panelFields(board, [])[4].textContent, "Addressboard gpib0");
+    assert.equal(matchesQuery(board, "gpib0"), true);
     assert.equal(nodeSubtitle(node("orphans")), "host not found");
     assert.equal(nodeSubtitle(node(TF)), "UID 125633 (Dm6) · 2 ch");
     assert.equal(nodeSubtitle(node(LN)), "UID 3 · labnode");

@@ -2,7 +2,7 @@
 
 import { copyButton } from "../lib/clipboard.js";
 import { alertBox, h, icon, s, stateBadge, warningIcon } from "../lib/dom.js";
-import { formatDateTime, formatEngineering, hostAddress, isoTime, plural } from "../lib/format.js";
+import { formatDateTime, formatEngineering, sensorHostAddress, isoTime, plural } from "../lib/format.js";
 import { MAX_PLOTTED } from "../live/channels.js";
 import { newConfigUrl } from "../config/unconfigured.js";
 import { COLUMNS, edgePath, edgeTrunks, sparklinePoints } from "./layout.js";
@@ -100,10 +100,7 @@ export function nodeSubtitle(node) {
       return node.mqttOnly ? `${count} · MQTT only` : count;
     }
     case "host": {
-      const address =
-        data.hostname === null || data.hostname === undefined
-          ? (data.driver ?? "")
-          : hostAddress(data.hostname, data.port);
+      const address = sensorHostAddress(data) || (data.driver ?? "");
       const text = data.pad === null || data.pad === undefined ? address : `${address} · pad ${data.pad}`;
       return text;
     }
@@ -408,11 +405,7 @@ export function panelFields(node, parents) {
         enabled,
         field("Driver", text(data.driver), { mono: true }),
         modified,
-        field(
-          "Address",
-          data.hostname === null || data.hostname === undefined ? "–" : hostAddress(data.hostname, data.port),
-          { mono: true },
-        ),
+        field("Address", sensorHostAddress(data) || "–", { mono: true }),
         ...(data.pad === null || data.pad === undefined
           ? []
           : [field("PAD / SAD", `${data.pad} / ${text(data.sad)}`, { mono: true })]),

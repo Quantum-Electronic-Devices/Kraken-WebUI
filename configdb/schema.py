@@ -233,10 +233,10 @@ COLLECTIONS: dict[str, CollectionSpec] = {
             model=SensorHostModel,
             label="Sensor hosts",
             item="sensor host",
-            description="Ethernet connected hosts, e.g. GPIB or SCPI gateways, that generic sensors are attached to.",
-            # The daemon only requires enabled hosts to have a unique hostname and port: the hostname of a device may
-            # change, so a disabled (old) host may keep the hostname and port that a new host uses.
-            among={("hostname", "port"): "enabled hosts"},
+            description="Hosts connected by Ethernet or GPIB, e.g. SCPI devices, that generic sensors are attached to.",
+            # The daemon only requires enabled hosts to have a unique address: the hostname of a device may change, so a
+            # disabled (old) host may keep the hostname and port that a new host uses.
+            among={("hostname", "port"): "enabled hosts", ("board", "pad", "sad"): "enabled Linux-GPIB hosts"},
         ),
         CollectionSpec(
             slug="generic-sensors",

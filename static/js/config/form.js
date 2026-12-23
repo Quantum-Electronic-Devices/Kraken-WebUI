@@ -19,7 +19,7 @@
  */
 
 import { h, warningIcon } from "../lib/dom.js";
-import { hostAddress } from "../lib/format.js";
+import { hostAddress, sensorHostAddress } from "../lib/format.js";
 import { naturalCompare } from "../lib/sort.js";
 import { ARGS_FIELD, CHANNEL_LIST, FUNCTION_FIELD, FUNCTION_LIST, channelLabel, functionText } from "./channels.js";
 import { SCALAR_WIDGETS, editableFields, initialValue, isComposite } from "./descriptors.js";
@@ -179,11 +179,15 @@ function choiceInput(desc, value, opts) {
 /** The name of a document in a reference dropdown: its label, else its id. */
 const referenceName = (doc) => doc.label || doc.id;
 
-/** The text of a choice in a reference dropdown: a host with its address, e.g. "Bench 2 · 192.0.2.3:5025". */
+/**
+ * The text of a choice in a reference dropdown: a host with its address, e.g. "Bench 2 · 192.0.2.3:5025" or
+ * "Bench 3 · board 0 · pad 5".
+ */
 function referenceText(desc, doc) {
   const name = referenceName(doc);
-  if (desc.reference !== "hosts" || !doc.hostname) {
-    return name;
+  if (!doc.hostname) {
+    const board = sensorHostAddress({ board: doc.board });
+    return board ? `${name} · ${board} · pad ${doc.pad}` : name;
   }
   const address = doc.port === null || doc.port === undefined ? doc.hostname : hostAddress(doc.hostname, doc.port);
   return `${name} · ${address}`;
@@ -440,6 +444,18 @@ function argsInput(desc, value, opts) {
   return { ...widget, read };
 }
 
+/** A text input that suggests the known values of a field that other fields depend on, e.g. the driver of a host. */
+function suggestInput(desc, value, opts) {
+  const text = textInput(desc, value, opts);
+  const list = h(
+    "datalist",
+    { id: nextId() },
+    Object.keys(desc.by_value).map((known) => h("option", { value: known })),
+  );
+  text.input.setAttribute("list", list.id);
+  return { ...text, extra: list };
+}
+
 function checkboxControl(desc, value, opts) {
   const input = h("input", { type: "checkbox", id: opts.id, name: opts.path });
   input.checked = Boolean(value);
@@ -480,24 +496,31 @@ function scalarWidget(desc, value, opts, ctx) {
   if (desc.widget === "json") {
     return jsonInput(desc, value, opts);
   }
+  if (desc.by_value) {
+    return suggestInput(desc, value, opts);
+  }
   const unit = fieldUnit(desc);
   return unit ? withUnit(textInput(desc, value, opts), unit) : textInput(desc, value, opts);
 }
 
-/** A single value: a label with title and hint, the input, the description and (later) an error message. */
-function scalarControl(desc, value, opts, ctx) {
+/**
+ * A single value: a label with title and hint, the input, the description and (later) an error message. The field may
+ * depend on another one: `setUse({required, unused})` makes it required, or hides it and gives it its initial value.
+ */
+function scalarControl(described, value, opts, ctx) {
+  const desc = { ...described }; // changed by setUse()
   if (desc.widget === "checkbox") {
     return checkboxControl(desc, value, opts);
   }
   const widget = scalarWidget(desc, value, opts, ctx);
-  const parts = hintParts(desc, {
-    compact: !opts.topLevel,
-    unique: opts.topLevel && ctx.unique.has(desc.name),
-    uniqueAmong: ctx.uniqueAmong,
-  });
   const hint = h("span", { class: "field__hint" });
   const live = liveHint(ctx.slug, desc);
   const updateHint = () => {
+    const parts = hintParts(desc, {
+      compact: !opts.topLevel,
+      unique: opts.topLevel && ctx.unique.has(desc.name),
+      uniqueAmong: ctx.uniqueAmong,
+    });
     // "required" in red, see .field__required
     const items = parts.map((part) => [part === "required" ? h("span", { class: "field__required" }, part) : part]);
     const extra = live ? live(widget.input.value) : [];
@@ -530,9 +553,22 @@ function scalarControl(desc, value, opts, ctx) {
     description,
   );
   const target = widget.target ?? (() => widget.input);
+  const { placeholder } = widget.input;
+  let hidden = false;
   const control = {
     el,
+    setUse({ required, unused }) {
+      hidden = unused;
+      el.classList.toggle("config-field--unused", unused);
+      desc.required = described.required || required;
+      desc.nullable = described.nullable && !required;
+      widget.input.placeholder = required ? "" : placeholder;
+      updateHint();
+    },
     read: (errors, path) => {
+      if (hidden) {
+        return initialValue(described);
+      }
       const [result, message] = widget.read();
       if (message) {
         errors.push({ path, message, control });
@@ -1135,13 +1171,16 @@ export function buildControl(
 }
 
 /**
- * The order of the top level fields in the "General" fieldset: FIRST_FIELDS, then the schema order, wide fields and
- * checkboxes last.
+ * The order of the top level fields in the "General" fieldset: FIRST_FIELDS, a field that others depend on, then the
+ * schema order, wide fields and checkboxes last.
  */
 function generalRank(field) {
   const first = FIRST_FIELDS.indexOf(field.name);
   if (first >= 0) {
     return first - FIRST_FIELDS.length;
+  }
+  if (field.by_value) {
+    return -0.5;
   }
   return field.widget === "checkbox" ? 2 : WIDE_FIELDS.has(field.name) ? 1 : 0;
 }
@@ -1227,6 +1266,17 @@ export function buildForm(collection, doc, options = {}) {
       groups.append(control.el);
     }
   }
+  /** Show, require or hide the fields that depend on the value of another one (`by_value`), e.g. a host address. */
+  const syncDependent = () => {
+    for (const { name, by_value: rules } of fields.filter((field) => field.by_value)) {
+      const current = children.get(name).read([], [name]);
+      const { required, unused } = Object.hasOwn(rules, current) ? rules[current] : { required: [], unused: [] };
+      for (const other of new Set(Object.values(rules).flatMap((rule) => [...rule.required, ...rule.unused]))) {
+        children.get(other).setUse({ required: required.includes(other), unused: unused.includes(other) });
+      }
+    }
+  };
+  syncDependent();
   lockDeviceUid(); // the uid may come after the device
   const scalars = fields.filter((field) => !isComposite(field)).sort((a, b) => generalRank(a) - generalRank(b));
   general.append(...scalars.map((field) => children.get(field.name).el));
@@ -1234,7 +1284,10 @@ export function buildForm(collection, doc, options = {}) {
     ? h("fieldset", { class: "fieldset config-group" }, h("legend", {}, "General"), general)
     : null;
   const lock = h("fieldset", { class: "config-form__lock", disabled: ctx.readOnly }, generalSet, groups);
-  const onChange = () => ctx.onChange();
+  const onChange = () => {
+    syncDependent();
+    ctx.onChange();
+  };
   const el = h(
     "form",
     {
@@ -1336,7 +1389,7 @@ export function buildForm(collection, doc, options = {}) {
           target.setSelectionRange(...selection);
         }
       }
-      ctx.onChange();
+      onChange();
       return control;
     },
     read() {
