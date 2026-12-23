@@ -19,7 +19,7 @@
 
 import { ApiError, getJSON, handleAuthError, ifMatch, sendJSON } from "../lib/api.js";
 import { copyButton, copyText } from "../lib/clipboard.js";
-import { clear, h, icon } from "../lib/dom.js";
+import { alertBox, clear, h, setAlert } from "../lib/dom.js";
 import { formatDateTime, plural, sentenceSubject } from "../lib/format.js";
 import { guardUnload, onPageRestore } from "../lib/page.js";
 import { sharedSocket } from "../lib/socket.js";
@@ -325,8 +325,9 @@ export async function mount(
     onDiscard: () => discard(),
   });
   const banner = mergeNote.el;
-  const deletedAlert = h("div", { class: "alert alert--error config-deleted", role: "alert", hidden: true });
-  const alert = h("div", { class: "alert alert--error", role: "alert", hidden: true });
+  const hiddenAlert = (kind, extra) => alertBox(kind, "warning", null, { role: "alert", class: extra, hidden: true });
+  const deletedAlert = hiddenAlert("error", "config-deleted");
+  const alert = hiddenAlert("error");
   const status = h("span", { class: "config-status", role: "status" });
   const summary = h("section", { class: "config-summary", aria: { live: "polite" }, hidden: true });
   const formSlot = h("div", { class: "config-form-slot" });
@@ -341,10 +342,7 @@ export async function mount(
   const rawError = h("span", { class: "field__error", hidden: true });
   const panelSlot = h("div", {});
 
-  const showAlert = (message) => {
-    alert.hidden = false;
-    alert.replaceChildren(icon("warning"), h("span", {}, message));
-  };
+  const showAlert = (message) => setAlert(alert, message);
   const setStatus = statusSetter(status, "config-status", { setTimeoutFn, clearTimeoutFn });
   const resetMessages = () => {
     alert.hidden = true;
@@ -362,9 +360,9 @@ export async function mount(
     // The UID of a Tinkerforge device may have been changed
     state.form.setChannels(channelsOf(value));
   };
-  const dbAlert = h("div", { class: "alert alert--warning config-db-alert", role: "alert", hidden: true });
+  const dbAlert = hiddenAlert("warning", "config-db-alert");
   /** The configuration database is read-only (status "configdb", see configdb/status.py): saving would fail. */
-  const configDbAlert = h("div", { class: "alert alert--warning config-configdb-alert", role: "alert", hidden: true });
+  const configDbAlert = hiddenAlert("warning", "config-configdb-alert");
   let configDbState = null;
   const onConfigDb = (status) => {
     // The error of a failed save or delete (read-only or offline database) is outdated once the database is writable
@@ -373,11 +371,8 @@ export async function mount(
       alert.hidden = true;
     }
     configDbState = status.state;
-    configDbAlert.hidden = status.state !== "read-only";
-    configDbAlert.replaceChildren(
-      icon("warning"),
-      h("span", {}, `${readOnlyText("configuration database", status.reason)} Changes cannot be saved.`),
-    );
+    const text = `${readOnlyText("configuration database", status.reason)} Changes cannot be saved.`;
+    setAlert(configDbAlert, status.state === "read-only" ? text : null);
   };
   /** The status of the database sections, see buildForm(): locked while the database is offline. */
   const dataDbStatus = () => {
@@ -422,13 +417,13 @@ export async function mount(
   /** Show the alert while the database is offline or read-only, but its sections were read with the document. */
   const showDbAlert = () => {
     const live = state.dataDbLive;
-    dbAlert.hidden = !(state.dataDb.available && live && !live.connected);
+    const shown = state.dataDb.available && live && !live.connected;
     const text =
       live?.state === "read-only"
         ? `${readOnlyText("sensor data database", live.reason)} ` +
           "Updating it is locked; the other changes can still be saved."
         : `${offlineText(live)} ` + "Updating it is locked until it is back; the other changes can still be saved.";
-    dbAlert.replaceChildren(icon("warning"), h("span", {}, text));
+    setAlert(dbAlert, shown ? text : null);
   };
   /** The status of the sensor data database changed: lock or unlock the database sections, keeping their values. */
   const onDataDb = (status) => {
@@ -586,16 +581,11 @@ export async function mount(
     live.deleted = true;
     banner.hidden = true;
     setStatus(""); // e.g. an earlier "Saved": the document is gone
-    deletedAlert.hidden = false;
-    deletedAlert.replaceChildren(
-      icon("warning"),
-      h(
-        "span",
-        {},
-        `${sentenceSubject(name, [OUTSIDE, SOMEONE, DELETED_USER])} deleted this ${thing} ` +
-          `at ${clockTime(time, new Date(now()))}. ` +
-          "It can no longer be saved; copy your changes from the JSON panel if you need them.",
-      ),
+    setAlert(
+      deletedAlert,
+      `${sentenceSubject(name, [OUTSIDE, SOMEONE, DELETED_USER])} deleted this ${thing} ` +
+        `at ${clockTime(time, new Date(now()))}. ` +
+        "It can no longer be saved; copy your changes from the JSON panel if you need them.",
     );
     if (deleteButton) {
       deleteButton.disabled = true; // Greyed out like "Save": there is nothing left to delete

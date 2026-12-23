@@ -3,7 +3,7 @@
  * (see realtime/presence.py, `"configured": false`). They send no data until a config is created for them.
  */
 
-import { h, icon } from "../lib/dom.js";
+import { alertBox, h, icon } from "../lib/dom.js";
 import { plural } from "../lib/format.js";
 import { naturalCompare } from "../lib/sort.js";
 import { formatUid } from "../topology/model.js";
@@ -88,5 +88,5 @@ export function unconfiguredNote(found, subkind, { configUrl, canEdit, open = fa
     ),
   );
   details.addEventListener("toggle", () => onToggle(details.open));
-  return h("div", { class: "alert alert--info config-unconfigured", role: "status" }, icon("runtime"), details);
+  return alertBox("info", "runtime", details, { role: "status", class: "config-unconfigured" });
 }

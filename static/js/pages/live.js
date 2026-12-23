@@ -22,7 +22,7 @@
 
 import { getJSON } from "../lib/api.js";
 import { reportConnection } from "../lib/connection.js";
-import { h, icon, s } from "../lib/dom.js";
+import { alertBox, h, icon, s, searchBox, setAlert } from "../lib/dom.js";
 import { formatDateTime, formatEngineering, formatRate } from "../lib/format.js";
 import { filterMenu } from "../lib/filter_menu.js";
 import { findInSearchField, replaceQuery } from "../lib/page.js";
@@ -183,12 +183,11 @@ class LivePage {
 
   build() {
     this.countEl = h("span", { class: "live-side__count" });
-    this.filterInput = h("input", {
-      type: "search",
-      class: "live-filter__input",
+    const filter = searchBox("Filter channels", {
       placeholder: "Filter by topic or UUID…",
       on: { input: () => this.applyFilter() },
     });
+    this.filterInput = filter.input;
     this.filterMenu = filterMenu(
       this.deps.doc,
       [
@@ -208,13 +207,7 @@ class LivePage {
       "aside",
       { class: "card live-side", aria: { label: "Channels" } },
       h("div", { class: "live-side__head" }, h("h2", {}, "Channels"), this.countEl),
-      h(
-        "label",
-        { class: "live-filter" },
-        icon("search"),
-        h("span", { class: "visually-hidden" }, "Filter channels"),
-        this.filterInput,
-      ),
+      filter.el,
       this.filterMenu.element,
       this.groupsEl,
       this.noMatchEl,
@@ -283,11 +276,7 @@ class LivePage {
       ),
     );
 
-    const alert = (kind, role) => {
-      const text = h("span");
-      const el = h("div", { class: `alert alert--${kind}`, role, hidden: true }, icon("warning"), text);
-      return { el, text };
-    };
+    const alert = (kind, role) => alertBox(kind, "warning", null, { role, hidden: true });
     this.overflowAlert = alert("warning", "status");
     this.limitAlert = alert("warning", "status");
     this.configAlert = alert("warning", "status");
@@ -317,10 +306,10 @@ class LivePage {
       "section",
       { class: "split__main live-main", aria: { label: "Plots" } },
       head,
-      this.overflowAlert.el,
-      this.limitAlert.el,
-      this.configAlert.el,
-      this.errorAlert.el,
+      this.overflowAlert,
+      this.limitAlert,
+      this.configAlert,
+      this.errorAlert,
       this.plotsEl,
       this.emptyEl,
       h("div", { class: "card card--flush" }, table),
@@ -385,8 +374,7 @@ class LivePage {
   }
 
   showAlert(alert, message) {
-    alert.text.textContent = message;
-    alert.el.hidden = !message;
+    setAlert(alert, message || null);
   }
 
   setStatus(state) {

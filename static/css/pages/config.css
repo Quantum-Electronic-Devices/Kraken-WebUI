@@ -79,7 +79,7 @@
   font-size: 0.78rem;
 }
 /* Devices the hosts found without a config, above the table of their collection */
-.config-unconfigured details {
+.config-unconfigured > span {
   flex: 1; /* the full width of the note, so that the arrow is at its right edge */
   min-width: 0;
 }

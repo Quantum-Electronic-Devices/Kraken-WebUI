@@ -1,12 +1,6 @@
 /** Building blocks shared by the admin pages (pages/admin_settings.js, admin_backup.js and admin_users.js). */
 
-import { h, icon } from "../lib/dom.js";
-
-/** Show `message` in an alert element (or hide it for null). */
-export function setAlert(el, message) {
-  el.hidden = message === null;
-  el.replaceChildren(...(message === null ? [] : [icon("warning"), h("span", {}, message)]));
-}
+import { h } from "../lib/dom.js";
 
 /**
  * The line of the error messages below a control, hidden while there are none: {el, show(control, messages)}. `show`

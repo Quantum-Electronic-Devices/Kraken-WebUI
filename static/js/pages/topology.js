@@ -15,7 +15,7 @@
 
 import { getJSON, loginRedirect } from "../lib/api.js";
 import { connectionState, reportConnection } from "../lib/connection.js";
-import { clear, closeButton, errorAlert, h, icon } from "../lib/dom.js";
+import { clear, closeButton, errorAlert, h, searchBox } from "../lib/dom.js";
 import { RETRY_INTERVAL, isRetryable, loadWithRetry, unavailableMessage } from "../lib/retry.js";
 import { formatDateTime } from "../lib/format.js";
 import { findLiveLine, readLast, readStatus, showLive, showRendered } from "../lib/live_line.js";
@@ -176,7 +176,8 @@ export async function mount(
     unwatchLogs: null,
   };
 
-  const search = h("input", { class: "search-box__input", type: "search", placeholder: "Label, topic, UID or UUID…" });
+  const searchField = searchBox("Search", { placeholder: "Label, topic, UID or UUID…" });
+  const search = searchField.input;
   search.value = state.query;
   // The filters are options of the "Filters" dropdown, the number of those that differ from the default on its button
   const keepView = () => replaceQuery(viewParams(state), { location, history });
@@ -215,12 +216,7 @@ export async function mount(
       renderStage();
     },
   );
-  const toolbar = h(
-    "div",
-    { class: "topo-toolbar" },
-    h("label", { class: "search-box" }, icon("search"), h("span", { class: "visually-hidden" }, "Search"), search),
-    filters.element,
-  );
+  const toolbar = h("div", { class: "topo-toolbar" }, searchField.el, filters.element);
   const body = h("div", { class: "topo-body" });
   // The "Live" line of the configuration under the title, rendered by the server with the current state
   // (components/live_line.html), like on the configuration lists: the change stream keeps it up to date

@@ -28,39 +28,16 @@
   font-size: 0.75rem;
   color: var(--muted);
 }
-.live-filter {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 36px;
-  padding: 0 10px;
-  border: 1px solid var(--border-strong);
-  border-radius: 0;
-  font-size: 0.8125rem;
-  color: var(--muted);
-}
-.live-filter:focus-within {
-  border-color: var(--accent);
-}
-.live-filter svg {
-  flex: none;
-  width: 14px;
-  height: 14px;
-}
 /* The "Filters" dropdown below the filter field opens to the right of its button, within the sidebar */
 .live-side .filters__panel {
   left: 0;
   right: auto;
   width: 100%;
 }
-.live-filter__input {
+/* The filter field (.search-box of kraken.css) is as wide as the sidebar */
+.live-side .search-box__input {
   flex: 1 1 auto;
   min-width: 0;
-  border: 0;
-  outline: 0;
-  font: inherit;
-  color: var(--text);
-  background: transparent;
 }
 .live-groups {
   display: flex;

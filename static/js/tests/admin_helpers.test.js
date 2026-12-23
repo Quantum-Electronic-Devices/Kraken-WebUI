@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { ApiError } from "../lib/api.js";
-import { adminTabs, setAlert } from "../admin/common.js";
+import { adminTabs } from "../admin/common.js";
 import {
   GROUPS,
   MASK,
@@ -58,16 +58,6 @@ const key = (el, name) => {
 };
 
 describe("admin common", () => {
-  it("sets alerts", () => {
-    const el = document.createElement("div");
-    setAlert(el, "Bad");
-    assert.equal(el.hidden, false);
-    assert.equal(el.textContent, "Bad");
-    setAlert(el, null);
-    assert.equal(el.hidden, true);
-    assert.equal(el.childNodes.length, 0);
-  });
-
   it("renders the tab row with the user count", () => {
     const tabs = adminTabs({ active: "users", settingsUrl: "/s/", backupUrl: "/b/", usersUrl: "/u/", userCount: 4 });
     const [settingsTab, backupTab, usersTab] = tabs.el.querySelectorAll(".tabs__tab");
