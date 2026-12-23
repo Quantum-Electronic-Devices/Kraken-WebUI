@@ -21,7 +21,7 @@ from configdb.schema import (
 )
 from configdb.schema_ui import describe_json_schema, describe_model
 
-from .fixtures import generic_data, host_data, labnode_data, tinkerforge_data
+from .fixtures import generic_data, gpib_host_data, host_data, labnode_data, tinkerforge_data
 
 
 def field(descriptor: dict, name: str) -> dict:
@@ -58,6 +58,7 @@ class SchemaTests(SimpleTestCase):
         hosts = COLLECTIONS["hosts"]
         self.assertEqual(hosts.unique_indexes, hosts.metadata.unique_indexes)
         self.assertEqual(hosts.form_index, hosts.metadata.unique_indexes[0])
+        self.assertTrue(all(hosts.unique_among(index) for index in hosts.unique_indexes))
 
     def test_sensors_are_the_shared_models_of_the_daemon(self):
         """
@@ -79,16 +80,16 @@ class SchemaTests(SimpleTestCase):
                 self.assertEqual((shared.id, shared.type), (document["_id"], document["type"]))
 
     def test_valid_secondary_gpib_addresses(self):
-        """The secondary address is either disabled (None or 0) or in the range 0x60 to 0x7E."""
+        """The secondary address is either disabled (None or 0, stored as 0) or in the range 0x60 to 0x7E."""
         for sad in (None, 0, 0x60, 0x7E):
             with self.subTest(sad=sad):
-                self.assertEqual(HostBaseModel(**host_data(sad=sad)).sad, sad)
+                self.assertEqual(HostBaseModel(**gpib_host_data(sad=sad)).sad, sad or 0)
 
     def test_invalid_secondary_gpib_addresses(self):
         """Secondary addresses outside of the range 0x60 to 0x7E are rejected."""
         for sad in (1, 0x5F, 0x7F):
             with self.subTest(sad=sad), self.assertRaisesRegex(ValidationError, "Invalid secondary address"):
-                HostBaseModel(**host_data(sad=sad))
+                HostBaseModel(**gpib_host_data(sad=sad))
 
     def test_defaults(self):
         """Documents get a random id, timestamps and the defaults of the daemon."""
@@ -167,20 +168,25 @@ class DescribeModelTests(SimpleTestCase):
                 "description": None,
                 "type": "integer",
                 "widget": "integer",
-                "required": True,
-                "nullable": False,
+                "required": False,
+                "nullable": True,
                 "read_only": False,
-                "has_default": False,
+                "has_default": True,
+                "default": None,
                 "constraints": {"minimum": 1, "maximum": 65535},
             },
         )
-        hostname = field(descriptor, "hostname")
+        board = field(descriptor, "board")
         self.assertEqual(
-            (hostname["type"], hostname["types"], hostname["widget"]), ("union", ["integer", "string"], "int-or-string")
+            (board["type"], board["types"], board["widget"]), ("union", ["integer", "string"], "int-or-string")
         )
         pad = field(descriptor, "pad")
-        self.assertTrue(pad["nullable"] and pad["required"])
+        self.assertTrue(pad["nullable"])
         self.assertEqual(pad["constraints"], {"minimum": 0, "maximum": 30})
+        # Each driver requires the fields of its address and does not use the others
+        by_driver = field(descriptor, "driver")["by_value"]
+        self.assertEqual(by_driver["linux-gpib"], {"required": ["board", "pad"], "unused": ["hostname", "port"]})
+        self.assertEqual(by_driver["labnode"], {"required": ["hostname", "port"], "unused": ["pad", "board", "sad"]})
         node_id = field(descriptor, "node_id")
         self.assertEqual((node_id["widget"], node_id["hint"]), ("uuid", "kraken-node-id"))
         self.assertEqual(node_id["default"], "00000000-0000-0000-0000-000000000000")

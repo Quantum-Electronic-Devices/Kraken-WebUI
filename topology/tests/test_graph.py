@@ -27,8 +27,9 @@ def host(doc_id, driver="generic_ethernet", **kwargs):
         "enabled": True,
         "hostname": "192.168.1.1",
         "port": 4223,
+        "board": None,
         "pad": None,
-        "sad": None,
+        "sad": 0,
         "driver": driver,
         "node_id": None,
         "reconnect_interval": 3,
@@ -203,6 +204,7 @@ class FullGraphTests(GraphTestCase):
             {
                 "hostname": "192.168.1.1",
                 "port": 4223,
+                "board": None,
                 "pad": 22,
                 "sad": 96,
                 "driver": "prologix_gpib",
@@ -334,11 +336,12 @@ class LabelTests(GraphTestCase):
     """Fallback labels for entries without a label."""
 
     def test_fallback_labels(self):
-        """Hosts fall back to hostname:port or the id, sensors to the uid or the id."""
+        """Hosts fall back to their address or the id, sensors to the uid or the id."""
         hosts = [
             host(HOST_TF, label=None, hostname="tf.lab", port=4223),
             host(HOST_GPIB, label="", hostname=None),
             host(HOST_V6, label=None, hostname="2001:db8::1", port=5025),
+            host(HOST_LN, "linux-gpib", label=None, hostname=None, port=None, board=0, pad=5),
         ]
         generic_sensors = [generic(SENSOR_DMM, HOST_GPIB, label=None)]
         tinkerforge = [uid_sensor(SENSOR_TF, 42, {}, label="")]
@@ -346,6 +349,7 @@ class LabelTests(GraphTestCase):
         nodes = self.nodes(build_graph(hosts, generic_sensors, tinkerforge, labnode))
         self.assertEqual(nodes[f"host:{HOST_TF}"]["label"], "tf.lab:4223")
         self.assertEqual(nodes[f"host:{HOST_V6}"]["label"], "[2001:db8::1]:5025")  # The port can be told from it
+        self.assertEqual(nodes[f"host:{HOST_LN}"]["label"], "board 0 · pad 5")
         self.assertEqual(nodes[f"host:{HOST_GPIB}"]["label"], HOST_GPIB)
         self.assertEqual(nodes[f"sensor:generic:{SENSOR_DMM}"]["label"], SENSOR_DMM)
         self.assertEqual(nodes[f"sensor:tinkerforge:{SENSOR_TF}"]["label"], SENSOR_TF)

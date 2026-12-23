@@ -14,6 +14,7 @@ const FIELD_TITLES = {
   uid: "UID",
   id: "UUID",
   node_id: "Kraken node",
+  board: "GPIB board",
   pad: "GPIB PAD",
   sad: "GPIB SAD",
   trigger_only_on_change: "Publish value only on change",

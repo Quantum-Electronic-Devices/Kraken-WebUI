@@ -293,10 +293,11 @@ describe("config form: real collections", () => {
     const form = buildForm(collectionOf("hosts"), null);
     const { value, errors } = form.read();
     assert.deepEqual(value, {
-      hostname: "",
-      port: "",
+      hostname: null,
+      port: null,
+      board: null,
       pad: null,
-      sad: null,
+      sad: 0,
       driver: "",
       node_id: "00000000-0000-0000-0000-000000000000",
       reconnect_interval: null,
@@ -307,8 +308,48 @@ describe("config form: real collections", () => {
     });
     assert.deepEqual(
       errors.map((error) => error.path),
-      [["hostname"], ["port"], ["driver"]],
+      [["driver"]],
     );
+  });
+
+  it("asks for the address that the driver of a host needs", () => {
+    const form = buildForm(collectionOf("hosts"), documentsOf("hosts")[0]);
+    const input = (name) => form.el.querySelector(`[name=${name}]`);
+    const hint = (name) => input(name).closest(".field").querySelector(".field__hint").textContent;
+    const shown = () =>
+      ["hostname", "port", "board", "pad", "sad"].filter(
+        (name) => !input(name).closest(".field").classList.contains("config-field--unused"),
+      );
+    const missing = () => form.read().errors.map((error) => [error.path[0], error.message]);
+    assert.ok([...input("driver").list.options].some((option) => option.value === "linux-gpib"));
+    assert.deepEqual(shown(), ["hostname", "port"]);
+    assert.match(hint("hostname"), /required/);
+
+    type(input("driver"), "linux-gpib");
+    assert.deepEqual(shown(), ["board", "pad", "sad"]);
+    assert.match(hint("pad"), /required/);
+    assert.match(hint("sad"), /optional/);
+    assert.deepEqual(missing(), [
+      ["board", "This field is required"],
+      ["pad", "This field is required"],
+    ]);
+    type(input("board"), "0");
+    type(input("pad"), "5");
+    type(input("sad"), "96");
+    const { value, errors } = form.read();
+    assert.deepEqual(errors, []);
+    assert.deepEqual([value.hostname, value.port, value.board, value.pad, value.sad], [null, null, 0, 5, 96]);
+
+    // The typed values come back with the driver, and the driver may also be replaced by a newer version
+    form.replace("driver", "prologix_gpib2");
+    assert.deepEqual(shown(), ["hostname", "port", "pad", "sad"]);
+    form.replace("driver", "labnode");
+    assert.deepEqual([form.read().value.hostname, form.read().value.sad], ["192.168.1.50", 0]);
+    // The model does not check the address of a driver it does not know
+    type(input("driver"), "constructor");
+    assert.deepEqual(shown(), ["hostname", "port", "board", "pad", "sad"]);
+    assert.match(hint("hostname"), /optional/);
+    assert.equal(input("pad").placeholder, "none");
   });
 
   it("calls onChange on input and keeps keys that are not described", () => {
@@ -413,6 +454,7 @@ describe("config form: host references", () => {
     host("h2", null, "generic_ethernet2", "dmm.lab", null),
     host("tf", "Stack", "tinkerforge2", "192.0.2.60", 4223),
     host("ln", "Node", "labnode"),
+    { id: "gp", label: "Lock-in", driver: "linux-gpib", hostname: null, port: null, board: 0, pad: 5 },
   ];
   const options = (value) =>
     [...buildControl(hostField, value, ctx({ references: { hosts } })).el.querySelectorAll("option")].map(
@@ -427,6 +469,7 @@ describe("config form: host references", () => {
       "bench 2 · 192.0.2.2:5025",
       "bench 10 · 192.0.2.10:5025",
       "h2 · dmm.lab",
+      "Lock-in · board 0 · pad 5",
     ]);
   });
 
@@ -1134,6 +1177,7 @@ describe("config form: error mapping", () => {
   it("cleans locations", () => {
     assert.equal(locText(["on_connect", "list[FunctionCall]", 0, "timeout"]), "on_connect.0.timeout");
     assert.equal(locText(["hostname", "int"]), "hostname");
+    assert.equal(locText(["board", "constrained-str"]), "board");
     assert.equal(locText(["int"]), "int");
     assert.equal(locText([]), "document");
   });
@@ -1183,14 +1227,11 @@ describe("config form: error mapping", () => {
     const entries = applyErrors(form, data().errors.hosts.details);
     assert.deepEqual(
       entries.map((entry) => entry.path),
-      ["hostname", "hostname", "port", "sad"],
+      ["port", "board", "board", "sad"],
     );
-    const hostname = form.el.querySelector("[name=hostname]").closest(".field");
-    assert.equal(hostname.querySelectorAll(".field__error").length, 1);
-    assert.match(
-      hostname.querySelector(".field__error").textContent,
-      /valid integer.* or Input should be a valid string/,
-    );
+    const board = form.el.querySelector("[name=board]").closest(".field");
+    assert.equal(board.querySelectorAll(".field__error").length, 1);
+    assert.match(board.querySelector(".field__error").textContent, /valid integer.* or Input should be a valid string/);
     assert.equal(
       form.el.querySelector("[name=port]").closest(".field").querySelector(".field__error").textContent,
       "Must be ≥ 1",

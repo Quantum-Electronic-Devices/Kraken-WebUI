@@ -44,8 +44,8 @@ Node ids and kinds
     One per distinct node id assigned to a host. ``data``: ``node_id``, ``virtual`` (False). An unparsable node id
     (only possible for invalid documents) is kept verbatim and the node is flagged ``invalid``.
 ``host:<doc id>``
-    A SensorHost. ``data``: ``hostname``, ``port``, ``pad``, ``sad``, ``driver``, ``node_id``, ``description``,
-    ``reconnect_interval``, ``self_enabled``.
+    A SensorHost. ``data``: ``hostname``, ``port``, ``board``, ``pad``, ``sad``, ``driver``, ``node_id``,
+    ``description``, ``reconnect_interval``, ``self_enabled``.
 ``discovery:<driver>``
     One group per runtime-matched driver (``tinkerforge``, ``labnode``) that has a host or a sensor. Tinkerforge and
     LabNode sensors are not linked to a host in the database; the daemon finds them by uid on every host of that
@@ -98,7 +98,7 @@ Example: one unassigned tinkerforge host and one generic sensor on it::
      "stats": {...}}
 """
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Any
 from uuid import UUID
 
@@ -153,8 +153,14 @@ def _text(value: Any) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
-def _address(hostname: Any, port: Any) -> str:
-    """Return ``hostname:port``, an IPv6 address in brackets, so that the port can be told from the address."""
+def _address(doc: Mapping[str, Any]) -> str | None:
+    """
+    Return the address of a host: ``hostname:port``, an IPv6 address in brackets, so that the port can be told from the
+    address, or the GPIB address of a host on a board, ``board 0 · pad 5``. None if it has neither.
+    """
+    hostname, port, board = doc.get("hostname"), doc.get("port"), doc.get("board")
+    if hostname is None:
+        return None if board is None else f"board {board} · pad {doc.get('pad')}"
     host = str(hostname)
     return f"[{host}]:{port}" if ":" in host and not host.startswith("[") else f"{host}:{port}"
 
@@ -444,16 +450,16 @@ def _add_hosts(graph: _GraphBuilder, hosts: Iterable[dict[str, Any]]) -> dict[st
         kraken_id = _kraken_node(graph, node_id)
         doc_id = str(doc["id"])
         enabled = doc.get("enabled", True) is not False
-        hostname, port = doc.get("hostname"), doc.get("port")
         node = graph.add_node(
             f"host:{doc_id}",
             "host",
-            _text(doc.get("label")) or (_address(hostname, port) if hostname is not None else doc_id),
+            _text(doc.get("label")) or _address(doc) or doc_id,
             enabled=enabled,
             invalid=_is_invalid(doc),
             data={
-                "hostname": hostname,
-                "port": port,
+                "hostname": doc.get("hostname"),
+                "port": doc.get("port"),
+                "board": doc.get("board"),
                 "pad": doc.get("pad"),
                 "sad": doc.get("sad"),
                 "driver": doc.get("driver"),

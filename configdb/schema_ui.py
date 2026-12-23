@@ -78,6 +78,10 @@ Depending on the widget, the following keys are added:
     The field of the items of a ``"list"`` that identifies them, e.g. the sid of a channel. It is unique in the list.
 ``hint`` (str)
     Additional semantics of the value. ``"kraken-node-id"`` marks the UUID of a Kraken sensor daemon instance.
+``by_value`` (object)
+    The other fields of the document that depend on this one, by its known values, e.g. the address of a host by its
+    driver: ``{"linux-gpib": {"required": ["board", "pad"], "unused": ["hostname", "port"]}}``. The ``unused`` fields
+    must keep their default. With any other value, no field is required or unused.
 
 Example, the ``port`` of a sensor host:
 
@@ -85,7 +89,7 @@ Example, the ``port`` of a sensor host:
 
     {
         "name": "port", "title": "Port", "description": null, "type": "integer", "widget": "integer",
-        "required": true, "nullable": false, "read_only": false, "has_default": false,
+        "required": false, "nullable": true, "read_only": false, "has_default": true, "default": null,
         "constraints": {"minimum": 1, "maximum": 65535}
     }
 """
@@ -93,6 +97,7 @@ Example, the ``port`` of a sensor host:
 from functools import cache
 from typing import Any
 
+from kraken_config_models import HOST_ADDRESS_FIELDS
 from pydantic import BaseModel
 
 from .schema import GenericSensor, HostBaseModel, SensorBase
@@ -100,10 +105,26 @@ from .schema import GenericSensor, HostBaseModel, SensorBase
 # Fields of the top level document that are managed by the server. The type of a sensor is given by its collection.
 READ_ONLY_FIELDS = frozenset({"id", "date_created", "date_modified", "type"})
 
+
+def _address_by_driver() -> dict[str, dict[str, list[str]]]:
+    """
+    The fields of the address of a host that each driver requires and those it does not use. The secondary GPIB address
+    is always optional, but only used together with a primary one.
+    """
+    names = list(dict.fromkeys(name for required in HOST_ADDRESS_FIELDS.values() for name in required))
+    return {
+        driver: {
+            "required": list(required),
+            "unused": [name for name in names if name not in required] + ([] if "pad" in required else ["sad"]),
+        }
+        for driver, required in HOST_ADDRESS_FIELDS.items()
+    }
+
+
 # Annotations that cannot be derived from the JSON schema. They are applied to the fields of the top level document of
 # the given model class and of its subclasses.
 FIELD_ANNOTATIONS: dict[type[BaseModel], dict[str, dict[str, Any]]] = {
-    HostBaseModel: {"node_id": {"hint": "kraken-node-id"}},
+    HostBaseModel: {"node_id": {"hint": "kraken-node-id"}, "driver": {"by_value": _address_by_driver()}},
     GenericSensor: {"host": {"widget": "reference", "reference": "hosts"}},
     SensorBase: {"channels": {"key": "sid"}},
 }

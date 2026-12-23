@@ -29,6 +29,12 @@ def host_data(**changes: Any) -> dict[str, Any]:
     return data | changes
 
 
+def gpib_host_data(**changes: Any) -> dict[str, Any]:
+    """A device on a GPIB board of the computer (Linux-GPIB)."""
+    data = {"board": "gpib0", "pad": 5, "driver": "linux-gpib", "reconnect_interval": 1, "label": "GPIB device"}
+    return data | changes
+
+
 def tinkerforge_data(**changes: Any) -> dict[str, Any]:
     """A Tinkerforge bricklet with one channel and a function called on connect."""
     data = {

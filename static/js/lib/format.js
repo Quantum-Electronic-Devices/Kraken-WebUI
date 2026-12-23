@@ -29,6 +29,14 @@ export function hostAddress(hostname, port) {
   return `${host.includes(":") && !host.startsWith("[") ? `[${host}]` : host}:${port}`;
 }
 
+/** The address of a sensor host: "192.168.1.40:1234", the "board gpib0" of a Linux-GPIB host, or "" without one. */
+export function sensorHostAddress({ hostname, port, board }) {
+  if (hostname !== null && hostname !== undefined) {
+    return hostAddress(hostname, port);
+  }
+  return board === null || board === undefined ? "" : `board ${board}`;
+}
+
 /** Format a measured value with up to `digits` significant digits. null/NaN/undefined become an en dash. */
 export function formatValue(value, unit = "", digits = 6) {
   if (value === null || value === undefined || (typeof value === "number" && !Number.isFinite(value))) {

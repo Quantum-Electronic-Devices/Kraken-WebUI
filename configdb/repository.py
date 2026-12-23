@@ -200,12 +200,15 @@ def field_values(document: Mapping[str, Any], path: str) -> list[Any]:
 def in_scope(document: Mapping[str, Any], scope: Mapping[str, Any]) -> bool:
     """
     Tell whether a document matches the filter (``partialFilterExpression``) of a partial index: plain field values and
-    ``{"$exists": bool}``. With any other operator the answer is False: the index is then left to the database.
+    ``{"$exists": bool}`` or ``{"$type": "string"}``. With any other operator the answer is False: the index is then
+    left to the database.
     """
     for path, condition in scope.items():
         values = field_values(document, path)
         if not isinstance(condition, Mapping):
             matches = condition in values
+        elif condition == {"$type": "string"}:
+            matches = any(isinstance(value, str) for value in values)
         else:
             matches = set(condition) == {"$exists"} and bool(values) == condition["$exists"]
         if not matches:

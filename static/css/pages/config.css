@@ -207,6 +207,10 @@
 .config-field__title {
   margin-right: 4px;
 }
+/* A field that the chosen driver does not use. A conflict in it is still shown, because it blocks saving. */
+.config-field--unused:not(.config-conflict) {
+  display: none;
+}
 .config-field--checkbox {
   align-self: end;
 }

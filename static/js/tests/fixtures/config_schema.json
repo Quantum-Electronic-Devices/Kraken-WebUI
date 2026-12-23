@@ -5,7 +5,7 @@
    "collection": "SensorHost",
    "label": "Sensor hosts",
    "item": "sensor host",
-   "description": "Ethernet connected hosts, e.g. GPIB or SCPI gateways, that generic sensors are attached to.",
+   "description": "Hosts connected by Ethernet or GPIB, e.g. SCPI devices, that generic sensors are attached to.",
    "unique_fields": [
     "hostname",
     "port"
@@ -15,7 +15,7 @@
    "form": {
     "name": null,
     "title": "SensorHostModel",
-    "description": "An ethernet connected sensor host (inherited from the HostBaseModel).",
+    "description": "A sensor host, connected by ethernet or GPIB (inherited from the HostBaseModel).",
     "required": true,
     "nullable": false,
     "read_only": false,
@@ -28,10 +28,42 @@
       "name": "hostname",
       "title": "Hostname",
       "description": null,
-      "required": true,
-      "nullable": false,
+      "required": false,
+      "nullable": true,
       "read_only": false,
-      "has_default": false,
+      "has_default": true,
+      "default": null,
+      "constraints": {
+       "minLength": 1
+      },
+      "type": "string",
+      "widget": "text"
+     },
+     {
+      "name": "port",
+      "title": "Port",
+      "description": null,
+      "required": false,
+      "nullable": true,
+      "read_only": false,
+      "has_default": true,
+      "default": null,
+      "constraints": {
+       "minimum": 1,
+       "maximum": 65535
+      },
+      "type": "integer",
+      "widget": "integer"
+     },
+     {
+      "name": "board",
+      "title": "Board",
+      "description": null,
+      "required": false,
+      "nullable": true,
+      "read_only": false,
+      "has_default": true,
+      "default": null,
       "type": "union",
       "types": [
        "integer",
@@ -41,28 +73,14 @@
       "constraints": {}
      },
      {
-      "name": "port",
-      "title": "Port",
-      "description": null,
-      "required": true,
-      "nullable": false,
-      "read_only": false,
-      "has_default": false,
-      "constraints": {
-       "minimum": 1,
-       "maximum": 65535
-      },
-      "type": "integer",
-      "widget": "integer"
-     },
-     {
       "name": "pad",
       "title": "Pad",
       "description": null,
-      "required": true,
+      "required": false,
       "nullable": true,
       "read_only": false,
-      "has_default": false,
+      "has_default": true,
+      "default": null,
       "constraints": {
        "minimum": 0,
        "maximum": 30
@@ -75,10 +93,10 @@
       "title": "Sad",
       "description": null,
       "required": false,
-      "nullable": true,
+      "nullable": false,
       "read_only": false,
       "has_default": true,
-      "default": null,
+      "default": 0,
       "constraints": {},
       "type": "integer",
       "widget": "integer"
@@ -95,7 +113,62 @@
        "minLength": 1
       },
       "type": "string",
-      "widget": "text"
+      "widget": "text",
+      "by_value": {
+       "tinkerforge2": {
+        "required": [
+         "hostname",
+         "port"
+        ],
+        "unused": [
+         "pad",
+         "board",
+         "sad"
+        ]
+       },
+       "labnode": {
+        "required": [
+         "hostname",
+         "port"
+        ],
+        "unused": [
+         "pad",
+         "board",
+         "sad"
+        ]
+       },
+       "generic_ethernet2": {
+        "required": [
+         "hostname",
+         "port"
+        ],
+        "unused": [
+         "pad",
+         "board",
+         "sad"
+        ]
+       },
+       "prologix_gpib2": {
+        "required": [
+         "hostname",
+         "port",
+         "pad"
+        ],
+        "unused": [
+         "board"
+        ]
+       },
+       "linux-gpib": {
+        "required": [
+         "board",
+         "pad"
+        ],
+        "unused": [
+         "hostname",
+         "port"
+        ]
+       }
+      }
      },
      {
       "name": "node_id",
@@ -217,25 +290,51 @@
     ]
    },
    "json_schema": {
-    "description": "An ethernet connected sensor host (inherited from the HostBaseModel).",
+    "description": "A sensor host, connected by ethernet or GPIB (inherited from the HostBaseModel).",
     "properties": {
      "hostname": {
       "anyOf": [
        {
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Hostname"
+     },
+     "port": {
+      "anyOf": [
+       {
+        "maximum": 65535,
+        "minimum": 1,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Port"
+     },
+     "board": {
+      "anyOf": [
+       {
+        "minimum": 0,
         "type": "integer"
        },
        {
         "minLength": 1,
         "type": "string"
+       },
+       {
+        "type": "null"
        }
       ],
-      "title": "Hostname"
-     },
-     "port": {
-      "maximum": 65535,
-      "minimum": 1,
-      "title": "Port",
-      "type": "integer"
+      "default": null,
+      "title": "Board"
      },
      "pad": {
       "anyOf": [
@@ -248,19 +347,13 @@
         "type": "null"
        }
       ],
+      "default": null,
       "title": "Pad"
      },
      "sad": {
-      "anyOf": [
-       {
-        "type": "integer"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null,
-      "title": "Sad"
+      "default": 0,
+      "title": "Sad",
+      "type": "integer"
      },
      "driver": {
       "minLength": 1,
@@ -350,9 +443,6 @@
      }
     },
     "required": [
-     "hostname",
-     "port",
-     "pad",
      "driver",
      "reconnect_interval",
      "label"

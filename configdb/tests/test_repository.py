@@ -36,7 +36,7 @@ from configdb.repository import (
 from configdb.schema import COLLECTIONS, CollectionSpec, SensorHostModel
 from service.tests.helpers import isolate_settings
 
-from .fixtures import generic_data, host_data, labnode_data, make_repository, tinkerforge_data
+from .fixtures import generic_data, gpib_host_data, host_data, labnode_data, make_repository, tinkerforge_data
 
 
 class ConversionTests(SimpleTestCase):
@@ -237,8 +237,20 @@ class RepositoryTests(RepositoryTestCase):
         self.repository.update("hosts", old["id"], {"enabled": True}, partial=True)
         self.assertEqual(len(self.repository.list("hosts")), 3)
 
+    def test_unique_gpib_address(self):
+        """A GPIB address of a board is used by one enabled host. These hosts have no hostname that could collide."""
+        self.repository.create("hosts", gpib_host_data())
+        self.repository.create("hosts", gpib_host_data(pad=6))
+        self.repository.create("hosts", gpib_host_data(sad=0x60))
+        self.repository.create("hosts", gpib_host_data(enabled=False))
+        with self.assertRaises(DuplicateKey) as context:
+            self.repository.create("hosts", gpib_host_data(sad=None))  # None and 0 both disable it
+        self.assertEqual(
+            str(context.exception), "Another of the enabled Linux-GPIB hosts has the same board, pad, sad."
+        )
+
     def test_index_with_a_filter_the_web_interface_cannot_evaluate(self):
-        """An index whose filter uses another operator than $exists is left to the database."""
+        """An index whose filter uses another operator than $exists or $type is left to the database."""
         index = UniqueIndex(("port",), {"port": {"$gt": 1000}})
         metadata = CollectionMetadata(name="Ports", model=SensorHostModel, unique_indexes=(index,))
         spec = CollectionSpec("ports", metadata, SensorHostModel, "Ports", "port", "A filter with an operator")
