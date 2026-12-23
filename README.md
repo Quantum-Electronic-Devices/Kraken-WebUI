@@ -310,6 +310,9 @@ starts with that column, e.g. `CREATE INDEX ON sensor_data (sensor_id, time DESC
 | `MQTT_SUBSCRIBE_TOPICS` | `#`         | Comma-separated topic filters the live data subscribes to                              |
 | `REALTIME_HISTORY_SIZE` | `1000`      | Number of data points kept in memory per channel (1 to 100000)                         |
 
+For an encrypted connection, use `mqtts://host[:port]` (default port 8883). The certificate of the broker is checked. If
+your own certificate authority signed it, set `SSL_CERT_FILE` to a file with the trusted certificates.
+
 ### Email (SMTP)
 
 Without a server and a sender, no emails are sent and "Forgot your password?" is not offered.

@@ -310,7 +310,7 @@ FIELDS: tuple[FieldSpec, ...] = (
         environment=MqttSettings,
         env_field="host",
         key="hosts",
-        help_text="Comma-separated host[:port], tried in order. Default port 1883.",
+        help_text="Comma-separated host[:port] or, for TLS, mqtts://host[:port], tried in order.",
     ),
     UsernameField(
         name="mqtt_username", group=GROUP_MQTT, environment=MqttSettings, env_field="client_user", key="username"

@@ -1,7 +1,9 @@
-"""The MQTT brokers: ``host[:port]``, comma-separated, as the sensor daemon takes them (``MQTT_HOST``)."""
+"""The MQTT brokers: ``host[:port]``, with TLS ``mqtts://host[:port]``, comma-separated (``MQTT_HOST``)."""
 
 import ipaddress
 import re
+import ssl
+from typing import Any, NamedTuple
 
 # A host with an optional port: Either "[IPv6 address]:port" or "hostname:port", the syntax of the sensor daemon. The
 # hostnames are checked more strictly, see is_hostname().
@@ -12,27 +14,56 @@ HOSTNAME_LABEL_REGEX = re.compile(r"^[0-9A-Za-z](?:[0-9A-Za-z-]{0,61}[0-9A-Za-z]
 DEFAULT_MQTT_PORT = 1883
 
 
-def parse_host(host: str) -> tuple[str, int]:
+MQTTS_PORT = 8883  # The default port with TLS
+SCHEMES = {"mqtt": False, "mqtts": True}  # Whether the connection is encrypted
+
+
+class Broker(NamedTuple):
+    """An MQTT broker, see :func:`parse_host`. As a string "host:port", with TLS "mqtts://host:port"."""
+
+    hostname: str
+    port: int
+    tls: bool = False
+
+    def __str__(self) -> str:
+        return f"{'mqtts://' if self.tls else ''}{format_host((self.hostname, self.port))}"
+
+    def client_args(self) -> dict[str, Any]:
+        """
+        The arguments of :class:`aiomqtt.Client` to connect to the broker. With TLS, its certificate must be valid for
+        the hostname and signed by an authority the system trusts (``SSL_CERT_FILE`` names another file of them).
+        """
+        context = ssl.create_default_context() if self.tls else None
+        return {"hostname": self.hostname, "port": self.port, "tls_context": context}
+
+
+def parse_host(host: str) -> Broker:
     """
     Parse a hostname, IPv4 or IPv6 address with an optional port. IPv6 addresses must be enclosed in brackets.
 
     Parameters
     ----------
     host: str
-        The host to parse, e.g. "example.com:1883", "mqtt_broker", "192.168.1.2:1883" or "[::1]:1883".
+        The host to parse, e.g. "example.com:1883", "mqtt_broker", "192.168.1.2:1883" or "[::1]:1883", optionally with
+        a scheme: "mqtts://example.com" connects with TLS, "mqtt://example.com" without, like no scheme.
 
     Returns
     -------
-    tuple of str and int
-        The hostname or address and the port. If no port or port 0 is given, the MQTT default port 1883 is returned.
+    Broker
+        The hostname or address, the port and whether to use TLS. If no port or port 0 is given, the default port 1883
+        is returned, with TLS 8883.
 
     Raises
     ------
     ValueError
         If the host is not a valid hostname, address or port.
     """
-    hostname, port = _parse_host_port(host, f"'{host}' is not a valid hostname.")
-    return hostname, port or DEFAULT_MQTT_PORT
+    scheme, separator, rest = host.rpartition("://")
+    if separator and scheme.lower() not in SCHEMES:
+        raise ValueError(f"'{scheme}://' is not supported. Use mqtts:// (TLS) or mqtt:// (no encryption).")
+    tls = SCHEMES.get(scheme.lower(), False)
+    hostname, port = _parse_host_port(rest, f"'{host}' is not a valid hostname.")
+    return Broker(hostname, port or (MQTTS_PORT if tls else DEFAULT_MQTT_PORT), tls)
 
 
 def _parse_host_port(host: str, invalid: str) -> tuple[str, int]:
@@ -138,25 +169,27 @@ def format_server(host: str, port: int | None) -> str:
     return host if port is None else format_host((host, port))
 
 
-def parse_hosts(value: str) -> list[tuple[str, int]]:
+def parse_hosts(value: str) -> list[Broker]:
     """
-    Parse the comma-separated list of MQTT brokers used by the sensor daemon (``MQTT_HOST``).
+    Parse the comma-separated list of MQTT brokers (``MQTT_HOST``).
 
     Parameters
     ----------
     value: str
-        Either a single host or a comma-separated list of hosts, e.g. "broker1:1883,[::1]:1884,broker2".
+        Either a single host or a comma-separated list of hosts, e.g. "broker1:1883,[::1]:1884,mqtts://broker2".
 
     Returns
     -------
-    list of tuple of str and int
-        The (hostname, port) tuples.
+    list of Broker
+        The brokers.
 
     Raises
     ------
     ValueError
         If one of the hosts is invalid.
     """
+    if "@" in value:  # The value may hold a password: it is not repeated
+        raise ValueError("The brokers must not contain a user name or password. Use their own settings.")
     try:
         return [parse_host(host.strip()) for host in value.split(",")]
     except ValueError as exc:

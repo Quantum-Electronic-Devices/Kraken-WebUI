@@ -439,6 +439,12 @@ class MqttTests(SimpleTestCase):
         self.assertIn("broker1:1883: timed out after 0.01 s", result["message"])
         self.assertIn("broker2:1884: OSError: unreachable", result["message"])
 
+    async def test_tls(self):
+        """A broker with TLS is tested with TLS."""
+        result = await check_mqtt(MQTT | {"hosts": "mqtts://broker2"}, FakeMqttClient)
+        self.assertTrue(result["ok"])
+        self.assertIsNotNone(FakeMqttClient.instances[0].kwargs["tls_context"])
+
     async def test_invalid_hosts(self):
         """An invalid broker list is reported."""
         result = await check_mqtt(MQTT | {"hosts": None}, FakeMqttClient)

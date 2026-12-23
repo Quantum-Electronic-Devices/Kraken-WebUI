@@ -17,7 +17,7 @@ from uuid import uuid4
 import aiomqtt
 import pymongo
 
-from realtime.hosts import format_host, parse_hosts
+from realtime.hosts import parse_hosts
 from service import mail, mongo_uri, postgres
 from service.datapool import DATA_READ_PRIVILEGE, NO_DATA_READ_REASON
 from service.effective import config_database_credentials
@@ -261,8 +261,7 @@ async def check_mqtt(
         try:
             async with asyncio.timeout(timeout):
                 async with factory(
-                    hostname=host[0],
-                    port=host[1],
+                    **host.client_args(),
                     username=config.get("username") or None,
                     password=config.get("password") or None,
                     identifier=f"kraken-webui-test-{uuid4().hex[:12]}",
@@ -270,11 +269,11 @@ async def check_mqtt(
                 ):
                     pass
         except TimeoutError:
-            errors.append(f"{format_host(host)}: timed out after {timeout:g} s")
+            errors.append(f"{host}: timed out after {timeout:g} s")
         except Exception as exc:  # pylint: disable=broad-exception-caught
-            errors.append(f"{format_host(host)}: {type(exc).__name__}: {exc}")
+            errors.append(f"{host}: {type(exc).__name__}: {exc}")
         else:
-            return success(f"Connected to MQTT broker {format_host(host)}.", start)
+            return success(f"Connected to MQTT broker {host}.", start)
     return failure("Cannot connect to the MQTT broker. " + "; ".join(errors))
 
 

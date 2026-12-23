@@ -3,6 +3,7 @@
 import asyncio
 import json
 import math
+import ssl
 from types import SimpleNamespace
 from unittest import mock
 
@@ -10,7 +11,7 @@ import aiomqtt
 from django.test import SimpleTestCase, override_settings
 
 from realtime import events, mqtt
-from realtime.hosts import format_host, format_server, parse_host, parse_hosts, parse_server
+from realtime.hosts import Broker, format_host, format_server, parse_host, parse_hosts, parse_server
 from realtime.hub import LiveDataHub, get_hub, reset_hub
 from realtime.mqtt import (
     InvalidPayloadError,
@@ -137,7 +138,7 @@ class HostParsingTests(SimpleTestCase):
             "a" * 63 + ".com": ("a" * 63 + ".com", 1883),
         }
         for host, parsed in good.items():
-            self.assertEqual(parse_host(host), parsed, msg=host)
+            self.assertEqual(parse_host(host), (*parsed, False), msg=host)
         bad = (
             "",
             "bad_domain",
@@ -201,10 +202,40 @@ class HostParsingTests(SimpleTestCase):
     def test_parse_hosts(self):
         """A comma-separated list of hosts."""
         self.assertEqual(
-            parse_hosts("broker1:1883, [::1]:1884,broker2"), [("broker1", 1883), ("::1", 1884), ("broker2", 1883)]
+            parse_hosts("broker1:1883, [::1]:1884,broker2"),
+            [("broker1", 1883, False), ("::1", 1884, False), ("broker2", 1883, False)],
         )
         with self.assertRaisesRegex(ValueError, "not a valid hostname or list of hostnames"):
             parse_hosts("broker1,")
+
+    def test_tls(self):
+        """The scheme selects TLS and the default port; the broker is shown with it, unencrypted without."""
+        good = {
+            "mqtts://broker": (("broker", 8883, True), "mqtts://broker:8883"),
+            "MQTTS://broker:1883": (("broker", 1883, True), "mqtts://broker:1883"),
+            "mqtts://[::1]": (("::1", 8883, True), "mqtts://[::1]:8883"),
+            "mqtt://broker": (("broker", 1883, False), "broker:1883"),
+        }
+        for host, (parsed, text) in good.items():
+            with self.subTest(host):
+                self.assertEqual(parse_host(host), parsed)
+                self.assertEqual(str(parse_host(host)), text)
+                self.assertEqual(parse_host(text), parsed)
+        for host in ("ws://broker", "mqtts://", "mqtts://mqtts://broker", "mqtts://broker/path"):
+            with self.subTest(host), self.assertRaises(ValueError):
+                parse_host(host)
+
+    def test_certificate_is_checked(self):
+        """With TLS, the certificate and the hostname are checked; without, there is no context."""
+        context = parse_host("mqtts://broker").client_args()["tls_context"]
+        self.assertEqual((context.verify_mode, context.check_hostname), (ssl.CERT_REQUIRED, True))
+        self.assertIsNone(parse_host("broker").client_args()["tls_context"])
+
+    def test_credentials_are_not_repeated(self):
+        """Credentials in the brokers are refused, without the password in the message."""
+        with self.assertRaises(ValueError) as caught:
+            parse_hosts("mqtts://kraken:s3cret@broker")
+        self.assertNotIn("s3cret", str(caught.exception))
 
     def test_format_host(self):
         """IPv6 addresses are enclosed in brackets."""
@@ -275,7 +306,7 @@ class ListenerTests(SimpleTestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def make_listener(self, factory, hosts=(("broker1", 1883), ("broker2", 1884))):
+    def make_listener(self, factory, hosts=(Broker("broker1", 1883), Broker("broker2", 1884))):
         """Create a listener using the fake client factory."""
         return MqttListener(
             self.hub, hosts, ["sensors/#", "other/+"], username="user", password="", client_factory=factory
@@ -286,15 +317,15 @@ class ListenerTests(SimpleTestCase):
         with self.assertRaises(ValueError):
             MqttListener(self.hub, [], ["#"])
         with self.assertRaises(ValueError):
-            MqttListener(self.hub, [("a", 1)], [])
+            MqttListener(self.hub, [Broker("a", 1)], [])
         with self.assertRaises(ValueError):
-            MqttListener(self.hub, [("a", 1)], ["a/#/b"])
+            MqttListener(self.hub, [Broker("a", 1)], ["a/#/b"])
 
     @override_settings(KRAKEN_MQTT=MQTT_SETTINGS)
     def test_from_settings(self):
         """The listener is configured by KRAKEN_MQTT."""
         listener = MqttListener.from_settings(self.hub)
-        self.assertEqual(listener.hosts, [("broker1", 1883), ("broker2", 1884)])
+        self.assertEqual(listener.hosts, [Broker("broker1", 1883), Broker("broker2", 1884)])
         self.assertEqual(listener.topics, ["sensors/#"])
         self.assertEqual(listener.status()["brokers"], ["broker1:1883", "broker2:1884"])
 
