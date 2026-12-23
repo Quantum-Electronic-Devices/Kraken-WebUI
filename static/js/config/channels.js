@@ -7,15 +7,17 @@
  * realtime/presence.py). Without it, the sids are shown as they are.
  *
  * The device type lists the functions of the device as well: the daemon calls the function calls of `on_connect` on
- * the device object of the library, `function` is the name of one of its methods.
+ * the device object of the library, `function` is the name of one of its methods. The libraries take the arguments by
+ * name only: the calls are saved with `kwargs`, without `args`.
  */
 
 /** The list of a sensor config whose items are told apart by their sid. */
 export const CHANNEL_LIST = "channels";
 
-/** The list of function calls of a sensor config that are called on the device, and the name of the function. */
+/** The list of function calls of a sensor config that are called on the device, and the fields of a call. */
 export const FUNCTION_LIST = "on_connect";
 export const FUNCTION_FIELD = "function";
+export const ARGS_FIELD = "args";
 
 /** The text of a sid: "get_temperature (0)", "(5)" for a sid the device type does not list. */
 export function channelLabel(sid, channels = []) {

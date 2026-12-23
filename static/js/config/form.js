@@ -21,7 +21,7 @@
 import { h, warningIcon } from "../lib/dom.js";
 import { hostAddress } from "../lib/format.js";
 import { naturalCompare } from "../lib/sort.js";
-import { CHANNEL_LIST, FUNCTION_FIELD, FUNCTION_LIST, channelLabel, functionText } from "./channels.js";
+import { ARGS_FIELD, CHANNEL_LIST, FUNCTION_FIELD, FUNCTION_LIST, channelLabel, functionText } from "./channels.js";
 import { SCALAR_WIDGETS, editableFields, initialValue, isComposite } from "./descriptors.js";
 import { hintParts } from "./hints.js";
 import { RUNTIME_HOST_DRIVERS } from "./sensors.js";
@@ -338,7 +338,7 @@ function deviceInput(desc, value, opts, ctx) {
  * The function of a function call of `on_connect` (`opts.deviceFunction`, see config/channels.js): a text input, or a
  * select of the functions of the device type while it is known (`ctx.channels`). The text input stays the value: the
  * select writes to it, its "Other…" shows it to enter another name. A name the device type does not list stays
- * selectable. The parameters of the chosen function are shown below, for the args and kwargs.
+ * selectable. The parameters of the chosen function are shown below, for the kwargs.
  */
 function functionInput(desc, value, opts, ctx) {
   const text = textInput(desc, value, opts);
@@ -420,6 +420,26 @@ function jsonInput(desc, value, opts) {
   return { input, read };
 }
 
+/** Whether a value of `args` holds arguments, i.e. is neither missing, null nor an empty list. */
+const hasArgs = (value) => value !== undefined && value !== null && !same(value, []);
+
+/**
+ * The positional arguments that a function call of `on_connect` was stored with (`opts.deviceArgs`): the device
+ * libraries take the arguments by name only, so they cannot be saved. They are shown to be moved to the kwargs. The
+ * emptied field is left out.
+ */
+function argsInput(desc, value, opts) {
+  const widget = jsonInput(desc, value, opts);
+  const read = () => {
+    const [args, message] = widget.read();
+    if (!hasArgs(args)) {
+      return [undefined, null];
+    }
+    return [args, message ?? "Move the arguments to kwargs and empty this field"];
+  };
+  return { ...widget, read };
+}
+
 function checkboxControl(desc, value, opts) {
   const input = h("input", { type: "checkbox", id: opts.id, name: opts.path });
   input.checked = Boolean(value);
@@ -441,6 +461,9 @@ function checkboxControl(desc, value, opts) {
 function scalarWidget(desc, value, opts, ctx) {
   if (opts.deviceFunction) {
     return functionInput(desc, value, opts, ctx);
+  }
+  if (opts.deviceArgs) {
+    return argsInput(desc, value, opts);
   }
   if (desc.hint === "kraken-node-id") {
     return nodeInput(desc, value, opts, ctx);
@@ -560,7 +583,8 @@ const BLOCK_WIDGETS = new Set(["fieldset", "list", "keyed-map"]);
 
 /**
  * The fields of an object descriptor, appended to `grid`. Returns {read, locate}; errors that do not match a field are
- * located at `owner`. `call` tells that the object is a function call on the device (see functionInput()).
+ * located at `owner`. `call` tells that the object is a function call on the device (see functionInput()): its args are
+ * left out, unless it was stored with some (see argsInput()).
  */
 function objectFields(desc, value, grid, ctx, owner, call = false) {
   const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
@@ -569,12 +593,19 @@ function objectFields(desc, value, grid, ctx, owner, call = false) {
   // checkboxes and the nested groups (spanning the whole row), each in the order of the schema
   const rank = (field) =>
     BLOCK_WIDGETS.has(field.widget) ? 3 : field.widget === "checkbox" ? 2 : field.nullable ? 1 : 0;
-  for (const field of editableFields(desc).sort((a, b) => rank(a) - rank(b))) {
+  const fields = editableFields(desc).filter(
+    (field) => !call || field.name !== ARGS_FIELD || hasArgs(source[field.name]),
+  );
+  for (const field of fields.sort((a, b) => rank(a) - rank(b))) {
     const control = buildControl(
       field,
       Object.hasOwn(source, field.name) ? source[field.name] : initialValue(field),
       ctx,
-      { parent: desc, deviceFunction: call && field.name === FUNCTION_FIELD },
+      {
+        parent: desc,
+        deviceFunction: call && field.name === FUNCTION_FIELD,
+        deviceArgs: call && field.name === ARGS_FIELD,
+      },
     );
     children.set(field.name, control);
     grid.append(control.el);
@@ -1077,9 +1108,14 @@ function mapControl(desc, value, ctx) {
 /**
  * Build the control of any descriptor. Widgets unknown to this version fall back to JSON editing. `parent` is the
  * fieldset descriptor of a field of an object, it selects the tooltip (see fieldTooltip()). `deviceFunction` marks the
- * function of a function call on the device (see functionInput()).
+ * function of a function call on the device (see functionInput()), `deviceArgs` its args (see argsInput()).
  */
-export function buildControl(desc, value, ctx, { topLevel = false, parent = null, deviceFunction = false } = {}) {
+export function buildControl(
+  desc,
+  value,
+  ctx,
+  { topLevel = false, parent = null, deviceFunction = false, deviceArgs = false } = {},
+) {
   if (desc.widget === "fieldset") {
     return fieldsetControl(desc, value, ctx);
   }
@@ -1093,7 +1129,7 @@ export function buildControl(desc, value, ctx, { topLevel = false, parent = null
   return scalarControl(
     known ? desc : { ...desc, widget: "json" },
     value,
-    { topLevel, parent, deviceFunction, id: nextId(), path: desc.name ?? "value" },
+    { topLevel, parent, deviceFunction, deviceArgs, id: nextId(), path: desc.name ?? "value" },
     ctx,
   );
 }

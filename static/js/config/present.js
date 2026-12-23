@@ -95,8 +95,8 @@ export function fieldUnit(desc) {
 /** Top level fields shown first in the "General" fieldset of the editor. */
 export const FIRST_FIELDS = ["label"];
 
-/** Text fields that span the whole row at the top level and two cells inside list items and map entries. */
-export const WIDE_FIELDS = new Set(["description", "topic"]);
+/** Fields that span the whole row at the top level and two cells inside list items and map entries. */
+export const WIDE_FIELDS = new Set(["description", "topic", "kwargs"]);
 
 /** Text fields that get a multi-line input at the top level. */
 export const MULTILINE_FIELDS = new Set(["description"]);
