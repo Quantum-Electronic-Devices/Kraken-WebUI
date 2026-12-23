@@ -263,6 +263,17 @@ describe("profile page", () => {
     assert.equal(fieldOf(form, "first_name").classList.contains("admin-conflict"), false);
   });
 
+  it("ends a conflict when the user typed in the other version and it changes again", async () => {
+    const { form, state, socket } = live();
+    type(form, "first_name", "Ally");
+    await socket.update("profile", { ...BASE, first_name: "Alicia" });
+    type(form, "first_name", "Alicia");
+    await socket.update("profile", { ...BASE, first_name: "Alix" });
+    assert.equal(value(form, "first_name"), "Alix");
+    assert.equal(state.conflicts.size, 0);
+    assert.equal(fieldOf(form, "first_name").querySelector(".admin-theirs"), null);
+  });
+
   it("discards the edits for the new version, keeping the passwords", async () => {
     const { form, state, socket } = live();
     type(form, "first_name", "Ally");

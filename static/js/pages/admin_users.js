@@ -698,7 +698,8 @@ export async function mount(
       // The tag goes after the text of the label; who changed it is not known
       markUpdated("admin", fields[name].el, fields[name].el.firstChild);
     }
-    for (const name of result.same) {
+    // Also the taken fields: the admin may have typed in the other version of a conflict that changed again
+    for (const name of [...result.take, ...result.same]) {
       edit.resolve(name);
     }
     for (const name of result.conflicts) {

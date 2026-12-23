@@ -674,6 +674,18 @@ describe("admin users page", () => {
       assert.equal(state.banner.hidden, true);
     });
 
+    it("ends a conflict when the admin typed in the other version and it changes again", async () => {
+      const { root, state, socket } = await live();
+      state.openEdit(state.users.find((user) => user.id === VIEWER_ID));
+      const [, , email] = editInputs(root, VIEWER_ID);
+      type(email, "mine@example.com");
+      await socket.update("users", stream(changed(VIEWER_ID, { email: "theirs@example.com" })));
+      type(email, "theirs@example.com");
+      await socket.update("users", stream(changed(VIEWER_ID, { email: "newer@example.com" })));
+      assert.equal(email.value, "newer@example.com");
+      assert.equal(state.edit.conflicts.size, 0);
+    });
+
     it("applies the changes that arrive during a request of the page once it is done", async () => {
       let release;
       const fetchFn = api({
