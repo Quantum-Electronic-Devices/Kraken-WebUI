@@ -33,6 +33,7 @@ MQTT_SETTINGS = {
     "password": "secret",
     "topics": ["sensors/#"],
     "history_size": 10,
+    "tls_insecure": False,
 }
 
 
@@ -231,6 +232,12 @@ class HostParsingTests(SimpleTestCase):
         self.assertEqual((context.verify_mode, context.check_hostname), (ssl.CERT_REQUIRED, True))
         self.assertIsNone(parse_host("broker").client_args()["tls_context"])
 
+    def test_insecure(self):
+        """For testing, the check of the certificate can be turned off. Without TLS, there is still no context."""
+        context = parse_host("mqtts://broker").client_args(insecure=True)["tls_context"]
+        self.assertEqual((context.verify_mode, context.check_hostname), (ssl.CERT_NONE, False))
+        self.assertIsNone(parse_host("broker").client_args(insecure=True)["tls_context"])
+
     def test_credentials_are_not_repeated(self):
         """Credentials in the brokers are refused, without the password in the message."""
         with self.assertRaises(ValueError) as caught:
@@ -328,6 +335,22 @@ class ListenerTests(SimpleTestCase):
         self.assertEqual(listener.hosts, [Broker("broker1", 1883), Broker("broker2", 1884)])
         self.assertEqual(listener.topics, ["sensors/#"])
         self.assertEqual(listener.status()["brokers"], ["broker1:1883", "broker2:1884"])
+
+    async def test_insecure(self):
+        """With MQTT_TLS_INSECURE, the listener warns and does not check the certificate, only for brokers with TLS."""
+        for hosts, tls in (("mqtts://broker1", True), ("broker1", False)):
+            config = MQTT_SETTINGS | {"hosts": hosts, "tls_insecure": True}
+            with self.subTest(hosts), override_settings(KRAKEN_MQTT=config):
+                factory = FakeClientFactory()
+                with mock.patch("realtime.mqtt.aiomqtt.Client", factory):
+                    logs = self.assertLogs if tls else self.assertNoLogs
+                    with logs("realtime.mqtt", level="WARNING"):
+                        listener = MqttListener.from_settings(self.hub)
+                    listener.start()
+                    await wait_until(lambda connected=listener: connected.state == ListenerState.CONNECTED)
+                    await listener.stop()
+                context = factory.clients[0].kwargs["tls_context"]
+                self.assertEqual(context.verify_mode if context else None, ssl.CERT_NONE if tls else None)
 
     async def test_receive_and_reconnect(self):
         """Messages are fed to the hub; on errors the listener rotates through the brokers."""

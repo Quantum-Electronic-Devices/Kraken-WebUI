@@ -163,6 +163,8 @@ class MqttSettings(KrakenSettings):
     # The daemon publishes to the topic configured per sensor, so by default everything is subscribed. Empty entries
     # (e.g. of a trailing comma) are dropped, like on the settings page.
     subscribe_topics: CommaSeparated = ["#"]
+    # For testing only: accept any certificate of the brokers. It cannot be set on the settings page.
+    tls_insecure: bool = False
 
     @field_validator("subscribe_topics", mode="before")
     @classmethod

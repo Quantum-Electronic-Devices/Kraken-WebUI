@@ -28,12 +28,20 @@ class Broker(NamedTuple):
     def __str__(self) -> str:
         return f"{'mqtts://' if self.tls else ''}{format_host((self.hostname, self.port))}"
 
-    def client_args(self) -> dict[str, Any]:
+    def client_args(self, insecure: bool = False) -> dict[str, Any]:
         """
         The arguments of :class:`aiomqtt.Client` to connect to the broker. With TLS, its certificate must be valid for
         the hostname and signed by an authority the system trusts (``SSL_CERT_FILE`` names another file of them).
+
+        Parameters
+        ----------
+        insecure: bool, default=False
+            For testing only: accept any certificate. The connection is encrypted, but anyone can pose as the broker.
         """
         context = ssl.create_default_context() if self.tls else None
+        if context is not None and insecure:
+            context.check_hostname = False  # Must be off before the certificate check can be turned off
+            context.verify_mode = ssl.CERT_NONE
         return {"hostname": self.hostname, "port": self.port, "tls_context": context}
 
 

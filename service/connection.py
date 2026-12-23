@@ -234,7 +234,8 @@ async def check_mqtt(
     config: dict[str, Any], client_factory: Callable[..., Any] | None = None, timeout: float = MQTT_TEST_TIMEOUT
 ) -> dict[str, Any]:
     """
-    Try to connect to the MQTT brokers in turn, until one connection succeeds. The connection is closed right away.
+    Try to connect to the MQTT brokers in turn, until one connection succeeds. The connection is closed right away. If
+    the certificate of the broker was not checked (``MQTT_TLS_INSECURE``), the message says so, as a warning.
 
     Parameters
     ----------
@@ -248,20 +249,22 @@ async def check_mqtt(
     Returns
     -------
     dict
-        ``ok`` (bool), ``message`` (str) and ``latency_ms`` (float or None if no connection succeeded).
+        ``ok`` (bool), ``message`` (str), ``latency_ms`` (float or None if no connection succeeded) and ``warning``
+        (bool).
     """
     factory = client_factory or aiomqtt.Client
     try:
         hosts = parse_hosts(config["hosts"] or "")
     except ValueError as exc:
         return failure(str(exc))
+    insecure = config["tls_insecure"]
     errors = []
     for host in hosts:
         start = time.monotonic()
         try:
             async with asyncio.timeout(timeout):
                 async with factory(
-                    **host.client_args(),
+                    **host.client_args(insecure),
                     username=config.get("username") or None,
                     password=config.get("password") or None,
                     identifier=f"kraken-webui-test-{uuid4().hex[:12]}",
@@ -273,7 +276,9 @@ async def check_mqtt(
         except Exception as exc:  # pylint: disable=broad-exception-caught
             errors.append(f"{host}: {type(exc).__name__}: {exc}")
         else:
-            return success(f"Connected to MQTT broker {host}.", start)
+            unchecked = host.tls and insecure
+            note = " Its certificate was not checked (MQTT_TLS_INSECURE)." if unchecked else ""
+            return success(f"Connected to MQTT broker {host}.{note}", start, warning=unchecked)
     return failure("Cannot connect to the MQTT broker. " + "; ".join(errors))
 
 

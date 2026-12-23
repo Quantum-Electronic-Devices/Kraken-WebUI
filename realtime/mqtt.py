@@ -142,6 +142,8 @@ class MqttListener(BackgroundTask):  # pylint: disable=too-many-instance-attribu
         The username used for authentication. None if no authentication is required.
     password: str or None, default=None
         The password used for authentication.
+    tls_insecure: bool, default=False
+        For testing only: do not check the certificates of the brokers, see :meth:`realtime.hosts.Broker.client_args`.
     client_factory: callable or None, default=None
         Creates the MQTT client. Defaults to :class:`aiomqtt.Client`. Replaced by tests.
     """
@@ -156,6 +158,7 @@ class MqttListener(BackgroundTask):  # pylint: disable=too-many-instance-attribu
         *,
         username: str | None = None,
         password: str | None = None,
+        tls_insecure: bool = False,
         client_factory: Callable[..., aiomqtt.Client] | None = None,
     ) -> None:
         if not hosts:
@@ -170,6 +173,9 @@ class MqttListener(BackgroundTask):  # pylint: disable=too-many-instance-attribu
         self.presence = PresenceRegistry(on_change=events.notify)
         self._username = username or None
         self._password = password or None
+        self._tls_insecure = tls_insecure
+        if tls_insecure and any(host.tls for host in self.hosts):
+            logger.warning("MQTT_TLS_INSECURE is set: the certificates of the MQTT brokers are not checked.")
         self._client_factory = client_factory
         self._identifier = f"kraken-webui-{uuid4().hex[:12]}"
         super().__init__()
@@ -209,6 +215,7 @@ class MqttListener(BackgroundTask):  # pylint: disable=too-many-instance-attribu
             config["topics"],
             username=config["username"],
             password=config["password"],
+            tls_insecure=config["tls_insecure"],
         )
 
     @property
@@ -300,7 +307,7 @@ class MqttListener(BackgroundTask):  # pylint: disable=too-many-instance-attribu
         """
         client_factory = self._client_factory or aiomqtt.Client
         async with client_factory(
-            **host.client_args(),
+            **host.client_args(self._tls_insecure),
             username=self._username,
             password=self._password,
             identifier=self._identifier,

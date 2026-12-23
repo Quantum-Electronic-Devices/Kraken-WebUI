@@ -18,7 +18,14 @@ DEFAULT_CONFIG_DATABASE = {
     "timeout": 2.0,
 }
 DEFAULT_DATA_DATABASE = {"host": None, "username": None, "password": None, "database": "sensors", "timeout": 5.0}
-DEFAULT_MQTT = {"hosts": "default-broker", "username": None, "password": None, "topics": ["#"], "history_size": 1000}
+DEFAULT_MQTT = {
+    "hosts": "default-broker",
+    "username": None,
+    "password": None,
+    "topics": ["#"],
+    "history_size": 1000,
+    "tls_insecure": False,
+}
 DEFAULT_WEB = {"session_days": 14, "log_level": "INFO"}
 DEFAULT_EMAIL = {
     "host": None,
