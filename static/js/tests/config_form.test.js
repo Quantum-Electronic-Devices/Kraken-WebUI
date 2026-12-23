@@ -1051,6 +1051,50 @@ describe("config form: lists and keyed maps", () => {
       form.el.remove();
     });
 
+    it("saves the arguments of new calls as kwargs only", () => {
+      const doc = { ...documentsOf("tinkerforge-sensors")[0], on_connect: [] };
+      const form = buildForm(tf(), doc, { channelNames: true, channels: HUMIDITY });
+      click(form.el.querySelector(".config-groups .config-group:last-child .config-add"));
+      assert.equal(form.el.querySelector("[name=args]"), null);
+      select(form.el.querySelector("[name='function.choice']"), "reset");
+      type(form.el.querySelector("[name=kwargs]"), '{"response_expected": true}');
+      const { value, errors } = form.read();
+      assert.deepEqual(errors, []);
+      assert.deepEqual(value.on_connect, [{ function: "reset", kwargs: { response_expected: true }, timeout: null }]);
+    });
+
+    it("shows stored args until they are moved to the kwargs", () => {
+      const form = named(HUMIDITY);
+      const args = form.el.querySelector("[name=args]");
+      const messages = () => form.read().errors.map((error) => error.message);
+      assert.equal(args.value, "[5,5]");
+      assert.deepEqual(messages(), ["Move the arguments to kwargs and empty this field"]);
+      type(args, "[5");
+      assert.match(messages().join(), /^Invalid JSON/);
+      for (const empty of ["", "[]", "null"]) {
+        type(args, empty);
+        assert.deepEqual(messages(), []);
+        assert.deepEqual(form.read().value.on_connect, [
+          { function: "set_moving_average_configuration", kwargs: {}, timeout: 1 },
+        ]);
+      }
+    });
+
+    it("hides stored args without arguments", () => {
+      for (const args of [[], null, undefined]) {
+        const doc = { ...documentsOf("tinkerforge-sensors")[0], on_connect: [{ function: "reset", args, timeout: 1 }] };
+        const form = buildForm(tf(), doc, { channelNames: true, channels: HUMIDITY });
+        assert.equal(form.el.querySelector("[name=args]"), null);
+      }
+    });
+
+    it("keeps the args of the calls of a generic sensor", () => {
+      const doc = documentsOf("generic-sensors")[0];
+      const { value, errors } = buildForm(collectionOf("generic-sensors"), doc).read();
+      assert.deepEqual(errors, []);
+      assert.deepEqual(value.on_connect, doc.on_connect);
+    });
+
     it("lists the functions only of the sensors whose channels are named", () => {
       const form = buildForm(tf(), documentsOf("tinkerforge-sensors")[0], { channels: HUMIDITY });
       assert.equal(form.el.querySelector("[name='function.choice'], .config-function-note"), null);

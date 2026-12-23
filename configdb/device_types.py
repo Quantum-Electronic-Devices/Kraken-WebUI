@@ -8,9 +8,9 @@ channel by the function id ``sid`` (``labnode_async``, ``get_by_function_id(sid)
 the names of the channels with the sid in brackets, e.g. "get_temperature (0)", if the device of a config
 is online and published its type (``device_type`` of the device info, see :mod:`realtime.presence`).
 
-The daemon calls the functions of ``on_connect`` (``{"function": "set_status_led_config", "args": [...], ...}``) on the
-device object of the library: ``functions`` lists the public coroutine methods of its class with their parameters, so
-that the editor can offer them.
+The daemon calls the functions of ``on_connect`` (``{"function": "set_status_led_config", "kwargs": {...}, ...}``) on
+the device object of the library: ``functions`` lists the public coroutine methods of its class with their parameters,
+so that the editor can offer them.
 
 The table, by the slug of the collection and the device type::
 
