@@ -69,6 +69,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import DatabaseError, connections
 
@@ -310,7 +311,7 @@ FIELDS: tuple[FieldSpec, ...] = (
         environment=MqttSettings,
         env_field="host",
         key="hosts",
-        help_text="Comma-separated host[:port], tried in order. Default port 1883.",
+        help_text="Comma-separated host[:port] or, for TLS, mqtts://host[:port], tried in order.",
     ),
     UsernameField(
         name="mqtt_username", group=GROUP_MQTT, environment=MqttSettings, env_field="client_user", key="username"
@@ -803,9 +804,11 @@ def mqtt_settings(overrides: dict[str, Any] | None = None) -> dict[str, Any]:
     Returns
     -------
     dict
-        The keys ``hosts``, ``username``, ``password``, ``topics`` and ``history_size``, like ``settings.KRAKEN_MQTT``.
+        The keys ``hosts``, ``username``, ``password``, ``topics``, ``history_size`` and ``tls_insecure``, like
+        ``settings.KRAKEN_MQTT``. ``tls_insecure`` is only read from the environment.
     """
-    return _group_settings(GROUP_MQTT, overrides)
+    insecure = settings.KRAKEN_MQTT.get("tls_insecure", False)
+    return _group_settings(GROUP_MQTT, overrides) | {"tls_insecure": insecure}
 
 
 def email_settings(overrides: dict[str, Any] | None = None) -> dict[str, Any]:

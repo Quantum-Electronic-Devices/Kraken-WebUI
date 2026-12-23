@@ -17,7 +17,7 @@ from uuid import uuid4
 import aiomqtt
 import pymongo
 
-from realtime.hosts import format_host, parse_hosts
+from realtime.hosts import parse_hosts
 from service import mail, mongo_uri, postgres
 from service.datapool import DATA_READ_PRIVILEGE, NO_DATA_READ_REASON
 from service.effective import config_database_credentials
@@ -234,7 +234,8 @@ async def check_mqtt(
     config: dict[str, Any], client_factory: Callable[..., Any] | None = None, timeout: float = MQTT_TEST_TIMEOUT
 ) -> dict[str, Any]:
     """
-    Try to connect to the MQTT brokers in turn, until one connection succeeds. The connection is closed right away.
+    Try to connect to the MQTT brokers in turn, until one connection succeeds. The connection is closed right away. If
+    the certificate of the broker was not checked (``MQTT_TLS_INSECURE``), the message says so, as a warning.
 
     Parameters
     ----------
@@ -248,21 +249,22 @@ async def check_mqtt(
     Returns
     -------
     dict
-        ``ok`` (bool), ``message`` (str) and ``latency_ms`` (float or None if no connection succeeded).
+        ``ok`` (bool), ``message`` (str), ``latency_ms`` (float or None if no connection succeeded) and ``warning``
+        (bool).
     """
     factory = client_factory or aiomqtt.Client
     try:
         hosts = parse_hosts(config["hosts"] or "")
     except ValueError as exc:
         return failure(str(exc))
+    insecure = config["tls_insecure"]
     errors = []
     for host in hosts:
         start = time.monotonic()
         try:
             async with asyncio.timeout(timeout):
                 async with factory(
-                    hostname=host[0],
-                    port=host[1],
+                    **host.client_args(insecure),
                     username=config.get("username") or None,
                     password=config.get("password") or None,
                     identifier=f"kraken-webui-test-{uuid4().hex[:12]}",
@@ -270,11 +272,13 @@ async def check_mqtt(
                 ):
                     pass
         except TimeoutError:
-            errors.append(f"{format_host(host)}: timed out after {timeout:g} s")
+            errors.append(f"{host}: timed out after {timeout:g} s")
         except Exception as exc:  # pylint: disable=broad-exception-caught
-            errors.append(f"{format_host(host)}: {type(exc).__name__}: {exc}")
+            errors.append(f"{host}: {type(exc).__name__}: {exc}")
         else:
-            return success(f"Connected to MQTT broker {format_host(host)}.", start)
+            unchecked = host.tls and insecure
+            note = " Its certificate was not checked (MQTT_TLS_INSECURE)." if unchecked else ""
+            return success(f"Connected to MQTT broker {host}.{note}", start, warning=unchecked)
     return failure("Cannot connect to the MQTT broker. " + "; ".join(errors))
 
 

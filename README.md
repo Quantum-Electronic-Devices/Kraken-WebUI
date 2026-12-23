@@ -308,7 +308,14 @@ starts with that column, e.g. `CREATE INDEX ON sensor_data (sensor_id, time DESC
 | `MQTT_CLIENT_USER`      | (none)      | User name. It must be allowed to publish to `nodes/announce`                           |
 | `MQTT_CLIENT_PASSWORD`  | (none)      | Password                                                                               |
 | `MQTT_SUBSCRIBE_TOPICS` | `#`         | Comma-separated topic filters the live data subscribes to                              |
+| `MQTT_TLS_INSECURE`     | `false`     | For testing only: `true` turns off the check of the certificate with `mqtts://`        |
 | `REALTIME_HISTORY_SIZE` | `1000`      | Number of data points kept in memory per channel (1 to 100000)                         |
+
+For an encrypted connection, use `mqtts://host[:port]` (default port 8883). The certificate of the broker is checked. If
+your own certificate authority signed it, set `SSL_CERT_FILE` to a file with the trusted certificates.
+
+With `MQTT_TLS_INSECURE=true`, any certificate is accepted: anyone on the network can pose as the broker and read the
+password. Use it for testing only. It cannot be set on the admin settings page.
 
 ### Email (SMTP)
 
@@ -327,8 +334,9 @@ port 587) or `smtp://` (none, port 25). Add `:port` for another port.
 
 ### Admin settings page
 
-Admins can change the connection settings (`CONFIG_DATABASE_*`, `DATABASE_*`, `MQTT_*`, `REALTIME_HISTORY_SIZE`,
-`SMTP_*`), `DJANGO_SESSION_DAYS` and `LOG_LEVEL` on the admin settings page. Changes take effect without a restart.
+Admins can change the connection settings (`CONFIG_DATABASE_*`, `DATABASE_*`, `MQTT_*` except `MQTT_TLS_INSECURE`,
+`REALTIME_HISTORY_SIZE`, `SMTP_*`), `DJANGO_SESSION_DAYS` and `LOG_LEVEL` on the admin settings page. Changes take
+effect without a restart.
 
 For each of these settings, the environment variable (or its `_FILE`) wins and locks the setting on the page. Without
 it, the value stored on the page is used, else the default. The stored values, including the passwords, are kept in

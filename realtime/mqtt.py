@@ -33,7 +33,7 @@ import aiomqtt
 
 from core.subscription import BackgroundTask, ProcessService
 from realtime import events
-from realtime.hosts import format_host, parse_hosts
+from realtime.hosts import Broker, parse_hosts
 from realtime.hub import DataPoint, LiveDataHub, get_hub, is_finite_number, validate_topic_filter
 from realtime.presence import ANNOUNCE_TOPIC, PRESENCE_TOPIC_FILTER, InvalidPresenceError, PresenceRegistry
 from service import effective
@@ -134,14 +134,16 @@ class MqttListener(BackgroundTask):  # pylint: disable=too-many-instance-attribu
     ----------
     hub: LiveDataHub
         The hub the data points are published to.
-    hosts: sequence of tuple of str and int
-        The brokers as (hostname, port) tuples.
+    hosts: sequence of Broker
+        The brokers.
     topics: sequence of str
         The topic filters to subscribe to.
     username: str or None, default=None
         The username used for authentication. None if no authentication is required.
     password: str or None, default=None
         The password used for authentication.
+    tls_insecure: bool, default=False
+        For testing only: do not check the certificates of the brokers, see :meth:`realtime.hosts.Broker.client_args`.
     client_factory: callable or None, default=None
         Creates the MQTT client. Defaults to :class:`aiomqtt.Client`. Replaced by tests.
     """
@@ -151,11 +153,12 @@ class MqttListener(BackgroundTask):  # pylint: disable=too-many-instance-attribu
     def __init__(  # pylint: disable=too-many-arguments
         self,
         hub: LiveDataHub,
-        hosts: Sequence[tuple[str, int]],
+        hosts: Sequence[Broker],
         topics: Sequence[str],
         *,
         username: str | None = None,
         password: str | None = None,
+        tls_insecure: bool = False,
         client_factory: Callable[..., aiomqtt.Client] | None = None,
     ) -> None:
         if not hosts:
@@ -170,11 +173,14 @@ class MqttListener(BackgroundTask):  # pylint: disable=too-many-instance-attribu
         self.presence = PresenceRegistry(on_change=events.notify)
         self._username = username or None
         self._password = password or None
+        self._tls_insecure = tls_insecure
+        if tls_insecure and any(host.tls for host in self.hosts):
+            logger.warning("MQTT_TLS_INSECURE is set: the certificates of the MQTT brokers are not checked.")
         self._client_factory = client_factory
         self._identifier = f"kraken-webui-{uuid4().hex[:12]}"
         super().__init__()
         self.state = ListenerState.STOPPED
-        self.broker: tuple[str, int] | None = None
+        self.broker: Broker | None = None
         self.last_error: str | None = None
         self._previous_error: str | None = None
         self.last_error_time: float | None = None
@@ -209,6 +215,7 @@ class MqttListener(BackgroundTask):  # pylint: disable=too-many-instance-attribu
             config["topics"],
             username=config["username"],
             password=config["password"],
+            tls_insecure=config["tls_insecure"],
         )
 
     @property
@@ -234,8 +241,8 @@ class MqttListener(BackgroundTask):  # pylint: disable=too-many-instance-attribu
         return {
             "state": str(self.state),
             "connected": self.state == ListenerState.CONNECTED,
-            "broker": format_host(self.broker) if self.broker is not None else None,
-            "brokers": [format_host(host) for host in self.hosts],
+            "broker": str(self.broker) if self.broker is not None else None,
+            "brokers": [str(host) for host in self.hosts],
             "topics": self.topics,
             "last_error": self.last_error,
             "last_error_time": self.last_error_time,
@@ -283,25 +290,24 @@ class MqttListener(BackgroundTask):  # pylint: disable=too-many-instance-attribu
             self._last_invalid_warning = now
             self._invalid_since_warning = 0
 
-    def _set_error(self, host: tuple[str, int], error: str) -> None:
+    def _set_error(self, host: Broker, error: str) -> None:
         """
         Record a connection error and log it, unless it repeats the previous error (of any broker).
         """
-        message = f"MQTT broker {format_host(host)}: {error}"
+        message = f"MQTT broker {host}: {error}"
         if error != self._previous_error:  # Do not flood the log while rotating through the brokers
             logger.error("%s. Retrying.", message)
         self._previous_error = error
         self.last_error = message
         self.last_error_time = time.time()
 
-    async def _listen(self, host: tuple[str, int]) -> None:
+    async def _listen(self, host: Broker) -> None:
         """
         Connect to a broker and process the messages until the connection is lost.
         """
         client_factory = self._client_factory or aiomqtt.Client
         async with client_factory(
-            hostname=host[0],
-            port=host[1],
+            **host.client_args(self._tls_insecure),
             username=self._username,
             password=self._password,
             identifier=self._identifier,
@@ -318,7 +324,7 @@ class MqttListener(BackgroundTask):  # pylint: disable=too-many-instance-attribu
             logger.info(
                 "The MQTT broker is connected and subscribed to %s (%s).",
                 ", ".join(self.subscriptions),
-                format_host(host),
+                host,
             )
             async for message in client.messages:
                 self.handle_message(message.topic.value, message.payload)
@@ -340,7 +346,7 @@ class MqttListener(BackgroundTask):  # pylint: disable=too-many-instance-attribu
                 self._set_error(host, str(exc))
             except Exception as exc:  # pylint: disable=broad-exception-caught
                 # Keep the listener alive whatever happens, e.g. a refused connection raised as OSError.
-                logger.exception("Unexpected error of the MQTT listener (broker %s).", format_host(host))
+                logger.exception("Unexpected error of the MQTT listener (broker %s).", host)
                 self._set_error(host, f"{type(exc).__name__}: {exc}")
             else:
                 self._set_error(host, "Connection closed")

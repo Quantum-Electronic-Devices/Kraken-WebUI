@@ -316,7 +316,7 @@ class TimeoutField(NumberField):
 
 @dataclass(frozen=True, kw_only=True)
 class MqttHostsField(FieldSpec):
-    """The MQTT brokers, ``host[:port]``, comma-separated."""
+    """The MQTT brokers, see :func:`realtime.hosts.parse_hosts`."""
 
     max_length: int = 2048
 

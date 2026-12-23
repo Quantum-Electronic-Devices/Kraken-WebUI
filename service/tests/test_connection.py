@@ -24,7 +24,14 @@ CONFIG_DATABASE = {
     "database": "sensor_config",
     "timeout": 2.0,
 }
-MQTT = {"hosts": "broker1,broker2:1884", "username": "user", "password": "", "topics": ["#"], "history_size": 10}
+MQTT = {
+    "hosts": "broker1,broker2:1884",
+    "username": "user",
+    "password": "",
+    "topics": ["#"],
+    "history_size": 10,
+    "tls_insecure": False,
+}
 
 
 class FakeMongoClient:  # pylint: disable=too-many-instance-attributes
@@ -438,6 +445,23 @@ class MqttTests(SimpleTestCase):
         self.assertIsNone(result["latency_ms"])
         self.assertIn("broker1:1883: timed out after 0.01 s", result["message"])
         self.assertIn("broker2:1884: OSError: unreachable", result["message"])
+
+    async def test_tls(self):
+        """A broker with TLS is tested with TLS."""
+        result = await check_mqtt(MQTT | {"hosts": "mqtts://broker2"}, FakeMqttClient)
+        self.assertTrue(result["ok"])
+        self.assertFalse(result["warning"])
+        self.assertEqual(FakeMqttClient.instances[0].kwargs["tls_context"].verify_mode, ssl.CERT_REQUIRED)
+
+    async def test_insecure(self):
+        """A certificate that was not checked is a warning; without TLS there is none to check."""
+        for hosts, tls in (("mqtts://broker2", True), ("broker2", False)):
+            with self.subTest(hosts):
+                result = await check_mqtt(MQTT | {"hosts": hosts, "tls_insecure": True}, FakeMqttClient)
+                self.assertEqual((result["ok"], result["warning"]), (True, tls))
+                self.assertEqual("not checked" in result["message"], tls)
+                context = FakeMqttClient.instances[-1].kwargs["tls_context"]
+                self.assertEqual(context.verify_mode if context else None, ssl.CERT_NONE if tls else None)
 
     async def test_invalid_hosts(self):
         """An invalid broker list is reported."""

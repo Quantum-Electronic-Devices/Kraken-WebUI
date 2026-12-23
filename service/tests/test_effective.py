@@ -313,7 +313,8 @@ class PrecedenceTests(TestCase):
         )
         self.assertEqual(
             effective.mqtt_settings(),
-            {"hosts": "localhost", "username": None, "password": None, "topics": ["#"], "history_size": 1000},
+            {"hosts": "localhost", "username": None, "password": None, "topics": ["#"], "history_size": 1000}
+            | {"tls_insecure": False},
         )
         self.assertEqual((effective.value("session_days"), effective.value("log_level")), (14, "INFO"))
 

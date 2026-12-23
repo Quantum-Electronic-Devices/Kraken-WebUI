@@ -64,6 +64,7 @@ class PasswordAgainTests(ApiTestCase):
         self.assert_password_again({"config_db_host": "mongodb://other"}, "config_db_password")
         self.assert_password_again({"data_db_host": "other"}, "data_db_password")
         self.assert_password_again({"mqtt_hosts": "broker,other"}, "mqtt_password")
+        self.assert_password_again({"mqtt_hosts": "mqtts://broker"}, "mqtt_password")
         self.assert_password_again({"mqtt_hosts": None}, "mqtt_password")  # Back to the default broker
         self.assert_password_again({"email_host": "smtp+ssl://smtp.other.example"}, "email_password")
         self.assert_password_again({"email_host": "smtp+ssl://smtp.example.com:2465"}, "email_password")

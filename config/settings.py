@@ -149,6 +149,8 @@ KRAKEN_MQTT = {
     "password": secret(mqtt_env.client_password),
     # The daemon publishes to the topic configured per sensor, so by default everything is subscribed.
     "topics": mqtt_env.subscribe_topics,
+    # For testing only: do not check the certificates of the brokers. The settings page cannot change it.
+    "tls_insecure": mqtt_env.tls_insecure,
     # Number of data points kept per channel, so that a freshly opened plot is not empty.
     "history_size": realtime_env.history_size,
 }
