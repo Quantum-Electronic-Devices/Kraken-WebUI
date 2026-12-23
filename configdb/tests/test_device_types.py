@@ -95,7 +95,7 @@ class TinkerforgeTests(SimpleTestCase):
         self.assertIn(
             {
                 "name": "set_status_led_config",
-                "signature": "(config: LedConfig | int = LedConfig.SHOW_STATUS, response_expected: bool = False)",
+                "signature": "(*, config: LedConfig | int = LedConfig.SHOW_STATUS, response_expected: bool = False)",
             },
             temperature["functions"],
         )
@@ -158,7 +158,7 @@ class LabnodeTests(SimpleTestCase):
         self.assertEqual(pid["channels"][:2], [{"sid": -1, "name": "GET_INPUT"}, {"sid": -2, "name": "GET_KP"}])
         self.assertIn({"sid": -25, "name": "GET_BOARD_TEMPERATURE"}, pid["channels"])
         self.assertTrue(all(channel["name"].startswith("GET_") for channel in pid["channels"]))
-        self.assertIn({"name": "set_kp", "signature": "(kp: int, config_id: int = 0)"}, pid["functions"])
+        self.assertIn({"name": "set_kp", "signature": "(*, kp: int, config_id: int = 0)"}, pid["functions"])
 
     def test_unknown_class(self):
         """A type without a registered class is named by its identifier and gets the function ids of all LabNodes."""
