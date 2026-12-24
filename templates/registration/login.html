@@ -6,10 +6,7 @@
     <form class="card card--accent login__card" method="post" action="{% url 'login' %}">
         {% csrf_token %}
         {% if form.errors %}
-        <div class="alert alert--error" role="alert">
-            {% include "components/cross_icon.html" %}
-            <span>Please enter a correct username or email address and password. The username and the password are case-sensitive.</span>
-        </div>
+        {% include "components/error_box.html" with message="Please enter a correct username or email address and password. The username and the password are case-sensitive." %}
         {% endif %}
         <label class="field">Username or email
             <input class="input login__input" type="text" name="username" autocomplete="username" autocapitalize="none" required autofocus value="{{ form.username.value|default:'' }}">
