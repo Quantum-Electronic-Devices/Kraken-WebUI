@@ -294,7 +294,7 @@ export async function mount(
       { class: "split" },
       h(
         "section",
-        { class: "split__main", aria: { label: "Users" } },
+        { class: "split__main admin-users-main", aria: { label: "Users" } },
         banner,
         roleCards(),
         h(
