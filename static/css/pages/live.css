@@ -452,8 +452,8 @@
   font-weight: 500;
   background: none;
   border-top: 1px solid var(--border-faint);
-  /* A long topic wraps after a "/" (see breakableTopic() of js/pages/live.js), so that the values keep their room;
-     only a level longer than the column, which keeps at least min-width, breaks within */
+  /* A long topic wraps after a "/" (see breakableTopic() of js/live/stats_table.js), so that the values keep their
+     room; only a level longer than the column, which keeps at least min-width, breaks within */
   min-width: 18ch;
   overflow-wrap: anywhere;
 }
