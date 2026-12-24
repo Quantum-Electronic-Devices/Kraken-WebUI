@@ -1,5 +1,5 @@
 /**
- * The open form for the username, name and email of a user on the users page (pages/admin_users.js), with its conflicts.
+ * The open form for the username, name and email of a user on the users page (pages/admin_users.js) and its conflicts.
  *
  * If the user changes while the form is open, the new version is merged three-way like on the settings page
  * (pages/admin_settings.js): fields the admin did not touch take the new value, fields only the admin changed are kept,
