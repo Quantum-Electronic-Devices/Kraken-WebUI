@@ -2,7 +2,7 @@
 {% block title %}This page has expired{% endblock %}
 {% block card_title %}This page has expired.{% endblock %}
 {% block card %}
-    <div class="alert alert--error" role="alert"><span>The form could not be sent: it was opened before you signed in or out, maybe in another window.</span></div>
+    <div class="alert alert--error" role="alert">{% include "components/cross_icon.html" %}<span>The form could not be sent: it was opened before you signed in or out, maybe in another window.</span></div>
     <p class="login__text">Open the page again and send the form once more.</p>
     <a class="button button--primary login__submit" href="{{ back_url }}">Open the page again</a>
 {% endblock %}

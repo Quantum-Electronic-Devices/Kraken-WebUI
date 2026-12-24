@@ -156,8 +156,8 @@ export function formField(name, label, control, hint = null) {
 
 /**
  * Show the errors of the API on the fields of a form. `targets` maps the field names of the API to fields of
- * `formField` (or `{error}` without a control); an error message string and the errors of other fields go to `alert`.
- * `errors` is {field: [messages]} or a message string, {} clears all errors.
+ * `formField` (or `{error}` without a control); an error message string and the errors of other fields go to `alert`,
+ * an alertBox() or a plain element. `errors` is {field: [messages]} or a message string, {} clears all errors.
  */
 export function showFieldErrors(targets, alert, errors) {
   for (const target of new Set(Object.values(targets))) {
@@ -165,17 +165,19 @@ export function showFieldErrors(targets, alert, errors) {
     target.error.textContent = "";
     target.control?.removeAttribute("aria-invalid");
   }
+  // The message of an alertBox() follows its icon
+  const alertText = alert.lastElementChild ?? alert;
   alert.hidden = true;
-  alert.textContent = "";
+  alertText.textContent = "";
   if (typeof errors === "string") {
     alert.hidden = false;
-    alert.textContent = errors;
+    alertText.textContent = errors;
     return;
   }
   for (const [key, messages] of Object.entries(errors)) {
     const target = targets[key];
-    const el = target?.error ?? alert;
-    el.hidden = false;
+    (target?.error ?? alert).hidden = false;
+    const el = target?.error ?? alertText;
     el.textContent = [el.textContent, ...messages].filter(Boolean).join(" ");
     target?.control?.setAttribute("aria-invalid", "true");
   }
@@ -543,7 +545,7 @@ export function createPanel({ onCreate, mailConfigured = false, generate = gener
     password: passwordField,
   };
   const roleError = h("span", { class: "field__error", hidden: true });
-  const alert = h("div", { class: "alert alert--error", role: "alert", hidden: true });
+  const alert = alertBox("error", "cross", null, { role: "alert", hidden: true });
   const status = h("p", { class: "admin-created", role: "status" });
   const welcomeNote = h("div", { class: "admin-welcome-note" });
   const targets = {

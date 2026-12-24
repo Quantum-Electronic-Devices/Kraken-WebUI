@@ -566,6 +566,7 @@ describe("profile page", () => {
     assert.equal(form.elements.namedItem("email").getAttribute("aria-invalid"), "true");
     assert.equal(fieldOf(form, "new_password2").querySelector(".field__error").textContent, "The passwords differ.");
     assert.equal(form.querySelector(".profile-errors").textContent, "Try again.");
+    assert.ok(form.querySelector(".profile-errors .icon--cross"));
     assert.equal(value(form, "last_name"), "Jones");
     assert.equal(value(form, "base_last_name"), "Jones");
     assert.ok(fieldOf(form, "last_name").classList.contains("admin-updated"));

@@ -24,7 +24,7 @@
  */
 
 import { ApiError, handleAuthError, sendJSON } from "../lib/api.js";
-import { h } from "../lib/dom.js";
+import { alertBox, h } from "../lib/dom.js";
 import { capitalize } from "../lib/format.js";
 import { followConnection, showLive } from "../lib/live_line.js";
 import { guardUnload } from "../lib/page.js";
@@ -284,9 +284,7 @@ export function mount(
         fieldOf(name).append(...messages.map((message) => h("span", { class: "field__error" }, message)));
       } else {
         const fields = input(PASSWORDS[0]).closest(".admin-fields");
-        fields.before(
-          h("div", { class: "alert alert--error profile-errors", role: "alert" }, h("span", {}, messages.join(" "))),
-        );
+        fields.before(alertBox("error", "cross", messages.join(" "), { role: "alert", class: "profile-errors" }));
       }
     }
   };
