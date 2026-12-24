@@ -11,8 +11,6 @@
  * `reset`.
  */
 
-import { formatClock } from "../lib/format.js";
-
 /** The tooltip of the "Live" line of the configuration and topology pages while it is green. */
 export const LIVE_HINT = "Changes are written to MongoDB. The running Kraken nodes pick them up immediately.";
 /** The reason shown while the socket is disconnected. */
@@ -77,13 +75,6 @@ export function applyChange(documents, change) {
   const next = [...documents];
   next[index] = change.document;
   return next;
-}
-
-/** "14:32:07" (local time) of an ISO 8601 time, or of `fallback` (a Date) if the time is missing or invalid. */
-export function clockTime(value, fallback = new Date()) {
-  const parsed = value ? new Date(value) : null;
-  const date = parsed && !Number.isNaN(parsed.getTime()) ? parsed : fallback;
-  return formatClock(date);
 }
 
 /** Calls `fn` `delay` ms after the last call of the returned function (timers injectable for tests). */

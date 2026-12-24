@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 
 import { buildForm } from "../config/form.js";
-import { canonical, changedFields, sameValue, threeWay } from "../config/merge.js";
+import { clockTime } from "../lib/conflicts.js";
+import { canonical, changedFields, sameValue, threeWay } from "../lib/merge.js";
 import {
   CLOSED_REASON,
   CONFIG_CHANGES,
   LOST_REASON,
   applyChange,
-  clockTime,
   debounce,
   openConfigStream,
 } from "../config/stream.js";

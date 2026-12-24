@@ -4,6 +4,7 @@
  */
 
 import { copyButton } from "../lib/clipboard.js";
+import { mergeButton } from "../lib/conflicts.js";
 import { alertBox, h, stateBadge } from "../lib/dom.js";
 import { formatDateTime } from "../lib/format.js";
 import { generatePassword, passwordBox } from "../lib/password.js";
@@ -84,7 +85,7 @@ export function changedDetails(user, data) {
 
 /**
  * The box below the row of a user whose role both this admin and someone else changed: "Yours: Admin · bob's: Editor"
- * with the buttons "Keep mine" and "Use bob's", styled like the conflicts of the three-way merge (config/merge_ui.js).
+ * with the buttons "Keep mine" and "Use bob's", styled like the conflicts of the three-way merge (lib/conflicts.js).
  */
 export function roleConflictBox({ mine, theirs, by, at }, { onKeepMine, onUseTheirs }) {
   const known = by !== SOMEONE_ELSE;
@@ -103,16 +104,8 @@ export function roleConflictBox({ mine, theirs, by, at }, { onKeepMine, onUseThe
     h(
       "span",
       { class: "merge-theirs__actions admin-theirs__actions" },
-      h(
-        "button",
-        { type: "button", class: "button button--small admin-keep-mine", on: { click: onKeepMine } },
-        "Keep mine",
-      ),
-      h(
-        "button",
-        { type: "button", class: "button button--small admin-use-theirs", on: { click: onUseTheirs } },
-        known ? `Use ${by}'s` : "Use theirs",
-      ),
+      mergeButton("admin", "keep-mine", "Keep mine", onKeepMine),
+      mergeButton("admin", "use-theirs", known ? `Use ${by}'s` : "Use theirs", onUseTheirs),
     ),
   );
 }

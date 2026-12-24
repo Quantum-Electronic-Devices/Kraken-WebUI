@@ -4,7 +4,7 @@
  * Every field returns a controller {name, field, el, changed(), value(), showErrors(messages), setOverride(text),
  * snapshot(), restore(snapshot), reset(), markUpdated(user)}. `snapshot()` is the state of the input (the edits), which
  * `restore()` puts back, e.g. into the control of a newer version of the settings (pages/admin_settings.js); `reset()`
- * shows the stored value again, `markUpdated(user)` marks a field another admin changed (see config/merge_ui.js). A
+ * shows the stored value again, `markUpdated(user)` marks a field another admin changed (see lib/conflicts.js). A
  * value set on this page can be reset to the default ("Reset to default"): the field then shows the default and sends
  * null.
  * `value()` is the value sent with `PATCH settings/`: a string or number sets the field, null clears it (the default
@@ -19,7 +19,7 @@
  */
 
 import { h, icon } from "../lib/dom.js";
-import { markUpdated } from "../config/merge_ui.js";
+import { markUpdated } from "../lib/conflicts.js";
 import { errorsSlot } from "./common.js";
 
 /** Titles of the known groups. Unknown groups are shown with their `group_label` (or name), so nothing is lost. */

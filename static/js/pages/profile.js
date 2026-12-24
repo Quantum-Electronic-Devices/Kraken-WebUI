@@ -8,7 +8,7 @@
  *
  * The page follows the stream "profile" of the WebSocket: the name and the email address of the user, sent whenever
  * someone, e.g. an admin, saves them. The username and the role shown under "Account" follow it too. The new values are
- * merged three-way (config/merge.js) with the values the page was loaded with (the hidden `base_<field>` inputs) and
+ * merged three-way (lib/conflicts.js) with the values the page was loaded with (the hidden `base_<field>` inputs) and
  * the inputs: fields the user did not touch take the new value, fields only the user changed keep theirs, and fields
  * both changed to different values are conflicts: the user picks "Use theirs" or "Keep mine" for each before saving.
  * The base inputs then hold the new values, so that the server keeps the values of the form (see web.forms.ProfileForm,
@@ -30,9 +30,16 @@ import { followConnection, showLive } from "../lib/live_line.js";
 import { guardUnload } from "../lib/page.js";
 import { passwordDialog as makePasswordDialog } from "../lib/password_dialog.js";
 import { sharedSocket } from "../lib/socket.js";
-import { NO_CHANGES, sameValue, threeWay } from "../config/merge.js";
-import { clearUpdated, conflictBox, markUpdated, mergeBanner, resolveText, statusSetter } from "../config/merge_ui.js";
-import { clockTime } from "../config/stream.js";
+import { NO_CHANGES, sameValue, threeWay } from "../lib/merge.js";
+import {
+  clearUpdated,
+  clockTime,
+  fieldConflicts,
+  markUpdated,
+  mergeBanner,
+  resolveText,
+  statusSetter,
+} from "../lib/conflicts.js";
 
 /** The fields that are merged, the inputs of the same names. */
 const FIELDS = ["first_name", "last_name", "email"];
@@ -82,7 +89,7 @@ export function mount(
   const verificationEl = doc.getElementById("email-verification");
   const roleEl = doc.getElementById("profile-role");
   const usernameEl = doc.getElementById("profile-username");
-  // conflicts: field name -> {value: theirs, box}; pending: the last change that arrived while saving
+  // conflicts: field name -> {title, value: theirs, box}; pending: the last change that arrived while saving
   const state = {
     form,
     banner,
@@ -143,31 +150,18 @@ export function mount(
     field.querySelectorAll(".field__error").forEach((error) => error.remove());
     input(name).removeAttribute("aria-invalid");
   };
-  const resolve = (name) => {
-    state.conflicts.get(name)?.box.remove();
-    fieldOf(name).classList.remove("admin-conflict");
-    state.conflicts.delete(name);
-    // The banner was about the conflicts: it goes with the last one
-    banner.hidden ||= state.conflicts.size === 0;
-    refresh();
-  };
+  const conflicts = fieldConflicts("admin", state.conflicts, { banner, fieldOf, onChange: refresh });
   /** Mark a field that took the new value; who changed it is not known. */
   const markTaken = (name) =>
     markUpdated("admin", fieldOf(name), fieldOf(name).querySelector(".admin-field__label label"));
   /** Show the new value below the input of a field both changed. */
-  const showConflict = (name, value) => {
-    state.conflicts.get(name)?.box.remove();
-    const box = conflictBox("admin", {
+  const showConflict = (name, value) =>
+    conflicts.show(name, {
       title: `${capitalize(SOMEONE)} set`,
       value,
       empty: "empty",
-      onUseTheirs: () => ((input(name).value = value), resolve(name), markChanged()),
-      onKeepMine: () => resolve(name),
+      useTheirs: () => ((input(name).value = value), markChanged()),
     });
-    fieldOf(name).classList.add("admin-conflict");
-    fieldOf(name).append(box);
-    state.conflicts.set(name, { value, box });
-  };
 
   /** Merge the profile saved elsewhere into the form, see the module docstring. */
   const merge = (data) => {
@@ -189,7 +183,7 @@ export function mount(
       markTaken(name);
     }
     for (const name of result.same) {
-      resolve(name);
+      conflicts.resolve(name);
     }
     for (const name of result.conflicts) {
       showConflict(name, theirs[name]);
@@ -209,11 +203,10 @@ export function mount(
   /** Show the values saved last instead of the edits. Passwords are kept. */
   const discard = () => {
     for (const name of FIELDS) {
-      state.conflicts.get(name)?.box.remove();
+      conflicts.drop(name);
       unmark(name);
       input(name).value = input(`base_${name}`).value;
     }
-    state.conflicts.clear();
     banner.hidden = true;
     markChanged();
     refresh();

@@ -8,9 +8,9 @@
  *
  * The "Live" line under the title (lib/live_line.js) shows when and by whom the settings were last changed. It follows
  * the stream "settings" of the WebSocket: when another admin saves, the newer settings are merged into the form like
- * in the configuration editor (config/merge.js). Fields the user did not touch take the new value, fields only the user
- * changed keep theirs, and fields both changed to different values are conflicts: the user picks "Use theirs" or
- * "Keep mine" for each before saving. Passwords are not sent to the page, so a changed password cannot be compared:
+ * in the configuration editor (lib/conflicts.js). Fields the user did not touch take the new value, fields only the
+ * user changed keep theirs, and fields both changed to different values are conflicts: the user picks "Use theirs"
+ * or "Keep mine" for each before saving. Passwords are not sent to the page, so a changed password cannot be compared:
  * an applied one is kept.
  *
  * A save is based on the `revision` of the settings in the form (`If-Match`). If another admin saved first, e.g. at
@@ -48,9 +48,8 @@ import { passwordDialog } from "../lib/password_dialog.js";
 import { sharedSocket } from "../lib/socket.js";
 import { adminTabs } from "../admin/common.js";
 import { changedValues, displayText, passwordsToEnter, sectionsOf, sourceLegend } from "../admin/fields.js";
-import { NO_CHANGES, threeWay } from "../config/merge.js";
-import { conflictBox, mergeBanner, resolveText, statusSetter } from "../config/merge_ui.js";
-import { clockTime } from "../config/stream.js";
+import { NO_CHANGES, threeWay } from "../lib/merge.js";
+import { clockTime, fieldConflicts, isStale, mergeBanner, resolveText, statusSetter } from "../lib/conflicts.js";
 import { buildSection, startupPanel } from "../admin/sections.js";
 
 /** The tooltip of the "Live" line while it is green. */
@@ -128,7 +127,7 @@ export async function mount(
   const banner = mergeNote.el;
   const grid = h("div", { class: "admin-grid" });
   const startupSlot = h("div", {});
-  // conflicts: field name -> {value: the text of theirs, name: who set it, box}
+  // conflicts: field name -> {title: who set it, value: the text of theirs, box}
   // passwordErrors: {name, messages} of a password entered in the dialog that the server refused
   // missed: the last change of the stream seen while saving, followed once the save ended
   const state = {
@@ -173,27 +172,15 @@ export async function mount(
     }
     mergeNote.setConflicts(count);
   };
-  const resolve = (name) => {
-    state.conflicts.get(name)?.box.remove();
-    controlOf(name)?.el.classList.remove("admin-conflict");
-    state.conflicts.delete(name);
-    // The banner was about the conflicts: it goes with the last one
-    banner.hidden ||= state.conflicts.size === 0;
-    refresh();
-  };
+  const conflicts = fieldConflicts("admin", state.conflicts, {
+    banner,
+    fieldOf: (name) => controlOf(name)?.el,
+    onChange: refresh,
+  });
   /** Show the value of the other version below the control of a field both changed. */
-  const showConflict = (name, value, who) => {
+  const showConflict = (name, value, title) => {
     const control = controlOf(name);
-    const box = conflictBox("admin", {
-      title: `${who} set`,
-      value,
-      empty: "none (the default)",
-      onUseTheirs: () => (control.reset(), resolve(name)),
-      onKeepMine: () => resolve(name),
-    });
-    control.el.classList.add("admin-conflict");
-    control.el.append(box);
-    state.conflicts.set(name, { value, name: who, box });
+    conflicts.show(name, { title, value, empty: "none (the default)", useTheirs: () => control.reset() });
   };
 
   /**
@@ -228,10 +215,10 @@ export async function mount(
       controlOf(name)?.markUpdated(change.updated_by);
     }
     for (const name of result.conflicts) {
-      showConflict(name, theirsValues[name], who);
+      showConflict(name, theirsValues[name], `${who} set`);
     }
     for (const [name, conflict] of open) {
-      showConflict(name, conflict.value, conflict.name);
+      showConflict(name, conflict.value, conflict.title);
     }
     if (!result.dirty) {
       // Who changed what and when is in the live line; an earlier "Saved" no longer applies
@@ -316,7 +303,7 @@ export async function mount(
       const headers = ifMatch(state.body.revision);
       saved = await sendJSON(settingsUrl, "PATCH", confirmed(changes, entered), { fetchFn, doc, headers });
     } catch (error) {
-      if (error instanceof ApiError && error.status === 412 && error.details?.fields) {
+      if (isStale(error) && error.details?.fields) {
         stale = error.details;
       } else if (!keepPasswordErrors(error, entered)) {
         handleError(error);

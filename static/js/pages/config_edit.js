@@ -36,14 +36,22 @@ import {
   markControl,
   withoutDataDb,
 } from "../config/form.js";
-import { NO_CHANGES, bannerSummary, changedFields, displayValue, sameValue, threeWay } from "../config/merge.js";
-import { conflictBox, markUpdated, mergeBanner, resolveText, statusSetter } from "../config/merge_ui.js";
+import { NO_CHANGES, bannerSummary, changedFields, displayValue, sameValue, threeWay } from "../lib/merge.js";
+import {
+  clockTime,
+  fieldConflicts,
+  isStale,
+  markUpdated,
+  mergeBanner,
+  resolveText,
+  statusSetter,
+} from "../lib/conflicts.js";
 import { knownNodeIds, krakenNodeIds, loadKnownNodes, setKnownNodes } from "../config/nodes.js";
 import { fieldTitle } from "../config/present.js";
 import { DISCOVERED_KINDS, unconfiguredDevices } from "../config/unconfigured.js";
 import { deviceTypeOf } from "../config/channels.js";
 import { formatUid } from "../topology/model.js";
-import { clockTime, openConfigStream } from "../config/stream.js";
+import { openConfigStream } from "../config/stream.js";
 import { collectionUrl } from "../config/urls.js";
 import { deleteDialog, hostDeleteEffects } from "../config/delete_question.js";
 import { ALTERNATIVE, confirmDialog } from "../lib/confirm_dialog.js";
@@ -143,7 +151,7 @@ export const SOMEONE = "someone";
 /** The name the server sends for a user of the web UI who changed the document and was deleted since. */
 export const DELETED_USER = "a deleted user";
 
-// The texts of the merge, shared with the service settings (config/merge.js)
+// The texts of the merge, shared with the service settings (lib/merge.js)
 export { bannerSummary, displayValue };
 
 async function loadReferences(collection, root, fetchFn) {
@@ -299,7 +307,7 @@ export async function mount(
     dataDb: dataDbOf(documentData),
     dataDbLive: null,
   };
-  // base: the form value of state.doc (the version the edits started from); conflicts: field name -> {value, name,
+  // base: the form value of state.doc (the version the edits started from); conflicts: field name -> {title, value,
   // box}; pending: a change that arrived while the raw JSON could not be parsed; queue: events received while saving;
   // leaving: the own save or deletion leaves the page, nothing is lost.
   const live = {
@@ -445,8 +453,9 @@ export async function mount(
     });
     formSlot.replaceChildren(state.form.el);
     panelSlot.replaceChildren(documentPanel(formCollection, state.doc));
-    for (const key of live.conflicts.keys()) {
-      attachConflict(key);
+    // Show the conflict boxes again below the controls of the new form
+    for (const [key, { title, value }] of [...live.conflicts]) {
+      showConflict(key, value, title);
     }
     updatePreview();
   };
@@ -477,51 +486,22 @@ export async function mount(
     }
     mergeNote.setConflicts(count);
   };
-  const detachConflict = (key) => {
-    const conflict = live.conflicts.get(key);
-    if (conflict) {
-      conflict.box.remove();
-      state.form.control(key).el.classList.remove("config-conflict");
-      live.conflicts.delete(key);
-    }
-  };
-  /** Show the conflict box of a field below its control (again, after the form was rebuilt). */
-  const attachConflict = (key) => {
-    const conflict = live.conflicts.get(key);
-    const control = state.form.control(key);
-    // The banner was about the conflicts: it goes with the last one
-    const resolved = () => {
-      banner.hidden ||= live.conflicts.size === 0;
-      refresh();
-    };
-    const useTheirs = () => {
-      live.conflicts.delete(key);
-      state.form.replace(key, conflict.value);
-      resolved();
-    };
-    const keepMine = () => {
-      detachConflict(key);
-      resolved();
-    };
-    conflict.box?.remove();
-    conflict.box = conflictBox("config", {
-      title: `${conflict.name} set`,
-      value: conflict.value,
-      onUseTheirs: useTheirs,
-      onKeepMine: keepMine,
-    });
-    control.el.classList.add("config-conflict");
-    control.el.append(conflict.box);
-  };
+  const conflicts = fieldConflicts("config", live.conflicts, {
+    banner,
+    fieldOf: (key) => state.form.control(key)?.el,
+    onChange: refresh,
+  });
+  const detachConflict = conflicts.drop;
+  /** Show the conflict box of a field below its control. */
+  const showConflict = (key, value, title) =>
+    conflicts.show(key, { title, value, useTheirs: () => state.form.replace(key, value) });
   const setConflict = (key, value, name) => {
     if (!state.form.control(key)) {
       // A key the form does not show (only editable as raw JSON): take theirs
       state.form.replace(key, value);
       return;
     }
-    live.conflicts.get(key)?.box.remove();
-    live.conflicts.set(key, { value, name, box: null });
-    attachConflict(key);
+    showConflict(key, value, `${name} set`);
   };
 
   const showBanner = (name, at, counts) =>
@@ -748,7 +728,7 @@ export async function mount(
         };
       });
       summaryBox(summary, "Duplicate", entries, error.message);
-    } else if (error instanceof ApiError && error.status === 412 && error.details?.document) {
+    } else if (isStale(error) && error.details?.document) {
       // Someone else saved first: handled like a change event
       applyUpdate(error.details.document, error.details.changed_by ?? SOMEONE, error.details.changed_by ?? null, null);
     } else {
@@ -805,7 +785,7 @@ export async function mount(
         : await sendJSON(root.dataset.collectionUrl, "POST", value, { fetchFn, doc });
     } catch (error) {
       live.saving = false;
-      stale = error instanceof ApiError && error.status === 412;
+      stale = isStale(error);
       handleSaveError(error);
     }
     live.saving = false;
@@ -912,7 +892,7 @@ export async function mount(
     try {
       saved = await sendJSON(docUrl, "PATCH", { enabled: false }, { fetchFn, doc, headers: revisionHeader() });
     } catch (error) {
-      stale = error instanceof ApiError && error.status === 412;
+      stale = isStale(error);
       handleSaveError(error);
     }
     live.saving = false;
@@ -964,7 +944,7 @@ export async function mount(
     } catch (error) {
       live.saving = false;
       refresh();
-      const stale = error instanceof ApiError && error.status === 412;
+      const stale = isStale(error);
       if (stale && error.details?.document) {
         handleSaveError(error); // show what changed; the user may delete again
       } else if (!failed(error)) {

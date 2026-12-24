@@ -1,12 +1,12 @@
 /**
- * Three-way merge of a document that changed on the server while it was edited (pages/config_edit.js), also used for
- * the service settings (pages/admin_settings.js).
+ * Three-way merge of a document that changed on the server while it was edited, see lib/conflicts.js for the pages
+ * that use it.
  *
  * The values compared are form values (buildForm().read().value), so that the defaults and normalisations of the form
  * apply to all three versions alike. The comparison is per top level field.
  */
 
-import { plural } from "../lib/format.js";
+import { plural } from "./format.js";
 
 /** JSON with the keys of all objects sorted, so that the key order does not matter. */
 export function canonical(value) {

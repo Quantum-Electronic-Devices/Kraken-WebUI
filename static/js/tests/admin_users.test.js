@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { LIVE_HINT, autoMount, mount } from "../pages/admin_users.js";
-import { clockTime } from "../config/stream.js";
+import { clockTime } from "../lib/conflicts.js";
 import { formatDateTime } from "../lib/format.js";
 import { LOST_REASON } from "../lib/live_line.js";
 import { PASSWORD_EMPTY } from "../lib/password_dialog.js";
