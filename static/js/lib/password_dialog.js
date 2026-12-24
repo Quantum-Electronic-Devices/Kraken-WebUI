@@ -1,7 +1,7 @@
 /**
  * The dialog that asks for the current password before a sensitive change, centered over the page (css/kraken.css):
  * a new email address on the profile page (pages/profile.js) and the demotion of the own account on the users page
- * (pages/admin_users.js).
+ * (admin/role_changes.js).
  *
  * Confirm calls `onConfirm(password)`, which sends the change with the password. It returns `{passwordErrors: [...]}`
  * if the server refused the password: the errors are shown in the dialog, which stays open. Any other result closes

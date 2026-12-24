@@ -314,9 +314,9 @@ describe("users page with the welcome email", () => {
       ifMatch: undefined,
     });
     // Not busy meanwhile: the users that arrive are shown
-    assert.equal(state.busy, 0);
+    assert.equal(state.requests.busy, 0);
     email.answer(jsonResponse({ sent: true, message: "Sent a welcome email to erin@lab.example." }));
-    await state.welcome;
+    await state.requests.welcome;
     assert.equal(panel.status.textContent, "Created erin.");
     assert.equal(panel.welcomeNote.textContent, "Sent a welcome email to erin@lab.example.");
   });
@@ -329,8 +329,8 @@ describe("users page with the welcome email", () => {
       [`POST ${WELCOME_URL}`]: jsonResponse({ error: "The welcome email is invalid." }, 422),
     });
     const state = await mount(root, deps(fetchFn));
-    assert.equal(await state.create({ username: "erin", password: "pw", send_welcome: true }), null);
-    await state.welcome;
+    assert.equal(await state.requests.create({ username: "erin", password: "pw", send_welcome: true }), null);
+    await state.requests.welcome;
     assert.deepEqual(fetchFn.calls.at(-1).body, { include_password: false });
     const alert = state.panel.welcomeNote.querySelector(".alert--warning");
     assert.equal(alert.textContent, "The welcome email was not sent: The welcome email is invalid.");
@@ -349,14 +349,14 @@ describe("users page with the welcome email", () => {
       [`POST ${WELCOME_URL}`]: () => answers.shift(),
     });
     const state = await mount(root, deps(fetchFn, { location }));
-    await state.create({ username: "erin", password: "pw", send_welcome: true });
-    await state.welcome;
+    await state.requests.create({ username: "erin", password: "pw", send_welcome: true });
+    await state.requests.welcome;
     assert.equal(
       state.panel.welcomeNote.querySelector(".alert--warning").textContent,
       "The welcome email was not sent: no SMTP server or no sender is set.",
     );
-    await state.create({ username: "erin", password: "pw", send_welcome: true });
-    await state.welcome;
+    await state.requests.create({ username: "erin", password: "pw", send_welcome: true });
+    await state.requests.welcome;
     assert.equal(location.assigned.length, 1);
     assert.equal(state.panel.welcomeNote.textContent, "Sending the welcome email to erin@lab.example…");
   });
@@ -366,8 +366,8 @@ describe("users page with the welcome email", () => {
     root.dataset.mailConfigured = "true";
     const fetchFn = api({ [`POST ${USERS_URL}`]: jsonResponse(data().created, 201) });
     const state = await mount(root, deps(fetchFn));
-    assert.equal(await state.create({ username: "erin", password: "pw", send_welcome: false }), null);
-    assert.equal(state.welcome, undefined);
+    assert.equal(await state.requests.create({ username: "erin", password: "pw", send_welcome: false }), null);
+    assert.equal(state.requests.welcome, undefined);
     assert.equal(fetchFn.calls.filter((call) => call.method === "POST").length, 1);
     assert.equal(state.panel.welcomeNote.textContent, "");
   });
