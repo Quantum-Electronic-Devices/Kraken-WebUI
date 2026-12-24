@@ -1,6 +1,6 @@
 /** Statistics of the visible window, shown in the statistics table (also the text alternative of the plots). */
 
-import { formatEngineering, notationExponent } from "../lib/format.js";
+import { formatDateTime, formatEngineering, notationExponent } from "../lib/format.js";
 
 /**
  * Compute the statistics of a list of values (number or null). Nulls (NaN) count as points but are excluded from
@@ -101,4 +101,9 @@ export function formatStd(std) {
 /** Format a point count with narrow no-break spaces as thousands separator: 3 000. */
 export function formatCount(count) {
   return String(count).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+}
+
+/** A Unix timestamp as local "YYYY-MM-DD HH:MM:SS", or an en dash. */
+export function formatTime(timestamp) {
+  return formatDateTime(timestamp, { seconds: true });
 }

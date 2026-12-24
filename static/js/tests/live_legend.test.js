@@ -58,7 +58,7 @@ describe("legend clicks with the vendored uPlot", () => {
       width: 400,
       height: 200,
       series: [{ label: "Time" }, { label: "a" }, { label: "b" }, { label: "c" }],
-      // The legend of the live page, see chartOptions() of pages/live.js
+      // The legend of the live page, see chartOptions() of live/charts.js
       legend: { show: true, live: false, isolate: true },
     };
     chart = new uPlot(

@@ -4,23 +4,18 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import { CONNECTION_EVENT } from "../lib/connection.js";
 import { toCSV } from "../live/csv.js";
 import { FakeLiveSocket, fakeFetch, fakeHistory, fakeLocation, jsonResponse, tick } from "./helpers.js";
+import { CHART_HEIGHT, NO_DATA_TEXT } from "../live/charts.js";
 import {
-  CHART_HEIGHT,
   DEFAULT_FILTERS,
   DEFAULT_WINDOW,
-  MAX_AGE,
-  NO_DATA_TEXT,
-  TICK_INTERVAL,
-  autoMount,
-  breakableTopic,
-  formatTime,
-  loadUPlot,
-  mount,
   readFilters,
   readSelectedTopics,
   readWindow,
   topicQuery,
-} from "../pages/live.js";
+} from "../live/options.js";
+import { formatTime } from "../live/stats.js";
+import { breakableTopic } from "../live/stats_table.js";
+import { MAX_AGE, TICK_INTERVAL, autoMount, loadUPlot, mount } from "../pages/live.js";
 
 const NOW = 1_800_000_000; // seconds
 
@@ -351,7 +346,7 @@ describe("live page sidebar", () => {
 
   it("plots no channel without ?topic=", async () => {
     const { page, urls, root } = await setup({ preset: [] });
-    assert.deepEqual(page.selected, []);
+    assert.deepEqual(page.store.selected, []);
     assert.equal(urls.at(-1) ?? "/live/", "/live/");
     assert.equal(root.querySelector(".live-empty").hidden, false);
     assert.equal(root.querySelector(".live-swatch--on"), null);
@@ -359,7 +354,7 @@ describe("live page sidebar", () => {
 
   it("plots the channels of ?topic= and keeps them in the URL", async () => {
     const { page, urls, root } = await setup();
-    assert.deepEqual(page.selected, PLOTTED);
+    assert.deepEqual(page.store.selected, PLOTTED);
     assert.equal(urls.at(-1), "/live/?topic=lab1%2Fdmm%2Fvoltage&topic=lab1%2Fhumidity&topic=lab1%2Ftemperature");
     const voltage = rowOf(root, "lab1/dmm/voltage");
     assert.equal(voltage.querySelector("input").checked, true);
@@ -370,7 +365,7 @@ describe("live page sidebar", () => {
 
   it("uses the preselected topics, including unknown ones", async () => {
     const { page, root } = await setup({ preset: ["lab9/unknown", "lab1/humidity"] });
-    assert.deepEqual(page.selected, ["lab9/unknown", "lab1/humidity"]);
+    assert.deepEqual(page.store.selected, ["lab9/unknown", "lab1/humidity"]);
     assert.equal(rowOf(root, "lab9/unknown").querySelector(".live-channel__value").textContent, "no data");
     assert.deepEqual(lastSource().topics, ["lab9/unknown", "lab1/humidity"]);
   });
@@ -383,14 +378,14 @@ describe("live page sidebar", () => {
     pressure.checked = true;
     pressure.dispatchEvent(new Event("change"));
     assert.ok(first.closed);
-    assert.equal(page.statusEl.textContent, "Streaming from MQTT", "subscribed again on the open socket");
-    assert.deepEqual(page.selected.at(-1), "lab2/pressure");
-    assert.equal(page.colours.get("lab2/pressure"), "#ff8a82");
+    assert.equal(page.toolbar.statusEl.textContent, "Streaming from MQTT", "subscribed again on the open socket");
+    assert.deepEqual(page.store.selected.at(-1), "lab2/pressure");
+    assert.equal(page.store.colours.get("lab2/pressure"), "#ff8a82");
     const humidity = rowOf(root, "lab1/humidity").querySelector("input");
     humidity.checked = false;
     humidity.dispatchEvent(new Event("change"));
-    assert.deepEqual(page.selected, ["lab1/dmm/voltage", "lab1/temperature", "lab2/pressure"]);
-    assert.equal(page.buffers.has("lab1/humidity"), false);
+    assert.deepEqual(page.store.selected, ["lab1/dmm/voltage", "lab1/temperature", "lab2/pressure"]);
+    assert.equal(page.store.buffers.has("lab1/humidity"), false);
     assert.match(urls.at(-1), /topic=lab2%2Fpressure$/);
     flush();
     assert.equal(rowOf(root, "lab1/humidity").querySelector("input").checked, false);
@@ -494,7 +489,7 @@ describe("live page sidebar", () => {
   it("keeps the folded groups when the sidebar is rebuilt", async () => {
     const { page, root } = await setup();
     groupOf(root, "Humidity bricklet").querySelector(".live-group__toggle").click();
-    page.rebuildSidebar();
+    page.sidebar.rebuild();
     assert.equal(groupOf(root, "Humidity bricklet").querySelector(".live-group__channels").hidden, true);
     assert.equal(groupOf(root, "HP 3458A DMM").querySelector(".live-group__channels").hidden, false);
   });
@@ -584,7 +579,7 @@ describe("live page sidebar", () => {
     assert.equal(menu.open, false);
     assert.equal(document.activeElement, button);
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
-    assert.deepEqual(page.selected, ["lab1/pid/output"]);
+    assert.deepEqual(page.store.selected, ["lab1/pid/output"]);
     // Stopped: Escape and clicks outside no longer reach it
     page.destroy();
     menu.open = true;
@@ -629,18 +624,21 @@ describe("live page data flow", () => {
     const history = fetchFn.calls.filter((call) => call.url.startsWith("/api/live/history/"));
     assert.equal(history.length, 1);
     assert.doesNotMatch(history[0].url, /since/);
-    assert.deepEqual(page.buffers.get("lab1/temperature").range(0, -Infinity, Infinity).values, [22.3, 22.5, 22.4]);
-    assert.deepEqual(page.buffers.get("lab1/humidity").range(0, -Infinity, Infinity).values, [41, null]);
-    assert.equal(page.status, "connecting");
-    assert.equal(page.statusEl.textContent, "Connecting…");
+    assert.deepEqual(
+      page.store.buffers.get("lab1/temperature").range(0, -Infinity, Infinity).values,
+      [22.3, 22.5, 22.4],
+    );
+    assert.deepEqual(page.store.buffers.get("lab1/humidity").range(0, -Infinity, Infinity).values, [41, null]);
+    assert.equal(page.toolbar.status, "connecting");
+    assert.equal(page.toolbar.statusEl.textContent, "Connecting…");
   });
 
   it("merges stream points with the history without duplicates", async () => {
     const { page, root, flush, clock } = await setup();
     const source = lastSource();
     source.emit("open");
-    assert.equal(page.statusEl.textContent, "Streaming from MQTT");
-    assert.ok(page.statusEl.classList.contains("status-dot--ok"));
+    assert.equal(page.toolbar.statusEl.textContent, "Streaming from MQTT");
+    assert.ok(page.toolbar.statusEl.classList.contains("status-dot--ok"));
     clock.ms = (NOW + 1) * 1000;
     source.emit("data", [
       { topic: "lab1/temperature", timestamp: NOW - 2, value: 99, unit: "°C" },
@@ -649,7 +647,7 @@ describe("live page data flow", () => {
       { topic: "lab1/other", timestamp: NOW + 0.5, value: 1, unit: "" },
     ]);
     assert.deepEqual(
-      page.buffers.get("lab1/temperature").range(0, -Infinity, Infinity).values,
+      page.store.buffers.get("lab1/temperature").range(0, -Infinity, Infinity).values,
       [22.3, 22.5, 22.4, 22.45],
     );
     source.emit("data", []);
@@ -660,8 +658,8 @@ describe("live page data flow", () => {
 
   it("shows the stream as closed without the socket of the page", async () => {
     const { page } = await setup({ withSocket: false });
-    assert.equal(page.selected.length, 3);
-    assert.equal(page.statusEl.textContent, "Stream closed");
+    assert.equal(page.store.selected.length, 3);
+    assert.equal(page.toolbar.statusEl.textContent, "Stream closed");
   });
 
   it("shows reconnects and fills the gap from the history afterwards", async () => {
@@ -670,8 +668,8 @@ describe("live page data flow", () => {
     source.emit("open");
     source.emit("error");
     assert.deepEqual(reports, ["ok", "lost"], "the header checks the connection");
-    assert.equal(page.statusEl.textContent, "Reconnecting…");
-    assert.ok(page.statusEl.classList.contains("status-dot--error"));
+    assert.equal(page.toolbar.statusEl.textContent, "Reconnecting…");
+    assert.ok(page.toolbar.statusEl.classList.contains("status-dot--error"));
     const before = fetchFn.calls.length;
     source.emit("open");
     await settle();
@@ -681,7 +679,7 @@ describe("live page data flow", () => {
     source.emit("open"); // a plain open does not reload
     assert.equal(fetchFn.calls.length, before + 1);
     source.emit("closed");
-    assert.equal(page.statusEl.textContent, "Stream closed");
+    assert.equal(page.toolbar.statusEl.textContent, "Stream closed");
   });
 
   it("requests fresh topics without since and known topics with since", async () => {
@@ -696,8 +694,8 @@ describe("live page data flow", () => {
       "/api/live/history/?topic=lab9%2Fnone&topic=lab2%2Fpressure",
       `/api/live/history/?topic=lab1%2Ftemperature&since=${NOW - 2}`,
     ]);
-    assert.equal(page.unitOf("lab2/pressure"), "hPa");
-    assert.equal(page.unitOf("lab9/none"), null);
+    assert.equal(page.store.unitOf("lab2/pressure"), "hPa");
+    assert.equal(page.store.unitOf("lab9/none"), null);
   });
 
   it("plots at most 20 channels", async () => {
@@ -705,7 +703,7 @@ describe("live page data flow", () => {
     const many = ["lab1/temperature", ...Array.from({ length: 24 }, (_, i) => `rack/ch${String(i).padStart(2, "0")}`)];
     const { page, root, fetchFn } = await setup({ preset: many });
     const [, limit] = root.querySelectorAll(".live-main .alert");
-    assert.deepEqual(page.selected, many.slice(0, 20));
+    assert.deepEqual(page.store.selected, many.slice(0, 20));
     assert.equal(limit.hidden, false);
     assert.equal(
       limit.textContent,
@@ -720,7 +718,7 @@ describe("live page data flow", () => {
     pressure.dispatchEvent(new Event("change"));
     await settle();
     assert.equal(pressure.checked, false);
-    assert.equal(page.selected.length, 20);
+    assert.equal(page.store.selected.length, 20);
     assert.equal(limit.textContent, "At most 20 channels can be plotted at once. Deselect a channel first.");
 
     // Deselecting one makes room and hides the notice
@@ -732,8 +730,8 @@ describe("live page data flow", () => {
     pressure.checked = true;
     pressure.dispatchEvent(new Event("change"));
     await settle();
-    assert.equal(page.selected.at(-1), "lab2/pressure");
-    assert.equal(page.selected.length, 20);
+    assert.equal(page.store.selected.at(-1), "lab2/pressure");
+    assert.equal(page.store.selected.length, 20);
   });
 
   it("shows overflow notices and reloads the history", async () => {
@@ -756,7 +754,7 @@ describe("live page data flow", () => {
     const tickEntry = intervals.find((entry) => entry.ms === TICK_INTERVAL);
     clock.ms = (NOW + MAX_AGE - 50) * 1000;
     tickEntry.fn();
-    assert.deepEqual(page.buffers.get("lab1/temperature").range(0, -Infinity, Infinity).values, [22.5, 22.4]);
+    assert.deepEqual(page.store.buffers.get("lab1/temperature").range(0, -Infinity, Infinity).values, [22.5, 22.4]);
   });
 
   it("closes the stream when nothing is selected", async () => {
@@ -767,10 +765,10 @@ describe("live page data flow", () => {
     input.dispatchEvent(new Event("change"));
     assert.ok(source.closed);
     assert.equal(page.stopStream, null);
-    assert.equal(page.statusEl.textContent, "No channels selected");
+    assert.equal(page.toolbar.statusEl.textContent, "No channels selected");
     source.emit("error"); // nothing streamed: the state of the socket is not shown
-    assert.equal(page.statusEl.textContent, "No channels selected");
-    assert.equal(page.exportButton.disabled, true);
+    assert.equal(page.toolbar.statusEl.textContent, "No channels selected");
+    assert.equal(page.toolbar.exportButton.disabled, true);
     flush();
     assert.equal(root.querySelector(".live-empty").hidden, false);
     assert.deepEqual(statsRows(root), [["No channels selected."]]);
@@ -807,7 +805,7 @@ describe("live page data flow", () => {
     const groups = [...root.querySelectorAll(".live-group__label")].map((el) => el.textContent);
     assert.deepEqual(groups, ["Not in config database"]);
     // The channels of the URL are plotted without the graph, too
-    assert.deepEqual(page.selected, PLOTTED);
+    assert.deepEqual(page.store.selected, PLOTTED);
   });
 
   it("shows the details of a rejected request", async () => {
@@ -835,7 +833,7 @@ describe("live page data flow", () => {
       root.querySelectorAll(".live-main .alert--error")[0].textContent,
       "Could not load the channels: Request failed (500)",
     );
-    assert.deepEqual(page.selected, []);
+    assert.deepEqual(page.store.selected, []);
     assert.equal(root.querySelectorAll(".live-channel").length, 5);
   });
 });
@@ -1042,7 +1040,7 @@ describe("live page plots", () => {
     intervals.find((entry) => entry.ms === TICK_INTERVAL).fn();
     flush();
     assert.equal(chart.setDataCalls, calls);
-    assert.equal(page.buffers.get("lab1/dmm/voltage").newest, NOW + 9);
+    assert.equal(page.store.buffers.get("lab1/dmm/voltage").newest, NOW + 9);
     assert.equal(rowOf(root, "lab1/dmm/voltage").querySelector(".live-channel__value").textContent, "1 V");
     root.querySelector(".button-group button").click(); // a window change redraws the frozen window
     flush();
@@ -1157,7 +1155,7 @@ describe("live page plots", () => {
 describe("live page with several SIDs per topic", () => {
   it("plots one line per SID and rebuilds the chart for a new SID", async () => {
     const { page, root, flush, clock } = await setup({ preset: ["lab3/wavemeter"] });
-    assert.deepEqual(page.buffers.get("lab3/wavemeter").sids, [0, 1]);
+    assert.deepEqual(page.store.buffers.get("lab3/wavemeter").sids, [0, 1]);
     const chart = FakeUPlot.instances.at(-1);
     assert.deepEqual(
       chart.opts.series.slice(1).map((series) => [series.label, series.stroke]),
@@ -1205,18 +1203,18 @@ describe("live page with several SIDs per topic", () => {
     assert.deepEqual(rebuilt.data.at(-1), [undefined, undefined, 3.7e14, undefined]);
     assert.equal(rowOf(root, "lab3/wavemeter").querySelector(".live-channel__value").textContent, "180e12 Hz");
     // The backfill starts at the oldest newest point of the SIDs
-    assert.equal(page.buffers.get("lab3/wavemeter").newest, NOW);
+    assert.equal(page.store.buffers.get("lab3/wavemeter").newest, NOW);
 
     // Deselecting the topic forgets the colours of its SIDs
     const input = rowOf(root, "lab3/wavemeter").querySelector("input");
     input.checked = false;
     input.dispatchEvent(new Event("change"));
-    assert.equal(page.sidColours.has("lab3/wavemeter"), false);
+    assert.equal(page.store.sidColours.has("lab3/wavemeter"), false);
   });
 
   it("exports the SID of every row", async () => {
     const { page } = await setup({ preset: ["lab3/wavemeter"] });
-    const csv = toCSV(page.visibleSeries(page.view()));
+    const csv = toCSV(page.store.visibleSeries(page.view()));
     assert.ok(csv.includes('"lab3/wavemeter",0,150000000000000,"Hz"'));
     assert.ok(csv.includes('"lab3/wavemeter",1,250000000000000,"Hz"'));
   });
@@ -1525,6 +1523,6 @@ describe("live page time window", () => {
     await settle();
     flush();
     assert.deepEqual(warnings(root), ["Values not plotted: lab9/none: no values received"]);
-    assert.deepEqual([...page.backfilled], ["lab9/none"]);
+    assert.deepEqual([...page.store.backfilled], ["lab9/none"]);
   });
 });
