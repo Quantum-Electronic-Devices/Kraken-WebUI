@@ -78,3 +78,30 @@ export function applyClientErrors(errors) {
   }
   return errors.map((error) => ({ path: locText(error.path), message: error.message, control: error.control }));
 }
+
+/**
+ * Mark the fields of a duplicate (409): `details` has the names of the `fields` that must be unique, the documents
+ * `among` which they must be, e.g. "enabled hosts", and where the value is (`loc`), if the server knows it, e.g. the
+ * topic of the second channel. Returns the summary entries.
+ */
+export function applyDuplicate(form, details) {
+  const fields = details?.fields ?? [];
+  // The fields by their own name, e.g. "topic" for the topics of the channels ("channels.topic")
+  const names = fields.map((name) => name.split(".").pop());
+  const among = details?.among;
+  const loc = details?.loc;
+  return fields.map((name) => {
+    const control = form.locate(loc ?? [name]);
+    const message = among
+      ? `Must be unique among ${among}: another one has the same ${names.join(" and ")}`
+      : `Must be unique: another document has the same ${names.join(" and ")}`;
+    if (control) {
+      markControl(control, message);
+    }
+    return {
+      path: loc ? locText(loc) : name,
+      message: among ? `already used by another of the ${among}` : "already used by another document",
+      control,
+    };
+  });
+}
