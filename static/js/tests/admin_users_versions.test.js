@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { MERGED_TEXT, mount } from "../pages/admin_users.js";
+import { MERGED_TEXT } from "../admin/user_requests.js";
+import { mount } from "../pages/admin_users.js";
 import { EDITOR_ID, USERS_URL, VIEWER_ID, data } from "./admin_fixtures.js";
 import { jsonResponse, type } from "./helpers.js";
 import { api, changed, deps, detail, editInputs, live, page, row, stream } from "./admin_users_helpers.js";
@@ -90,13 +91,13 @@ describe("admin users page: changes based on a version of the user", () => {
       const { root, state } = await live({ fetchFn });
       const carol = state.users.find((user) => user.id === VIEWER_ID);
       state.openEdit(carol);
-      const saving = state.saveDetails(carol, { email: "x@example.com" });
+      const saving = state.requests.saveDetails(carol, { email: "x@example.com" });
       state.openEdit(null);
       release();
       assert.deepEqual(await saving, CHANGED);
       assert.equal(root.querySelector(".admin-edit"), null);
       // Without an open form there is no revision to send
-      const again = state.saveDetails(carol, { email: "x@example.com" });
+      const again = state.requests.saveDetails(carol, { email: "x@example.com" });
       release();
       assert.deepEqual(await again, CHANGED);
       assert.deepEqual(
@@ -111,7 +112,7 @@ describe("admin users page: changes based on a version of the user", () => {
       const root = page();
       const fetchFn = answers("PATCH", EDITOR_ID, stale(EDITOR_ID, { is_active: false, revision: "rev-bob-2" }));
       const state = await mount(root, deps(fetchFn));
-      await state.setActive(state.users[0], false);
+      await state.requests.setActive(state.users[0], false);
       assert.deepEqual(calls(fetchFn, "PATCH"), [[{ is_active: false }, '"rev-bob-1"']]);
       assert.equal(state.status.textContent, "bob deactivated");
       assert.equal(detail(root, EDITOR_ID), null);
@@ -123,7 +124,7 @@ describe("admin users page: changes based on a version of the user", () => {
       const root = page();
       const fetchFn = answers("PATCH", EDITOR_ID, stale(EDITOR_ID, { first_name: "Dave", revision: "rev-bob-2" }));
       const state = await mount(root, deps(fetchFn));
-      await state.setActive(state.users[0], false);
+      await state.requests.setActive(state.users[0], false);
       assert.equal(calls(fetchFn, "PATCH").length, 1);
       assert.equal(detail(root, EDITOR_ID).textContent, CHANGED);
       assert.equal(row(root, EDITOR_ID).className, "");
@@ -135,7 +136,7 @@ describe("admin users page: changes based on a version of the user", () => {
       const users = data().users.map(({ revision, ...user }) => user);
       const fetchFn = api({ [`GET ${USERS_URL}`]: jsonResponse(users) });
       const state = await mount(page(), deps(fetchFn));
-      await state.setActive(state.users[0], false);
+      await state.requests.setActive(state.users[0], false);
       assert.deepEqual(calls(fetchFn, "PATCH"), [[{ is_active: false }, undefined]]);
     });
   });
@@ -150,11 +151,11 @@ describe("admin users page: changes based on a version of the user", () => {
         jsonResponse(undefined, 204),
       );
       const state = await mount(root, deps(fetchFn));
-      assert.equal(await state.remove(state.users[0]), false);
+      assert.equal(await state.requests.remove(state.users[0]), false);
       assert.equal(detail(root, EDITOR_ID).textContent, CHANGED);
       assert.equal(row(root, EDITOR_ID).querySelector(".table__title").textContent, "erin");
       // The admin decides again, on the current user
-      assert.equal(await state.remove(state.users.find((user) => user.id === EDITOR_ID)), true);
+      assert.equal(await state.requests.remove(state.users.find((user) => user.id === EDITOR_ID)), true);
       assert.deepEqual(calls(fetchFn, "DELETE"), [
         [undefined, '"rev-bob-1"'],
         [undefined, '"rev-bob-2"'],

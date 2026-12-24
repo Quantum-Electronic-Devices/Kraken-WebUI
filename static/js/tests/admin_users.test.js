@@ -85,7 +85,7 @@ describe("admin users page", () => {
     // Changing the role again clears the error of the row
     choose(root, EDITOR_ID, "editor");
     assert.equal(detail(root, EDITOR_ID), null);
-    assert.equal(await state.save(), 0);
+    assert.equal(await state.roles.save(), 0);
     assert.equal(state.status.textContent, "");
   });
 
@@ -99,7 +99,7 @@ describe("admin users page", () => {
     assert.equal(row(root, EDITOR_ID).querySelector(".admin-action--active").textContent, "Reactivate");
     assert.equal(state.status.textContent, "bob deactivated");
     assert.equal(select(root, VIEWER_ID).value, "admin");
-    await state.setActive(
+    await state.requests.setActive(
       data().users.find((user) => user.id === OLD_ID),
       true,
     );
@@ -118,15 +118,15 @@ describe("admin users page", () => {
     });
     const state = await mount(root, deps(fetchFn, { location }));
     const [editor, , , student] = state.users;
-    await state.setActive(editor, false);
+    await state.requests.setActive(editor, false);
     assert.equal(detail(root, EDITOR_ID).textContent, "Refused.");
-    assert.equal(await state.remove(editor), false);
+    assert.equal(await state.requests.remove(editor), false);
     assert.equal(detail(root, EDITOR_ID).textContent, "Cannot delete.");
-    await state.setActive(student, false);
-    assert.equal(await state.remove(student), false);
+    await state.requests.setActive(student, false);
+    assert.equal(await state.requests.remove(student), false);
     assert.equal(detail(root, VIEWER_ID), null);
     choose(root, VIEWER_ID, "editor");
-    assert.equal(await state.save(), 0);
+    assert.equal(await state.roles.save(), 0);
     assert.equal(location.assigned.length, 3);
     assert.equal(state.unsaved.textContent, "1 unsaved change");
   });
@@ -145,7 +145,7 @@ describe("admin users page", () => {
     assert.deepEqual(questions, [{ title: "Delete the user carol?", text: "This cannot be undone." }]);
     assert.equal(fetchFn.calls.length, 1);
     answer = [];
-    assert.equal(await state.remove(state.users[3]), true);
+    assert.equal(await state.requests.remove(state.users[3]), true);
     assert.equal(row(root, VIEWER_ID), null);
     assert.equal(state.status.textContent, "carol deleted");
     assert.equal(state.unsaved.textContent, "");
@@ -156,7 +156,7 @@ describe("admin users page", () => {
     const root = page();
     const fetchFn = api();
     const state = await mount(root, { ...deps(fetchFn), confirmDelete: undefined, document });
-    const removed = state.remove(state.users[3]);
+    const removed = state.requests.remove(state.users[3]);
     const dialog = document.querySelector("dialog.confirm-dialog");
     assert.equal(dialog.querySelector("h2").textContent, "Delete the user carol?");
     dialog.querySelector(".confirm-dialog__actions .button:not(.button--danger)").click();
@@ -184,12 +184,12 @@ describe("admin users page", () => {
     );
     const editor = state.users[0];
     next = jsonResponse({ error: "The user is invalid.", details: { email: ["Bad."] } }, 422);
-    assert.deepEqual(await state.setPassword(editor, "x"), ["The user is invalid."]);
+    assert.deepEqual(await state.requests.setPassword(editor, "x"), ["The user is invalid."]);
     next = jsonResponse({ error: "Authentication required." }, 401);
-    assert.deepEqual(await state.setPassword(editor, "x"), []);
+    assert.deepEqual(await state.requests.setPassword(editor, "x"), []);
     assert.equal(location.assigned.length, 1);
     next = jsonResponse(editor);
-    assert.deepEqual(await state.setPassword(editor, "a-long-new-password"), []);
+    assert.deepEqual(await state.requests.setPassword(editor, "a-long-new-password"), []);
     assert.equal(detail(root, EDITOR_ID), null);
     assert.equal(state.status.textContent, "Password of bob changed");
     assert.deepEqual(fetchFn.calls.at(-1).body, { password: "a-long-new-password" });
@@ -229,14 +229,14 @@ describe("admin users page", () => {
     assert.deepEqual(fetchFn.calls.at(-1).body, { email: "BOB@example.com" });
     const student = state.users[3];
     next = jsonResponse({ error: "The user is invalid." }, 422);
-    assert.equal(await state.saveDetails(student, {}), "The user is invalid.");
+    assert.equal(await state.requests.saveDetails(student, {}), "The user is invalid.");
     next = jsonResponse({ error: "Server error" }, 500);
-    assert.equal(await state.saveDetails(student, {}), "Server error");
+    assert.equal(await state.requests.saveDetails(student, {}), "Server error");
     next = jsonResponse({ error: "Authentication required." }, 401);
-    assert.deepEqual(await state.saveDetails(student, {}), {});
+    assert.deepEqual(await state.requests.saveDetails(student, {}), {});
     assert.equal(location.assigned.length, 1);
     next = jsonResponse({ ...student, email: "carol@example.com" });
-    assert.equal(await state.saveDetails(student, { email: "carol@example.com" }), null);
+    assert.equal(await state.requests.saveDetails(student, { email: "carol@example.com" }), null);
     assert.equal(detail(root, VIEWER_ID), null);
     assert.equal(row(root, VIEWER_ID).querySelector(".admin-email").textContent, "carol@example.com");
     assert.equal(state.status.textContent, "carol saved");
@@ -290,7 +290,7 @@ describe("admin users page", () => {
     [username] = form.querySelectorAll("input");
     assert.equal(username.value, "frank");
     assert.equal(
-      await state.saveDetails(
+      await state.requests.saveDetails(
         state.users.find((user) => user.username === "frank"),
         { username: "frank", email: "" },
       ),
@@ -316,13 +316,13 @@ describe("admin users page", () => {
     const location = fakeLocation("/admin/users/");
     const state = await mount(root, deps(fetchFn, { location }));
     const user = { username: "erin", first_name: "Erin", last_name: "Evans", role: "editor", password: "pw" };
-    assert.deepEqual(await state.create(user), invalid.body.details);
-    assert.deepEqual(await state.create(user), { username: ["A user named 'bob' already exists."] });
-    assert.equal(await state.create(user), "Invalid.");
-    assert.equal(await state.create(user), "Server error");
-    assert.deepEqual(await state.create(user), {});
+    assert.deepEqual(await state.requests.create(user), invalid.body.details);
+    assert.deepEqual(await state.requests.create(user), { username: ["A user named 'bob' already exists."] });
+    assert.equal(await state.requests.create(user), "Invalid.");
+    assert.equal(await state.requests.create(user), "Server error");
+    assert.deepEqual(await state.requests.create(user), {});
     assert.equal(location.assigned.length, 1);
-    assert.equal(await state.create(user), null);
+    assert.equal(await state.requests.create(user), null);
     assert.deepEqual(fetchFn.calls.at(-1).body, user);
     assert.deepEqual(
       [...root.querySelectorAll("tbody tr .table__title")].map((el) => el.textContent),
@@ -338,7 +338,7 @@ describe("admin users page", () => {
     const answers = names.map((username, index) => jsonResponse({ ...data().created, id: 900 + index, username }, 201));
     const state = await mount(root, deps(api({ [`POST ${USERS_URL}`]: () => answers.shift() })));
     for (const username of names) {
-      assert.equal(await state.create({ username, role: "viewer", password: "pw" }), null);
+      assert.equal(await state.requests.create({ username, role: "viewer", password: "pw" }), null);
     }
     assert.deepEqual(
       [...root.querySelectorAll("tbody tr .table__title")].map((el) => el.textContent),
@@ -361,7 +361,7 @@ describe("admin users page", () => {
       [`PATCH ${USERS_URL}${ADMIN_ID}/`]: (body) => own(body),
     });
     const state = await mount(root, deps(fetchFn, { location }));
-    const dialog = state.ownDialog;
+    const dialog = state.roles.ownDialog;
     const patches = () => fetchFn.calls.filter((call) => call.method === "PATCH");
     assert.equal(select(root, ADMIN_ID).disabled, false);
     assert.equal(select(root, ADMIN_ID).title, "");
@@ -517,7 +517,7 @@ describe("admin users page", () => {
       assert.ok(row(root, ZOE_ID));
       assert.equal(state.tabs.el.querySelector(".count").textContent, "4");
       // The staged role that equals the new one is dropped, the other one is kept
-      assert.deepEqual([...state.staged], [[OLD_ID, "admin"]]);
+      assert.deepEqual([...state.roles.staged], [[OLD_ID, "admin"]]);
       assert.equal(state.unsaved.textContent, "1 unsaved change");
     });
 
@@ -593,7 +593,7 @@ describe("admin users page", () => {
       assert.match(state.banner.textContent, /carol was changed at 13:05:00 while you were editing\./);
       assert.match(state.banner.textContent, /2 fields you changed were also changed by someone else/);
       const calls = fetchFn.calls.length;
-      assert.equal(await state.saveDetails(state.users[3], {}), "Resolve 2 conflicts to save");
+      assert.equal(await state.requests.saveDetails(state.users[3], {}), "Resolve 2 conflicts to save");
       assert.equal(fetchFn.calls.length, calls);
       state.banner.querySelector(".admin-review").click();
       assert.equal(document.activeElement, name);
@@ -698,20 +698,20 @@ describe("admin users page", () => {
       const { root, state, socket } = await live({ fetchFn });
       const student = state.users.find((user) => user.id === VIEWER_ID);
       state.openEdit(student);
-      const saving = state.saveDetails(student, { first_name: "Caro", last_name: "Clark", email: "" });
+      const saving = state.requests.saveDetails(student, { first_name: "Caro", last_name: "Clark", email: "" });
       // The own change, and a later one of someone else
       await socket.update("users", stream(changed(VIEWER_ID, { first_name: "Caro", email: "" })));
       await socket.update("users", stream(changed(VIEWER_ID, { first_name: "Caro", email: "", role: "editor" })));
-      assert.equal(state.pending[3].role, "editor");
+      assert.equal(state.requests.pending[3].role, "editor");
       release();
       assert.equal(await saving, null);
-      assert.equal(state.pending, null);
+      assert.equal(state.requests.pending, null);
       assert.equal(state.users[3].role, "editor");
       assert.equal(state.status.textContent, "carol saved");
       assert.equal(root.querySelector(".admin-edit"), null);
       // A failed request applies them too
       let failing;
-      const create = state.create({ username: "x" });
+      const create = state.requests.create({ username: "x" });
       failing = changed(VIEWER_ID, { first_name: "Late" });
       await socket.update("users", stream(failing));
       await create;
@@ -738,7 +738,7 @@ describe("admin users page", () => {
         const fetchFn = answers(changedResponse({ first_name: "Caz", revision: "rev-2" }), jsonResponse(saved));
         const { root, state } = await live({ fetchFn });
         choose(root, VIEWER_ID, "editor");
-        assert.equal(await state.save(), 1);
+        assert.equal(await state.roles.save(), 1);
         assert.deepEqual(
           patches(fetchFn).map((call) => [call.body, call.ifMatch]),
           [
@@ -767,7 +767,7 @@ describe("admin users page", () => {
         });
         choose(root, VIEWER_ID, "editor");
         choose(root, OLD_ID, "editor");
-        assert.equal(await state.save(), 0);
+        assert.equal(await state.roles.save(), 0);
         assert.equal(state.status.textContent, "");
         assert.equal(state.banner.hidden, false);
         assert.match(state.banner.textContent, /carol was changed at 13:05:00 while you were editing\./);
@@ -794,11 +794,11 @@ describe("admin users page", () => {
         assert.equal(box.querySelector(".admin-role-conflict__values").textContent, "Yours: Editor · Theirs: Admin");
         assert.equal(box.querySelector(".admin-use-theirs").textContent, "Use theirs");
         assert.equal(state.saveButton.disabled, true);
-        assert.equal(await state.save(), 0);
+        assert.equal(await state.roles.save(), 0);
         detail(root, VIEWER_ID).querySelector(".admin-keep-mine").click();
         assert.equal(state.saveButton.disabled, false);
         // Saving again sends mine based on their version
-        assert.equal(await state.save(), 1);
+        assert.equal(await state.roles.save(), 1);
         assert.equal(patches(answer).at(-1).ifMatch, '"rev-2"');
         assert.equal(state.banner.hidden, true);
         assert.equal(state.unsaved.textContent, "");
@@ -812,7 +812,7 @@ describe("admin users page", () => {
         );
         const { root, state } = await live({ fetchFn });
         choose(root, VIEWER_ID, "editor");
-        await state.save();
+        await state.roles.save();
         state.banner.querySelector(".admin-discard").click();
         assert.equal(state.banner.hidden, true);
         assert.equal(state.unsaved.textContent, "");
@@ -820,7 +820,7 @@ describe("admin users page", () => {
         // Picking a role again resolves the conflict
         choose(root, VIEWER_ID, "editor");
         assert.equal(patches(fetchFn).length, 1);
-        await state.save();
+        await state.roles.save();
         assert.equal(patches(fetchFn).at(-1).ifMatch, '"rev-2"');
         assert.equal(state.banner.hidden, false);
         // Picking theirs unstages it
@@ -829,7 +829,7 @@ describe("admin users page", () => {
         assert.equal(state.unsaved.textContent, "");
         // A 412 without the user is shown on the row
         choose(root, VIEWER_ID, "editor");
-        assert.equal(await state.save(), 0);
+        assert.equal(await state.roles.save(), 0);
         assert.equal(detail(root, VIEWER_ID).textContent, "Precondition failed.");
         assert.equal(state.banner.hidden, true);
       });
@@ -922,13 +922,13 @@ describe("admin users page", () => {
           "Role changed by someone else at 13:05:00",
         );
         assert.equal(box(root).querySelector(".admin-use-theirs").textContent, "Use theirs");
-        assert.equal(await state.save(), 0, "Save waits for a choice");
+        assert.equal(await state.roles.save(), 0, "Save waits for a choice");
         assert.equal(patches(fetchFn).length, 0);
         box(root).querySelector(".admin-keep-mine").click();
         assert.equal(detail(root, VIEWER_ID), null);
         assert.equal(state.saveButton.disabled, false);
         assert.equal(state.banner.hidden, true);
-        assert.equal(await state.save(), 1);
+        assert.equal(await state.roles.save(), 1);
         assert.equal(patches(fetchFn).at(-1).ifMatch, '"rev-9"');
         assert.equal(state.status.textContent, "1 role saved");
       });
@@ -942,7 +942,7 @@ describe("admin users page", () => {
         assert.equal(state.saveButton.disabled, true);
         assert.equal(select(root, OLD_ID).value, "editor");
         box(root).querySelector(".admin-keep-mine").click();
-        assert.equal(await state.save(), 2);
+        assert.equal(await state.roles.save(), 2);
         assert.deepEqual(
           patches(fetchFn).map((call) => [call.url, call.body, call.ifMatch]),
           [
@@ -958,7 +958,7 @@ describe("admin users page", () => {
           stream(byBob("editor", { revision: "rev-11" }, "bob", "2026-12-20T00:43:00+00:00", state.users)),
         );
         box(root).querySelector(".admin-use-theirs").click();
-        assert.equal(await state.save(), 1);
+        assert.equal(await state.roles.save(), 1);
         assert.equal(patches(fetchFn).at(-1).url, `${USERS_URL}${OLD_ID}/`);
       });
 
@@ -970,7 +970,7 @@ describe("admin users page", () => {
         choose(root, VIEWER_ID, "editor");
         await socket.update("users", stream(byBob("admin", { revision: "rev-9" })));
         box(root).querySelector(".admin-keep-mine").click();
-        assert.equal(await state.save(), 0);
+        assert.equal(await state.roles.save(), 0);
         assert.equal(
           detail(root, VIEWER_ID).textContent,
           "Cannot demote 'carol': it is the last active administrator.",
@@ -992,13 +992,17 @@ describe("admin users page", () => {
         choose(root, VIEWER_ID, "admin");
         await socket.update("users", stream(byBob("editor", { revision: "rev-9" }, "bob", at, users)));
         assert.equal(state.saveButton.disabled, true);
-        assert.equal(await state.save(), 0);
-        assert.equal(state.ownDialog.el.hasAttribute("open"), false, "no password before the conflict is resolved");
+        assert.equal(await state.roles.save(), 0);
+        assert.equal(
+          state.roles.ownDialog.el.hasAttribute("open"),
+          false,
+          "no password before the conflict is resolved",
+        );
         box(root).querySelector(".admin-keep-mine").click();
         click(state.saveButton);
-        assert.ok(state.ownDialog.el.hasAttribute("open"));
-        state.ownDialog.input.value = "secret";
-        assert.equal(await state.ownDialog.confirm(new Event("submit")), 2);
+        assert.ok(state.roles.ownDialog.el.hasAttribute("open"));
+        state.roles.ownDialog.input.value = "secret";
+        assert.equal(await state.roles.ownDialog.confirm(new Event("submit")), 2);
         assert.deepEqual(
           patches(fetchFn).map((call) => [call.url, call.body, call.ifMatch]),
           [
@@ -1038,7 +1042,7 @@ describe("admin users page", () => {
         choose(root, VIEWER_ID, "viewer");
         assert.equal(detail(root, VIEWER_ID), null);
         // erin changed it while the stream was disconnected
-        assert.equal(await state.save(), 0);
+        assert.equal(await state.roles.save(), 0);
         assert.equal(
           box(root).querySelector(".merge-theirs__who").textContent,
           `Role changed by erin at ${clockTime(at)}`,
@@ -1050,7 +1054,7 @@ describe("admin users page", () => {
         assert.match(state.banner.textContent, /also changed by erin/);
         // Again, the same change of erin (the same time): no newer change is known, so someone else
         box(root).querySelector(".admin-keep-mine").click();
-        assert.equal(await state.save(), 0);
+        assert.equal(await state.roles.save(), 0);
         assert.match(box(root).textContent, /^Role changed by someone else at 13:05:00/);
       });
     });
@@ -1061,7 +1065,7 @@ describe("admin users page", () => {
       const state = await mount(root, deps(api(), { socket, document }));
       const student = state.users.find((user) => user.id === VIEWER_ID);
       // Saving without an open form has no conflicts
-      assert.equal(await state.saveDetails(student, { email: "" }), null);
+      assert.equal(await state.requests.saveDetails(student, { email: "" }), null);
       state.openPassword(student);
       const input = detail(root, VIEWER_ID).querySelector(".admin-password input");
       input.value = "typed";
