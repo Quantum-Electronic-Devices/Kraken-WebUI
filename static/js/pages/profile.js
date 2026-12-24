@@ -182,7 +182,8 @@ export function mount(
       input(name).value = theirs[name];
       markTaken(name);
     }
-    for (const name of result.same) {
+    // Also the taken fields: the user may have typed in the other version of a conflict that changed again
+    for (const name of [...result.take, ...result.same]) {
       conflicts.resolve(name);
     }
     for (const name of result.conflicts) {
