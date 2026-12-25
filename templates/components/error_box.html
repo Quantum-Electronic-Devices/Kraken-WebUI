@@ -1,0 +1,5 @@
+{# A red error box, like errorAlert() of static/js/lib/dom.js. Parameters: message, class (additional classes) #}
+<div class="alert alert--error{% if class %} {{ class }}{% endif %}" role="alert">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M7 7L17 17M17 7L7 17"></path></svg>
+    <span>{{ message }}</span>
+</div>

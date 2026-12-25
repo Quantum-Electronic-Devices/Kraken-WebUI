@@ -1146,6 +1146,7 @@ describe("admin users helpers", () => {
     await panel.submit();
     assert.equal(panel.alert.hidden, false);
     assert.equal(panel.alert.textContent, "Server down");
+    assert.ok(panel.alert.querySelector(".icon--cross"), "the message does not replace the icon");
     answer = null;
     await panel.submit();
     assert.equal(panel.alert.hidden, true);

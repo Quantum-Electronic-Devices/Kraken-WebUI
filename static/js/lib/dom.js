@@ -188,9 +188,9 @@ export function setAlert(box, message) {
   box.lastElementChild.textContent = message ?? "";
 }
 
-/** The red error alert of a failed load or action: a cross and `message`. */
-export function errorAlert(message) {
-  return alertBox("error", "cross", message, { role: "alert" });
+/** The red error alert of a failed load or action: a cross and `message`; `options` are those of alertBox(). */
+export function errorAlert(message, options = {}) {
+  return alertBox("error", "cross", message, { role: "alert", ...options });
 }
 
 /**
