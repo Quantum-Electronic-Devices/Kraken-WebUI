@@ -489,7 +489,7 @@
   flex: 1 1 auto;
 }
 
-/* The last errors and warnings of a Kraken node, shown below the actions after "Show logs" */
+/* The last log entries of a Kraken node, shown below the actions after "Show logs" */
 .topo-logs {
   display: flex;
   flex-direction: column;

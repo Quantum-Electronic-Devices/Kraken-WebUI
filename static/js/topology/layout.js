@@ -7,7 +7,7 @@
  * node above it. Root trees are stacked with an extra gap.
  */
 
-/** Column geometry in px, following the approved design (hosts, sensors and channels a bit wider for real labels). */
+/** The geometry of the columns in px; hosts, sensors and channels are wider, for their labels. */
 export const COLUMNS = [
   { x: 24, width: 170, height: 64, label: "Kraken nodes" },
   { x: 236, width: 196, height: 64, label: "Hosts" },

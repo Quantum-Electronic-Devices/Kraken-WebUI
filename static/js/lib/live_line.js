@@ -1,10 +1,10 @@
 /**
- * The "Live" line under the title of the configuration lists and the service settings (components/live_line.html,
- * web/live_line.py): whether the page follows the changes, and when and by whom the last change was made, e.g.
- * "Live · last change 2026-12-07 14:02 by alice". The server renders it with the current state, so it does not appear
- * after the page has loaded; the pages keep it up to date with `showLive()`. The time is absolute, so the text only
- * changes with the state. It is shown in the time zone of the browser. The server does not know that zone, so it
- * renders the last change as data only and the pages add it to the text with `showRendered()`.
+ * The "Live" line under the title of the configuration lists, the topology, the service settings, the users and the
+ * profile (components/live_line.html, web/live_line.py): whether the page follows the changes, and when and by whom the
+ * last change was made, e.g. "Live · last change 2026-12-07 14:02 by alice". The server renders it with the current
+ * state, so it does not appear after the page has loaded; the pages keep it up to date with `showLive()`. The time is
+ * absolute, so the text only changes with the state. It is shown in the time zone of the browser. The server does not
+ * know that zone, so it renders the last change as data only and the pages add it to the text with `showRendered()`.
  *
  * `last` is {at, user, outside} or null: the time in ISO 8601, the user (null if unknown) and whether an unknown user
  * means that the change was made outside the web interface (e.g. with mongosh).

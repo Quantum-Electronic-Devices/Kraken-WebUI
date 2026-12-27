@@ -8,7 +8,8 @@
  * the socket reconnects. If the server closes it as unauthorized (4401, the 401 of the JSON API), the session is gone
  * (e.g. a new secret key or a logout in another tab): the notice then asks the user to sign in again. Pages report the
  * failures of their own requests with lib/connection.js. The socket reconnects at once when the browser goes online and
- * when the tab is shown or focused again. *
+ * when the tab is shown or focused again.
+ *
  * The username, the role of the user next to it and the "Admin" item of the navigation (admins only) follow the
  * "profile" stream, so a new username (an admin renamed the user) or a new role shows at once. An admin page whose
  * user is no longer an admin is reloaded: the server then answers that the page may not be opened. A page that goes
