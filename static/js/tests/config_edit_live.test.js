@@ -701,6 +701,64 @@ describe("config editor: reset and raw JSON", () => {
     assert.equal(state.status.textContent, "Saved");
   });
 
+  it("does not merge a reload that was answered before the own save", async () => {
+    let answer;
+    let stored = host();
+    const { root, source, state, fetchFn } = await editor({
+      doc: () => (answer === undefined ? jsonResponse(stored) : new Promise((resolve) => answer.push(resolve))),
+      put: (url, init) => {
+        stored = { ...host(), ...JSON.parse(init.body), _revision: "r2" };
+        return jsonResponse(stored);
+      },
+    });
+    answer = [];
+    source.emit("reset", {}); // the answer is on its way with the document as it was
+    await tick();
+    const before = jsonResponse(stored);
+    type(input(root, "label"), "Mine");
+    await state.requests.save();
+    answer.shift()(before);
+    await tick();
+    assert.equal(input(root, "label").value, "Mine");
+    assert.equal(state.status.textContent, "Saved");
+    // The document is loaded once more, as it is after the save
+    answer.shift()(jsonResponse(stored));
+    await tick();
+    assert.equal(state.doc._revision, "r2");
+    assert.equal(fetchFn.calls.filter((call) => call.url === URL && !call.init.method).length, 3);
+  });
+
+  it("loads the document again if a request started while it was reloaded", async () => {
+    let answer;
+    let release;
+    let stored = host();
+    const { root, source, state } = await editor({
+      doc: () => (answer === undefined ? jsonResponse(stored) : new Promise((resolve) => answer.push(resolve))),
+      put: (url, init) =>
+        new Promise((resolve) => {
+          release = () => {
+            stored = { ...host(), ...JSON.parse(init.body), _revision: "r2" };
+            resolve(jsonResponse(stored));
+          };
+        }),
+    });
+    answer = [];
+    source.emit("reset", {});
+    await tick();
+    type(input(root, "label"), "Mine");
+    const saving = state.requests.save();
+    await tick();
+    answer.shift()(jsonResponse(host()));
+    await tick();
+    release();
+    await saving;
+    await tick();
+    answer.shift()(jsonResponse(stored));
+    await tick();
+    assert.equal(input(root, "label").value, "Mine");
+    assert.equal(state.status.textContent, "Saved");
+  });
+
   it("leaves raw mode to merge a change", async () => {
     const { root, source, state } = await editor();
     state.setRaw(true);
