@@ -37,7 +37,7 @@ export function computeStats(values) {
   };
 }
 
-/** The number of decimals that resolve the given standard deviation (one significant digit of it), 0 to 12. */
+/** The number of decimals (0 to 12) that resolve one significant digit of a standard deviation; null without one. */
 export function statDecimals(std) {
   if (std === null || !(std > 0)) {
     return null;

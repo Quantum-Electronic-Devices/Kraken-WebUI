@@ -321,7 +321,7 @@
 }
 
 /* uPlot defaults are for light pages: dark legend, selection and cursor. The legend only names the lines (the values
-   are in the tooltip); a click on a name hides or shows the line. */
+   are in the tooltip); a click on a name shows only that line, see chartOptions() of js/live/charts.js. */
 .live .uplot {
   font-family: inherit;
   width: 100%;
@@ -347,7 +347,7 @@
 .live .u-select {
   background: rgba(255, 255, 255, 0.06);
 }
-/* The crosshair, like Grafana's: thin dotted vertical and horizontal lines */
+/* The crosshair: thin dotted vertical and horizontal lines */
 .live .u-hz .u-cursor-x {
   width: 1px;
   border-right: 0;

@@ -1,6 +1,6 @@
 /**
- * The floating tooltip of the live charts, like Grafana's: next to the pointer, the time at the cursor and one row per
- * line with its value, the line nearest to the pointer highlighted. A uPlot plugin; the position is a pure helper.
+ * The floating tooltip of the live charts: next to the pointer, the time at the cursor and one row per line with its
+ * value, the line nearest to the pointer highlighted. A uPlot plugin; the position is a pure helper.
  */
 
 import { h } from "../lib/dom.js";
