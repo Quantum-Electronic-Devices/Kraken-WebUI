@@ -575,7 +575,7 @@ describe("admin settings page", () => {
     const original = globalThis.fetch;
     globalThis.fetch = fakeFetch({ [SETTINGS_URL]: data().settings_initial });
     try {
-      const root = page();
+      page();
       const state = await autoMount(document);
       assert.equal(state.body.updated_at, null);
       assert.equal(document.getElementById("live-line").textContent, "Live");

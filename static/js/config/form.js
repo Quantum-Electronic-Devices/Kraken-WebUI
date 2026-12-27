@@ -183,7 +183,7 @@ const referenceName = (doc) => doc.label || doc.id;
  * The text of a choice in a reference dropdown: a host with its address, e.g. "Bench 2 · 192.0.2.3:5025" or
  * "Bench 3 · board 0 · pad 5".
  */
-function referenceText(desc, doc) {
+function referenceText(doc) {
   const name = referenceName(doc);
   if (!doc.hostname) {
     const board = sensorHostAddress({ board: doc.board });
@@ -207,7 +207,7 @@ function referenceInput(desc, value, opts, ctx) {
     .sort((a, b) => naturalCompare(referenceName(a), referenceName(b)));
   const entries = [["", desc.nullable ? "— none —" : "Select …", null]];
   for (const doc of documents) {
-    entries.push([doc.id, referenceText(desc, doc), doc.id]);
+    entries.push([doc.id, referenceText(doc), doc.id]);
   }
   return selectInput(desc, value, opts, entries);
 }

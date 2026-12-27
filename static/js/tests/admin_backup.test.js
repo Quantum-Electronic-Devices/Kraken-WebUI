@@ -364,7 +364,7 @@ describe("backup page", () => {
       details: preview({ token: "token-2", sections: [preview().sections[1]] }),
     };
     const answers = [preview(), stale];
-    const { cards, fetchFn } = setup({
+    const { cards } = setup({
       [CONFIG_RESTORE_URL]: () => {
         const answer = answers.shift();
         return jsonResponse(answer, answer.error ? 409 : 200);
