@@ -19,7 +19,7 @@ import { clear, closeButton, errorAlert, h, searchBox } from "../lib/dom.js";
 import { RETRY_INTERVAL, isRetryable, loadWithRetry, unavailableMessage } from "../lib/retry.js";
 import { formatDateTime } from "../lib/format.js";
 import { findLiveLine, readLast, readStatus, showLive, showRendered } from "../lib/live_line.js";
-import { filterMenu } from "../lib/filter_menu.js";
+import { filterMenu, filterParams, readFilters } from "../lib/filter_menu.js";
 import { findInSearchField, replaceQuery } from "../lib/page.js";
 import { sharedSocket } from "../lib/socket.js";
 import { ZERO_UUID, knownNodeIds, setKnownNodes } from "../config/nodes.js";
@@ -76,12 +76,8 @@ const EXCLUSIVE_FILTERS = Object.freeze({
  * values give the defaults; of two filters that exclude each other, the one changed from its default wins.
  */
 export function readView(search) {
-  const params = new URLSearchParams(search);
-  const view = { query: params.get("search") ?? "" };
-  for (const [name, fallback] of Object.entries(DEFAULT_FILTERS)) {
-    const value = params.get(name);
-    view[name] = value === "1" ? true : value === "0" ? false : fallback;
-  }
+  const query = new URLSearchParams(search).get("search") ?? "";
+  const view = { query, ...readFilters(search, DEFAULT_FILTERS) };
   for (const [name, other] of Object.entries(EXCLUSIVE_FILTERS)) {
     if (view[name] && !DEFAULT_FILTERS[name]) {
       view[other] = false;
@@ -92,11 +88,7 @@ export function readView(search) {
 
 /** The query parameters of the search text and the filters for replaceQuery(); those with the default are removed. */
 export function viewParams(state) {
-  const params = { search: state.query || null };
-  for (const [name, fallback] of Object.entries(DEFAULT_FILTERS)) {
-    params[name] = state[name] === fallback ? null : state[name] ? "1" : "0";
-  }
-  return params;
+  return { search: state.query || null, ...filterParams(state, DEFAULT_FILTERS) };
 }
 
 /**
