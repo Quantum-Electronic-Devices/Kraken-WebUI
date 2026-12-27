@@ -22,6 +22,7 @@ from configdb.backup import (
     MIGRATIONS_LOG,
     README,
     SIGNATURE,
+    VERSION,
     BackupFileError,
     ConfigBackup,
     FileTooLarge,
@@ -153,11 +154,12 @@ class FileTests(SimpleTestCase):
 
     def test_parse_file(self):
         """Only a JSON object with the format and its version is a backup."""
-        good = {"format": "x", "version": 2, "more": 1}
-        self.assertEqual(parse_file(json.dumps(good).encode(), "x", 2), good)
-        for body in (b"{", b"[]", b'{"format": "y", "version": 2}', b'{"format": "x", "version": 3}', b"\xff"):
+        good = {"format": FORMAT, "version": VERSION, "more": 1}
+        self.assertEqual(parse_file(json.dumps(good).encode()), good)
+        others = [json.dumps(good | change).encode() for change in ({"format": "other"}, {"version": VERSION + 1})]
+        for body in (b"{", b"[]", b"\xff", *others):
             with self.subTest(body=body), self.assertRaises(BackupFileError):
-                parse_file(body, "x", 2)
+                parse_file(body)
 
 
 class TransactionTests(SimpleTestCase):
