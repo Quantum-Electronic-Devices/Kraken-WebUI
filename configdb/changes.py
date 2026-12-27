@@ -386,6 +386,26 @@ class WriterRegistry:
         with self._lock:
             return self._entries.get((slug, str(doc_id), revision))
 
+    def take(self, slug: str, doc_id: str) -> str | None:
+        """
+        Return the user who deleted a document and forget the entry: the document may be created again with the same
+        id, e.g. by restoring a backup, and be deleted by someone else.
+
+        Parameters
+        ----------
+        slug: str
+            The slug of the collection.
+        doc_id: str
+            The id of the document.
+
+        Returns
+        -------
+        str or None
+            The id of the user, or None if the document was not deleted through the web interface of this process.
+        """
+        with self._lock:
+            return self._entries.pop((slug, str(doc_id), None), None)
+
     def restore(self, slug: str, doc_id: str, revision: str | None, user: str, previous: str | None) -> None:
         """
         Undo :meth:`remember` for a write that failed: the entry is set back to the user remembered before, or removed
@@ -517,6 +537,14 @@ def lookup_writer(slug: str, doc_id: str, revision: str | None) -> str | None:
     return writers.lookup(slug, doc_id, revision)
 
 
+def take_deleter(slug: str, doc_id: str) -> str | None:
+    """
+    Return the user who deleted a document for the event of the deletion and forget the entry, see
+    :meth:`WriterRegistry.take`.
+    """
+    return writers.take(slug, doc_id)
+
+
 def _usernames(writer: str) -> QuerySet[Any, str]:
     """The username of the user with the id `writer`, as a query, empty if the user does not exist (anymore)."""
     return get_user_model().objects.filter(pk=writer).values_list("username", flat=True)
@@ -580,7 +608,7 @@ def publish_local_change(operation: str, slug: str, doc_id: str, document: dict[
     if hub is None or not hub.publishes_local_changes:  # Nobody has ever subscribed, or the watcher publishes it
         return False
     revision = document["_revision"] if document is not None else None
-    writer = lookup_writer(slug, doc_id, revision)
+    writer = lookup_writer(slug, doc_id, revision) if document is not None else take_deleter(slug, doc_id)
     return hub.publish_local(change_event(operation, slug, doc_id, document, writer_label(writer), writer=writer))
 
 

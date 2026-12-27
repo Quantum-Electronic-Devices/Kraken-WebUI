@@ -262,6 +262,27 @@ class EventTests(WatcherTestCase, TestCase):
         for data in deletions:
             self.assertEqual((data["op"], data["id"], data["user"]), ("delete", doc_id, "alice"))
 
+    async def test_deletion_of_a_document_created_again(self):
+        """
+        A document that was deleted through the web interface, created again with its id (e.g. restored from a backup)
+        and then deleted outside the web interface was not deleted by the user of the first deletion.
+        """
+        alice = await get_user_model().objects.acreate_user("alice")
+        host = stored_host()
+        doc_id = str(host["_id"].as_uuid())
+        remember_writer("hosts", doc_id, None, str(alice.pk))
+        stream = FakeStream(
+            (change("delete", doc_id=host["_id"]), {"t": 1}),
+            (change("insert", host), {"t": 2}),
+            (change("delete", doc_id=host["_id"]), {"t": 3}),
+            resume_token={"t": 0},
+        )
+        await self.run_watcher(FakeSource(stream), lambda watcher: watcher.resume_token == {"t": 3})
+        changes = [data for name, data in self.events()[1:]]
+        self.assertEqual(
+            [(data["op"], data["user"]) for data in changes], [("delete", "alice"), ("insert", None), ("delete", None)]
+        )
+
     async def test_dropped_collections(self):
         """Dropping or renaming a collection of the configuration or the database resets the clients."""
         stream = FakeStream(

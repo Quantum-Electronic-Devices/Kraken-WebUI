@@ -47,6 +47,7 @@ from .changes import (
     lookup_writer,
     reset_event,
     status_event,
+    take_deleter,
 )
 from .repository import ConfigRepository, client_options, from_bson, in_scope
 from .schema import COLLECTIONS, CollectionSpec
@@ -289,7 +290,7 @@ class ChangeStreamWatcher(BackgroundTask):
         time = change_time(change)
         if operation == "delete":
             # The user who deleted it through the web interface is remembered for the slug of the document
-            writer = next(filter(None, (lookup_writer(spec.slug, doc_id, None) for spec in specs)), None)
+            writer = next(filter(None, [take_deleter(spec.slug, doc_id) for spec in specs]), None)
             user = await awriter_label(writer)
             for spec in specs:
                 self.hub.publish(change_event("delete", spec.slug, doc_id, None, user, writer=writer, time=time))
