@@ -307,6 +307,7 @@ h2 {
 }
 .split__side {
   flex: 1 1 300px;
+  min-width: 0;
   max-width: 420px;
   display: flex;
   flex-direction: column;
@@ -376,6 +377,8 @@ h2 {
 .card--flush {
   padding: 0;
   overflow-x: auto;
+  /* Holds the visually hidden labels of its table: positioned to the page, they would widen the page */
+  position: relative;
 }
 .stat-grid {
   display: grid;
