@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% load static %}
+{# The shell of an admin page: the title, the mount element with the URLs of the tabs (static/js/admin/common.js) and the note without JavaScript. Blocks: live_line (the "Live" line of a page that follows changes), mount_id, mount_data (the data attributes of the page) and loading (the text until the page is rendered); the page adds its script to the block scripts #}
+{% block page_class %} page--wide{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/pages/admin.css' %}">{% endblock %}
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>Admin</h1>
+        {% block live_line %}{% include "components/live_line.html" %}{% endblock %}
+    </div>
+</div>
+<div id="{% block mount_id %}{% endblock %}" class="admin-page"{% block mount_data %}{% endblock %}
+     data-settings-page-url="{% url 'web:admin-settings' %}"
+     data-backup-page-url="{% url 'web:admin-backup' %}"
+     data-users-page-url="{% url 'web:admin-users' %}"
+     data-user-count="{{ user_count }}"><p class="muted">{% block loading %}Loading …{% endblock %}</p></div>
+<noscript><p>The admin pages need JavaScript.</p></noscript>
+{% endblock %}

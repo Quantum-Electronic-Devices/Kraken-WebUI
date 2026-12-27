@@ -17,12 +17,14 @@ export function errorsSlot() {
 }
 
 /**
- * The tab row of the admin pages with an action area at its right end.
+ * The tab row of the admin pages with an action area at its right end. `active` is the tab of the page ("settings",
+ * "backup" or "users"), `dataset` that of its mount element with the URLs of the pages (web/admin_page.html) and
+ * `userCount` the number of users, if the page knows it better.
  *
  * Returns {el, actions, setCount}: `actions` is the container of the page's save controls, `setCount(n)` updates the
  * number of users shown on the "Users and roles" tab.
  */
-export function adminTabs({ active, settingsUrl, backupUrl, usersUrl, userCount }) {
+export function adminTabs(active, dataset, userCount = dataset.userCount) {
   const count = h("span", { class: ["count", active === "users" ? "count--current" : null] }, String(userCount));
   const tab = (name, href, ...label) =>
     h("a", { class: "tabs__tab", href, aria: active === name ? { current: "page" } : null }, ...label);
@@ -33,9 +35,9 @@ export function adminTabs({ active, settingsUrl, backupUrl, usersUrl, userCount 
     h(
       "nav",
       { class: "tabs tabbar__tabs", aria: { label: "Admin sections" } },
-      tab("settings", settingsUrl, "Service settings"),
-      tab("backup", backupUrl, "Backup"),
-      tab("users", usersUrl, "Users and roles ", count),
+      tab("settings", dataset.settingsPageUrl, "Service settings"),
+      tab("backup", dataset.backupPageUrl, "Backup"),
+      tab("users", dataset.usersPageUrl, "Users and roles ", count),
     ),
     actions,
   );

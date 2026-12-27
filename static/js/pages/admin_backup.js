@@ -293,13 +293,7 @@ export function mount(
   } = {},
 ) {
   const { dataset } = root;
-  const tabs = adminTabs({
-    active: "backup",
-    settingsUrl: dataset.settingsPageUrl,
-    backupUrl: dataset.backupPageUrl,
-    usersUrl: dataset.usersPageUrl,
-    userCount: dataset.userCount,
-  });
+  const tabs = adminTabs("backup", dataset);
   const deps = { fetchFn, location, doc, urlApi, maxFileSize: Number(dataset.maxFileSize) || null };
   const cards = {
     config: backupCard(

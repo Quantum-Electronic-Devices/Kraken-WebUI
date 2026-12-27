@@ -59,13 +59,7 @@ class UsersPage {
 
   build() {
     const { root, deps } = this;
-    this.tabs = adminTabs({
-      active: "users",
-      settingsUrl: root.dataset.settingsPageUrl,
-      backupUrl: root.dataset.backupPageUrl,
-      usersUrl: root.dataset.usersPageUrl,
-      userCount: this.users.length,
-    });
+    this.tabs = adminTabs("users", root.dataset, this.users.length);
     this.unsaved = h("span", { class: "admin-unsaved", role: "status" });
     this.status = h("span", { class: "admin-status", role: "status" });
     // A confirmation such as "alice saved" fades away, see statusSetter
