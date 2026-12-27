@@ -123,6 +123,19 @@ describe("TopicBuffer", () => {
     assert.equal(buffer.newest, 2);
   });
 
+  it("sorts history columns whose timestamps go back, e.g. after the clock of a sensor was set", () => {
+    const buffer = new TopicBuffer(10);
+    buffer.push(0, 4, 40);
+    assert.equal(buffer.merge([5, 2, 3, 2, 1], [50, 20, 30, 21, 10], [0, 0, 0, 0, 0]), 4);
+    assert.deepEqual(buffer.range(0, -Infinity, Infinity), {
+      timestamps: [1, 2, 3, 4, 5],
+      values: [10, 20, 30, 40, 50],
+    });
+    // The points are found by their timestamp
+    assert.deepEqual(buffer.range(0, 2, 3), { timestamps: [2, 3], values: [20, 30] });
+    assert.equal(buffer.dropBefore(3), 2);
+  });
+
   it("drops old points of all SIDs; empty SIDs do not count for the newest point", () => {
     const buffer = new TopicBuffer(10);
     buffer.merge([1, 2, 1, 5], [1, 2, 1, 5], [0, 0, 1, 1]);
