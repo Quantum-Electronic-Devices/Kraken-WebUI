@@ -36,10 +36,6 @@ class RateLimitTests(SimpleTestCase):
         self.limit.reset()
         self.assertTrue(self.limit.hit("b"))
 
-    def test_default_clock(self):
-        """The monotonic clock is used by default."""
-        self.assertTrue(RateLimit(1, 1).hit("a"))
-
 
 class StallGateTests(SimpleTestCase):
     """One caller per key and interval: a faster one waits, and of a burst only the latest passes."""

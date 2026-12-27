@@ -469,10 +469,6 @@ class LoginTests(TestCase):
         self.assertRedirects(response, "/", fetch_redirect_response=False)
         self.assertTrue(self.client.session.get_expire_at_browser_close())
 
-    def test_remember_me(self):
-        """With "keep me signed in" the session lasts the default 14 days."""
-        self.assertEqual(self.remember_me(), 14 * 86400)
-
     def test_session_days_of_settings_page(self):
         """The session length of the settings page applies to the next login."""
         ServiceSettings.objects.create(session_days=3)

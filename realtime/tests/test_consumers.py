@@ -259,8 +259,12 @@ class AuthTests(SocketTestCase):
     async def test_session_expires(self):
         """The session is checked again when it expires."""
         session_key = await self.session_key()
-        await Session.objects.filter(session_key=session_key).aupdate(expire_date=timezone.now() + timedelta(seconds=1))
-        with mock.patch.object(consumers, "SESSION_CHECK_DELAY", 0.0):
+
+        def soon(_session):
+            """An expiry date the test need not wait for."""
+            return timezone.now() + timedelta(milliseconds=20)
+
+        with mock.patch.multiple(consumers, SESSION_CHECK_DELAY=0.0, session_expiry=soon):
             communicator = await self.connect(session_key)
             await self.subscribe(communicator, "status")
             await self.receive(communicator)
