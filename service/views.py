@@ -181,13 +181,13 @@ def _settings_error(exc: Exception) -> JsonResponse:
     return error_response(str(exc), status=422, details=exc.errors)
 
 
-@async_json_body
-async def _save_settings(request: HttpRequest, data: dict[str, Any]) -> HttpResponseBase:
-    """Store and apply the values of a ``PATCH`` of :func:`settings_view`, return the new ``GET`` body or the error."""
-    user = await request.auser()
-    revision = parse_revision(request.headers.get("If-Match", "")) or None
-    loop = asyncio.get_running_loop()
-    async with _save_queues.setdefault(loop, asyncio.Lock()):
+# The saves being stored and applied, kept until they are done, see _save_settings()
+_unfinished_saves: set[asyncio.Task[HttpResponseBase | None]] = set()
+
+
+async def _store_and_apply(data: dict[str, Any], user: Any, revision: str | None) -> HttpResponseBase | None:
+    """Store the values and apply the changed ones, one save after the other. Return the error, if any."""
+    async with _save_queues.setdefault(asyncio.get_running_loop(), asyncio.Lock()):
         try:
             changed = await update_settings(data, user, revision)
         except StaleSettingsError as exc:
@@ -198,7 +198,22 @@ async def _save_settings(request: HttpRequest, data: dict[str, Any]) -> HttpResp
             logger.info("service: %s changed %s", user.get_username(), ", ".join(changed))
             await apply_settings(changed)
             events.notify(events.SETTINGS)  # the "Live" line of the other settings pages
-    return JsonResponse(await settings_body())
+    return None
+
+
+@async_json_body
+async def _save_settings(request: HttpRequest, data: dict[str, Any]) -> HttpResponseBase:
+    """
+    Store and apply the values of a ``PATCH`` of :func:`settings_view`, return the new ``GET`` body or the error.
+
+    A browser that closes the connection cancels the view, but not the save: values that are stored are applied too.
+    """
+    user = await request.auser()
+    revision = parse_revision(request.headers.get("If-Match", "")) or None
+    task = asyncio.ensure_future(_store_and_apply(data, user, revision))
+    _unfinished_saves.add(task)
+    task.add_done_callback(_unfinished_saves.discard)
+    return await asyncio.shield(task) or JsonResponse(await settings_body())
 
 
 @require_http_methods(["GET", "PATCH"])
