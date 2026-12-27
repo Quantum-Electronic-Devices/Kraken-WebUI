@@ -172,11 +172,21 @@ export class LiveChanges {
       this.queue.push(() => this.reload());
       return;
     }
+    const shown = editor.doc;
     let fresh;
+    let failure = null;
     try {
       fresh = await getJSON(editor.docUrl, { fetchFn: editor.deps.fetchFn });
     } catch (error) {
-      if (error instanceof ApiError && error.status === 404 && !this.deleted) {
+      failure = error;
+    }
+    if (this.saving || editor.doc !== shown) {
+      // A save or a change went past the request: its answer may be older than the document shown
+      await this.reload();
+      return;
+    }
+    if (failure) {
+      if (failure instanceof ApiError && failure.status === 404 && !this.deleted) {
         this.markDeleted(SOMEONE, null);
       }
       return;
