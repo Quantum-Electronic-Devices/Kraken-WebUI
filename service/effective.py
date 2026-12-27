@@ -86,7 +86,7 @@ from config.env_models import (
 )
 from config.settings_sources import is_set
 from service import mongo_uri, postgres, smtp_url
-from service.fields import (  # pylint: disable=unused-import  # GROUPS and CONNECTION_GROUPS: effective.<name>
+from service.fields import (  # pylint: disable=unused-import  # CONNECTION_GROUPS: effective.<name>
     CONNECTION_GROUPS,
     GROUP_CONFIG_DB,
     GROUP_DATA_DB,
@@ -94,7 +94,6 @@ from service.fields import (  # pylint: disable=unused-import  # GROUPS and CONN
     GROUP_LABELS,
     GROUP_MQTT,
     GROUP_WEB,
-    GROUPS,
     ChoiceField,
     DatabaseNameField,
     FieldSpec,

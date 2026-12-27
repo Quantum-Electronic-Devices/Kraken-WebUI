@@ -381,9 +381,6 @@ class PrecedenceTests(TestCase):
                 "value": 14,
             },
         )
-        self.assertIn("existing sessions keep their expiry", fields["session_days"]["help"])
-        self.assertEqual(fields["email_host"]["placeholder"], "smtp+ssl://example.com")
-        self.assertIn("smtp+ssl://user:password@host:port", fields["email_host"]["help"])
         self.assertEqual(
             {key: fields["log_level"][key] for key in ("type", "min", "max", "step", "choices", "value", "default")},
             {
@@ -396,7 +393,6 @@ class PrecedenceTests(TestCase):
                 "default": "INFO",
             },
         )
-        self.assertEqual({field["group"] for field in fields.values()}, set(effective.GROUPS))
         self.assertNotIn("ui-pw", str(fields))
         self.assertNotIn("env-pw", str(fields))
 

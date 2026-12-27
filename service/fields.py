@@ -24,7 +24,6 @@ GROUP_DATA_DB = "data_db"
 GROUP_MQTT = "mqtt"
 GROUP_WEB = "web"
 GROUP_EMAIL = "email"
-GROUPS = (GROUP_CONFIG_DB, GROUP_DATA_DB, GROUP_MQTT, GROUP_EMAIL, GROUP_WEB)
 # The groups whose connection can be tested on the settings page.
 CONNECTION_GROUPS = (GROUP_CONFIG_DB, GROUP_DATA_DB, GROUP_MQTT, GROUP_EMAIL)
 GROUP_LABELS = {
