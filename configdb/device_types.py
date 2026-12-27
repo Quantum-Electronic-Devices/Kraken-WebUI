@@ -2,11 +2,11 @@
 The channels and functions of the device types of Tinkerforge devices and LabNodes, read from the device libraries of
 the daemon.
 
-Each channel of a Tinkerforge or LabNode sensor config has the secondary id (sid) of the channel: the
-daemon reads a Tinkerforge channel by the callbacks and the getter of its sid (``tinkerforge_async``) and a LabNode
-channel by the function id ``sid`` (``labnode_async``, ``get_by_function_id(sid)``). The editor and the topology show
-the names of the channels with the sid in brackets, e.g. "get_temperature (0)", if the device of a config
-is online and published its type (``device_type`` of the device info, see :mod:`realtime.presence`).
+Each channel of a Tinkerforge or LabNode sensor config has a secondary id (sid): the daemon reads a Tinkerforge
+channel by the callbacks and the getter of its sid (``tinkerforge_async``) and a LabNode channel by the function id
+``sid`` (``labnode_async``, ``get_by_function_id(sid)``). The editor and the topology show the names of the channels
+with the sid in brackets, e.g. "get_temperature (0)", if the device of a config is online and published its type
+(``device_type`` of the device info, see :mod:`realtime.presence`).
 
 The daemon calls the functions of ``on_connect`` (``{"function": "set_status_led_config", "kwargs": {...}, ...}``) on
 the device object of the library: ``functions`` lists the public coroutine methods of its class with their parameters,

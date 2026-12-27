@@ -6,10 +6,9 @@ without the web interface::
 
     gunzip -c kraken-sensors-<time>.sql.gz | psql -v ON_ERROR_STOP=1 -d sensors
 
-The script names this command, with the name of its file and of the database, in the comments at its start. It (see
-:func:`render`) holds all rows and all columns of the table as the data of a ``COPY``, in the text
-format of PostgreSQL and as the server wrote it. It loads them into a temporary table and writes them to ``sensors``
-in one transaction.
+The script (see :func:`render`) names this command, with the name of its file and of the database, in the comments at
+its start. It holds all rows and all columns of the table as the data of a ``COPY``, in the text format of PostgreSQL
+and as the server wrote it. It loads them into a temporary table and writes them to ``sensors`` in one transaction.
 
 A restore is a clean restore: afterwards the table has exactly the rows of the backup.
 
@@ -87,7 +86,7 @@ ACCESS = """
 COUNT_DATA = "SELECT sensor_id, count(*) FROM sensor_data WHERE sensor_id = ANY(%s) GROUP BY sensor_id"
 DELETE_DATA = "DELETE FROM sensor_data WHERE sensor_id = ANY(%s)"
 DELETE_ROWS = "DELETE FROM sensors WHERE id = ANY(%s)"
-# Rows that a restore deletes only take part in a dry run as disabled rows
+# Changed rows are disabled before they are written. In a dry run, so are the rows that a restore deletes.
 DISABLE_ROWS = "UPDATE sensors SET enabled = false WHERE id = ANY(%s)"
 # The sensors, of those given, with an enabled row
 ENABLED = "SELECT DISTINCT uuid FROM sensors WHERE uuid = ANY(%s) AND enabled"
@@ -137,9 +136,9 @@ def render(created: str, webui_version: str, database: str, columns: list[str], 
     data: bytes
         The rows in the text format of ``COPY``, each with its line break.
     """
-    staged = ENABLED_COLUMN in columns
     # Written disabled first and enabled at the end: a unique index on the enabled rows, e.g. of their labels, is then
     # never met by a row that still has its old values
+    staged = ENABLED_COLUMN in columns
     others = [name for name in columns if name not in (KEY, ENABLED_COLUMN)]
     selected = ", ".join("false" if name == ENABLED_COLUMN else f'"{name}"' for name in columns)
     update = "NOTHING"

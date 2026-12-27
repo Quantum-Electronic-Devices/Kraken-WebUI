@@ -7,7 +7,6 @@ updates:
     schedule:
       interval: "daily"
     commit-message:
-      # Prefix all commit messages with "[gha] "
       prefix: "[gha] "
     # No cooldown for our own actions: their releases are picked up at once
     cooldown:
@@ -22,7 +21,6 @@ updates:
     schedule:
       interval: "daily"
     commit-message:
-      # Prefix all commit messages with "[pip] "
       prefix: "[pip] "
 
   - package-ecosystem: "docker"
@@ -30,7 +28,6 @@ updates:
     schedule:
       interval: "daily"
     commit-message:
-      # Prefix all commit messages with "[docker] "
       prefix: "[docker] "
 
   - package-ecosystem: "pre-commit"
@@ -39,7 +36,6 @@ updates:
     schedule:
       interval: "weekly"
     commit-message:
-      # Prefix all commit messages with "[pre-commit] "
       prefix: "[pre-commit] "
     groups:
       # One PR for all hook updates instead of one per hook
@@ -53,7 +49,6 @@ updates:
     schedule:
       interval: "weekly"
     commit-message:
-      # Prefix all commit messages with "[docker] "
       prefix: "[docker] "
 
   - package-ecosystem: "npm"
@@ -62,5 +57,4 @@ updates:
     schedule:
       interval: "weekly"
     commit-message:
-      # Prefix all commit messages with "[npm] "
       prefix: "[npm] "

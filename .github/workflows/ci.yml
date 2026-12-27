@@ -117,7 +117,7 @@ jobs:
     - name: Set up python ${{ matrix.python-version }}
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
-        cache: 'pip' # caching pip dependencies
+        cache: 'pip'
         python-version: ${{ matrix.python-version }}
 
     - name: Install dependencies for testing
@@ -159,7 +159,6 @@ jobs:
 
     - name: Run Pylint
       run: |
-        # stop the build if there are Python syntax errors or undefined names
         # shellcheck disable=SC2086 # PACKAGES is a space-separated list and must split
         pylint --reports n ${PACKAGES}
 

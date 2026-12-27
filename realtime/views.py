@@ -84,9 +84,9 @@ async def history(request: HttpRequest) -> HttpResponseBase:
     -------
     HttpResponseBase
         A JSON list with one object per channel with the metadata of :meth:`realtime.hub.Channel.as_dict` (without
-        ``value`` and ``timestamp``) and the columns ``timestamps``, ``values`` and ``sids``, oldest first. ``sids``
-        holds the id of the channel of the sensor of each point: a sensor may publish several readings with different
-        ids and the same timestamp to one topic. A 400 error if a parameter is invalid.
+        ``value`` and ``timestamp``) and the columns ``timestamps``, ``values`` and ``sids``, in the order the points
+        arrived. ``sids`` holds the id of the channel of the sensor of each point: a sensor may publish several
+        readings with different ids and the same timestamp to one topic. A 400 error if a parameter is invalid.
     """
     try:
         topic_filters = get_topic_filters(request)
