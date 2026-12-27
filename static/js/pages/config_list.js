@@ -491,11 +491,19 @@ export async function mount(
       applyFlash();
     }, FLASH_TIME);
   };
+  // The changes that arrived during each running reload: its answers may be older than they are
+  const reloads = new Set();
+  const store = (change) => {
+    if (change.slug in page.store) {
+      page.store[change.slug] = applyChange(page.store[change.slug], change);
+    }
+  };
   const onChange = (change) => {
+    reloads.forEach((missed) => missed.push(change));
     if (!(change.slug in page.store)) {
       return;
     }
-    page.store[change.slug] = applyChange(page.store[change.slug], change);
+    store(change);
     page.last = { at: change.time ?? new Date().toISOString(), user: change.user ?? null, outside: true };
     if (change.slug === slug && change.op !== "delete") {
       flash(change.id);
@@ -511,11 +519,16 @@ export async function mount(
     updateLive();
   };
   const reload = async () => {
+    const missed = [];
+    reloads.add(missed);
     try {
       await load();
     } catch {
       return; // keep showing the last state; the stream reports the problem
+    } finally {
+      reloads.delete(missed);
     }
+    missed.forEach(store);
     render();
     updateLast();
   };
