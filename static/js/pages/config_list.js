@@ -25,7 +25,7 @@ import { hostSensors, withSensorsColumn } from "../config/sensors.js";
 import { LIVE_HINT, applyChange, debounce, openConfigStream } from "../config/stream.js";
 import { findLiveLine, newerChange, readLast, readStatus, showLive, showRendered } from "../lib/live_line.js";
 
-/** "config.0.interval: Input should be ..." of the first validation error of an invalid document. */
+/** "channels.0.interval: Input should be ..." of the first validation error of an invalid document. */
 export function firstProblem(doc) {
   const [error] = doc._invalid;
   return error ? `${locText(error.loc ?? [])}: ${error.msg}` : "does not match the schema";
@@ -45,10 +45,6 @@ function invalidBanner(invalid, collection) {
   return alertBox("warning", "warning", message, { role: "status", class: "config-invalid" });
 }
 
-/**
- * Render the table of documents. The hosts get a "Sensors" column from `sensors` (see config/sensors.js; null if
- * the topology graph could not be loaded).
- */
 /** Elements that keep their own click behaviour inside a clickable row. */
 const INTERACTIVE = "a, button, input, select, textarea, summary, label";
 
@@ -172,7 +168,8 @@ function sortHeader(key, title, sort, onSort) {
 /**
  * The table of the documents. Every column header sorts the table by its column (`sort`, see DEFAULT_SORT); a click
  * calls `onSort(key)` (without it, the headers are plain text). Only the documents that match `query` are listed (see
- * matchesSearch()).
+ * matchesSearch()). The hosts get a "Sensors" column from `sensors` (see config/sensors.js; null if the topology graph
+ * could not be loaded).
  */
 export function renderTable(
   collection,
@@ -318,11 +315,9 @@ export function newestModification(store) {
 /**
  * Load and render the page. Then follow the changes over the WebSocket of the page (`socket`, config/stream.js):
  * changes of any loaded collection update the table, the references and the tab counts, changed rows flash, and a reset
- * reloads everything. The Kraken nodes of the hosts follow the stream "devices" of the WebSocket (`socket`): a node
- * that comes online, goes offline or changes its label is shown at once. Resolves to the collection, or null if loading
- * failed.
+ * reloads everything. The Kraken nodes of the hosts follow the stream "devices" of the WebSocket: a node that comes
+ * online, goes offline or changes its label is shown at once. Resolves to the collection, or null if loading failed.
  */
-
 export async function mount(
   root,
   {
@@ -347,7 +342,6 @@ export async function mount(
     render();
     [...root.querySelectorAll(".table__sort")].find((button) => button.dataset.sort === key)?.focus();
   };
-  // store: slug -> documents of every loaded collection; flashing: ids of highlighted rows
   // The "Live" line under the title, rendered by the server with the current state (components/live_line.html)
   const liveEl = findLiveLine(doc);
   showRendered(liveEl);
@@ -355,6 +349,7 @@ export async function mount(
     doc.querySelector(".page-head h1")?.after(liveEl);
   }
   const status = readStatus(liveEl);
+  // store: slug -> documents of every loaded collection; flashing: ids of highlighted rows
   const page = {
     collection: null,
     store: {},

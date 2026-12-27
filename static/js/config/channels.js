@@ -1,10 +1,9 @@
 /**
  * The names of the channels of Tinkerforge devices and LabNodes. Each entry of the `channels` list of their sensor
  * configs has the secondary id (sid) of its channel. The names come from the device libraries of the daemon
- * (`device_types` of the
- * collection in GET schema/, see configdb/device_types.py) and depend on the type of the device, which only the device
- * itself tells: it is published while the device is online (`device_type` of the live devices, see
- * realtime/presence.py). Without it, the sids are shown as they are.
+ * (`device_types` of the collection in GET schema/, see configdb/device_types.py) and depend on the type of the device,
+ * which only the device itself tells: it is published while the device is online (`device_type` of the live devices,
+ * see realtime/presence.py). Without it, the sids are shown as they are.
  *
  * The device type lists the functions of the device as well: the daemon calls the function calls of `on_connect` on
  * the device object of the library, `function` is the name of one of its methods. The libraries take the arguments by
@@ -50,8 +49,7 @@ export function liveDevice(slug, devices, value) {
 /**
  * The device type {name, channels: [{sid, name}], functions: [{name, signature}]} of the live device of a document
  * (see liveDevice()), or null if the device is not online, did not publish its type (older daemons, other devices) or
- * the libraries do not know it.
- * `types` is the `device_types` of the collection. 0 is a valid type.
+ * the libraries do not know it. The types are the `device_types` of the collection; 0 is a valid type.
  */
 export function deviceTypeOf(collection, devices, value) {
   const types = collection.device_types;

@@ -39,7 +39,10 @@ export class DatabaseStatus {
     this.dataDb = value?._data_db ?? { ...DATA_DB_AVAILABLE, available: configured, configured };
   }
 
-  /** The configuration database is read-only (status "configdb", see configdb/status.py): saving would fail. */
+  /**
+   * Take the status of the configuration database (the stream "configdb", see configdb/status.py): while it is
+   * read-only, saving would fail.
+   */
   setConfigDb(status) {
     if (status.state === "connected" && this.configDbState !== "connected") {
       this.onWritable();

@@ -2,9 +2,10 @@
  * The columns of the document list, chosen from the descriptor tree.
  *
  * Generic rule: the top level scalar fields (text, numbers, uuid, reference, select, checkbox, date-time) in schema
- * order, then "Enabled" and "Modified". Nested objects, lists, keyed maps and JSON are skipped, as are the label and
- * description (shown in the title column) and the server managed fields. `CELLS` and `MERGED` are the small
- * presentation map for nicer cells of well-known fields.
+ * order, then "Enabled" and "Modified". Nested objects, keyed maps and JSON are skipped, as are the label and
+ * description (shown in the title column) and the server managed fields. Of the lists, only those of `COUNTS` are
+ * shown, as the number of their items. `CELLS` and `MERGED` are the small presentation map for nicer cells of
+ * well-known fields.
  */
 
 import { h, stateBadge, warningIcon } from "../lib/dom.js";
@@ -65,7 +66,10 @@ const CELLS = {
     empty(value) ? DASH : h("span", { class: ["tag", doc.enabled === false && "tag--disabled"] }, value),
 };
 
-/** Fields shown together in one column: [title, fields, cell]. The column appears where the first field would be. */
+/**
+ * Fields shown together in one column, {title, fields, requires, className, cell}, if the collection has the fields
+ * `requires`. The column appears where the first field would be.
+ */
 const MERGED = [
   {
     title: "Address",
