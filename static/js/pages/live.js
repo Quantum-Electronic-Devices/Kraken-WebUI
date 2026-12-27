@@ -21,7 +21,7 @@
 
 import { getJSON } from "../lib/api.js";
 import { reportConnection } from "../lib/connection.js";
-import { alertBox, h, icon, setAlert } from "../lib/dom.js";
+import { alertBox, errorAlert, h, setAlert } from "../lib/dom.js";
 import { findInSearchField, replaceQuery } from "../lib/page.js";
 import { sharedSocket } from "../lib/socket.js";
 import { DEFAULT_CAPACITY } from "../live/buffer.js";
@@ -113,12 +113,12 @@ class LivePage {
       this.emptyEl,
       h("div", { class: "card card--flush" }, this.stats.el),
     );
-    this.unavailableText = h("span");
+    this.unavailableAlert = errorAlert(null);
     this.unavailableEl = h(
       "div",
       { class: "card live-unavailable", hidden: true },
       h("h1", {}, "Live data"),
-      h("p", { class: "alert alert--error", role: "alert" }, icon("cross"), this.unavailableText),
+      this.unavailableAlert,
     );
     this.content = [this.sidebar.el, main];
     this.root.classList.add("live", "split");
@@ -131,7 +131,7 @@ class LivePage {
    */
   setBrokerState(state, message = null) {
     this.brokerState = state;
-    this.unavailableText.textContent = state
+    this.unavailableAlert.lastElementChild.textContent = state
       ? `${message ?? `The MQTT broker is ${state}`}. The live data is shown again as soon as the broker is connected.`
       : "";
     this.unavailableEl.hidden = !state;
