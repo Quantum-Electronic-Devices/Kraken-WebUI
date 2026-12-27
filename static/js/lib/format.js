@@ -125,6 +125,17 @@ export function isoTime(timestamp) {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
+/** A duration in seconds as "42 s", "3 min", "2 h" or "5 d", rounded down. */
+export function formatDuration(seconds) {
+  const units = [
+    [86400, "d"],
+    [3600, "h"],
+    [60, "min"],
+  ];
+  const [size, name] = units.find(([unit]) => seconds >= unit) ?? [1, "s"];
+  return `${Math.floor(seconds / size)} ${name}`;
+}
+
 /** A message rate in Hz as "12 msg/s" or "0.2 msg/s". */
 export function formatRate(rate) {
   if (rate === null || rate === undefined || !Number.isFinite(rate)) {

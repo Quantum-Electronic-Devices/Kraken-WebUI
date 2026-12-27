@@ -4,23 +4,13 @@
  */
 
 import { h, icon } from "../lib/dom.js";
+import { formatDuration } from "../lib/format.js";
 
 /**
  * The seconds a timestamp may be ahead of the server clock without a warning: such a point is plotted after the next
  * redraw of the page (pages/live.js, TICK_INTERVAL).
  */
 export const AHEAD_TOLERANCE = 1;
-
-/** A duration in seconds as "42 s", "3 min", "2 h" or "5 d", rounded down. */
-export function formatDuration(seconds) {
-  const units = [
-    [86400, "d"],
-    [3600, "h"],
-    [60, "min"],
-  ];
-  const [size, name] = units.find(([unit]) => seconds >= unit) ?? [1, "s"];
-  return `${Math.floor(seconds / size)} ${name}`;
-}
 
 /**
  * Why the newest value of a channel is not plotted, or null if that needs no warning. `newest` is its timestamp (null:
