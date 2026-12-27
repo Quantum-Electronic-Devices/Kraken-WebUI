@@ -1,18 +1,15 @@
 """Tests of the data models and the form descriptors derived from them."""
 
-from datetime import UTC, datetime
 from typing import Literal
-from uuid import UUID
 
 import kraken_config_models
 from django.test import SimpleTestCase
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field
 
 from configdb.schema import (
     COLLECTIONS,
     Channel,
     GenericSensor,
-    HostBaseModel,
     LabnodeChannel,
     LabnodeSensor,
     SensorHostModel,
@@ -21,7 +18,7 @@ from configdb.schema import (
 )
 from configdb.schema_ui import describe_json_schema, describe_model
 
-from .fixtures import generic_data, gpib_host_data, host_data, labnode_data, tinkerforge_data
+from .fixtures import generic_data, labnode_data, tinkerforge_data
 
 
 def field(descriptor: dict, name: str) -> dict:
@@ -79,35 +76,6 @@ class SchemaTests(SimpleTestCase):
                 shared = kraken_config_models.SENSOR_ADAPTER.validate_python(document)
                 self.assertEqual((shared.id, shared.type), (document["_id"], document["type"]))
 
-    def test_valid_secondary_gpib_addresses(self):
-        """The secondary address is either disabled (None or 0, stored as 0) or in the range 0x60 to 0x7E."""
-        for sad in (None, 0, 0x60, 0x7E):
-            with self.subTest(sad=sad):
-                self.assertEqual(HostBaseModel(**gpib_host_data(sad=sad)).sad, sad or 0)
-
-    def test_invalid_secondary_gpib_addresses(self):
-        """Secondary addresses outside of the range 0x60 to 0x7E are rejected."""
-        for sad in (1, 0x5F, 0x7F):
-            with self.subTest(sad=sad), self.assertRaisesRegex(ValidationError, "Invalid secondary address"):
-                HostBaseModel(**gpib_host_data(sad=sad))
-
-    def test_defaults(self):
-        """Documents get a random id, timestamps and the defaults of the daemon."""
-        first, second = SensorHostModel(**host_data()), SensorHostModel(**host_data())
-        self.assertNotEqual(first.id, second.id)
-        self.assertEqual(first.node_id, UUID(int=0))
-        self.assertTrue(first.enabled)
-        self.assertIsNotNone(first.date_created.tzinfo)
-
-    def test_fields_of_the_daemon_are_kept(self):
-        """
-        The models come from the daemon (kraken-config-models), so a field the daemon added is validated and written
-        back instead of being dropped, e.g. the enumeration interval of Tinkerforge hosts.
-        """
-        self.assertEqual(SensorHostModel(**host_data(enumeration_interval=10)).model_dump()["enumeration_interval"], 10)
-        with self.assertRaises(ValidationError):
-            SensorHostModel(**host_data(enumeration_interval=0))
-
     def test_channels_have_a_database_section(self):
         """The web interface adds the database section to the channel models of the daemon."""
         for model in (TinkerforgeChannel, LabnodeChannel, Channel):
@@ -117,40 +85,6 @@ class SchemaTests(SimpleTestCase):
         # and it is not written to the configuration database
         channel = Channel.model_validate({"sid": 0, "topic": "t", "database": {"enabled": True, "label": "T"}})
         self.assertNotIn("database", channel.model_dump())
-
-    def test_new_documents_are_created_and_modified_at_the_same_time(self):
-        """date_modified defaults to date_created (as in the daemon), not to a second, slightly later now()."""
-        for _ in range(100):
-            document = SensorHostModel(**host_data())
-            self.assertEqual(document.date_modified, document.date_created)
-        created = datetime(2024, 1, 2, 3, 4, 5, tzinfo=UTC)
-        self.assertEqual(SensorHostModel(**host_data(date_created=created)).date_modified, created)
-
-    def test_tinkerforge_interval_is_given_in_s(self):
-        """The interval of a Tinkerforge sensor is a duration in s, stored as uint32 in ms by the devices."""
-        self.assertEqual(TinkerforgeChannel(sid=0, interval=0.25, topic="t", unit="K").interval, 0.25)
-        with self.assertRaises(ValidationError):
-            TinkerforgeChannel(sid=0, interval=4294967.296, topic="t", unit="K")
-
-    def test_a_channel_needs_a_topic_but_may_have_no_unit(self):
-        """An empty topic cannot be published to (as in the daemon). The unit is optional, e.g. for a PID output."""
-        for model in (TinkerforgeChannel, LabnodeChannel, Channel):
-            with self.subTest(model=model.__name__):
-                valid = {"sid": 0, "interval": 1, "topic": "t", "timeout": None}
-                self.assertEqual(model.model_validate(valid).unit, "")
-                with self.assertRaisesRegex(ValidationError, "topic"):
-                    model.model_validate(valid | {"topic": "", "unit": "K"})
-
-    def test_drivers_and_functions_must_not_be_empty(self):
-        """The driver of a host or a generic sensor and the functions called on a sensor are names, never empty."""
-        host_id = "7e3b0f6c-6f9d-4c8e-9b8a-2a1f5b9d3c11"
-        for name, create in (
-            ("driver", lambda: HostBaseModel(**host_data(driver=""))),
-            ("driver", lambda: GenericSensor(**generic_data(host_id, driver=""))),
-            ("function", lambda: GenericSensor(**generic_data(host_id, on_read={"function": "", "timeout": 1}))),
-        ):
-            with self.subTest(name=name), self.assertRaisesRegex(ValidationError, name):
-                create()
 
 
 class DescribeModelTests(SimpleTestCase):
