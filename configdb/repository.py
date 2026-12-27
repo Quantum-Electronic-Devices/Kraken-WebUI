@@ -230,6 +230,20 @@ def value_location(document: Mapping[str, Any], path: str, value: Any) -> list[s
     return [head]
 
 
+def same_value(stored: Any, value: Any) -> bool:
+    """
+    Tell whether a stored value is the value to be written. Other than ``==``, a boolean is no number and a float no
+    integer: ``True``, ``1`` and ``1.0`` differ, also in lists and dicts, e.g. as the argument of a function call.
+    """
+    if isinstance(stored, Mapping) and isinstance(value, Mapping):
+        return stored.keys() == value.keys() and all(same_value(stored[key], value[key]) for key in stored)
+    if isinstance(stored, list) and isinstance(value, list):
+        return len(stored) == len(value) and all(map(same_value, stored, value))
+    if isinstance(stored, (bool, float)) or isinstance(value, (bool, float)):
+        return type(stored) is type(value) and stored == value
+    return bool(stored == value)
+
+
 def keep_foreign_channel_fields(document: dict[str, Any], stored: Mapping[str, Any]) -> None:
     """
     Copy the fields of the stored channels, that the models do not know, to the channels with the same sid of a
@@ -491,7 +505,7 @@ class ConfigRepository:
             changes = {
                 key: value
                 for key, value in document.items()
-                if key != "_id" and (key not in stored or from_bson(stored[key]) != from_bson(value))
+                if key != "_id" and (key not in stored or not same_value(from_bson(stored[key]), from_bson(value)))
             }
             document = stored | changes
         try:
