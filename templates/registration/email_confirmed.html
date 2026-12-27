@@ -3,7 +3,7 @@
 {% block card_title %}Confirm your email address.{% endblock %}
 {% block card %}
     {% if confirmed_user %}
-    <div class="alert alert--success" role="status"><span>{{ confirmed_user.email }} is confirmed. Thank you.</span></div>
+    {% include "components/success_box.html" with message=confirmed_user.email|add:" is confirmed. Thank you." %}
     {% else %}
     {% include "components/error_box.html" with message="This link is invalid, has expired or the email address was changed since. Ask for a new link on your profile page." %}
     {% endif %}
