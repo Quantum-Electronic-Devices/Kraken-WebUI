@@ -39,8 +39,9 @@ On subscribe, the current state is sent at once; after that, an update follows w
 :mod:`realtime.events`), unless it would repeat the last one of its stream. The channels change with every data point,
 so they are sent at most once per ``CHANNELS_INTERVAL``; the other streams at most once per ``UPDATE_INTERVAL``, which
 merges bursts, e.g. when the nodes announce themselves again. ``error`` messages answer an invalid request; the
-connection stays open. The streams of the admins are refused with an ``error`` to other users, also instead of an
-update once the user of an open connection is no admin anymore.
+connection stays open. A request that names more than ``MAX_REQUEST_STREAMS`` streams is invalid as a whole. The
+streams of the admins are refused with an ``error`` to other users, also instead of an update once the user of an open
+connection is no admin anymore.
 
 The event streams ``config-changes`` and ``data`` send events as they happen instead of the current state; an event
 that was missed, e.g. while the connection was lost, is not sent again, so the pages reload their data after a
@@ -124,6 +125,8 @@ CHANNELS_INTERVAL = 1.0
 UPDATE_INTERVAL = 0.1
 # The maximum number of streams a connection can subscribe to.
 MAX_STREAMS = 32
+# The maximum number of streams a request can name: each one is answered, also after the browser is gone.
+MAX_REQUEST_STREAMS = 2 * MAX_STREAMS
 # The session of a connection is checked again this many seconds after it expires, so that it surely is expired.
 SESSION_CHECK_DELAY = 1.0
 # The time in seconds data points are collected before they are sent as one event.
@@ -437,6 +440,9 @@ class LiveConsumer(AsyncWebsocketConsumer):  # pylint: disable=too-many-instance
                 raise ValueError
         except (ValueError, TypeError, KeyError, RecursionError):  # RecursionError: JSON nested too deeply
             await self.send_error("Expected {'type': 'subscribe' or 'unsubscribe', 'streams': [...]}.")
+            return
+        if len(names) > MAX_REQUEST_STREAMS:
+            await self.send_error(f"At most {MAX_REQUEST_STREAMS} streams per request.")
             return
         for name in names:
             try:

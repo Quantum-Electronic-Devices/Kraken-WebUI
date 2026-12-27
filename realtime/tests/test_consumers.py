@@ -444,6 +444,14 @@ class StreamTests(SocketTestCase):
             self.assertEqual((message["type"], message["stream"]), ("error", "channels"))
             self.assertEqual((await self.receive(communicator))["stream"], "status")
 
+    async def test_request_limit(self):
+        """A request that names too many streams is refused as a whole: none of them is answered."""
+        communicator = await self.login_and_connect()
+        await self.subscribe(communicator, *["status"] * (consumers.MAX_REQUEST_STREAMS + 1))
+        self.assertEqual((await self.receive(communicator))["type"], "error")
+        await self.subscribe(communicator, "devices")
+        self.assertEqual((await self.receive(communicator))["stream"], "devices")
+
     async def test_admin_streams(self):
         """Only admins get the last change of the service settings, at once and whenever the settings are saved."""
         communicator = await self.login_and_connect()
