@@ -571,7 +571,7 @@ describe("admin users page", () => {
     it("shows conflicts in the edit form, which block saving until resolved", async () => {
       const { root, state, socket, fetchFn } = await live();
       state.openEdit(state.users.find((user) => user.id === VIEWER_ID));
-      const [username, name, email] = editInputs(root, VIEWER_ID);
+      const [, name, email] = editInputs(root, VIEWER_ID);
       type(name, "Caro Clark");
       type(email, "stu@example.com");
       await socket.update("users", stream(changed(VIEWER_ID, { first_name: "Carolin", email: "x@example.com" })));
@@ -646,7 +646,7 @@ describe("admin users page", () => {
     it("resolves a conflict both changed alike, and discards or dismisses", async () => {
       const { root, state, socket } = await live();
       state.openEdit(state.users.find((user) => user.id === VIEWER_ID));
-      const [username, name, email] = editInputs(root, VIEWER_ID);
+      const [, name, email] = editInputs(root, VIEWER_ID);
       type(name, "Caro Clark");
       await socket.update("users", stream(changed(VIEWER_ID, { first_name: "Carolin" })));
       assert.equal(state.edit.conflicts.size, 1);

@@ -99,7 +99,3 @@ export async function live({ fetchFn = api(), line = false } = {}) {
 export const changed = (id, changes, users = data().users) =>
   users.map((user) => (user.id === id ? { ...user, ...changes } : user));
 export const editInputs = (root, id) => detail(root, id).querySelectorAll("form.admin-edit input");
-const type = (input, value) => {
-  input.value = value;
-  input.dispatchEvent(new Event("input", { bubbles: true }));
-};
