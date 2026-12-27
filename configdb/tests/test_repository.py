@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 
 import bson.tz_util
 import pymongo.errors
-from bson import Binary
+from bson import Binary, Int64
 from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase, override_settings
 from kraken_config_models import CollectionMetadata, UniqueIndex
@@ -391,6 +391,25 @@ class SensorTests(RepositoryTestCase):
         # The modification date is only written if it changed, at the millisecond precision of the database
         self.assertEqual(set(first["$set"]) - {"date_modified"}, {"label"})
         self.assertEqual(set(second["$set"]) - {"date_modified"}, {"label", "uid"})
+
+    def test_update_saves_a_value_of_another_type(self):
+        """
+        A value that only changes its type is saved: true is not 1 and 1.0 is not 1, e.g. as the argument of a function
+        call. A number another program stored as another integer type is kept.
+        """
+        calls = [{"function": "set_status_led_config", "kwargs": {"config": 1, "nested": [0, {"on": 1}]}, "timeout": 1}]
+        bricklet = self.repository.create("tinkerforge-sensors", tinkerforge_data(on_connect=calls))
+        for kwargs in ({"config": True, "nested": [0, {"on": 1}]}, {"config": 1.0, "nested": [False, {"on": 1.0}]}):
+            changed = [calls[0] | {"kwargs": kwargs}]
+            saved = self.repository.update("tinkerforge-sensors", bricklet["id"], {"on_connect": changed}, True)
+            stored = self.repository.get("tinkerforge-sensors", bricklet["id"])["on_connect"][0]["kwargs"]
+            for document in (saved["on_connect"][0]["kwargs"], stored):
+                self.assertEqual(repr(document), repr(kwargs))
+        collection = self.raw_collection("tinkerforge-sensors")
+        collection.update_one({}, {"$set": {"uid": Int64(12345)}})
+        with mock.patch.object(type(collection), "update_one", wraps=collection.update_one) as update_one:
+            self.repository.update("tinkerforge-sensors", bricklet["id"], {"label": "Renamed"}, partial=True)
+        self.assertEqual(set(update_one.call_args.args[1]["$set"]) - {"date_modified"}, {"label"})
 
     def test_update_keeps_the_fields_of_other_programs(self):
         """
