@@ -13,15 +13,15 @@ from typing import TYPE_CHECKING
 from unittest import mock
 from urllib.parse import quote
 
-from django.test import TestCase, override_settings
+from django.test import override_settings
 from django.urls import reverse
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from pymongo import uri_parser
 
 from service import effective, mail, mongo_uri, postgres
 from service.models import ServiceSettings
-from service.tests.base import ApiTestCase
-from service.tests.helpers import DEFAULT_CONFIG_DATABASE, DEFAULT_DATA_DATABASE, DEFAULT_EMAIL, isolate_settings
+from service.tests.base import ApiTestCase, SettingsTestCase
+from service.tests.helpers import DEFAULT_CONFIG_DATABASE, DEFAULT_DATA_DATABASE, DEFAULT_EMAIL
 from service.uri_credentials import MASK
 from service.validation import InvalidValuesError, clean_values
 
@@ -68,7 +68,7 @@ def cases(templates):
 
 
 if TYPE_CHECKING:
-    MixinBase = TestCase
+    MixinBase = SettingsTestCase
 else:
     MixinBase = object
 
@@ -80,17 +80,6 @@ class AtInCredentialsMixin(MixinBase):
     ENV = ""
     USERNAME_FIELD = ""
     TEMPLATES: tuple[tuple[str, dict], ...] = ()
-
-    def setUp(self):  # pylint: disable=invalid-name  # Of TestCase
-        """Isolate the settings."""
-        isolate_settings(self)
-
-    def store(self, **values):
-        """Store values on the settings page."""
-        instance = ServiceSettings.load()
-        for name, item in values.items():
-            setattr(instance, name, item)
-        instance.save()
 
     def effective_host(self):
         """The effective host."""
@@ -157,7 +146,7 @@ class AtInCredentialsMixin(MixinBase):
 
 
 @override_settings(KRAKEN_CONFIG_DATABASE=DEFAULT_CONFIG_DATABASE)
-class MongoAtTests(AtInCredentialsMixin, TestCase):
+class MongoAtTests(AtInCredentialsMixin, SettingsTestCase):
     """The connection string of the configuration database."""
 
     FIELD = "config_db_host"
@@ -193,7 +182,7 @@ class MongoAtTests(AtInCredentialsMixin, TestCase):
 
 
 @override_settings(KRAKEN_DATA_DATABASE=DEFAULT_DATA_DATABASE, KRAKEN_CONFIG_DATABASE=DEFAULT_CONFIG_DATABASE)
-class PostgresAtTests(AtInCredentialsMixin, TestCase):
+class PostgresAtTests(AtInCredentialsMixin, SettingsTestCase):
     """The URL of the sensor data database, in every scheme and form of the host."""
 
     FIELD = "data_db_host"
@@ -233,7 +222,7 @@ class PostgresAtTests(AtInCredentialsMixin, TestCase):
 
 
 @override_settings(KRAKEN_EMAIL=DEFAULT_EMAIL | {"sender": "kraken@example.com"})
-class SmtpAtTests(AtInCredentialsMixin, TestCase):
+class SmtpAtTests(AtInCredentialsMixin, SettingsTestCase):
     """The URL of the SMTP server."""
 
     FIELD = "email_host"

@@ -6,10 +6,26 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 
 from core import ratelimit
-from service.models import User
+from service import effective
+from service.models import ServiceSettings, User
 from service.tests.helpers import isolate_settings
 
 PASSWORD = "Correct-Horse-42!"
+
+
+class SettingsTestCase(TestCase):
+    """An isolated environment, and helpers to store and to describe the settings."""
+
+    def setUp(self):
+        isolate_settings(self)
+
+    def store(self, **values):
+        """Store values on the settings page, in the one row of the settings."""
+        ServiceSettings.objects.update_or_create(pk=1, defaults=values)
+
+    def describe(self):
+        """The described fields by name."""
+        return {field["name"]: field for field in effective.describe()}
 
 
 class ApiTestCase(TestCase):
