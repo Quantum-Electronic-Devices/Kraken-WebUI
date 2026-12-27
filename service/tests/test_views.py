@@ -209,6 +209,28 @@ class SettingsTests(ApiTestCase):
         self.assertEqual(steps[0][1], stored)
         self.assertCountEqual([steps[2][1], steps[4][1]], [["config_db_timeout"], ["data_db_timeout"]])
 
+    async def test_save_is_applied_after_the_browser_left(self):
+        """A save whose request is cancelled while the values are stored is applied all the same."""
+        applied = asyncio.Event()
+
+        async def apply_settings(_changed):
+            await asyncio.sleep(0.01)
+            applied.set()
+
+        self.apply_settings.side_effect = apply_settings
+        await self.async_client.aforce_login(self.admin)
+        body = json.dumps({"realtime_history_size": 50})
+        request = asyncio.ensure_future(
+            self.async_client.patch(SETTINGS_URL, data=body, content_type="application/json")
+        )
+        while not self.apply_settings.called:
+            await asyncio.sleep(0)
+        request.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await request
+        await asyncio.wait_for(applied.wait(), 5)
+        self.assertEqual((await ServiceSettings.objects.aget()).realtime_history_size, 50)
+
     def test_secret_key_is_never_returned(self):
         """Only whether a secret key is configured is returned."""
         with mock.patch.dict(os.environ, {"DJANGO_SECRET_KEY": "very-secret-key"}):
