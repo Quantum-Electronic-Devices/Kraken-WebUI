@@ -7,7 +7,7 @@
  * The documents of all collections stay in memory and are updated live from the change stream (config/stream.js).
  */
 
-import { ApiError, getJSON } from "../lib/api.js";
+import { getJSON } from "../lib/api.js";
 import { alertBox, h, icon, updateChildren, warningIcon } from "../lib/dom.js";
 import { plural } from "../lib/format.js";
 import { findInSearchField, onPageRestore } from "../lib/page.js";
@@ -19,7 +19,7 @@ import { findCollection, referencedSlugs } from "../config/descriptors.js";
 import { locText } from "../config/errors.js";
 import { listColumns } from "../config/columns.js";
 import { loadKnownNodes, setKnownNodes } from "../config/nodes.js";
-import { collectionUrl } from "../config/urls.js";
+import { fetchDocuments } from "../config/urls.js";
 import { DISCOVERED_KINDS, unconfiguredDevices, unconfiguredNote } from "../config/unconfigured.js";
 import { hostSensors, withSensorsColumn } from "../config/sensors.js";
 import { LIVE_HINT, applyChange, debounce, openConfigStream } from "../config/stream.js";
@@ -269,9 +269,7 @@ async function fetchMissing(doc, root, fetchFn, store) {
     missing.map(async (tab) => {
       const slug = tab.dataset.collection;
       try {
-        store[slug] = (
-          await getJSON(collectionUrl(root.dataset.collectionUrl, root.dataset.slug, slug), { fetchFn })
-        ).documents;
+        store[slug] = await fetchDocuments(root, slug, fetchFn);
       } catch {
         // No count for this tab
       }
@@ -380,16 +378,11 @@ export async function mount(
       getJSON(root.dataset.schemaUrl, { fetchFn }),
       getJSON(root.dataset.collectionUrl, { fetchFn }),
     ]);
-    let collection;
-    try {
-      collection = findCollection(schema, slug);
-    } catch (error) {
-      throw new ApiError(error.message, 404); // not retried
-    }
+    const collection = findCollection(schema, slug);
     const store = { [slug]: list.documents };
     for (const target of referencedSlugs(collection.form)) {
       try {
-        store[target] = (await getJSON(collectionUrl(root.dataset.collectionUrl, slug, target), { fetchFn })).documents;
+        store[target] = await fetchDocuments(root, target, fetchFn);
       } catch {
         // Without the referenced documents, the ids are shown instead of the labels.
       }

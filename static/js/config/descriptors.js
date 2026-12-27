@@ -4,6 +4,8 @@
  * Nothing in here knows about individual collections or fields: everything is derived from the descriptor tree.
  */
 
+import { ApiError } from "../lib/api.js";
+
 /** Widgets of a single value (rendered as one input). */
 export const SCALAR_WIDGETS = new Set([
   "text",
@@ -22,11 +24,14 @@ export function isComposite(desc) {
   return desc.widget === "fieldset" || desc.widget === "list" || desc.widget === "keyed-map";
 }
 
-/** Find the collection with the given slug in the response of `GET schema/`. */
+/**
+ * Find the collection with the given slug in the response of `GET schema/`. An unknown one is an error that a page does
+ * not load again for (lib/retry.js).
+ */
 export function findCollection(schema, slug) {
   const collection = schema.collections.find((item) => item.slug === slug);
   if (!collection) {
-    throw new Error(`Unknown collection ${slug}`);
+    throw new ApiError(`Unknown collection ${slug}`, 404);
   }
   return collection;
 }
