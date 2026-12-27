@@ -298,6 +298,19 @@ class UpdateTests(UserApiTestCase):
         self.viewer.refresh_from_db()
         self.assertFalse(self.viewer.is_staff or self.viewer.is_superuser or self.viewer.is_active)
 
+    def test_deactivation_ends_sessions(self):
+        """The sessions of a deactivated user do not go on when the user is reactivated; those of other users stay."""
+        browser, other = Client(), Client()
+        browser.force_login(self.viewer)
+        other.force_login(self.editor)
+        url = reverse("configdb:schema")
+        self.assertEqual(browser.get(url).status_code, 200)
+        for active in (False, True):
+            self.assertEqual(self.send("patch", user_url(self.viewer), {"is_active": active}).status_code, 200)
+        self.assertEqual(browser.get(url).status_code, 401)
+        self.assertEqual(other.get(url).status_code, 200)
+        self.assertEqual(self.client.get(USERS_URL).status_code, 200)
+
     def test_empty_update(self):
         """An empty update changes and logs nothing."""
         with self.assertNoLogs("service", level="INFO"):
