@@ -109,13 +109,7 @@ export async function mount(
     return null;
   }
 
-  const tabs = adminTabs({
-    active: "settings",
-    settingsUrl: root.dataset.settingsPageUrl,
-    backupUrl: root.dataset.backupPageUrl,
-    usersUrl: root.dataset.usersPageUrl,
-    userCount: root.dataset.userCount,
-  });
+  const tabs = adminTabs("settings", root.dataset);
   const status = h("span", { class: "admin-status", role: "status" });
   const saveButton = h("button", { type: "button", class: "button button--primary admin-save" }, "Save changes");
   tabs.actions.append(status, saveButton);

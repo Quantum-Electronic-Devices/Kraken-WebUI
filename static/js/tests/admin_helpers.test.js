@@ -59,7 +59,11 @@ const key = (el, name) => {
 
 describe("admin common", () => {
   it("renders the tab row with the user count", () => {
-    const tabs = adminTabs({ active: "users", settingsUrl: "/s/", backupUrl: "/b/", usersUrl: "/u/", userCount: 4 });
+    const tabs = adminTabs(
+      "users",
+      { settingsPageUrl: "/s/", backupPageUrl: "/b/", usersPageUrl: "/u/", userCount: "9" },
+      4,
+    );
     const [settingsTab, backupTab, usersTab] = tabs.el.querySelectorAll(".tabs__tab");
     assert.equal(settingsTab.getAttribute("href"), "/s/");
     assert.equal(backupTab.getAttribute("href"), "/b/");
@@ -71,7 +75,7 @@ describe("admin common", () => {
     tabs.setCount(5);
     assert.equal(usersTab.querySelector(".count").textContent, "5");
     assert.ok(tabs.el.contains(tabs.actions));
-    const other = adminTabs({ active: "settings", settingsUrl: "/s/", usersUrl: "/u/", userCount: "2" });
+    const other = adminTabs("settings", { settingsPageUrl: "/s/", usersPageUrl: "/u/", userCount: "2" });
     assert.equal(other.el.querySelector(".tabs__tab").getAttribute("aria-current"), "page");
     assert.equal(other.el.querySelector(".count--current"), null);
   });
