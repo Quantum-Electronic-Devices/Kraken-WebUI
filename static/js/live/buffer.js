@@ -182,22 +182,26 @@ export class TopicBuffer {
   }
 
   /**
-   * Merge sorted columns (a history response) into the buffers of their SIDs, see RingBuffer.merge(). Without `sids`
-   * every point is taken as SID 0. Returns the number of points added.
+   * Merge the columns of a history response into the buffers of their SIDs, see RingBuffer.merge(). The points are in
+   * the order they arrived, which is not the order of their timestamps if the clock of the sensor was set back. Without
+   * `sids` every point is taken as SID 0. Returns the number of points added.
    */
   merge(timestamps, values, sids = null) {
     const columns = new Map();
     timestamps.forEach((timestamp, i) => {
       const sid = sids?.[i] ?? 0;
       if (!columns.has(sid)) {
-        columns.set(sid, { timestamps: [], values: [] });
+        columns.set(sid, []);
       }
-      columns.get(sid).timestamps.push(timestamp);
-      columns.get(sid).values.push(values[i]);
+      columns.get(sid).push([timestamp, values[i]]);
     });
     let added = 0;
-    for (const [sid, column] of columns) {
-      added += this.buffer(sid).merge(column.timestamps, column.values);
+    for (const [sid, points] of columns) {
+      points.sort((a, b) => a[0] - b[0]);
+      added += this.buffer(sid).merge(
+        points.map((point) => point[0]),
+        points.map((point) => point[1]),
+      );
     }
     return added;
   }
