@@ -15,6 +15,7 @@ from service import effective
 from service.context_processors import user_role
 from service.models import ServiceSettings
 from service.roles import role_of, set_role
+from service.tests.base import SettingsTestCase
 from service.tests.helpers import (
     DEFAULT_CONFIG_DATABASE,
     DEFAULT_DATA_DATABASE,
@@ -90,18 +91,8 @@ DEFAULTS = {
     KRAKEN_WEB=DEFAULT_WEB,
     KRAKEN_EMAIL=DEFAULT_EMAIL,
 )
-class PrecedenceTests(TestCase):
+class PrecedenceTests(SettingsTestCase):
     """Environment > settings page > default, for every field."""
-
-    def setUp(self):
-        isolate_settings(self)
-
-    def store(self, **values):
-        """Store values on the settings page."""
-        instance = ServiceSettings.load()
-        for name, value in values.items():
-            setattr(instance, name, value)
-        instance.save()
 
     def test_fields_are_complete(self):
         """The matrix covers all fields and the model has a field for each."""
@@ -401,11 +392,8 @@ class PrecedenceTests(TestCase):
         self.assertNotIn("env-pw", str(fields))
 
 
-class CacheTests(TestCase):
+class CacheTests(SettingsTestCase):
     """The values of the settings page are cached and the cache follows the saved row."""
-
-    def setUp(self):
-        isolate_settings(self)
 
     def test_cached(self):
         """The row is read once; saving and deleting update the cache without another query."""
@@ -506,11 +494,8 @@ class EventLoopTests(SimpleTestCase):
         self.assertEqual(effective.ui_values(), {})
 
 
-class ValidationTests(TestCase):
+class ValidationTests(SettingsTestCase):
     """The values sent by the settings page. Some depend on the stored host of the configuration database."""
-
-    def setUp(self):
-        isolate_settings(self)
 
     def assert_invalid(self, name, value, message):
         """The value of the field is rejected with the message."""
@@ -717,24 +702,10 @@ class RoleTests(SimpleTestCase):
 
 
 @override_settings(KRAKEN_CONFIG_DATABASE=DEFAULT_CONFIG_DATABASE, KRAKEN_MQTT=DEFAULT_MQTT, KRAKEN_WEB=DEFAULT_WEB)
-class HostCredentialsTests(TestCase):
+class HostCredentialsTests(SettingsTestCase):
     """Credentials in the host of the configuration database replace the username and password."""
 
     HOST = "mongodb://kraken:s%40cret@db:27017/sensors"
-
-    def setUp(self):
-        isolate_settings(self)
-
-    def store(self, **values):
-        """Store values on the settings page."""
-        instance = ServiceSettings.load()
-        for name, value in values.items():
-            setattr(instance, name, value)
-        instance.save()
-
-    def describe(self):
-        """The described fields by name."""
-        return {field["name"]: field for field in effective.describe()}
 
     def test_client_options(self):
         """The separate credentials are only passed without credentials in the host."""
@@ -889,22 +860,8 @@ DATA_MASKED = "postgres://kraken:********@pg:5433/data"
 
 
 @override_settings(KRAKEN_DATA_DATABASE=DEFAULT_DATA_DATABASE, KRAKEN_CONFIG_DATABASE=DEFAULT_CONFIG_DATABASE)
-class DataHostUrlTests(TestCase):
+class DataHostUrlTests(SettingsTestCase):
     """The parts of a URL in the host of the sensor data database replace the separate settings."""
-
-    def setUp(self):
-        isolate_settings(self)
-
-    def store(self, **values):
-        """Store values on the settings page."""
-        instance = ServiceSettings.load()
-        for name, value in values.items():
-            setattr(instance, name, value)
-        instance.save()
-
-    def describe(self):
-        """The described fields by name."""
-        return {field["name"]: field for field in effective.describe()}
 
     def test_environment(self):
         """A URL in the environment is percent-encoded and shown masked; its parts override the separate fields."""

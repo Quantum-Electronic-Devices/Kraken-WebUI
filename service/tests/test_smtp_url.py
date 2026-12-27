@@ -3,11 +3,11 @@
 import os
 from unittest import mock
 
-from django.test import SimpleTestCase, TestCase, override_settings
+from django.test import SimpleTestCase, override_settings
 
 from service import effective, smtp_url
-from service.models import ServiceSettings
-from service.tests.helpers import DEFAULT_EMAIL, isolate_settings
+from service.tests.base import SettingsTestCase
+from service.tests.helpers import DEFAULT_EMAIL
 from service.validation import InvalidValuesError, clean_values
 
 SMTP_HOST = "smtp+ssl://mailer:s%40cret@mail.example.com"
@@ -15,15 +15,8 @@ SMTP_MASKED = "smtp+ssl://mailer:********@mail.example.com"
 
 
 @override_settings(KRAKEN_EMAIL=DEFAULT_EMAIL)
-class SmtpUrlCredentialsTests(TestCase):
+class SmtpUrlCredentialsTests(SettingsTestCase):
     """The user and the password in the URL of the SMTP server replace the separate settings."""
-
-    def setUp(self):
-        isolate_settings(self)
-
-    def store(self, **values):
-        """Store values on the settings page, in the one row of the settings."""
-        ServiceSettings.objects.update_or_create(pk=1, defaults=values)
 
     def test_settings(self):
         """The decoded credentials of the URL win; the parts it leaves out come from the separate settings."""
