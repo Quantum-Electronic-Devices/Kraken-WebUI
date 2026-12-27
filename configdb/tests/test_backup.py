@@ -171,6 +171,38 @@ class TransactionTests(SimpleTestCase):
         self.assertEqual(run_transaction(client, lambda given: (given, 1)), (session, 1))
         client.start_session.return_value.__exit__.assert_called_once()
 
+    def test_unreachable_database_is_not_retried(self):
+        """A database that cannot be reached ends the transaction, although pymongo retries transient errors."""
+
+        def with_transaction(callback):
+            for _ in range(3):  # Like pymongo, which goes on for two minutes
+                try:
+                    return callback(session)
+                except pymongo.errors.PyMongoError as exc:
+                    if not exc.has_error_label("TransientTransactionError"):
+                        raise
+            raise AssertionError("retried")
+
+        def attempt(error):
+            attempts.append(error)
+            error._add_error_label("TransientTransactionError")  # pylint: disable=protected-access
+            raise error
+
+        client = mock.MagicMock()
+        session = client.start_session.return_value.__enter__.return_value
+        session.with_transaction.side_effect = with_transaction
+        attempts: list[Exception] = []
+        unreachable = pymongo.errors.ServerSelectionTimeoutError("no server")
+        with self.assertRaises(pymongo.errors.ServerSelectionTimeoutError) as raised:
+            run_transaction(client, lambda _: attempt(unreachable))
+        self.assertIs(raised.exception, unreachable)
+        self.assertEqual(len(attempts), 1)
+        # Another transient error is left to pymongo
+        attempts.clear()
+        with self.assertRaisesMessage(AssertionError, "retried"):
+            run_transaction(client, lambda _: attempt(pymongo.errors.OperationFailure("write conflict")))
+        self.assertEqual(len(attempts), 3)
+
 
 class BackupTestCase(TestCase):  # pylint: disable=too-many-instance-attributes  # The documents of the database
     """A database with two hosts and three sensors, and its backup."""

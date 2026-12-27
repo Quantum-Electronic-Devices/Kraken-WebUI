@@ -571,10 +571,28 @@ class Plan:  # pylint: disable=too-many-instance-attributes  # A plain record
         return {"backup": about, "sections": sections, "errors": self.errors, "token": self.token}
 
 
+class _Unreachable(Exception):
+    """Carries a failed server selection out of a transaction, past the retries of pymongo."""
+
+
 def run_transaction(client: Any, callback: Callable[[Any], Any]) -> Any:
-    """Run ``callback(session)`` in a transaction of a MongoDB client and return its result."""
+    """
+    Run ``callback(session)`` in a transaction of a MongoDB client and return its result. pymongo repeats a transaction
+    for two minutes as long as its error is transient. A database that cannot be reached within the timeout of the
+    client is such an error: it ends the transaction at the first attempt instead.
+    """
+
+    def guarded(session: Any) -> Any:
+        try:
+            return callback(session)
+        except pymongo.errors.ServerSelectionTimeoutError as exc:
+            raise _Unreachable(exc) from exc
+
     with client.start_session() as session:
-        return session.with_transaction(callback)
+        try:
+            return session.with_transaction(guarded)
+        except _Unreachable as unreachable:
+            raise unreachable.args[0] from None
 
 
 class ConfigBackup:
