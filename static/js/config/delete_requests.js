@@ -53,7 +53,7 @@ export async function removeSensors(root, values, { fetchFn, doc }) {
   for (const value of values) {
     const [slug, id] = value.split("/");
     try {
-      const url = `${collectionUrl(root.dataset.collectionUrl, root.dataset.slug, slug)}${id}/`;
+      const url = `${collectionUrl(root, slug)}${id}/`;
       await sendJSON(url, "DELETE", undefined, { fetchFn, doc });
     } catch (error) {
       if (!(error instanceof ApiError && error.status === 404)) {

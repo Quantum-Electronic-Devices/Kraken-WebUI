@@ -3,13 +3,13 @@
  * the referenced documents, the Kraken nodes and the live devices, and the values a new document starts with.
  */
 
-import { ApiError, getJSON } from "../lib/api.js";
+import { getJSON } from "../lib/api.js";
 import { loadPage } from "../lib/retry.js";
 import { formatUid } from "../topology/model.js";
 import { findCollection, hasHint, referencedSlugs } from "./descriptors.js";
 import { knownNodeIds, krakenNodeIds, loadKnownNodes } from "./nodes.js";
 import { DISCOVERED_KINDS, unconfiguredDevices } from "./unconfigured.js";
-import { collectionUrl } from "./urls.js";
+import { fetchDocuments } from "./urls.js";
 
 /**
  * The values of a new document given in the query of the page: `uid` (the uid of a device without a config) and `id`
@@ -50,9 +50,7 @@ async function loadReferences(collection, root, fetchFn) {
   const references = {};
   for (const slug of referencedSlugs(collection.form)) {
     try {
-      references[slug] = (
-        await getJSON(collectionUrl(root.dataset.collectionUrl, root.dataset.slug, slug), { fetchFn })
-      ).documents;
+      references[slug] = await fetchDocuments(root, slug, fetchFn);
     } catch {
       references[slug] = [];
     }
@@ -135,12 +133,7 @@ export async function loadEditorData(root, docUrl, { fetchFn, doc, location, set
   const loaded = await loadPage(
     async () => {
       const schema = await getJSON(root.dataset.schemaUrl, { fetchFn });
-      let collection;
-      try {
-        collection = findCollection(schema, root.dataset.slug);
-      } catch (error) {
-        throw new ApiError(error.message, 404); // not retried
-      }
+      const collection = findCollection(schema, root.dataset.slug);
       const document = docUrl ? await getJSON(docUrl, { fetchFn }) : null;
       const [references, graphNodeIds, live] = await Promise.all([
         loadReferences(collection, root, fetchFn),

@@ -278,7 +278,8 @@ describe("config presentation", () => {
   });
 
   it("derives collection URLs", () => {
-    assert.equal(collectionUrl("/api/config/generic-sensors/", "generic-sensors", "hosts"), "/api/config/hosts/");
+    const root = { dataset: { collectionUrl: "/api/config/generic-sensors/", slug: "generic-sensors" } };
+    assert.equal(collectionUrl(root, "hosts"), "/api/config/hosts/");
   });
 });
 
