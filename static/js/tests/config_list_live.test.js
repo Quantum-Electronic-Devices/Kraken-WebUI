@@ -268,6 +268,33 @@ describe("config list: live updates", () => {
     assert.equal(fetchFn.calls.filter((call) => call.url === "/api/config/hosts/").length, 3);
   });
 
+  it("keeps the changes that arrive while everything is reloaded", async () => {
+    let answer = null;
+    const { root, source } = await list("hosts", {
+      routes: {
+        "/api/config/hosts/": () =>
+          answer ? new Promise((resolve) => answer.push(resolve)) : jsonResponse(data().documents.hosts),
+      },
+    });
+    answer = [];
+    source.emit("reset", {});
+    await tick();
+    // The collection is read before the change, its answer arrives after the event
+    const before = jsonResponse(data().documents.hosts);
+    source.emit("change", { op: "update", slug: "hosts", id: host(2).id, document: host(2, { label: "Renamed" }) });
+    source.emit("change", { op: "delete", slug: "hosts", id: host(0).id });
+    source.emit("change", { op: "update", slug: "unknown", id: "x", document: { id: "x" } });
+    answer.shift()(before);
+    await tick();
+    await tick();
+    assert.equal(labels(root).includes("Renamed"), true);
+    assert.equal(labels(root).length, data().documents.hosts.documents.length - 1);
+    // A change after the reload is applied once
+    answer = null;
+    source.emit("change", { op: "delete", slug: "hosts", id: host(2).id });
+    assert.equal(labels(root).includes("Renamed"), false);
+  });
+
   it("reloads everything when the browser restores the page, e.g. after the back button", async () => {
     let hosts = data().documents.hosts;
     const win = new globalThis.window.EventTarget();
