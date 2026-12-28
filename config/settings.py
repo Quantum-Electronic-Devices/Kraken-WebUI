@@ -8,6 +8,7 @@ from django.core.management.utils import get_random_secret_key
 from django.utils.csp import CSP
 
 from config.env_models import BASE_DIR, load_environment, secret, variable_source
+from core.urlprefix import cookie_prefix
 
 # The variables are read from the environment, from Docker secret files (NAME_FILE) and from an optional .env file next
 # to manage.py, e.g. for local development, see config.env_models. Variables that are already set in the environment
@@ -269,10 +270,12 @@ SESSION_COOKIE_HTTPONLY = True
 # on localhost during development) would otherwise overwrite the session or shadow the CSRF token, and every API
 # request that changes something would fail with 403.
 # Below a sub-path, the browser only sends the cookies to the web interface, not to the other applications of the host.
-# Their names differ from those without a sub-path (see also lib/api.js): a cookie of the whole host, e.g. of another
-# Kraken web interface at its root, is sent below the sub-path, too, and would take precedence.
-SESSION_COOKIE_NAME = "kraken_path_sessionid" if FORCE_SCRIPT_NAME else "kraken_sessionid"
-CSRF_COOKIE_NAME = "kraken_path_csrftoken" if FORCE_SCRIPT_NAME else "kraken_csrftoken"
+# Their names are then generated from the secret key. The last one of the earlier keys counts, so that the sessions stay
+# valid after a change of the key, but no random key: it would leave other cookies in the browsers after every restart.
+COOKIE_KEY = (SECRET_KEY_FALLBACKS or [secret(django_env.django_secret_key) or ""])[-1]
+COOKIE_PREFIX = cookie_prefix(FORCE_SCRIPT_NAME, COOKIE_KEY)
+SESSION_COOKIE_NAME = f"{COOKIE_PREFIX}_sessionid"
+CSRF_COOKIE_NAME = f"{COOKIE_PREFIX}_csrftoken"
 SESSION_COOKIE_PATH = CSRF_COOKIE_PATH = quote(FORCE_SCRIPT_NAME or "/")
 # API requests get a JSON error with the reason instead of Django's HTML page.
 CSRF_FAILURE_VIEW = "core.api.csrf_failure"

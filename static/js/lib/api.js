@@ -17,14 +17,13 @@ export class ApiError extends Error {
 }
 
 /**
- * Read Django's CSRF token from the CSRF cookie. Its name (CSRF_COOKIE_NAME) is Kraken's own, so the csrftoken cookie
- * of another Django site on the same host cannot shadow it. Below a sub-path it has another name than at the root of
- * the host, whose cookies can be read there, too (see config/settings.py).
+ * Read Django's CSRF token from the CSRF cookie. The page tells its name (templates/base.html): it is Kraken's own, and
+ * below a sub-path that of this web interface, so no cookie of another application on the same host can shadow it.
  */
 export function csrfToken(doc = globalThis.document) {
-  const match =
-    /(?:^|;\s*)kraken_path_csrftoken=([^;]+)/.exec(doc.cookie) ?? /(?:^|;\s*)kraken_csrftoken=([^;]+)/.exec(doc.cookie);
-  return match ? decodeURIComponent(match[1]) : "";
+  const name = doc.documentElement?.dataset.csrfCookie ?? "kraken_csrftoken";
+  const cookie = doc.cookie.split("; ").find((item) => item.startsWith(`${name}=`));
+  return cookie ? decodeURIComponent(cookie.slice(name.length + 1)) : "";
 }
 
 async function parse(response) {

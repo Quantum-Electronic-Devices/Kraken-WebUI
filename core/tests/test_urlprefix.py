@@ -18,7 +18,7 @@ from django.urls import get_script_prefix, set_script_prefix
 
 from config.asgi import application
 from core.api import csrf_failure
-from core.urlprefix import UrlPrefixMiddleware, url_prefix
+from core.urlprefix import UrlPrefixMiddleware, cookie_prefix, url_prefix
 
 PREFIX = "/kraken"
 
@@ -55,16 +55,28 @@ class UrlPrefixCastTests(SimpleTestCase):
                 self.assertEqual(url_prefix(value), expected)
 
 
+class CookiePrefixTests(SimpleTestCase):
+    """The start of the names of the cookies."""
+
+    def test_cookie_prefix(self):
+        """Another one for every sub-path and key, none of them that of a web interface at the root of the host."""
+        prefixes = {cookie_prefix(*args) for args in (("/a", "key"), ("/b", "key"), ("/a", "other"), ("/a", ""))}
+        self.assertEqual(len(prefixes | {cookie_prefix(None, "key")}), 5)
+        self.assertEqual(cookie_prefix(None, "key"), cookie_prefix("", "other"))
+        self.assertEqual(cookie_prefix("/a", "key"), cookie_prefix("/a", "key"))
+
+
 class PrefixSettingsTests(SimpleTestCase):
     """The settings that depend on the sub-path when the server starts Django like uvicorn does (config.asgi)."""
 
-    def setting(self, expression: str, prefix: str) -> str:
+    def setting(self, expression: str, prefix: str, **variables: str) -> str:
         """The value of ``expression`` in a new process that only imports config.asgi, with this KRAKEN_URL_PREFIX."""
         environment = os.environ | {
             "KRAKEN_URL_PREFIX": prefix,
             "DJANGO_SECRET_KEY": "test-key",
             "DJANGO_DEBUG": "false",
         }
+        environment |= variables
         code = f"import config.asgi; from django.conf import settings; print({expression})"
         result = subprocess.run(
             [sys.executable, "-c", code],
@@ -94,9 +106,16 @@ class PrefixSettingsTests(SimpleTestCase):
         self.assertEqual(self.setting(paths, "/kraken"), "/kraken /kraken")
         self.assertEqual(self.setting(paths, "/labör"), "/lab%C3%B6r /lab%C3%B6r")
         self.assertEqual(self.setting(paths, ""), "/ /")
+
+    def test_cookie_names(self):
+        """The names stay the same while the earlier key is valid: the sessions must survive a change of the key."""
         names = "settings.SESSION_COOKIE_NAME, settings.CSRF_COOKIE_NAME"
-        below, root = (self.setting(names, prefix).split() for prefix in ("/kraken", ""))
-        self.assertFalse(set(below) & set(root))
+        before = self.setting(names, "/kraken")
+        prefix = cookie_prefix("/kraken", "test-key")
+        self.assertEqual(before, f"{prefix}_sessionid {prefix}_csrftoken")
+        changed = {"DJANGO_SECRET_KEY": "new-key"}
+        self.assertEqual(self.setting(names, "/kraken", DJANGO_SECRET_KEY_FALLBACKS="test-key", **changed), before)
+        self.assertNotEqual(self.setting(names, "/kraken", **changed), before)
 
 
 class UrlPrefixMiddlewareTests(SimpleTestCase):
@@ -245,6 +264,7 @@ class SignedInBelowSubPathTests(TestCase):
         self.client.force_login(self.user)
         response = self.client.get("/")
         self.assertContains(response, 'data-socket-url="/kraken/ws/live/"')
+        self.assertContains(response, f'data-csrf-cookie="{settings.CSRF_COOKIE_NAME}"')
         self.assertContains(response, 'data-document-url="/kraken/api/config/"')
         self.assertContains(response, 'data-graph-url="/kraken/api/topology/')
 

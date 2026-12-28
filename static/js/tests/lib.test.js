@@ -60,7 +60,9 @@ describe("api", () => {
   it("reads the CSRF token from the cookie", () => {
     assert.equal(csrfToken({ cookie: "a=b; csrftoken=other; kraken_csrftoken=abc%3D" }), "abc=");
     // Below a sub-path, next to the cookie of a web interface at the root of the host
-    assert.equal(csrfToken({ cookie: "kraken_csrftoken=root; kraken_path_csrftoken=own" }), "own");
+    const documentElement = { dataset: { csrfCookie: "kraken_1f3a09bc_csrftoken" } };
+    const cookie = "kraken_csrftoken=root; kraken_1f3a09bc_csrftoken=own";
+    assert.equal(csrfToken({ documentElement, cookie }), "own");
     assert.equal(csrfToken({ cookie: "csrftoken=other" }), "");
     assert.equal(csrfToken({ cookie: "" }), "");
   });
