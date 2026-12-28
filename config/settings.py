@@ -2,6 +2,7 @@
 
 import os
 import sys
+from urllib.parse import quote
 
 from django.core.management.utils import get_random_secret_key
 from django.utils.csp import CSP
@@ -267,8 +268,12 @@ SESSION_COOKIE_HTTPONLY = True
 # Own cookie names. Browsers share cookies between all ports of a host, so another Django site on the same host (e.g.
 # on localhost during development) would otherwise overwrite the session or shadow the CSRF token, and every API
 # request that changes something would fail with 403.
-SESSION_COOKIE_NAME = "kraken_sessionid"
-CSRF_COOKIE_NAME = "kraken_csrftoken"
+# Below a sub-path, the browser only sends the cookies to the web interface, not to the other applications of the host.
+# Their names differ from those without a sub-path (see also lib/api.js): a cookie of the whole host, e.g. of another
+# Kraken web interface at its root, is sent below the sub-path, too, and would take precedence.
+SESSION_COOKIE_NAME = "kraken_path_sessionid" if FORCE_SCRIPT_NAME else "kraken_sessionid"
+CSRF_COOKIE_NAME = "kraken_path_csrftoken" if FORCE_SCRIPT_NAME else "kraken_csrftoken"
+SESSION_COOKIE_PATH = CSRF_COOKIE_PATH = quote(FORCE_SCRIPT_NAME or "/")
 # API requests get a JSON error with the reason instead of Django's HTML page.
 CSRF_FAILURE_VIEW = "core.api.csrf_failure"
 X_FRAME_OPTIONS = "DENY"

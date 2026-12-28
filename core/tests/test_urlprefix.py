@@ -55,17 +55,17 @@ class UrlPrefixCastTests(SimpleTestCase):
                 self.assertEqual(url_prefix(value), expected)
 
 
-class StaticUrlTests(SimpleTestCase):
-    """The URL of the static files when the server starts Django like uvicorn does (config.asgi)."""
+class PrefixSettingsTests(SimpleTestCase):
+    """The settings that depend on the sub-path when the server starts Django like uvicorn does (config.asgi)."""
 
-    def static_url(self, prefix: str) -> str:
-        """STATIC_URL in a new process that only imports config.asgi, with KRAKEN_URL_PREFIX set to ``prefix``."""
+    def setting(self, expression: str, prefix: str) -> str:
+        """The value of ``expression`` in a new process that only imports config.asgi, with this KRAKEN_URL_PREFIX."""
         environment = os.environ | {
             "KRAKEN_URL_PREFIX": prefix,
             "DJANGO_SECRET_KEY": "test-key",
             "DJANGO_DEBUG": "false",
         }
-        code = "import config.asgi; from django.conf import settings; print(settings.STATIC_URL)"
+        code = f"import config.asgi; from django.conf import settings; print({expression})"
         result = subprocess.run(
             [sys.executable, "-c", code],
             cwd=settings.BASE_DIR,
@@ -82,8 +82,21 @@ class StaticUrlTests(SimpleTestCase):
         The static files are linked below the sub-path. get_asgi_application() sets no script prefix, and Django keeps
         the first value of a relative STATIC_URL, so the prefix must be part of the setting itself.
         """
-        self.assertEqual(self.static_url("/kraken"), "/kraken/static/")
-        self.assertEqual(self.static_url(""), "/static/")
+        self.assertEqual(self.setting("settings.STATIC_URL", "/kraken"), "/kraken/static/")
+        self.assertEqual(self.setting("settings.STATIC_URL", ""), "/static/")
+
+    def test_cookies(self):
+        """
+        Below a sub-path, the cookies are only sent to the web interface. The path is encoded like in the requests of
+        the browser. Cookies of the whole host with the same name would shadow them, so the names differ.
+        """
+        paths = "settings.SESSION_COOKIE_PATH, settings.CSRF_COOKIE_PATH"
+        self.assertEqual(self.setting(paths, "/kraken"), "/kraken /kraken")
+        self.assertEqual(self.setting(paths, "/labör"), "/lab%C3%B6r /lab%C3%B6r")
+        self.assertEqual(self.setting(paths, ""), "/ /")
+        names = "settings.SESSION_COOKIE_NAME, settings.CSRF_COOKIE_NAME"
+        below, root = (self.setting(names, prefix).split() for prefix in ("/kraken", ""))
+        self.assertFalse(set(below) & set(root))
 
 
 class UrlPrefixMiddlewareTests(SimpleTestCase):
