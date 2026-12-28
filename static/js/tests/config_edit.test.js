@@ -1139,6 +1139,9 @@ describe("config editor: raw JSON", () => {
     state.json.rawInput.value = "[1]";
     assert.equal(state.setRaw(false), false);
     assert.equal(state.json.rawError.textContent, "Invalid JSON: The document must be a JSON object");
+    state.json.rawInput.value = '{"uid": 9007199254740993}';
+    assert.equal(state.setRaw(false), false);
+    assert.match(state.json.rawError.textContent, /9007199254740993 is too large/);
     state.json.rawInput.value = "null";
     assert.equal(await state.requests.save(), null);
     assert.equal(state.json.raw, true);

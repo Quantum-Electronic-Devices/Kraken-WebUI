@@ -608,6 +608,29 @@ describe("config form: scalar widgets", () => {
     );
   });
 
+  it("refuses whole numbers that would be rounded", () => {
+    // The text stays as entered: the number would be another one
+    const refused = (widget, text) => {
+      const errors = [];
+      const control = readOne(field("x", widget), undefined);
+      type(control.input, text);
+      return [control.control.read(errors, ["x"]), errors.map((error) => error.message.includes("too large"))];
+    };
+    const [exact, rounded] = ["9007199254740991", "9007199254740993"];
+    for (const widget of ["integer", "int-or-string"]) {
+      assert.deepEqual(refused(widget, exact), [Number(exact), []]);
+      assert.deepEqual(refused(widget, `-${rounded}`), [`-${rounded}`, [true]]);
+    }
+    for (const json of [`[1, {"id": ${rounded}}]`, `["\\"", -${rounded}]`]) {
+      assert.deepEqual(refused("json", json), [json, [true]]);
+    }
+    // A text and numbers that are no whole numbers
+    assert.deepEqual(refused("json", `["\\" ${rounded}", 1.5e300, 0.12345678901234567890, ${exact}]`), [
+      [`" ${rounded}`, 1.5e300, 0.12345678901234568, Number(exact)],
+      [],
+    ]);
+  });
+
   it("parses JSON", () => {
     const json = readOne(field("args", "json", { type: "array", nullable: true }), [1, "a"]);
     assert.equal(json.input.value, '[1,"a"]');
@@ -860,6 +883,12 @@ describe("config form: lists and keyed maps", () => {
         ["channels.2.sid", "Duplicate sid"],
       ],
     );
+    type(keys[2], "9007199254740993");
+    ({ value, errors } = form.read());
+    assert.match(errors[1].message, /^The number 9007199254740993 is too large/);
+    assert.equal(value.channels[2].sid, "9007199254740993");
+    type(keys[2], "01");
+    ({ errors } = form.read());
     applyClientErrors(errors);
     assert.equal(keys[0].getAttribute("aria-invalid"), "true");
     assert.equal(keys[2].closest(".config-item").classList.contains("fieldset--invalid"), true);
