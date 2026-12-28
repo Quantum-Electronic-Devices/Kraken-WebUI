@@ -6,10 +6,11 @@ import { naturalCompare } from "../lib/sort.js";
 export const NOT_IN_CONFIG = "Not in config database";
 
 /**
- * Index the channels of a topology graph (see topology/graph.py): topic -> {group, enabled, uuids}. The group is the
- * label of the first sensor of the channel's ``data.publishers``, in the order of the server like the conflict tooltip
- * of the topology (by label, then sid), or else of the first sensor with a ``publishes`` edge to the channel. `uuids`
- * are the ids of the sensors that publish the channel. A null graph gives an empty index.
+ * Index the channels of a topology graph (see topology/graph.py): topic -> {group, enabled, unit, uuids}. The group is
+ * the label of the first sensor of the channel's ``data.publishers``, in the order of the server like the conflict
+ * tooltip of the topology (by label, then sid), or else of the first sensor with a ``publishes`` edge to the channel.
+ * `unit` is the configured unit, `uuids` are the ids of the sensors that publish the channel. A null graph gives an
+ * empty index.
  */
 export function indexGraph(graph) {
   const index = new Map();
@@ -30,6 +31,7 @@ export function indexGraph(graph) {
         group: sensor ? sensor.label : NOT_IN_CONFIG,
         enabled: node.enabled,
         inConfig: true,
+        unit: node.data.unit ?? null,
         uuids: (node.data.publishers ?? []).map((item) => item.sensor),
       });
     }

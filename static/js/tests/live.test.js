@@ -914,6 +914,20 @@ describe("live page plots", () => {
     assert.equal(chart.setDataCalls, calls + 1);
   });
 
+  it("uses the configured unit of a channel until a message names one", async () => {
+    const graph = structuredClone(GRAPH);
+    graph.nodes.find((node) => node.data?.topic === "lab1/pid/output").data.unit = "°C";
+    const { root, flush } = await setup({
+      preset: ["lab1/temperature", "lab1/pid/output"],
+      routes: { "/api/topology/graph/": graph },
+    });
+    const titles = () => [...root.querySelectorAll(".live-chart__title")].map((el) => el.textContent);
+    assert.deepEqual(titles(), ["°C"]);
+    lastSource().emit("data", [{ topic: "lab1/pid/output", timestamp: NOW, value: 1, unit: "A" }]);
+    flush();
+    assert.deepEqual(titles(), ["°C (left axis) & A (right axis)"]);
+  });
+
   it("rebuilds the charts when the units change and keeps the chart order", async () => {
     const { root, flush } = await setup({ preset: ["lab9/none", "lab1/temperature"] });
     assert.equal(FakeUPlot.instances.length, 1);
