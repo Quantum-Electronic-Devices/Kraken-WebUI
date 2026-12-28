@@ -93,6 +93,9 @@ export function fieldUnit(desc) {
   return Object.hasOwn(FIELD_UNITS, desc.name) ? FIELD_UNITS[desc.name] : null;
 }
 
+/** The examples shown in the empty inputs of a channel, by field name. */
+export const FIELD_EXAMPLES = { topic: "sensors/room1/temperature", unit: "K" };
+
 /** Top level fields shown first in the "General" fieldset of the editor. */
 export const FIRST_FIELDS = ["label"];
 

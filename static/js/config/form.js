@@ -27,6 +27,7 @@ import { hintParts } from "./hints.js";
 import { RUNTIME_HOST_DRIVERS } from "./sensors.js";
 import { UNASSIGNED_WARNING, isUnassigned, nodeDisplay } from "./nodes.js";
 import {
+  FIELD_EXAMPLES,
   FIRST_FIELDS,
   MONO_FIELDS,
   MULTILINE_FIELDS,
@@ -134,6 +135,8 @@ function textInput(desc, value, opts) {
     input.setAttribute("placeholder", "none");
   } else if (desc.widget === "datetime") {
     input.setAttribute("placeholder", "2026-01-31T12:00:00Z");
+  } else if (Object.hasOwn(FIELD_EXAMPLES, desc.name)) {
+    input.setAttribute("placeholder", FIELD_EXAMPLES[desc.name]);
   }
   const read = () => {
     if (input.value.trim() !== "") {
