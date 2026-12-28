@@ -23,7 +23,9 @@ sensor whose channel would store its data with the label of another channel that
 (:class:`ValidationFailed`), and the rows are rolled back if the sensor cannot be saved. The sensors returned
 by :meth:`ConfigRepository.get`, :meth:`ConfigRepository.create` and :meth:`ConfigRepository.update` carry the key
 ``"_data_db"``: ``{"available": bool, "configured": bool, "reason": str or None}``. If the sensor data database is not
-available, the sections are left out and the rows are not changed; the configuration is saved all the same.
+available, the sections are left out and the rows are not changed; the configuration is saved all the same. While it is
+available, ``"_data_db"`` also has the ``"revision"`` of the rows and the user who wrote them with the web interface
+(``"changed_by"``, None if unknown).
 
 UUIDs are stored as BSON binary subtype 4, like the daemon does with ``uuidRepresentation="standard"``. They are
 converted explicitly, so that the repository works independent of the UUID representation configured for the client.
@@ -53,7 +55,7 @@ from service.connection import missing_actions
 from service.mongo_errors import error_message
 
 from . import status
-from .changes import lookup_writer, publish_local_change, remember_writer, restore_writer, writer_label
+from .changes import ROWS, lookup_writer, publish_local_change, remember_writer, restore_writer, writer_label
 from .datadb import (
     ChannelState,
     DataDatabase,
@@ -64,6 +66,7 @@ from .datadb import (
     has_channels,
     insert_states,
     requested_states,
+    rows_revision,
 )
 from .errors import (  # pylint: disable=unused-import  # RepositoryError: from configdb.repository import <name>
     DatabaseRefused,
@@ -78,6 +81,7 @@ from .errors import (  # pylint: disable=unused-import  # RepositoryError: from 
     duplicate_label_error,
     json_safe_errors,
 )
+from .fields import field_values, in_scope, value_location
 from .schema import COLLECTIONS, CollectionSpec, DeviceDocument, UniqueIndex
 
 # Fields set by the server. They are ignored in the data passed to create and update.
@@ -186,51 +190,6 @@ def version_filter(raw: Mapping[str, Any]) -> dict[str, Any]:
     return {"_id": raw["_id"], "$expr": {"$eq": ["$$ROOT", {"$literal": dict(raw)}]}}
 
 
-def field_values(document: Mapping[str, Any], path: str) -> list[Any]:
-    """
-    Return the values of a (dotted) field path of a stored document, like MongoDB indexes them: the path
-    ``channels.topic`` gives the topic of every channel. Empty if the document does not have the field.
-    """
-    values: list[Any] = [document]
-    for key in path.split("."):
-        items = [item for value in values for item in (value if isinstance(value, list) else [value])]
-        values = [item[key] for item in items if isinstance(item, Mapping) and key in item]
-    return values
-
-
-def in_scope(document: Mapping[str, Any], scope: Mapping[str, Any]) -> bool:
-    """
-    Tell whether a document matches the filter (``partialFilterExpression``) of a partial index: plain field values and
-    ``{"$exists": bool}`` or ``{"$type": "string"}``. With any other operator the answer is False: the index is then
-    left to the database.
-    """
-    for path, condition in scope.items():
-        values = field_values(document, path)
-        if not isinstance(condition, Mapping):
-            matches = condition in values
-        elif condition == {"$type": "string"}:
-            matches = any(isinstance(value, str) for value in values)
-        else:
-            matches = set(condition) == {"$exists"} and bool(values) == condition["$exists"]
-        if not matches:
-            return False
-    return True
-
-
-def value_location(document: Mapping[str, Any], path: str, value: Any) -> list[str | int]:
-    """
-    Return where a value of a field path is in a document, like the location of a validation error: ``["uid"]``, or
-    ``["channels", 1, "topic"]`` for the topic of the second channel.
-    """
-    head, _, rest = path.partition(".")
-    items = document.get(head)
-    if rest and isinstance(items, list):
-        for index, item in enumerate(items):
-            if isinstance(item, Mapping) and item.get(rest) == value:
-                return [head, index, rest]
-    return [head]
-
-
 def same_value(stored: Any, value: Any) -> bool:
     """
     Tell whether a stored value is the value to be written. Other than ``==``, a boolean is no number and a float no
@@ -323,7 +282,10 @@ class ConfigRepository:
         except DataDatabaseError as exc:
             return ConfigRepository._without_rows(document, exc)
         insert_states(document, states)
+        revision = rows_revision(states)
+        writer = writer_label(lookup_writer(ROWS, str(document["id"]), revision))
         document["_data_db"] = {"available": True, "configured": True, "reason": None}
+        document["_data_db"] |= {"revision": revision, "changed_by": writer}
         return document
 
     @staticmethod
@@ -568,15 +530,20 @@ class ConfigRepository:
                 raise database_error(exc, self.database_name) from exc
             publish_local_change("insert" if stored is None else "update", spec.slug, result["id"], result)
 
-        return self._save_with_rows(spec, model, result, save)
+        return self._save_with_rows(spec, model, result, save, user)
 
-    def _save_with_rows(
-        self, spec: CollectionSpec, model: DeviceDocument, result: dict[str, Any], save: Callable[[], None]
+    def _save_with_rows(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        self,
+        spec: CollectionSpec,
+        model: DeviceDocument,
+        result: dict[str, Any],
+        save: Callable[[], None],
+        user: str | None,
     ) -> dict[str, Any]:
         """
         Run ``save``, which writes the configuration ``result`` of ``model``, in the transaction that writes the rows
         of its channels, and return the document with its sections. Without the sensor data database, the
-        configuration is saved without its rows.
+        configuration is saved without its rows. ``user`` is remembered as the writer of the rows if they change.
 
         Raises
         ------
@@ -594,7 +561,10 @@ class ConfigRepository:
             raise self._duplicate_labels(spec, model, states, conflicts)
         saved = False
         try:
-            with self.data_database.writing(model.id, states) as rows:
+            with self.data_database.writing(model.id, states) as (rows, changed):
+                if changed:
+                    # Before the commit: its notification can arrive before this method returns
+                    remember_writer(ROWS, str(model.id), rows_revision(rows), user)
                 save()
                 saved = True
         except DuplicateLabel as exc:

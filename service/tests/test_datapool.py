@@ -8,6 +8,7 @@ import psycopg
 from django.test import SimpleTestCase, TestCase, override_settings
 from psycopg import pq
 
+from configdb.changes import StreamEvent, get_change_hub, reset_change_hub, rows_event
 from realtime import events
 from service import datapool
 from service.tests.helpers import DEFAULT_DATA_DATABASE, isolate_settings
@@ -25,6 +26,10 @@ OPTIONS = {
     "user": "kraken",
     "password": "secret",
 }
+
+
+# The uuid of the sensor of the notification
+SENSOR = "5a8c3e1f-7b2d-4c9a-9e0f-3b6d8a2c1e55"
 
 
 class FakeCursor:
@@ -66,9 +71,8 @@ class FakeAsyncConnection:
         return FakeCursor(self.rows.get(statement))
 
     async def notifies(self):
-        """Deliver one notification, which the monitor ignores, then wait until the connection is lost and raise its
-        error (or end without one)."""
-        yield object()
+        """Deliver a notification, then wait until the connection is lost and raise its error (or end without one)."""
+        yield SimpleNamespace(channel=datapool.CHANNEL, payload=SENSOR)
         await self.lost.wait()
         if self.error is not None:
             raise self.error
@@ -160,6 +164,25 @@ class MonitorTests(SimpleTestCase):
             await monitor.stop()
         self.assertFalse(monitor.running)
         self.assertTrue(self.connector.connections[2].closed)
+
+    async def test_rows_events(self):
+        """A notification is published to the pages. After every connection, changes may have been missed."""
+        reset_change_hub()
+        self.addCleanup(reset_change_hub)
+        with get_change_hub().subscribe() as subscription:
+            monitor = self.monitor()
+            try:
+                for connected in (1, 2):
+                    published: list[StreamEvent] = []
+                    async with asyncio.timeout(2):
+                        while len(published) < 2:
+                            await subscription.wait()
+                            published += subscription.drain()
+                    self.assertEqual(published, [rows_event(None), rows_event(SENSOR)])
+                    self.assertEqual(len(self.connector.connections), connected)
+                    self.connector.connections[-1].lose()
+            finally:
+                await monitor.stop()
 
     async def test_connected_names_the_server(self):
         """The message of the connection names the server, also a UNIX socket or an IPv6 address."""

@@ -11,7 +11,11 @@ Pool
 
 Monitor
     Runs on the event loop of the ASGI server, like the MQTT listener, and is started with the first WebSocket
-    connection of a page. It keeps one connection open and waits on it (``LISTEN``): the server closes the connection
+    connection of a page. It keeps one connection open and waits on it (``LISTEN``) for the notifications of a trigger
+    on the table ``sensors``, which sends the uuid of a sensor whose rows changed. They are published to the pages (see
+    :func:`configdb.changes.rows_event`). Without the trigger nothing arrives; the pages then only see a change when
+    they load the sensor or save it. Notifications are not kept while the monitor is not connected, so after every
+    (re)connection the pages are told that they may have missed some. The server closes the connection
     when it shuts down, and TCP keepalives notice a lost network. Nothing is polled. When the connection is lost, the
     monitor connects again, first after :data:`MIN_DELAY` seconds, doubling up to :data:`MAX_DELAY`; a request that
     finds the database offline makes it try again at once. Every change of its state is pushed to the pages (the stream
@@ -40,6 +44,7 @@ import psycopg
 from asgiref.sync import sync_to_async
 from psycopg_pool import ConnectionPool
 
+from configdb.changes import get_change_hub, rows_event
 from core.dbstate import CONNECTED, CONNECTING, DISCONNECTED, READ_ONLY, log_state
 from core.subscription import BackgroundTask, ProcessService
 from realtime import events
@@ -54,8 +59,8 @@ UNCONFIGURED = "unconfigured"
 # The delay in seconds before the monitor connects again; it doubles with every failed attempt up to MAX_DELAY.
 MIN_DELAY = 1.0
 MAX_DELAY = 30.0
-# The channel the monitor listens on. Nothing is sent on it: the monitor waits for the connection to end.
-CHANNEL = "kraken_webui_monitor"
+# The channel of the notifications of the changes of the table "sensors". The payload is the uuid of the sensor.
+CHANNEL = "sensors_changed"
 # TCP keepalives of the monitor: a lost network is noticed after about 25 s without an answer.
 KEEPALIVES = {"keepalives": 1, "keepalives_idle": 10, "keepalives_interval": 5, "keepalives_count": 3}
 # The size of the pool: the web interface only reads and writes a few rows per request.
@@ -281,8 +286,10 @@ class Monitor(BackgroundTask):
                 self._set(CONNECTED, server=server_of(conn))
             else:
                 self._set(CONNECTED, NO_DATA_READ_REASON, server_of(conn), limited=True)
-            async for _ in conn.notifies():
-                pass
+            hub = get_change_hub()
+            hub.publish(rows_event(None))
+            async for notification in conn.notifies():
+                hub.publish(rows_event(notification.payload))
 
     async def _sleep(self, delay: float) -> None:
         """Wait ``delay`` seconds, or until :meth:`wake` is called."""

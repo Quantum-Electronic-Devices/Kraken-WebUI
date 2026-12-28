@@ -5,6 +5,7 @@
  * Events of the stream:
  *  - `status` {live, reason?}: whether changes are streamed (sent first on every subscription and on every change),
  *  - `change` {op: "insert" | "update" | "delete", slug, id, document, revision, user, time},
+ *  - `rows` {id}: the database sections of a sensor changed (id null: those of any sensor may have changed),
  *  - `reset` {}: events may have been missed, the page must reload its data.
  *
  * The socket reconnects on its own. While it is disconnected, events are lost, so a reconnect is reported like a
@@ -26,9 +27,12 @@ export const CONFIG_CHANGES = "config-changes";
  * socket.
  *
  * `onStatus({live, reason})` is called for `status` events and when the connection is lost; `onChange(change)` for
- * every `change` event; `onReset()` for `reset` events and after a reconnect.
+ * every `change` event; `onRows(id)` for every `rows` event; `onReset()` for `reset` events and after a reconnect.
  */
-export function openConfigStream(socket, { onStatus = () => {}, onChange = () => {}, onReset = () => {} } = {}) {
+export function openConfigStream(
+  socket,
+  { onStatus = () => {}, onChange = () => {}, onRows = () => {}, onReset = () => {} } = {},
+) {
   if (!socket) {
     return null;
   }
@@ -47,6 +51,8 @@ export function openConfigStream(socket, { onStatus = () => {}, onChange = () =>
       onStatus(data);
     } else if (event === "change" && data?.op && data.slug) {
       onChange(data);
+    } else if (event === "rows" && data) {
+      onRows(data.id);
     } else if (event === "reset") {
       onReset();
     }

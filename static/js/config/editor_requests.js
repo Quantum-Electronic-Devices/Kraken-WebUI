@@ -133,14 +133,15 @@ export class EditorRequests {
     try {
       saved = await this.send("PATCH", { enabled: false });
     } catch (error) {
+      changes.saving = false;
       stale = isStale(error);
       this.onError(error);
     }
     changes.saving = false;
     if (saved) {
       // Only "Enabled" changed: the version the other edits started from is the same, with the sensor disabled and
-      // the new revision
-      editor.doc = keepDataDb(saved, editor.doc);
+      // the new revision. The form still shows the database sections it was loaded with
+      editor.doc = keepDataDb({ ...saved, _data_db: undefined }, editor.doc);
       editor.base = { ...editor.base, enabled: false };
       changes.fields.drop("enabled");
       editor.form.replace("enabled", false);

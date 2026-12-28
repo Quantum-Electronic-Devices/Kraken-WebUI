@@ -40,6 +40,8 @@ delete dialog of the configuration editor asks for; ``sensor_data`` needs an ind
 Changes of the configuration made outside the web interface (e.g. with mongosh) do not change the rows.
 """
 
+import hashlib
+import json
 from collections.abc import Callable, Collection, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import asdict, dataclass
@@ -68,6 +70,7 @@ __all__ = [
     "has_channels",
     "insert_states",
     "requested_states",
+    "rows_revision",
 ]
 
 
@@ -152,6 +155,12 @@ def insert_states(document: dict[str, Any], states: Mapping[int, ChannelState]) 
     """
     for sid, channel in document_channels(document):
         channel[SECTION] = asdict(states.get(sid, DEFAULT_STATE))
+
+
+def rows_revision(states: Mapping[int, ChannelState]) -> str:
+    """Return the revision of the rows of a sensor, a hash of their state by sid (see :func:`read_rows`)."""
+    canonical = json.dumps([(sid, state.label, state.enabled) for sid, state in sorted(states.items())])
+    return hashlib.sha256(canonical.encode()).hexdigest()[:16]
 
 
 # The unique index of the schema of the database: ON sensors (label) WHERE enabled IS TRUE
@@ -302,10 +311,12 @@ class DataDatabase:
         return self._run(lambda connection: read_rows(connection, uuid))
 
     @contextmanager
-    def writing(self, uuid: UUID, states: Mapping[int, ChannelState | None]) -> Iterator[dict[int, ChannelState]]:
+    def writing(
+        self, uuid: UUID, states: Mapping[int, ChannelState | None]
+    ) -> Iterator[tuple[dict[int, ChannelState], bool]]:
         """
-        Write the rows of a sensor, see :func:`write_rows`, and yield their state by sid. The rows are committed
-        if the block succeeds and rolled back if it raises: the block writes the configuration.
+        Write the rows of a sensor, see :func:`write_rows`, and yield their state by sid and whether it changed. The
+        rows are committed if the block succeeds and rolled back if it raises: the block writes the configuration.
 
         Raises
         ------
@@ -316,8 +327,10 @@ class DataDatabase:
         """
         try:
             with self.connection() as connection:
+                before = read_rows(connection, uuid)
                 write_rows(connection, uuid, states)
-                yield read_rows(connection, uuid)
+                rows = read_rows(connection, uuid)
+                yield rows, rows != before
         except psycopg.Error as exc:
             raise data_error(exc) from exc
 

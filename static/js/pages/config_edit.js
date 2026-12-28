@@ -325,6 +325,7 @@ class ConfigEditor {
       openConfigStream(socket, {
         onStatus: (status) => changes.onStatus(status),
         onChange: (change) => changes.onChange(change),
+        onRows: (id) => changes.onRows(id),
         onReset: () => changes.reload(),
       });
       // After the back button the browser may show the document as it was left: load it again and merge the changes

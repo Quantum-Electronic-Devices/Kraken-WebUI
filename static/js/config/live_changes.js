@@ -11,7 +11,7 @@ import { h, setAlert } from "../lib/dom.js";
 import { sentenceSubject } from "../lib/format.js";
 import { sameValue, threeWay } from "../lib/merge.js";
 import { hiddenAlert } from "./editor_panels.js";
-import { keepDataDb } from "./data_db.js";
+import { hasDataDbField, keepDataDb, sameVersion, withDataDb } from "./data_db.js";
 
 /** The name of whoever changed the document if the server does not know it (written outside the web UI). */
 export const OUTSIDE = "someone outside the web UI";
@@ -97,7 +97,7 @@ export class LiveChanges {
    */
   apply(newer, name, user, time) {
     const { editor } = this;
-    // The database sections are not stored in the configuration database: the change stream does not change them
+    // The change stream does not contain the database sections, see onRows()
     const theirsDoc = keepDataDb(newer, editor.doc);
     const at = this.clock(time);
     if (editor.json.raw && !editor.setRaw(false)) {
@@ -107,8 +107,10 @@ export class LiveChanges {
       return;
     }
     const theirs = editor.normalize(theirsDoc);
-    const mine = editor.form.read().value;
-    const merge = threeWay(editor.base, theirs, mine);
+    const { value } = editor.form.read();
+    const mine = withDataDb(value, editor.doc, theirsDoc);
+    const theirsFull = withDataDb(theirs, theirsDoc);
+    const merge = threeWay(withDataDb(editor.base, editor.doc, theirsDoc), theirsFull, mine);
     for (const key of merge.take) {
       this.fields.drop(key);
       const control = editor.form.replace(key, theirsDoc[key]);
@@ -118,7 +120,9 @@ export class LiveChanges {
       }
     }
     // Both changed it alike, or the user typed in the other version of a conflict
-    for (const key of [...merge.same, ...this.conflicts.keys()].filter((name) => sameValue(mine[name], theirs[name]))) {
+    for (const key of [...merge.same, ...this.conflicts.keys()].filter((name) =>
+      sameValue(mine[name], theirsFull[name]),
+    )) {
       this.fields.drop(key);
     }
     for (const key of merge.conflicts) {
@@ -168,7 +172,7 @@ export class LiveChanges {
     editor.refresh();
   }
 
-  /** Reload the document after events may have been missed, and merge it if it changed. */
+  /** Load the document again after changes may have been missed, and merge it if it changed. */
   async reload() {
     const { editor } = this;
     if (this.saving) {
@@ -194,8 +198,11 @@ export class LiveChanges {
       }
       return;
     }
-    if (!this.deleted && fresh._revision !== editor.doc._revision) {
-      this.apply(fresh, SOMEONE, null, null);
+    if (!this.deleted && !sameVersion(fresh, editor.doc)) {
+      // Whoever changed the rows of the database sections is known, but not who changed the document
+      const rows = fresh._data_db;
+      const writer = rows?.revision !== editor.doc._data_db?.revision ? (rows?.changed_by ?? null) : null;
+      this.apply(fresh, writer ?? SOMEONE, writer, null);
     }
   }
 
@@ -213,6 +220,17 @@ export class LiveChanges {
       this.markDeleted(change.user ?? OUTSIDE, change.time);
     } else if (change.document && (change.revision ?? change.document._revision) !== doc._revision) {
       this.apply(change.document, change.user ?? OUTSIDE, change.user, change.time);
+    }
+  }
+
+  /**
+   * The database sections of the sensor `id` changed, or those of any sensor without an id: load them again. They are
+   * not stored in the configuration database, so the change of a document comes without them.
+   */
+  async onRows(id) {
+    const { doc, collection } = this.editor;
+    if (!this.deleted && (!id || id === doc.id) && hasDataDbField(collection.form)) {
+      await this.reload();
     }
   }
 

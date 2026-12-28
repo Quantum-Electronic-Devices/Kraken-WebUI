@@ -3,13 +3,17 @@ The in-process hub that distributes the changes of the configuration database to
 
 The change stream watcher (see :mod:`configdb.watcher`) publishes every change of a document to the hub, which fans it
 out to all subscribers, typically one per page that follows the changes (the stream ``config-changes`` of its
-WebSocket, see :mod:`realtime.consumers`). There are three kinds of events, see :class:`StreamEvent`:
+WebSocket, see :mod:`realtime.consumers`). There are four kinds of events, see :class:`StreamEvent`:
 
 ``status``
     ``{"live": true}`` while the watcher receives the changes from MongoDB, otherwise ``{"live": false, "reason":
     "..."}``.
 ``change``
     A document was inserted, updated (or replaced) or deleted, see :func:`change_event`.
+``rows``
+    The rows of a sensor in the sensor data database changed, whoever changed them: ``{"id": "<uuid>"}``, or ``{"id":
+    null}`` if changes of any sensor may have been missed. Published by the monitor of that database, see
+    :mod:`service.datapool`.
 ``reset``
     Events may have been missed, e.g. because the watcher could not resume after an outage. Clients reload everything.
 
@@ -55,6 +59,7 @@ DELETED_WRITER = "a deleted user"
 
 STATUS = "status"
 CHANGE = "change"
+ROWS = "rows"
 RESET = "reset"
 
 
@@ -66,7 +71,7 @@ class StreamEvent:
     Parameters
     ----------
     name: str
-        The type of the event: ``status``, ``change`` or ``reset``.
+        The type of the event: ``status``, ``change``, ``rows`` or ``reset``.
     data: dict
         The JSON-encodable payload.
     writer: str or None, default=None
@@ -121,6 +126,11 @@ def status_event(live: bool, reason: str | None = None) -> StreamEvent:
 def reset_event() -> StreamEvent:
     """Create a ``reset`` event, telling the clients to reload all documents."""
     return StreamEvent(RESET, {})
+
+
+def rows_event(doc_id: str | None) -> StreamEvent:
+    """Create a ``rows`` event for the sensor with the id ``doc_id``, or for every sensor if it is None."""
+    return StreamEvent(ROWS, {"id": doc_id})
 
 
 def change_event(  # pylint: disable=too-many-arguments

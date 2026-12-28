@@ -24,12 +24,13 @@ describe("config stream client", () => {
     assert.equal(openConfigStream(null), null);
   });
 
-  it("dispatches status, change and reset events", () => {
+  it("dispatches status, change, rows and reset events", () => {
     const socket = new FakeLiveSocket();
     const seen = [];
     const stream = openConfigStream(socket, {
       onStatus: (status) => seen.push(["status", status]),
       onChange: (change) => seen.push(["change", change.op]),
+      onRows: (id) => seen.push(["rows", id]),
       onReset: () => seen.push(["reset"]),
     });
     assert.deepEqual(socket.listens, [[CONFIG_CHANGES, {}]]);
@@ -39,9 +40,11 @@ describe("config stream client", () => {
     socket.emit(CONFIG_CHANGES, "change", { op: "update", slug: "hosts", id: "x" });
     socket.emit(CONFIG_CHANGES, "change", { op: "update" }); // no collection: ignored
     socket.emit(CONFIG_CHANGES, "change", null);
+    socket.emit(CONFIG_CHANGES, "rows", { id: "x" });
+    socket.emit(CONFIG_CHANGES, "rows", null);
     socket.emit(CONFIG_CHANGES, "reset", {});
     socket.emit(CONFIG_CHANGES, "other", {});
-    assert.deepEqual(seen, [["status", { live: true }], ["change", "update"], ["reset"]]);
+    assert.deepEqual(seen, [["status", { live: true }], ["change", "update"], ["rows", "x"], ["reset"]]);
     stream.close();
     assert.equal(socket.listeners.size, 0);
     assert.equal(socket.stateListeners.size, 0);
@@ -68,6 +71,7 @@ describe("config stream client", () => {
     socket.setState("open");
     socket.emit(CONFIG_CHANGES, "status", { live: true });
     socket.emit(CONFIG_CHANGES, "change", { op: "delete", slug: "hosts", id: "x" });
+    socket.emit(CONFIG_CHANGES, "rows", { id: "x" });
     socket.emit(CONFIG_CHANGES, "reset", {});
   });
 });

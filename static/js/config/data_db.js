@@ -94,6 +94,23 @@ export function copyDataDb(target, source, loaded = null) {
 }
 
 /**
+ * The form value `value` with a database section in each channel. The form leaves out the unchanged ones: they are
+ * those of the version of the document it was loaded with (`docs`, the first one that has the section).
+ */
+export function withDataDb(value, ...docs) {
+  return [value, ...docs].reduceRight((filled, doc) => copyDataDb(filled, doc), value);
+}
+
+/**
+ * Whether two versions of a document are the same: the document itself, and the rows of its database sections, which
+ * can be changed without the document. Rows that were not read in one of the versions are not compared.
+ */
+export function sameVersion(a, b) {
+  const [rows, others] = [a, b].map((doc) => doc._data_db?.revision);
+  return a._revision === b._revision && (!rows || !others || rows === others);
+}
+
+/**
  * The document without its database sections: they are rows of the sensor data database, not part of the document
  * in the configuration database (the JSON preview and raw editing).
  */
