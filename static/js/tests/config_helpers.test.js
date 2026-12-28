@@ -311,6 +311,7 @@ describe("config list columns", () => {
     assert.equal(driver.className, "tag tag--disabled");
     assert.equal(columns[0].cell(dmm, ctx).className, "tag");
     assert.equal(columns[0].cell({ driver: "" }, ctx), "–");
+    assert.equal(columns[1].cell({ sad: 0 }, ctx), "–"); // a host without an address
   });
 
   it("merges the address and shows the GPIB addresses", () => {
