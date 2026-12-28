@@ -12,9 +12,8 @@ ENV APP_USER=appuser \
     PYTHONUNBUFFERED=1
 ENV PATH="$VIRTUAL_ENV/bin:$PATH"
 
-# Minimal Python from Alpine's repos (shared by all stages), frozen to the
-# PYTHON_VERSION minor series ("~=" is apk's fuzzy match, so 3.14 -> 3.14.x).
-# PYTHON_VERSION is bumped to the latest patch by the "Update Python version" workflow.
+# Minimal Python from Alpine's repos (shared by all stages), frozen to the PYTHON_VERSION minor series ("~=" is apk's
+# fuzzy match, so 3.14 -> 3.14.x). The "Update Python version" workflow bumps PYTHON_VERSION to the latest patch.
 # The venv symlinks to /usr/bin/python3, so every stage needs this same package.
 # tzdata: the time zone database, for TZ (Django converts the times shown on the pages with zoneinfo, even for UTC).
 RUN apk --no-cache add "python3~=${PYTHON_VERSION}" tzdata
@@ -24,12 +23,11 @@ RUN apk --no-cache add "python3~=${PYTHON_VERSION}" tzdata
 # ============================================
 FROM base AS builder
 
-# Install build dependencies
 RUN apk --no-cache upgrade \
     && apk add --no-cache py3-pip
 
-# Create virtual environment WITHOUT pip/setuptools. Packages are installed from
-# the builder's system pip via `pip --python`, so the venv never contains pip.
+# The virtual environment has no pip or setuptools: the packages are installed with the pip of the builder
+# (`pip --python`).
 RUN python3 -m venv --without-pip $VIRTUAL_ENV
 
 # Install the runtime dependencies first, so this layer stays cached as long as requirements.txt does not change.
@@ -92,8 +90,8 @@ EXPOSE 8000
 ENV DJANGO_DEBUG=false \
     DJANGO_DATABASE_PATH=/data/webui.sqlite3
 
-# Install runtime deps. The unprivileged user has a fixed UID/GID, so that mounted volumes and secrets can be given
-# the right owner on the host.
+# The unprivileged user has a fixed UID/GID, so that mounted volumes and secrets can be given the right owner on the
+# host.
 RUN apk --no-cache upgrade \
     && apk add --no-cache curl \
     && addgroup -g ${APP_USER_ID} ${APP_USER} \
@@ -102,9 +100,8 @@ RUN apk --no-cache upgrade \
 
 # Only build the production image if the tests passed
 COPY --from=test /tmp/tests-passed /tmp/tests-passed
-# Copy virtual environment from builder
 COPY --from=builder_prod $VIRTUAL_ENV $VIRTUAL_ENV
-# Copy application code (without tests and build leftovers). It stays owned by root, so the unprivileged runtime user
+# The application code, without tests and build leftovers. It stays owned by root, so the unprivileged runtime user
 # can read but not modify it.
 COPY --from=builder_prod \
      --exclude=**/tests --exclude=build --exclude=*.egg-info --exclude=docker \
@@ -115,7 +112,6 @@ WORKDIR ${WORK_DIR}
 
 VOLUME ["/data"]
 
-# Switch to non-root user
 USER ${APP_USER}
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --start-interval=2s --retries=3 \
@@ -163,16 +159,13 @@ RUN apk --no-cache upgrade \
     && adduser -D -u ${APP_USER_ID} -G ${APP_USER} ${APP_USER} \
     && install -d -o ${APP_USER} -g ${APP_USER} ${DATA_DIR}
 
-# Copy virtual environment from builder
 COPY --from=builder_dev $VIRTUAL_ENV $VIRTUAL_ENV
-# Copy application code
 COPY --chown=${APP_USER}:${APP_USER} --from=builder_dev ${WORK_DIR} ${WORK_DIR}
 COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 WORKDIR ${WORK_DIR}
 
 VOLUME ["/data"]
 
-# Switch to non-root user
 USER ${APP_USER}
 
 ENTRYPOINT ["docker-entrypoint.sh"]

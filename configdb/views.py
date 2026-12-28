@@ -30,9 +30,9 @@ who changed it (``null`` if unknown, e.g. a change with mongosh; ``"a deleted us
 Errors: ``404`` unknown collection or document, ``422`` validation failed (``details`` holds the pydantic errors),
 ``409`` duplicate unique key (``details`` names the ``fields`` of the unique index, e.g. ``["channels.topic"]``, the
 documents ``among`` which they are unique, if not all, and the location ``loc`` of the value in the document, if known),
-``428`` missing ``If-Match``, ``412`` revision mismatch, ``503`` configuration database
-unavailable, ``502`` configuration database refused the request (e.g. the user may not write; admins are told why),
-``405`` method not allowed.
+``428`` missing ``If-Match``, ``412`` revision mismatch, ``503`` configuration database unavailable, ``502``
+configuration database refused the request (e.g. the user may not write; admins are told why), ``405`` method not
+allowed.
 
 The sensors returned by ``GET <slug>/<uuid>/``, ``PUT``, ``PATCH`` and ``POST`` carry the ``database`` section of each
 channel, its row in the sensor data database, and ``"_data_db"``: whether that database was available (the ``reason``

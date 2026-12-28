@@ -16,8 +16,9 @@ a sensor is read, and written to the row when the sensor is saved:
   existing row is reused: the enabled one, otherwise the newest.
 * A channel without a section, e.g. sent by a client that does not know it: its row is kept as it is.
 * A channel without a row gets one, disabled and with an empty label unless its section says otherwise.
-* The rows of channels the sensor no longer has, and all rows of a deleted sensor, are disabled. Rows are never
-  deleted, the stored data references them.
+* The rows of channels the sensor no longer has, and all rows of a deleted sensor, are disabled, not deleted: the
+  stored data references them. Only the restore of a backup of the table deletes rows, see
+  :mod:`configdb.data_backup`.
 
 A label is unique among the enabled rows, compared as stored: stripped (see the model) and case-sensitive. The database
 decides: the unique index :data:`LABEL_INDEX` of its schema refuses a row that would store data with the label of
