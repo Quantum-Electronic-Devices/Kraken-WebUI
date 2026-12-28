@@ -50,7 +50,7 @@ export class EditorRequests {
     } else if (isStale(error) && error.details?.document) {
       // Someone else saved first: handled like a change event
       const { document, changed_by: user } = error.details;
-      this.changes.merge({ document, name: user ?? SOMEONE, user: user ?? null, time: null });
+      this.changes.apply(document, user ?? SOMEONE, user ?? null, null);
     } else {
       // e.g. the reason pymongo gave for an unavailable database
       editor.showAlert(
@@ -140,8 +140,8 @@ export class EditorRequests {
     changes.saving = false;
     if (saved) {
       // Only "Enabled" changed: the version the other edits started from is the same, with the sensor disabled and
-      // the new revision
-      editor.doc = keepDataDb(saved, editor.doc);
+      // the new revision. The form still shows the database sections it was loaded with
+      editor.doc = keepDataDb({ ...saved, _data_db: undefined }, editor.doc);
       editor.base = { ...editor.base, enabled: false };
       changes.fields.drop("enabled");
       editor.form.replace("enabled", false);

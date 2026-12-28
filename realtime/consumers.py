@@ -51,7 +51,8 @@ reconnect. All logged-in users may subscribe to them.
     The changes of the configuration database, see :mod:`configdb.changes`: first a ``status`` event
     (``{"live": true}`` or ``{"live": false, "reason": "..."}``), then ``change`` events (``{"op": "insert" | "update" |
     "delete", "slug": ..., "id": ..., "document": {...} | null, "revision": ... | null, "user": ... | null, "time":
-    "2026-12-04T10:32:07.123Z"}``), ``reset`` events (``{}``: events may have been missed, reload everything) and a
+    "2026-12-04T10:32:07.123Z"}``), ``rows`` events (``{"id": "<uuid>" | null}``: the rows of this sensor, or of any, in
+    the sensor data database changed), ``reset`` events (``{}``: events may have been missed, reload everything) and a
     ``status`` event whenever the status changes.
 ``data``
     The live data points of the topics matching the MQTT topic filters ``topics`` (all topics if there is none, at

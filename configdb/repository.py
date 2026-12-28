@@ -23,7 +23,9 @@ sensor whose channel would store its data with the label of another channel that
 (:class:`ValidationFailed`), and the rows are rolled back if the sensor cannot be saved. The sensors returned
 by :meth:`ConfigRepository.get`, :meth:`ConfigRepository.create` and :meth:`ConfigRepository.update` carry the key
 ``"_data_db"``: ``{"available": bool, "configured": bool, "reason": str or None}``. If the sensor data database is not
-available, the sections are left out and the rows are not changed; the configuration is saved all the same.
+available, the sections are left out and the rows are not changed; the configuration is saved all the same. While it is
+available, ``"_data_db"`` also has the ``"revision"`` of the rows and the user who wrote them with the web interface
+(``"changed_by"``, None if unknown).
 
 UUIDs are stored as BSON binary subtype 4, like the daemon does with ``uuidRepresentation="standard"``. They are
 converted explicitly, so that the repository works independent of the UUID representation configured for the client.
@@ -53,7 +55,7 @@ from service.connection import missing_actions
 from service.mongo_errors import error_message
 
 from . import status
-from .changes import lookup_writer, publish_local_change, remember_writer, restore_writer, writer_label
+from .changes import ROWS, lookup_writer, publish_local_change, remember_writer, restore_writer, writer_label
 from .datadb import (
     ChannelState,
     DataDatabase,
@@ -64,6 +66,7 @@ from .datadb import (
     has_channels,
     insert_states,
     requested_states,
+    rows_revision,
 )
 from .errors import (  # pylint: disable=unused-import  # RepositoryError: from configdb.repository import <name>
     DatabaseRefused,
@@ -323,7 +326,10 @@ class ConfigRepository:
         except DataDatabaseError as exc:
             return ConfigRepository._without_rows(document, exc)
         insert_states(document, states)
+        revision = rows_revision(states)
+        writer = writer_label(lookup_writer(ROWS, str(document["id"]), revision))
         document["_data_db"] = {"available": True, "configured": True, "reason": None}
+        document["_data_db"] |= {"revision": revision, "changed_by": writer}
         return document
 
     @staticmethod
@@ -568,15 +574,20 @@ class ConfigRepository:
                 raise database_error(exc, self.database_name) from exc
             publish_local_change("insert" if stored is None else "update", spec.slug, result["id"], result)
 
-        return self._save_with_rows(spec, model, result, save)
+        return self._save_with_rows(spec, model, result, save, user)
 
-    def _save_with_rows(
-        self, spec: CollectionSpec, model: DeviceDocument, result: dict[str, Any], save: Callable[[], None]
+    def _save_with_rows(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        self,
+        spec: CollectionSpec,
+        model: DeviceDocument,
+        result: dict[str, Any],
+        save: Callable[[], None],
+        user: str | None,
     ) -> dict[str, Any]:
         """
         Run ``save``, which writes the configuration ``result`` of ``model``, in the transaction that writes the rows
         of its channels, and return the document with its sections. Without the sensor data database, the
-        configuration is saved without its rows.
+        configuration is saved without its rows. ``user`` is remembered as the writer of the rows if they change.
 
         Raises
         ------
@@ -594,7 +605,10 @@ class ConfigRepository:
             raise self._duplicate_labels(spec, model, states, conflicts)
         saved = False
         try:
-            with self.data_database.writing(model.id, states) as rows:
+            with self.data_database.writing(model.id, states) as (rows, changed):
+                if changed:
+                    # Before the commit: its notification can arrive before this method returns
+                    remember_writer(ROWS, str(model.id), rows_revision(rows), user)
                 save()
                 saved = True
         except DuplicateLabel as exc:

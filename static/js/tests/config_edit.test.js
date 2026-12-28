@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { CONFIG_CHANGES } from "../config/stream.js";
 import { setKnownNodes } from "../config/nodes.js";
 import { afterEach, describe, it } from "node:test";
 
@@ -427,10 +428,7 @@ describe("config editor: saving", () => {
       channels: [{ ...stored.channels[0], database: { enabled: true, label: "DMM" } }],
       _data_db: { available: true, configured: true, reason: null },
     };
-    let answer = () => jsonResponse(loaded);
-    const state = await mount(root, { fetchFn: fakeFetch(routes({ [url]: () => answer() })), document });
-    // The sensor cannot be loaded again: the document of the change is merged
-    answer = () => jsonResponse({ error: "Unavailable" }, 503);
+    const state = await mount(root, { fetchFn: fakeFetch(routes({ [url]: loaded })), document });
     state.changes.onChange({
       op: "update",
       slug: "generic-sensors",
@@ -438,7 +436,6 @@ describe("config editor: saving", () => {
       document: { ...documentsOf("generic-sensors")[0], label: "Newer", _revision: "r2" },
       user: "bob",
     });
-    await tick();
     assert.deepEqual(state.doc.channels[0].database, { enabled: true, label: "DMM" });
     assert.equal(state.doc.label, "Newer");
   });
@@ -1616,7 +1613,7 @@ describe("config editor: sensor data database", () => {
 
     /** Mount the editor. `change(edit)`: bob saves the sensor, `edit` changes the first channel. */
     async function editor() {
-      const loaded = { ...sensor(), _revision: "r1" };
+      const loaded = { ...sensor({ ...AVAILABLE, revision: "1" }), _revision: "r1" };
       let stored = loaded;
       const root = page("tinkerforge-sensors", TF_ID);
       const routesOf = sensorRoutes(loaded, { [url]: () => jsonResponse(stored) });
@@ -1626,11 +1623,16 @@ describe("config editor: sensor data database", () => {
         revision += 1;
         const [first, ...others] = stored.channels;
         stored = { ...stored, channels: [{ ...first, ...edit }, ...others], _revision: `r${revision}` };
+        if (edit.database) {
+          stored._data_db = { ...AVAILABLE, revision: String(revision), changed_by: "bob" };
+        }
         // The change stream knows the document of the configuration database only
         const { _data_db: _status, ...bare } = structuredClone(stored);
         bare.channels.forEach((channel) => delete channel.database);
         state.changes.onChange({ op: "update", slug: "tinkerforge-sensors", id: TF_ID, document: bare, user: "bob" });
-        await tick();
+        if (edit.database) {
+          await state.changes.onRows(TF_ID);
+        }
       };
       return { root, state, change };
     }
@@ -1659,6 +1661,45 @@ describe("config editor: sensor data database", () => {
       await change({ database: { enabled: true, label: "Same" } });
       assert.equal(state.changes.conflicts.size, 0);
       assert.equal(labels(root)[0].value, "Same");
+    });
+
+    it("shows them at once if a script changed them without the sensor", async () => {
+      const versionOf = (label, revision, user = null) => {
+        const doc = { ...sensor({ ...AVAILABLE, revision, changed_by: user }), _revision: "r1" };
+        doc.channels[0].database.label = label;
+        return doc;
+      };
+      let stored = versionOf("T", "a");
+      let requests = 0;
+      const answer = () => {
+        requests += 1;
+        return jsonResponse(stored);
+      };
+      const root = page("tinkerforge-sensors", TF_ID);
+      const socket = new FakeLiveSocket();
+      const fetchFn = fakeFetch(sensorRoutes(stored, { [url]: answer }));
+      const state = await mount(root, { fetchFn, document, socket });
+      const rows = async (id) => {
+        requests = 0;
+        socket.emit(CONFIG_CHANGES, "rows", { id });
+        await tick();
+        return requests;
+      };
+      stored = versionOf("Script", "b");
+      assert.equal(await rows("00000000-0000-0000-0000-000000000001"), 0, "another sensor");
+      assert.equal(await rows(TF_ID), 1);
+      assert.equal(labels(root)[0].value, "Script");
+      assert.match(state.status.textContent, /^Updated by someone at /);
+      // Saved with the web interface: the rows arrived before the change of the document
+      stored = versionOf("Bob", "bob", "bob");
+      await rows(TF_ID);
+      assert.match(state.status.textContent, /^Updated by bob at /);
+      // Changes of any sensor may have been missed
+      stored = versionOf("Missed", "c");
+      assert.equal(await rows(null), 1);
+      assert.equal(labels(root)[0].value, "Missed");
+      state.changes.markDeleted("bob", null);
+      assert.equal(await rows(TF_ID), 0, "deleted");
     });
 
     it("keeps an edited section while the others change something else", async () => {

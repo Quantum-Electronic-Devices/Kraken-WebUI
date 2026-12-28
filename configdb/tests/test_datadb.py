@@ -7,9 +7,11 @@ import mongomock
 import psycopg
 import pymongo.errors
 from bson import Binary
+from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase
 from pydantic import ValidationError
 
+from configdb.changes import reset_change_hub
 from configdb.datadb import (
     ChannelState,
     DataDatabase,
@@ -30,7 +32,7 @@ from service.tests.fake_postgres import FakeServer
 
 from .fixtures import generic_data, host_data, tinkerforge_data
 
-AVAILABLE = {"available": True, "configured": True, "reason": None}
+AVAILABLE = {"available": True, "configured": True, "reason": None, "revision": mock.ANY, "changed_by": None}
 DISABLED = {"enabled": False, "label": ""}
 
 
@@ -289,6 +291,34 @@ class RowTests(RowTestCase):  # pylint: disable=too-many-public-methods
             with self.assertRaises(DatabaseUnavailable):
                 self.update(newer, channel({"enabled": False, "label": "T"}))
         self.assertEqual(self.server.table(), [(1, "T", True, 0)])
+
+    def test_revision_and_writer_of_the_rows(self):
+        """The revision follows the rows. The user who changed them is known, but not if another client did."""
+        self.addCleanup(reset_change_hub)
+        users = [get_user_model().objects.create_user(name, password="password") for name in ("alice", "bob")]
+        alice, bob = (str(user.pk) for user in users)
+        slug = "tinkerforge-sensors"
+        sensor = self.create(channel(store("T")))
+
+        def rows():
+            return self.repository.get(slug, sensor["id"])["_data_db"]
+
+        def save(user, **changes):
+            before = rows()
+            saved = self.repository.update(slug, sensor["id"], changes, partial=True, user=user)
+            self.assertEqual(saved["_data_db"], rows())
+            return saved["_data_db"]["revision"] != before["revision"], rows()["changed_by"]
+
+        self.assertEqual(save(alice, channels=[channel(store("Alice"))]), (True, "alice"))
+        # Bob changes something else, or sends the section as it is
+        self.assertEqual(save(bob, label="Renamed"), (False, "alice"))
+        self.assertEqual(save(bob, channels=[channel(store("Alice"))]), (False, "alice"))
+        known = rows()["revision"]
+        self.server.rows[0].label = "Script"
+        self.assertNotEqual(rows()["revision"], known)
+        self.assertIsNone(rows()["changed_by"])
+        self.assertEqual(save(bob, label="Renamed again"), (False, None))
+        self.assertEqual(save(bob, channels=[]), (True, "bob"))  # The row is disabled
 
     def test_list_without_sections(self):
         """The list and the stream do not read the rows."""

@@ -11,7 +11,7 @@ import { h, setAlert } from "../lib/dom.js";
 import { sentenceSubject } from "../lib/format.js";
 import { sameValue, threeWay } from "../lib/merge.js";
 import { hiddenAlert } from "./editor_panels.js";
-import { hasDataDbField, keepDataDb, withDataDb } from "./data_db.js";
+import { hasDataDbField, keepDataDb, sameVersion, withDataDb } from "./data_db.js";
 
 /** The name of whoever changed the document if the server does not know it (written outside the web UI). */
 export const OUTSIDE = "someone outside the web UI";
@@ -97,6 +97,7 @@ export class LiveChanges {
    */
   apply(newer, name, user, time) {
     const { editor } = this;
+    // The change stream does not contain the database sections, see onRows()
     const theirsDoc = keepDataDb(newer, editor.doc);
     const at = this.clock(time);
     if (editor.json.raw && !editor.setRaw(false)) {
@@ -171,26 +172,11 @@ export class LiveChanges {
     editor.refresh();
   }
 
-  /**
-   * Merge a newer version of the document that comes from the configuration database: `change` is {document, name,
-   * user, time}, see apply(). The database sections of a sensor are not part of it, so a sensor is loaded again.
-   */
-  merge(change) {
-    if (hasDataDbField(this.editor.collection.form)) {
-      this.reload(change);
-    } else {
-      this.apply(change.document, change.name, change.user, change.time);
-    }
-  }
-
-  /**
-   * Load the document again and merge it if it changed: after events may have been missed, or for a `change` (see
-   * merge()), whose document is merged if the request fails.
-   */
-  async reload(change = null) {
+  /** Load the document again after changes may have been missed, and merge it if it changed. */
+  async reload() {
     const { editor } = this;
     if (this.saving) {
-      this.queue.push(() => this.reload(change));
+      this.queue.push(() => this.reload());
       return;
     }
     const shown = editor.doc;
@@ -203,18 +189,20 @@ export class LiveChanges {
     }
     if (this.saving || editor.doc !== shown) {
       // A save or a change went past the request: its answer may be older than the document shown
-      await this.reload(change);
+      await this.reload();
       return;
     }
     if (failure) {
       if (failure instanceof ApiError && failure.status === 404 && !this.deleted) {
         this.markDeleted(SOMEONE, null);
-        return;
       }
-      fresh = change?.document;
+      return;
     }
-    if (fresh && !this.deleted && fresh._revision !== editor.doc._revision) {
-      this.apply(fresh, change?.name ?? SOMEONE, change?.user ?? null, change?.time ?? null);
+    if (!this.deleted && !sameVersion(fresh, editor.doc)) {
+      // Whoever changed the rows of the database sections is known, but not who changed the document
+      const rows = fresh._data_db;
+      const writer = rows?.revision !== editor.doc._data_db?.revision ? (rows?.changed_by ?? null) : null;
+      this.apply(fresh, writer ?? SOMEONE, writer, null);
     }
   }
 
@@ -231,8 +219,18 @@ export class LiveChanges {
     if (change.op === "delete") {
       this.markDeleted(change.user ?? OUTSIDE, change.time);
     } else if (change.document && (change.revision ?? change.document._revision) !== doc._revision) {
-      const { document, user, time } = change;
-      this.merge({ document, name: user ?? OUTSIDE, user, time });
+      this.apply(change.document, change.user ?? OUTSIDE, change.user, change.time);
+    }
+  }
+
+  /**
+   * The database sections of the sensor `id` changed, or those of any sensor without an id: load them again. They are
+   * not stored in the configuration database, so the change of a document comes without them.
+   */
+  async onRows(id) {
+    const { doc, collection } = this.editor;
+    if (!this.deleted && (!id || id === doc.id) && hasDataDbField(collection.form)) {
+      await this.reload();
     }
   }
 
