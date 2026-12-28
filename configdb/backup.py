@@ -87,6 +87,8 @@ from .repository import compute_revision, field_values, from_bson, in_scope, to_
 from .schema import COLLECTIONS, CollectionSpec
 
 FORMAT = "kraken-config-backup"
+# A changed format gets a new version, and must stay backward compatible: the backups of this version must still be
+# restorable.
 VERSION = 2
 # The file of the archive that says what the backup is
 ABOUT = "kraken-backup.json"
