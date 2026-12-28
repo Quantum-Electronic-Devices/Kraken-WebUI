@@ -15,7 +15,7 @@ class ParseTests(SimpleTestCase):
 
     def test_hostname(self):
         """hostname or hostname:port, with the default port 5432."""
-        self.assertEqual(postgres.parse_host(" db_timescale "), Target("db_timescale", 5432))
+        self.assertEqual(postgres.parse_host(" db-timescale "), Target("db-timescale", 5432))
         self.assertEqual(postgres.parse_host("192.0.2.1:5433"), Target("192.0.2.1", 5433))
 
     def test_schemes(self):
@@ -92,6 +92,7 @@ class ParseTests(SimpleTestCase):
             "postgres://u:s%40cret@db1:x,db2/x": "Invalid port in the host list",
             "postgres://u:s%40cret@db1,db2:\u0663/x": "Invalid port in the host list",
             "postgres://u:s%40cret@db1,bad!host/x": "Invalid hostname in the host list",
+            "postgres://u:s%40cret@db1,sensor_db/x": "Invalid hostname in the host list",
             "postgres://u:s%40cret@db1,%2Fa%2Cb/x": "Invalid hostname in the host list",
             "postgres://u:s%40cret@[::1],[zz]/x": "Invalid IPv6 address in the host list",
             "postgres://u:s%40cret@[::1],[::2/x": "Invalid IPv6 address in the host list",
@@ -117,6 +118,12 @@ class ParseTests(SimpleTestCase):
         """Invalid hosts are rejected with a message naming the accepted forms."""
         for host in (
             "bad host",
+            "sensor_db",
+            "sensor_db:5432",
+            "-db",
+            "a..b",
+            "999.1.1.1",
+            f"{'a' * 64}.example.com",
             "pg:0",
             "pg:65536",
             "pg:",
@@ -136,6 +143,8 @@ class ParseTests(SimpleTestCase):
             "postgres://db/x y": "must not contain spaces or #",
             "postgres://db/x#y": "must not contain spaces or #",
             "postgres://bad!host/x": "Invalid hostname",
+            "postgres://sensor_db/x": "Invalid hostname",
+            "0.0.0.0": "is the unspecified address",
             "postgres://%2Fa%2Cb/x": "A socket directory must not contain a comma",
             "postgres:////a,b/x": "A socket directory must not contain a comma",
             "postgres://db/x?conn_max_age=60&autocommit=true": "Not a connection parameter: autocommit, conn_max_age",

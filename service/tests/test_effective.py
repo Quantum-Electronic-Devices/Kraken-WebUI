@@ -637,9 +637,9 @@ class ValidationTests(SettingsTestCase):
         self.assert_invalid("log_level", 10, "Must be a string")
 
     def test_data_database(self):
-        """A PostgreSQL host is a hostname, a Docker service name or an IPv4 address, with an optional port."""
-        values = {"data_db_host": " db_timescale:5433 ", "data_db_username": "kraken", "data_db_name": "sensors"}
-        self.assertEqual(clean_values(values), values | {"data_db_host": "db_timescale:5433"})
+        """A PostgreSQL host is a hostname or an IPv4 address, with an optional port."""
+        values = {"data_db_host": " db-timescale:5433 ", "data_db_username": "kraken", "data_db_name": "sensors"}
+        self.assertEqual(clean_values(values), values | {"data_db_host": "db-timescale:5433"})
         self.assertEqual(clean_values({"data_db_host": "192.0.2.1"}), {"data_db_host": "192.0.2.1"})
         self.assertEqual(clean_values({"data_db_host": ""}), {"data_db_host": None})
         # A URL, with the credentials percent-encoded

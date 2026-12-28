@@ -43,6 +43,7 @@ from urllib.parse import parse_qs, unquote, unquote_plus, urlparse, urlsplit
 import psycopg
 from psycopg.conninfo import make_conninfo
 
+from realtime.hosts import checked_host
 from service.uri_credentials import UriCredentials
 
 DEFAULT_PORT = 5432
@@ -54,16 +55,15 @@ is_masked = URIS.is_masked
 unmask = URIS.unmask
 redact = URIS.redact
 
-# A hostname (letters, digits, "-", "." and "_" as in Docker service names) or an IPv4 address.
-HOSTNAME = r"[0-9A-Za-z_](?:[0-9A-Za-z_.-]{0,253}[0-9A-Za-z_.])?"
-HOSTNAME_PATTERN = re.compile(f"^{HOSTNAME}$")
-# The same with an optional port.
-HOST_PATTERN = re.compile(f"^(?P<hostname>{HOSTNAME})(?::(?P<port>[0-9]{{1,5}}))?$")
+# A host with an optional port. The host is checked by realtime.hosts.checked_host().
+HOST_PATTERN = re.compile(r"(?P<host>[^:]+)(?::(?P<port>[0-9]{1,5}))?")
 FORMS = (
     "hostname or hostname:port, or a URL postgres://[user[:password]@]host[:port][,host[:port]...][/dbname][?params] "
     "(also postgresql://, psql://, pgsql:// or postgis://)"
 )
-INVALID = f"Must be a {FORMS}, with a port between 1 and 65535."
+INVALID = (
+    f"Must be a {FORMS}, with a port between 1 and 65535. A hostname consists of letters, digits, hyphens and dots."
+)
 # Django settings that some tools read from the query of a database URL. They are no libpq parameters: refused.
 DJANGO_PARAMETERS = {
     "CONN_MAX_AGE",
@@ -131,11 +131,12 @@ def parse_host(host: str) -> Target:
         return _parse_url(encode_credentials(host))
     if "://" in host:
         raise ValueError(f"Unsupported scheme. {INVALID}")
-    match = HOST_PATTERN.match(host)
+    match = HOST_PATTERN.fullmatch(host)
+    hostname = checked_host(match["host"]) if match is not None else None
     port = int(match["port"]) if match is not None and match["port"] is not None else DEFAULT_PORT
-    if match is None or not 1 <= port <= 65535:
+    if hostname is None or not 1 <= port <= 65535:
         raise ValueError(INVALID)
-    return Target(match["hostname"], port)
+    return Target(hostname, port)
 
 
 def _parse_url(url: str) -> Target:
@@ -227,7 +228,7 @@ def _host_list(hostinfo: str) -> tuple[tuple[str, int | None], ...]:
             host = unquote(raw)
             if not host:
                 raise ValueError(f"The host list must not contain empty hosts. {INVALID}")
-            if "," in host or not (host.startswith("/") or HOSTNAME_PATTERN.match(host)):
+            if "," in host or not (host.startswith("/") or checked_host(host)):
                 raise ValueError(f"Invalid hostname in the host list. {INVALID}")
         if port and not (port.isascii() and port.isdigit() and 1 <= int(port) <= 65535):
             raise ValueError(f"Invalid port in the host list. {INVALID}")
@@ -247,7 +248,7 @@ def _url_host(host: str) -> str | None:
         return host
     if ":" in host:  # A bracketed IPv6 address, checked by urlsplit
         return host
-    if not HOSTNAME_PATTERN.match(host):
+    if checked_host(host) is None:
         raise ValueError(f"Invalid hostname. {INVALID}")
     return host
 
