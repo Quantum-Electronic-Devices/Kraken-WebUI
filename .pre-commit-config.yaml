@@ -68,24 +68,11 @@ repos:
         language: system
         types: [python]
         require_serial: true
-  - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: 43728187883193f21b390f1d150b9e4c032f167a # frozen: v2.5.0
-    hooks:
+      # Uses the mypy version and the stubs from pyproject.toml, install them with `pip install --group dev .`. An
+      # isolated environment would resolve its own versions and hide conflicts between them.
       - id: mypy
-        # kraken-config-models: the pinned release from pyproject.toml
-        additional_dependencies:
-          [
-            "aiomqtt",
-            "channels",
-            "django",
-            "django-stubs[compatible-mypy]",
-            "kraken-config-models @ https://github.com/PatrickBaus/sensorDaemon/archive/refs/tags/5.6.0.tar.gz#subdirectory=models",
-            "labnode-async",
-            "mongomock",
-            "psycopg[binary,pool]",
-            "pydantic",
-            "pydantic-settings",
-            "pymongo",
-            "servestatic",
-            "tinkerforge-async",
-          ]
+        name: mypy
+        entry: mypy
+        language: system
+        types_or: [python, pyi]
+        require_serial: true

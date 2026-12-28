@@ -39,8 +39,8 @@ jobs:
           echo "tag=${tag}" >> "${GITHUB_OUTPUT}"
 
       # kraken-config-models is pinned to the release tarball of the daemon, which Dependabot does not update. This moves
-      # the pin in pyproject.toml and in the mypy hook to the latest release and regenerates requirements.txt. One pull
-      # request (branch bot/update-config-models) is kept up to date with the result.
+      # the pin in pyproject.toml to the latest release and regenerates requirements.txt. One pull request (branch
+      # bot/update-config-models) is kept up to date with the result.
       - name: Update kraken-config-models
         uses: Quantum-Electronic-Devices/update-hash-pinned-requirements@60a0e33bcb93351f4dec61902cf9a479722da4f2 # v2.0.1
         with:
@@ -49,7 +49,6 @@ jobs:
           command: scripts/update-config-models.sh "${{ steps.release.outputs.tag }}"
           files: |
             pyproject.toml
-            .pre-commit-config.yaml
             requirements.txt
           branch: bot/update-config-models
           title: "[pip] Update kraken-config-models to ${{ steps.release.outputs.tag }}"

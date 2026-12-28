@@ -5,15 +5,14 @@
 #   scripts/update-config-models.sh          the latest release of the daemon
 #   scripts/update-config-models.sh 5.4.0    a given release (git tag)
 #
-# The package is pinned to the release tarball of the daemon in pyproject.toml and in the mypy hook of
-# .pre-commit-config.yaml. Dependabot does not update URL dependencies, so the "Update config models" workflow runs this.
+# The package is pinned to the release tarball of the daemon in pyproject.toml. Dependabot does not update URL
+# dependencies, so the "Update config models" workflow runs this.
 # Needs uv (https://docs.astral.sh/uv/): python -m pip install --group lock
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
 REPOSITORY="PatrickBaus/sensorDaemon"
-FILES=(pyproject.toml .pre-commit-config.yaml)
 # The tag in https://github.com/PatrickBaus/sensorDaemon/archive/refs/tags/<tag>.tar.gz#subdirectory=models
 PATTERN="(${REPOSITORY}/archive/refs/tags/)([^/\"]+)(\.tar\.gz#subdirectory=models)"
 
@@ -46,6 +45,6 @@ if [[ "${current}" == "${tag}" ]]; then
 fi
 
 echo "Updating kraken-config-models from ${current} to ${tag}"
-sed -i -E "s|${PATTERN}|\1${tag}\3|g" "${FILES[@]}"
+sed -i -E "s|${PATTERN}|\1${tag}\3|g" pyproject.toml
 # Keep the other pins, only the URL of kraken-config-models changed
 scripts/update-requirements.sh
