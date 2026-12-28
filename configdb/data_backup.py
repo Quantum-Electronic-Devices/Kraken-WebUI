@@ -53,6 +53,8 @@ FORMAT = "kraken-sensors-backup"
 # The name of a backup file starts with it
 FILE_PREFIX = "kraken-sensors"
 FILE_SUFFIX = ".sql.gz"
+# A changed script gets a new version, and must stay backward compatible: the backups of this version must still be
+# restorable. parse() compares a file with the script of render(), so it needs the old script as well.
 VERSION = 3
 TABLE = sql.Identifier("sensors")
 KEY = "id"

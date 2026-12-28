@@ -87,6 +87,8 @@ from .repository import compute_revision, field_values, from_bson, in_scope, to_
 from .schema import COLLECTIONS, CollectionSpec
 
 FORMAT = "kraken-config-backup"
+# A changed format gets a new version, and must stay backward compatible: the backups of this version must still be
+# restorable.
 VERSION = 2
 # The file of the archive that says what the backup is
 ABOUT = "kraken-backup.json"
@@ -222,12 +224,12 @@ def decompress(body: bytes, limit: int | None) -> bytes:
     return bytes(text)
 
 
-def header(file_format: str, version: int) -> dict[str, Any]:
+def header() -> dict[str, Any]:
     """Return the first keys of a backup file: its format, when it was created and by which version."""
-    return {"format": file_format, "version": version, "created": timestamp(), "webui_version": app_version()}
+    return {"format": FORMAT, "version": VERSION, "created": timestamp(), "webui_version": app_version()}
 
 
-def parse_file(body: bytes, file_format: str, version: int) -> dict[str, Any]:
+def parse_file(body: bytes) -> dict[str, Any]:
     """
     Parse the JSON file that says what a backup is and check it.
 
@@ -240,11 +242,11 @@ def parse_file(body: bytes, file_format: str, version: int) -> dict[str, Any]:
         data = json.loads(body)
     except (ValueError, RecursionError) as exc:
         raise BackupFileError(f"The file cannot be read: {exc}.") from None
-    if not isinstance(data, dict) or data.get("format") != file_format:
-        raise BackupFileError(f"The file is no backup of this kind (format {file_format}).")
-    if data.get("version") != version:
+    if not isinstance(data, dict) or data.get("format") != FORMAT:
+        raise BackupFileError(f"The file is no backup of this kind (format {FORMAT}).")
+    if data.get("version") != VERSION:
         raise BackupFileError(
-            f"The backup has version {data.get('version')!r} of the format, this web interface reads version {version}."
+            f"The backup has version {data.get('version')!r} of the format, this web interface reads version {VERSION}."
         )
     return data
 
@@ -399,7 +401,7 @@ def read_archive(body: bytes, names: Collection[str]) -> tuple[dict[str, Any], d
     verify(archive_message(files), signature if isinstance(signature, str) else "")
     if set(files) != expected | {ABOUT, README} or len(directories) != 1:
         raise BackupFileError("The archive is no backup: it must have the files of both collections in one directory.")
-    about = parse_file(files.pop(ABOUT), FORMAT, VERSION)
+    about = parse_file(files.pop(ABOUT))
     return about, {name: files[f"{name}.bson"] for name in names}
 
 
@@ -673,7 +675,7 @@ class ConfigBackup:
         stored, migration = self._run(self._read)
         if errors := self._errors(stored):
             raise InvalidDocuments(errors)
-        about = header(FORMAT, VERSION) | {"database": self.database_name, "schema_migration": migration}
+        about = header() | {"database": self.database_name, "schema_migration": migration}
         files = {ABOUT: dump(about), README: readme(about, list(stored))}
         try:
             for name, documents in stored.items():
