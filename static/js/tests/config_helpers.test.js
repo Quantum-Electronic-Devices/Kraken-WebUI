@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { addressText, listColumns, nodeCell } from "../config/columns.js";
+import { listColumns, nodeCell } from "../config/columns.js";
+import { addressText } from "../lib/format.js";
 import {
   editableFields,
   findCollection,
@@ -317,7 +318,7 @@ describe("config list columns", () => {
     assert.equal(addressText({ hostname: "h", port: 1, pad: null }), "h:1");
     assert.equal(addressText({ hostname: "2001:db8::1", port: 5025, pad: 3 }), "[2001:db8::1]:5025 · pad 3");
     assert.equal(addressText({ hostname: null, port: null, board: 0, pad: 5, sad: 0 }), "board 0 · pad 5");
-    assert.equal(addressText({ sad: 0 }), "–");
+    assert.equal(addressText({ sad: 0 }), "");
   });
 
   it("shows the node of a host", () => {

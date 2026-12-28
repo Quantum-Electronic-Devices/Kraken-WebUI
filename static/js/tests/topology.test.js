@@ -1194,6 +1194,8 @@ describe("topology rendering", () => {
       "1 host · MQTT only",
     );
     assert.equal(nodeSubtitle(node("host:h-gpib")), "192.168.1.40:1234 · pad 22");
+    const secondary = { ...node("host:h-gpib"), data: { ...node("host:h-gpib").data, sad: 96 } };
+    assert.equal(nodeSubtitle(secondary), "192.168.1.40:1234 · pad 22 · sad 96");
     assert.equal(nodeSubtitle(node("host:h-tf")), "192.168.1.60:4223");
     assert.equal(nodeSubtitle({ ...node("host:h-tf"), online: false }), "192.168.1.60:4223");
     assert.equal(nodeSubtitle({ ...node("host:h-gpib"), online: true }), "192.168.1.40:1234 · pad 22");
@@ -1428,12 +1430,14 @@ describe("topology rendering", () => {
     assert.deepEqual(fields("host:h-gpib"), {
       Address: "192.168.1.40:1234",
       Driver: "prologix_gpib",
-      "PAD / SAD": "22 / 0",
+      PAD: "22",
       "Kraken node": "a4777632-3de5-4682-a0a7-3f86d879c74d",
       Enabled: "Yes",
       Modified: "…",
       UUID: "h-gpib",
     });
+    const secondary = { ...node("host:h-gpib"), data: { ...node("host:h-gpib").data, sad: 96 } };
+    assert.equal(panelFields(secondary, [])[5].textContent, "PAD / SAD22 / 96");
     assert.deepEqual(fields("host:h-off"), {
       Address: "10.0.0.5:5025",
       Driver: "generic_ethernet",
@@ -1455,15 +1459,7 @@ describe("topology rendering", () => {
     assert.equal(copyLabel("kraken:any"), null);
     // UUID and Enabled first, then the driver of a host or the host of a sensor and Modified
     const labels = (id) => panelFields(node(id), []).map((el) => el.querySelector("dt").textContent);
-    assert.deepEqual(labels("host:h-gpib"), [
-      "UUID",
-      "Enabled",
-      "Driver",
-      "Modified",
-      "Address",
-      "PAD / SAD",
-      "Kraken node",
-    ]);
+    assert.deepEqual(labels("host:h-gpib"), ["UUID", "Enabled", "Driver", "Modified", "Address", "PAD", "Kraken node"]);
     // The state of a host only if a Kraken node published it (prepareGraph() sets null, other callers may omit it)
     const state = (online) =>
       panelFields({ ...node("host:h-gpib"), online }, [])

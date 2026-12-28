@@ -131,6 +131,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The address of a host with its GPIB address may need two lines */
+.topo-node--host .topo-node__sub {
+  white-space: normal;
+}
 .topo-node--cornered .topo-node__label {
   padding-right: 16px;
 }

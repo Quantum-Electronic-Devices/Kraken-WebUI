@@ -9,7 +9,7 @@
  */
 
 import { h, stateBadge, warningIcon } from "../lib/dom.js";
-import { formatDateTime, sensorHostAddress } from "../lib/format.js";
+import { addressText, formatDateTime } from "../lib/format.js";
 import { SCALAR_WIDGETS, editableFields } from "./descriptors.js";
 import { UNASSIGNED_WARNING, isUnassigned, knownNode, nodeDisplay } from "./nodes.js";
 import { COLUMN_PRIORITY, MONO_FIELDS, fieldTitle, isTinkerforgeUid, uidBase58 } from "./present.js";
@@ -42,19 +42,6 @@ export function nodeCell(nodeId) {
   );
 }
 
-/**
- * "192.168.1.40:1234 · pad 22", an IPv6 address in brackets, or "board gpib0 · pad 5". A `sad` of 0 is disabled and
- * left out.
- */
-export function addressText(doc) {
-  const parts = [
-    sensorHostAddress(doc),
-    empty(doc.pad) ? "" : `pad ${doc.pad}`,
-    empty(doc.sad) || doc.sad === 0 ? "" : `sad ${doc.sad}`,
-  ];
-  return parts.filter((part) => part).join(" · ") || DASH;
-}
-
 /** A short form of an id that is not known (e.g. a reference to a deleted document). */
 function shortId(id) {
   return h("span", { class: "mono", title: String(id) }, String(id).slice(0, 8));
@@ -76,7 +63,7 @@ const MERGED = [
     fields: ["hostname", "port", "board", "pad", "sad"],
     requires: ["hostname", "port"],
     className: "mono",
-    cell: (doc) => addressText(doc),
+    cell: (doc) => addressText(doc) || DASH,
   },
 ];
 

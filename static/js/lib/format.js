@@ -37,6 +37,19 @@ export function sensorHostAddress({ hostname, port, board }) {
   return board === null || board === undefined ? "" : `board ${board}`;
 }
 
+/**
+ * The address of a sensor host with its GPIB address: "192.168.1.40:1234 · pad 22", an IPv6 address in brackets, or
+ * "board gpib0 · pad 5". A `sad` of 0 is disabled and left out. Empty if it has none.
+ */
+export function addressText({ hostname, port, board, pad, sad }) {
+  const parts = [
+    sensorHostAddress({ hostname, port, board }),
+    pad === null || pad === undefined ? "" : `pad ${pad}`,
+    sad ? `sad ${sad}` : "",
+  ];
+  return parts.filter((part) => part).join(" · ");
+}
+
 /** Format a measured value with up to `digits` significant digits. null/NaN/undefined become an en dash. */
 export function formatValue(value, unit = "", digits = 6) {
   if (value === null || value === undefined || (typeof value === "number" && !Number.isFinite(value))) {
