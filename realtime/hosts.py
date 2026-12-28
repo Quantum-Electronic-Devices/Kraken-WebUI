@@ -9,6 +9,7 @@ from typing import Any, NamedTuple
 # hostnames are checked more strictly, see is_hostname().
 HOST_PORT_REGEX = re.compile(r"^(?:\[(?P<ipv6>[^\]]+)\]|(?P<hostname>[^:\[\]]+))(?::(?P<port>[0-9]{1,5}))?$")
 # A label of a hostname (RFC 1123): letters, digits and hyphens, not at the start or the end, at most 63 characters.
+# An underscore is not valid, although Docker allows it in the names of containers.
 # Internationalized names in their ASCII form (xn--...) are such labels, too.
 HOSTNAME_LABEL_REGEX = re.compile(r"^[0-9A-Za-z](?:[0-9A-Za-z-]{0,61}[0-9A-Za-z])?$")
 DEFAULT_MQTT_PORT = 1883
@@ -52,7 +53,7 @@ def parse_host(host: str) -> Broker:
     Parameters
     ----------
     host: str
-        The host to parse, e.g. "example.com:1883", "mqtt_broker", "192.168.1.2:1883" or "[::1]:1883", optionally with
+        The host to parse, e.g. "example.com:1883", "mqtt-broker", "192.168.1.2:1883" or "[::1]:1883", optionally with
         a scheme: "mqtts://example.com" connects with TLS, "mqtt://example.com" without, like no scheme.
 
     Returns

@@ -212,6 +212,8 @@ The web interface is configured with environment variables. Locally, they can al
   Append `_FILE` to the name and give the path, e.g. `CONFIG_DATABASE_PASSWORD_FILE=/run/secrets/db_password` (the
   Docker secrets convention). The file wins over the variable. In the container, it must be readable by the UID
   `5556`; a file that cannot be read is ignored with a warning.
+- **Host names** of the MQTT and SMTP servers must not contain an underscore: it is not valid in a host name, although
+  Docker uses it. Give a container called `mqtt_broker` a network alias, e.g. `mqtt-broker`.
 
 ### Web interface
 
