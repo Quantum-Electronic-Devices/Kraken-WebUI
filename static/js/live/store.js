@@ -15,7 +15,7 @@ export class ChannelStore {
   constructor(capacity) {
     this.capacity = capacity;
     this.meta = new Map(); // topic -> {uuid, unit, value, timestamp, rate} from the channels API
-    this.index = new Map(); // topic -> {group, enabled} from the topology graph
+    this.index = new Map(); // topic -> {group, enabled, uuids} from the topology graph, see indexGraph()
     this.selected = [];
     this.colours = new Map(); // topic -> colour, also of the first SID of the topic
     this.sidColours = new Map(); // topic -> Map(sid -> colour) of the further SIDs of the topic
