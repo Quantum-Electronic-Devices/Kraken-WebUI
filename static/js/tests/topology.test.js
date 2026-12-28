@@ -59,18 +59,10 @@ import {
   statTile,
   onlineState,
 } from "../topology/render.js";
-import {
-  DEFAULT_FILTERS,
-  HOVER_DELAY,
-  RELOAD_DELAY,
-  RETRY_INTERVAL,
-  autoMount,
-  graphErrorMessage,
-  isRetryable,
-  mount,
-  readView,
-  viewParams,
-} from "../pages/topology.js";
+import { RELOAD_DELAY, autoMount, graphErrorMessage, mount } from "../pages/topology.js";
+import { HOVER_DELAY } from "../topology/stage.js";
+import { DEFAULT_FILTERS, readView, viewParams } from "../topology/view.js";
+import { RETRY_INTERVAL, isRetryable } from "../lib/retry.js";
 import { ApiError } from "../lib/api.js";
 import { LIVE_HINT } from "../config/stream.js";
 import { formatDateTime } from "../lib/format.js";
@@ -2947,11 +2939,14 @@ describe("topology page", () => {
       return {
         pending,
         cleared,
-        setTimeoutFn: (fn, ms) => {
+        // Like the timers of a browser, which refuse to be called as methods of another object
+        setTimeoutFn(fn, ms) {
+          assert.equal(this, undefined);
           pending.set(nextId, { fn, ms });
           return nextId++;
         },
-        clearTimeoutFn: (id) => {
+        clearTimeoutFn(id) {
+          assert.equal(this, undefined);
           cleared.push(id);
           pending.delete(id);
         },

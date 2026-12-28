@@ -11,91 +11,23 @@
  * The live values, the devices and the Kraken nodes, and the logs of the node in the panel are loaded once and then
  * pushed by the server over the WebSocket of the page (lib/socket.js) whenever they change. So are the changes of the
  * configuration database (config/stream.js): the graph is reloaded after changes.
+ *
+ * The parts of the page are in topology/: the toolbar (view.js), the graph (stage.js) and the panel (panel.js).
  */
 
 import { getJSON, loginRedirect } from "../lib/api.js";
 import { connectionState, reportConnection } from "../lib/connection.js";
-import { clear, closeButton, errorAlert, h, searchBox } from "../lib/dom.js";
-import { RETRY_INTERVAL, isRetryable, loadWithRetry, unavailableMessage } from "../lib/retry.js";
-import { formatDateTime } from "../lib/format.js";
+import { clear, errorAlert, h } from "../lib/dom.js";
 import { findLiveLine, readLast, readStatus, showLive, showRendered } from "../lib/live_line.js";
-import { filterMenu, filterParams, readFilters } from "../lib/filter_menu.js";
-import { findInSearchField, replaceQuery } from "../lib/page.js";
+import { loadWithRetry, unavailableMessage } from "../lib/retry.js";
 import { sharedSocket } from "../lib/socket.js";
-import { ZERO_UUID, knownNodeIds, setKnownNodes } from "../config/nodes.js";
+import { knownNodeIds, setKnownNodes } from "../config/nodes.js";
 import { LIVE_HINT, debounce, openConfigStream } from "../config/stream.js";
-import { layoutForest, treeParents } from "../topology/layout.js";
-import {
-  buildForest,
-  filterGraph,
-  lineage,
-  isEmptyGraph,
-  liveMap,
-  neighbours,
-  nodeCounts,
-  prepareGraph,
-  receivingCount,
-  searchGraph,
-  topicsOf,
-} from "../topology/model.js";
-import {
-  channelValueText,
-  channelValueTitle,
-  isLiveEdge,
-  LOG_LEVELS,
-  onlineState,
-  raiseLiveEdges,
-  renderChannelValue,
-  renderColumnLabels,
-  renderEdges,
-  renderLegend,
-  renderLogs,
-  renderNode,
-  renderPanel,
-  renderSparkline,
-  showCount,
-  statTile,
-} from "../topology/render.js";
-
-export { RETRY_INTERVAL, isRetryable };
-/** The filters of the graph and their defaults: the options of the "Filters" dropdown, sorted by their labels. */
-export const DEFAULT_FILTERS = Object.freeze({
-  channels: true,
-  hideDisabled: true,
-  hideInactive: true,
-  hideUnconfigured: true,
-  unconfiguredOnly: false,
-});
-/** Filters that exclude each other: checking one unchecks the other. */
-const EXCLUSIVE_FILTERS = Object.freeze({
-  unconfiguredOnly: "hideUnconfigured",
-  hideUnconfigured: "unconfiguredOnly",
-});
-/**
- * The search text (?search=) and the filters (?<filter>=1 or 0) of the query string `search`. Missing and invalid
- * values give the defaults; of two filters that exclude each other, the one changed from its default wins.
- */
-export function readView(search) {
-  const query = new URLSearchParams(search).get("search") ?? "";
-  const view = { query, ...readFilters(search, DEFAULT_FILTERS) };
-  for (const [name, other] of Object.entries(EXCLUSIVE_FILTERS)) {
-    if (view[name] && !DEFAULT_FILTERS[name]) {
-      view[other] = false;
-    }
-  }
-  return view;
-}
-
-/** The query parameters of the search text and the filters for replaceQuery(); those with the default are removed. */
-export function viewParams(state) {
-  return { search: state.query || null, ...filterParams(state, DEFAULT_FILTERS) };
-}
-
-/**
- * The time the pointer has to rest on a node (`on`), or off the nodes (`off`), before the highlighted lineage follows
- * it (ms). Leaving the nodes waits longer, so that crossing the gap between two nodes does not fade the graph back.
- */
-export const HOVER_DELAY = Object.freeze({ on: 10, off: 250 });
+import { isEmptyGraph, liveMap, prepareGraph } from "../topology/model.js";
+import { DetailPanel } from "../topology/panel.js";
+import { renderLegend } from "../topology/render.js";
+import { Stage } from "../topology/stage.js";
+import { Toolbar, readView } from "../topology/view.js";
 
 /** The delay before the graph is reloaded after changes of the configuration database (ms). */
 export const RELOAD_DELAY = 500;
@@ -118,6 +50,80 @@ function emptyState(urls) {
     ),
     h("a", { class: "button button--primary", href: `${urls.configUrl}hosts/new/` }, "Add a host"),
   );
+}
+
+/**
+ * Load the graph, again every RETRY_INTERVAL ms (lib/retry.js) if the server or the configuration database is
+ * unavailable; the error is shown in `body` meanwhile, without the toolbar. Resolves to undefined if there is no graph
+ * to show.
+ */
+async function loadGraph(url, { root, toolbar, body, fetchFn, redirect, report, setTimeoutFn }) {
+  let alert = null;
+  let attempt = 0;
+  const graph = await loadWithRetry(() => getJSON(url, { fetchFn }), {
+    onError: (error) => {
+      const connection = connectionState(error);
+      if (connection === "expired") {
+        // On the first load, go to the login page; later the header asks to log in again.
+        if (attempt === 0) {
+          redirect();
+        } else {
+          report(connection);
+        }
+        return;
+      }
+      attempt += 1;
+      report(connection);
+      toolbar.hidden = true;
+      const message = graphErrorMessage(error);
+      if (alert?.textContent !== message) {
+        const next = errorAlert(message);
+        alert ? alert.replaceWith(next) : body.append(next);
+        alert = next;
+      }
+    },
+    alive: () => root.isConnected, // else the page is gone
+    setTimeoutFn,
+  });
+  if (graph !== undefined) {
+    alert?.remove();
+    toolbar.hidden = false;
+  }
+  return graph;
+}
+
+/** The devices the hosts see, the Kraken nodes and the hosts of an answer or a message of the server. */
+const devicesOf = (data) => ({ devices: data.devices, nodes: data.nodes, hosts: data.hosts ?? [] });
+
+/** Tells whether the graph must be drawn again: what it shows of the devices, Kraken nodes and hosts. */
+const devicesKey = ({ devices, nodes, hosts }) =>
+  JSON.stringify([
+    devices.map((device) => [device.host_uuid, device.device_uuid, device.device_type ?? null]).sort(),
+    nodes.map((node) => [node.node_id, node.online, node.label, node.hostname, node.address, node.version]),
+    hosts.map((host) => [host.node_id, host.host_uuid, host.online]),
+  ]);
+
+/**
+ * The device types by sensor collection: they name the channels of the devices that are online. Without them, the sids
+ * are shown.
+ */
+async function fetchDeviceTypes(url, fetchFn) {
+  const schema = url ? await getJSON(url, { fetchFn }) : { collections: [] };
+  return Object.fromEntries(schema.collections.map((collection) => [collection.slug, collection.device_types]));
+}
+
+/** The "Live" line of the configuration under the title. Returns {el, update({status, last})}. */
+function liveLine(doc) {
+  // Rendered by the server with the current state (components/live_line.html), like on the configuration lists: the
+  // change stream keeps it up to date
+  const el = findLiveLine(doc);
+  showRendered(el);
+  const shown = { status: readStatus(el), last: readLast(el) };
+  const update = (changes) => {
+    Object.assign(shown, changes);
+    showLive(el, shown.status, shown.last, LIVE_HINT);
+  };
+  return { el, update };
 }
 
 /**
@@ -157,7 +163,6 @@ export async function mount(
     logs: null,
     logsKey: null,
     devices: [],
-    deviceTypes: {},
     krakens: [],
     hosts: [],
     ...readView(query), // the search text (query) and the filters
@@ -165,462 +170,73 @@ export async function mount(
     edges: [],
     svg: null, // the edges layer
     hovered: null, // the node under the pointer or with the keyboard focus
-    unwatchLogs: null,
   };
 
-  const searchField = searchBox("Search", { placeholder: "Label, topic, UID or UUID…" });
-  const search = searchField.input;
-  search.value = state.query;
-  // The filters are options of the "Filters" dropdown, the number of those that differ from the default on its button
-  const keepView = () => replaceQuery(viewParams(state), { location, history });
-  const filters = filterMenu(
-    root.ownerDocument,
-    [
-      { name: "channels", label: "Channels", description: "Show the channels (MQTT topics) sensors publish to" },
-      {
-        name: "hideDisabled",
-        label: "Hide disabled",
-        description: "Hide disabled hosts, sensors and channels, and their entries",
-      },
-      {
-        name: "hideInactive",
-        label: "Hide inactive nodes",
-        description: "Hide Kraken nodes that serve no host",
-      },
-      { name: "hideUnconfigured", label: "Hide unconfigured", description: "Hide devices without a sensor config" },
-      {
-        name: "unconfiguredOnly",
-        label: "Unconfigured only",
-        description: "Show only discovered devices without a config",
-      },
-    ],
-    DEFAULT_FILTERS,
-    state,
-    (name, checked) => {
-      state[name] = checked;
-      const other = EXCLUSIVE_FILTERS[name];
-      if (other && checked) {
-        state[other] = false;
-        filters.setChecked(other, false);
-      }
-      filters.showCount(state);
-      keepView();
-      renderStage();
-    },
-  );
-  const toolbar = h("div", { class: "topo-toolbar" }, searchField.el, filters.element);
+  const line = liveLine(root.ownerDocument);
+  const toolbar = new Toolbar(root.ownerDocument, state, { location, history, onChange: () => stage.render() });
   const body = h("div", { class: "topo-body" });
-  // The "Live" line of the configuration under the title, rendered by the server with the current state
-  // (components/live_line.html), like on the configuration lists: the change stream keeps it up to date
-  const liveEl = findLiveLine(root.ownerDocument);
-  showRendered(liveEl);
-  const liveLine = { status: readStatus(liveEl), last: readLast(liveEl) };
-  const updateLiveLine = () => showLive(liveEl, liveLine.status, liveLine.last, LIVE_HINT);
-  // Floats in the upper right corner of the graph while a node is selected.
-  const panel = h("aside", {
-    class: "card card--accent topo-panel",
-    hidden: true,
-    aria: { label: "Selected node", live: "polite" },
-  });
   clear(root).append(
     h(
       "section",
       { class: "split__main" },
-      h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "Sensor topology"), liveEl), toolbar),
+      h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "Sensor topology"), line.el), toolbar.el),
       body,
     ),
   );
-
-  let alert = null;
-  let attempt = 0;
-  let graph = await loadWithRetry(() => getJSON(urls.graphUrl, { fetchFn }), {
-    onError: (error) => {
-      const connection = connectionState(error);
-      if (connection === "expired") {
-        // On the first load, go to the login page; later the header asks to log in again.
-        if (attempt === 0) {
-          redirect();
-        } else {
-          report(connection);
-        }
-        return;
-      }
-      attempt += 1;
-      report(connection);
-      toolbar.hidden = true;
-      const message = graphErrorMessage(error);
-      if (alert?.textContent !== message) {
-        const next = errorAlert(message);
-        alert ? alert.replaceWith(next) : body.append(next);
-        alert = next;
-      }
-    },
-    alive: () => root.isConnected, // else the page is gone
-    setTimeoutFn,
-  });
+  const loading = { root, toolbar: toolbar.el, body, fetchFn, redirect, report, setTimeoutFn };
+  let graph = await loadGraph(urls.graphUrl, loading);
   if (graph === undefined) {
     return null;
   }
-  alert?.remove();
-  toolbar.hidden = false;
   if (isEmptyGraph(graph)) {
-    toolbar.hidden = true;
+    toolbar.el.hidden = true;
     body.append(emptyState(urls));
     return null;
   }
 
   // The devices the hosts see, the status of the Kraken nodes (their labels, hostnames, addresses and online state) and
   // whether they are connected to their hosts. If they cannot be loaded, no node is found: all are offline.
-  const fetchDevices = () =>
-    getJSON(urls.devicesUrl, { fetchFn }).then((data) => ({
-      devices: data.devices,
-      nodes: data.nodes,
-      hosts: data.hosts ?? [],
-    }));
+  const fetchDevices = () => getJSON(urls.devicesUrl, { fetchFn }).then(devicesOf);
   const current = () => ({ devices: state.devices, nodes: state.krakens, hosts: state.hosts });
-  // The device types of the sensor collections name the channels of the devices that are online. Without them, the
-  // sids are shown.
-  const fetchDeviceTypes = async () => {
-    const schema = urls.schemaUrl ? await getJSON(urls.schemaUrl, { fetchFn }) : { collections: [] };
-    return Object.fromEntries(schema.collections.map((collection) => [collection.slug, collection.device_types]));
-  };
-  let devicesData;
-  [devicesData, state.deviceTypes] = await Promise.all([
+  const setDevices = ({ devices, nodes, hosts }) => Object.assign(state, { devices, krakens: nodes, hosts });
+  const [devicesData, deviceTypes] = await Promise.all([
     fetchDevices().catch(current),
-    fetchDeviceTypes().catch(() => ({})),
+    fetchDeviceTypes(urls.schemaUrl, fetchFn).catch(() => ({})),
   ]);
-  ({ devices: state.devices, nodes: state.krakens, hosts: state.hosts } = devicesData);
-  const devicesKey = ({ devices, nodes, hosts }) =>
-    JSON.stringify([
-      devices.map((device) => [device.host_uuid, device.device_uuid, device.device_type ?? null]).sort(),
-      nodes.map((node) => [node.node_id, node.online, node.label, node.hostname, node.address, node.version]),
-      hosts.map((host) => [host.node_id, host.host_uuid, host.online]),
-    ]);
+  setDevices(devicesData);
   const prepare = () => {
     setKnownNodes(state.krakens);
-    state.prepared = prepareGraph(graph, state.devices, knownNodeIds(), state.hosts, state.deviceTypes);
+    state.prepared = prepareGraph(graph, state.devices, knownNodeIds(), state.hosts, deviceTypes);
     state.stats = graph.stats;
     state.byId = new Map(state.prepared.nodes.map((node) => [node.id, node]));
   };
   prepare();
-  let receiving;
-  // The values of the tiles of the counted node kinds, set by renderStage(): the nodes drawn and hidden
-  let counts;
-  const renderStats = () => {
-    receiving = h("div", { class: "stat__value" }, `0 / ${graph.stats.channels}`);
-    const tiles = { kraken: "Kraken nodes", host: "Hosts", sensor: "Sensors", channel: "Channels" };
-    const tileEls = Object.entries(tiles).map(([kind, label]) => [kind, statTile(label, "")]);
-    counts = Object.fromEntries(tileEls.map(([kind, tile]) => [kind, tile.querySelector(".stat__value")]));
-    return h(
-      "div",
-      { class: "stat-grid topo-stats" },
-      ...tileEls.map(([, tile]) => tile),
-      h("div", { class: "stat stat--accent" }, h("div", { class: "stat__label" }, "Receiving data"), receiving),
-    );
-  };
-  let stats = renderStats();
-  const stage = h("div", { class: "topo-stage" });
-  const noMatch = h("p", { class: "topo-no-match muted", role: "status", hidden: true });
-  body.append(
-    stats,
-    h("div", { class: "topo-graph" }, h("div", { class: "topo-canvas" }, noMatch, stage), panel),
-    renderLegend(),
-  );
 
-  const applySelection = () => {
-    for (const [id, el] of state.nodes) {
-      el.classList.toggle("topo-node--selected", id === state.selected);
-      el.setAttribute("aria-pressed", String(id === state.selected));
-    }
-    applyFocus();
+  const select = (id) => {
+    const again = state.selected === id;
+    state.selected = id;
+    stage.applySelection();
+    return panel.show(id, again);
   };
-
-  /** Draw the live edges above the others and the highlighted edges (see applyFocus()) above all. */
-  const raiseEdges = (svg) => {
-    raiseLiveEdges(svg);
-    svg.append(...svg.querySelectorAll(".topo-edge--focus"));
-  };
-
-  /**
-   * Highlight the lineage (see lineage()) of the hovered node, else of the selected one, and fade everything else. The
-   * highlighted edges are drawn on top.
-   */
-  const applyFocus = () => {
-    const id = state.nodes.has(state.hovered) ? state.hovered : state.nodes.has(state.selected) ? state.selected : null;
-    const focus =
-      id === null
-        ? null
-        : lineage(
-            id,
-            state.edges.map(({ edge }) => edge),
-          );
-    for (const [nodeId, el] of state.nodes) {
-      el.classList.toggle("topo-node--faded", focus !== null && !focus.nodes.has(nodeId));
-    }
-    const svg = stage.querySelector(".topo-edges");
-    for (const { edge, el } of state.edges) {
-      el.classList.toggle("topo-edge--focus", focus !== null && focus.edges.has(edge));
-      el.classList.toggle("topo-edge--faded", focus !== null && !focus.edges.has(edge));
-    }
-    if (svg) {
-      raiseEdges(svg);
-    }
-  };
-  // The pointer has to rest on a node (or off the nodes) for HOVER_DELAY before the focus follows it, so that moving
-  // across the graph does not flicker. The keyboard focus is followed at once.
-  let hoverTimer = null;
-  const cancelHover = () => {
-    if (hoverTimer !== null) {
-      clearTimeoutFn(hoverTimer);
-      hoverTimer = null;
-    }
-  };
-  const hover = (event) => {
-    // Leaving a node for another one (or for a child element of the same node) is no change
-    const leaving = event.type === "pointerout" || event.type === "focusout";
-    const id = (leaving ? event.relatedTarget : event.target)?.closest?.(".topo-node")?.dataset.id ?? null;
-    const follow = () => {
-      hoverTimer = null;
-      if (id !== state.hovered) {
-        state.hovered = id;
-        applyFocus();
-      }
-    };
-    cancelHover();
-    if (event.type.startsWith("focus")) {
-      follow();
-    } else {
-      hoverTimer = setTimeoutFn(follow, id === null ? HOVER_DELAY.off : HOVER_DELAY.on);
-    }
-  };
-  for (const type of ["pointerover", "pointerout", "focusin", "focusout"]) {
-    stage.addEventListener(type, hover);
-  }
-
-  /** Dim the nodes shown only as the path to or the part below a hit of the search, and the edges not between hits. */
-  const applySearch = (matched) => {
-    for (const [id, el] of state.nodes) {
-      el.classList.toggle("topo-node--dim", matched !== null && !matched.has(id));
-    }
-    for (const { edge, el } of state.edges) {
-      el.classList.toggle(
-        "topo-edge--dim",
-        matched !== null && !(matched.has(edge.source) && matched.has(edge.target)),
-      );
-    }
-  };
-
-  const seconds = () => now() / 1000;
-
-  const updateLive = () => {
-    const time = seconds();
-    receiving.textContent = `${receivingCount(state.prepared.nodes, state.live)} / ${graph.stats.channels}`;
-    for (const [id, el] of state.nodes) {
-      const node = state.byId.get(id);
-      if (node.kind === "channel") {
-        el.querySelector(".topo-node__value").replaceWith(renderChannelValue(node, state.live, time));
-      }
-    }
-    for (const { edge, el } of state.edges) {
-      el.classList.toggle("topo-edge--live", isLiveEdge(edge, state.byId, state.live));
-    }
-    raiseEdges(state.svg); // an edge that became live is moved up too, below the highlighted ones
-    for (const el of panel.querySelectorAll("[data-value]")) {
-      const channel = state.byId.get(`channel:${el.dataset.value}`);
-      el.textContent = channelValueText(channel, state.live);
-      const title = channelValueTitle(channel, state.live, time);
-      if (title) {
-        el.title = title;
-      } else {
-        el.removeAttribute("title");
-      }
-    }
-  };
-
-  /** Show the logs pushed for the Kraken node `node` (or nothing: null) in the logs section of the panel. */
-  const watchLogs = (node) => {
-    state.unwatchLogs?.();
-    state.unwatchLogs = null;
-    if (node && socket) {
-      state.unwatchLogs = socket.subscribe(`logs:${node.data.node_id.toLowerCase()}`, (logs) => {
-        const section = panel.querySelector(".topo-logs");
-        if (section) {
-          showLogsData(state.byId.get(state.logs), section, logs);
-        }
-      });
-    }
-  };
-
   const deselect = () => {
     state.selected = null;
-    state.logs = null;
-    watchLogs(null);
-    applySelection();
-    panel.hidden = true;
-    panel.replaceChildren();
+    stage.applySelection();
+    panel.hide();
+  };
+  const stage = new Stage(state, { onSelect: select, now, setTimeoutFn, clearTimeoutFn });
+  const panel = new DetailPanel(state, { urls, fetchFn, socket, now, onClose: deselect });
+  body.append(stage.stats, h("div", { class: "topo-graph" }, stage.canvas, panel.el), renderLegend());
+  const updateLive = () => {
+    stage.updateValues();
+    panel.updateValues();
   };
   const onKeydown = (event) => {
     // Escape closes the dropdown first, then deselects the node
-    if (event.key === "Escape" && !filters.close() && state.selected !== null) {
+    if (event.key === "Escape" && !toolbar.close() && state.selected !== null) {
       deselect();
     }
   };
   root.ownerDocument.addEventListener("keydown", onKeydown);
-
-  /**
-   * Show the logs of the Kraken node in the logs section. They are rendered again only if they changed, so that open
-   * tracebacks stay open.
-   */
-  const showLogsData = (node, section, logs) => {
-    const online = onlineState(node);
-    const key = JSON.stringify([LOG_LEVELS.map(([kind]) => logs[kind]), online]);
-    if (key === state.logsKey || !panel.contains(section)) {
-      return;
-    }
-    state.logsKey = key;
-    section.replaceChildren(...renderLogs(logs, online).filter(Boolean));
-  };
-
-  /**
-   * Load the logs of the Kraken node. If they cannot be loaded, the logs shown are kept; without logs, the error is
-   * shown.
-   */
-  const loadLogs = async (node, section) => {
-    let logs;
-    try {
-      logs = await getJSON(urls.nodeLogsUrl.replace(ZERO_UUID, node.data.node_id.toLowerCase()), { fetchFn });
-    } catch (error) {
-      if (state.logsKey === null && panel.contains(section)) {
-        section.replaceChildren(errorAlert(`Could not load the logs: ${error.message}`));
-      }
-      return;
-    }
-    showLogsData(node, section, logs);
-  };
-
-  const setLogsButton = (button, open) => {
-    button.textContent = open ? "Hide logs" : "Show logs";
-    button.setAttribute("aria-expanded", String(open));
-  };
-
-  /** Show or hide the logs section of the panel; the logs are loaded when it is shown and follow the pushed changes. */
-  const showLogs = (node, open) => {
-    const section = panel.querySelector(".topo-logs");
-    state.logs = open ? node.id : null;
-    state.logsKey = null;
-    setLogsButton(panel.querySelector("[data-logs]"), open);
-    section.hidden = !open;
-    if (!open) {
-      watchLogs(null);
-      section.replaceChildren();
-      return Promise.resolve();
-    }
-    section.replaceChildren(h("p", { class: "topo-logs__note" }, "Loading the logs…"));
-    const loaded = loadLogs(node, section);
-    watchLogs(node);
-    return loaded;
-  };
-
-  const select = (id) => {
-    if (state.logs !== id) {
-      state.logs = null; // the logs stay open while the same node is shown again
-      watchLogs(null);
-    }
-    const again = state.selected === id;
-    state.selected = id;
-    applySelection();
-    const node = state.byId.get(id);
-    const { parents, children } = neighbours(id, state.prepared);
-    const channels = node.kind === "sensor" ? children : node.kind === "channel" ? [node] : [];
-    const editRef = node.ref ?? (node.kind === "channel" ? parents[0].ref : null);
-    const content = renderPanel(node, {
-      parents,
-      channels,
-      topics: topicsOf(id, state.prepared),
-      editRef,
-      live: state.live,
-      urls,
-      now: seconds(),
-    });
-    // The panel is drawn again when the same node is shown again, e.g. after the nodes changed: keep the logs shown
-    // and the scroll position, so that nothing flickers and open tracebacks stay open
-    const shownLogs = state.logs === id ? panel.querySelector(".topo-logs") : null;
-    const scrollTop = again ? panel.scrollTop : 0;
-    panel.replaceChildren(closeButton("Close details", deselect), ...content.flat().filter(Boolean));
-    panel.hidden = false;
-    const loads = [];
-    const logsButton = panel.querySelector("[data-logs]");
-    if (logsButton) {
-      logsButton.addEventListener("click", () => showLogs(node, state.logs !== id));
-      if (shownLogs) {
-        panel.querySelector(".topo-logs").replaceWith(shownLogs);
-        setLogsButton(logsButton, true);
-        loads.push(loadLogs(node, shownLogs)); // Drawn again only if they changed
-      }
-    }
-    panel.scrollTop = scrollTop;
-    const modified = panel.querySelector("[data-field='modified']");
-    if (modified) {
-      loads.push(
-        getJSON(`${urls.documentUrl}${node.ref.collection}/${node.ref.id}/`, { fetchFn })
-          .then((doc) => formatDateTime(doc.date_modified))
-          .catch(() => "–")
-          .then((value) => (modified.textContent = value)),
-      );
-    }
-    for (const slot of panel.querySelectorAll("[data-sparkline]")) {
-      const topic = slot.dataset.sparkline;
-      loads.push(
-        getJSON(`${urls.historyUrl}?topic=${encodeURIComponent(topic)}`, { fetchFn })
-          .then((list) => (list ?? []).find((entry) => entry.topic === topic)?.values ?? [])
-          .catch(() => [])
-          .then((values) => slot.replaceChildren(renderSparkline(values))),
-      );
-    }
-    return Promise.all(loads);
-  };
-
-  /**
-   * Draw the graph with the filters of the toolbar. The search is applied on every redraw (a change of the
-   * configuration or of the devices too): only the branches with a hit are drawn.
-   */
-  const renderStage = () => {
-    const filtered = filterGraph(state.prepared, {
-      channels: state.channels,
-      disabled: !state.hideDisabled,
-      inactive: !state.hideInactive,
-      unconfigured: state.unconfiguredOnly,
-      hideUnconfigured: state.hideUnconfigured,
-    });
-    const { matched, ...visible } = searchGraph(filtered, state.query);
-    for (const [kind, count] of Object.entries(nodeCounts(state.prepared.nodes, visible.nodes))) {
-      showCount(counts[kind], count);
-    }
-    noMatch.hidden = visible.nodes.length > 0 || (matched === null && !state.unconfiguredOnly);
-    noMatch.textContent =
-      matched === null ? "No device without a sensor config was found." : `Nothing matches “${state.query.trim()}”.`;
-    const forest = buildForest(visible);
-    const layout = layoutForest(forest);
-    stage.style.width = `${layout.width}px`;
-    stage.style.height = `${layout.height}px`;
-    const svg = renderEdges(visible.edges, layout.positions, layout, {
-      byId: state.byId,
-      live: state.live,
-      parents: treeParents(forest),
-    });
-    state.svg = svg;
-    state.edges = visible.edges.map((edge, index) => ({ edge, el: svg.children[index] }));
-    raiseLiveEdges(svg); // after indexing: this reorders the paths
-    state.nodes = new Map(
-      visible.nodes.map((node) => [
-        node.id,
-        renderNode(node, layout.positions[node.id], { live: state.live, onSelect: select, now: seconds() }),
-      ]),
-    );
-    stage.replaceChildren(svg, ...renderColumnLabels(layout.columns), ...state.nodes.values());
-    applySelection();
-    applySearch(matched);
-  };
 
   /** Load the graph again after a change of the configuration; keeps the selection if the node still exists. */
   const reloadGraph = async () => {
@@ -630,10 +246,8 @@ export async function mount(
       return; // the next change tries again; the header reports a lost connection
     }
     prepare();
-    const next = renderStats();
-    stats.replaceWith(next);
-    stats = next;
-    renderStage();
+    stage.resetStats();
+    stage.render();
     updateLive();
     if (state.byId.has(state.selected)) {
       await select(state.selected);
@@ -643,13 +257,10 @@ export async function mount(
   };
   const graphChanged = debounce(reloadGraph, RELOAD_DELAY, { setTimeoutFn, clearTimeoutFn });
   const stream = openConfigStream(socket, {
-    onStatus: (status) => {
-      liveLine.status = status;
-      updateLiveLine();
-    },
+    onStatus: (status) => line.update({ status }),
     onChange: (change) => {
-      liveLine.last = { at: change.time ?? new Date(now()).toISOString(), user: change.user ?? null, outside: true };
-      updateLiveLine();
+      const at = change.time ?? new Date(now()).toISOString();
+      line.update({ last: { at, user: change.user ?? null, outside: true } });
       graphChanged();
     },
     onReset: graphChanged,
@@ -660,11 +271,11 @@ export async function mount(
     for (const unsubscribe of subscriptions.splice(0)) {
       unsubscribe();
     }
-    watchLogs(null);
+    panel.watchLogs(null);
     stream?.close();
     root.ownerDocument.removeEventListener("keydown", onKeydown);
-    cancelHover();
-    filters.stop();
+    stage.cancelHover();
+    toolbar.stop();
   };
 
   /**
@@ -676,9 +287,9 @@ export async function mount(
     }
     // A host found or lost a device (the runtime links change), a node changed its label or state, a node connected
     // to or disconnected from a host, or a node that is only seen on MQTT came or went
-    ({ devices: state.devices, nodes: state.krakens, hosts: state.hosts } = devices);
+    setDevices(devices);
     prepare();
-    renderStage();
+    stage.render();
     if (state.byId.has(state.selected)) {
       await select(state.selected);
     } else if (state.selected !== null) {
@@ -706,15 +317,8 @@ export async function mount(
     updateLive();
   };
 
-  // Ctrl+F goes to the search field first, pressed again to the browser's search
-  subscriptions.push(findInSearchField(search, root.ownerDocument));
-  search.addEventListener("input", () => {
-    state.query = search.value;
-    keepView();
-    renderStage();
-  });
-
-  renderStage();
+  toolbar.start();
+  stage.render();
   // "Show in graph" links from the configuration pages: ?collection=<slug>&id=<document id> selects that node, unless
   // the search or the filters of the URL hide it.
   const params = new URLSearchParams(query);
@@ -733,9 +337,7 @@ export async function mount(
         state.live = liveMap(channels);
         updateLive();
       }),
-      socket.subscribe("devices", (data) =>
-        applyDevices({ devices: data.devices, nodes: data.nodes, hosts: data.hosts ?? [] }),
-      ),
+      socket.subscribe("devices", (data) => applyDevices(devicesOf(data))),
     );
   }
   return { state, select, refresh, stop, reloadGraph };
