@@ -3,6 +3,7 @@
 import { copyText } from "../lib/clipboard.js";
 import { h } from "../lib/dom.js";
 import { withoutDataDb } from "./form.js";
+import { jsonIntegerError } from "./integers.js";
 
 /** The JSON of a document as the configuration database stores it: without the database sections of the channels. */
 const documentJson = (value) => JSON.stringify(withoutDataDb(value), null, 2);
@@ -73,6 +74,10 @@ export class JsonPanel {
       const value = JSON.parse(this.rawInput.value);
       if (!value || typeof value !== "object" || Array.isArray(value)) {
         throw new Error("The document must be a JSON object");
+      }
+      const error = jsonIntegerError(this.rawInput.value);
+      if (error) {
+        throw new Error(error);
       }
       return value;
     } catch (error) {

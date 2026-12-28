@@ -24,6 +24,7 @@ import { naturalCompare } from "../lib/sort.js";
 import { ARGS_FIELD, CHANNEL_LIST, FUNCTION_FIELD, FUNCTION_LIST, channelLabel, functionText } from "./channels.js";
 import { SCALAR_WIDGETS, editableFields, initialValue, isComposite } from "./descriptors.js";
 import { hintParts } from "./hints.js";
+import { integerError, jsonIntegerError } from "./integers.js";
 import { RUNTIME_HOST_DRIVERS } from "./sensors.js";
 import { UNASSIGNED_WARNING, isUnassigned, nodeDisplay } from "./nodes.js";
 import {
@@ -89,10 +90,16 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 // ---- Scalar widgets: each returns {input, read() -> [value, error or null]} and optionally wrapper, extra, target(),
 // wide (spans two cells in a list item or map entry) and bindLabel(label) (the widget points the label to its input)
 
+/** The [value, error] of a text that is a whole number. */
+function readInteger(text) {
+  const error = integerError(text);
+  return [error ? text : Number(text), error];
+}
+
 const PARSERS = {
-  integer: (text) => (/^[-+]?\d+$/.test(text) ? [Number(text), null] : [text, "Not an integer"]),
+  integer: (text) => (/^[-+]?\d+$/.test(text) ? readInteger(text) : [text, "Not an integer"]),
   number: (text) => (Number.isFinite(Number(text)) ? [Number(text), null] : [text, "Not a number"]),
-  "int-or-string": (text) => (/^-?\d+$/.test(text) ? [Number(text), null] : [text, null]),
+  "int-or-string": (text) => (/^-?\d+$/.test(text) ? readInteger(text) : [text, null]),
   uuid: (text) => (UUID_PATTERN.test(text) ? [text, null] : [text, "Not a valid UUID"]),
   datetime: (text) => (Number.isNaN(Date.parse(text)) ? [text, "Not a valid ISO 8601 date-time"] : [text, null]),
   text: (text, raw) => [raw, null],
@@ -419,7 +426,9 @@ function jsonInput(desc, value, opts) {
       return emptyResult(desc);
     }
     try {
-      return [JSON.parse(input.value), null];
+      const parsed = JSON.parse(input.value);
+      const error = jsonIntegerError(input.value);
+      return [error ? input.value : parsed, error];
     } catch (error) {
       return [input.value, `Invalid JSON: ${error.message}`];
     }
@@ -1089,7 +1098,7 @@ function collectionControl(desc, entries, ctx, { labels, childDesc, keyed, keyNa
             ? `The ${keyName} must be an integer`
             : seen.has(Number(key))
               ? `Duplicate ${keyName}`
-              : null;
+              : integerError(key);
           if (message) {
             errors.push({ path: [...path, index, keyName], message, control: item.keyControl });
           }
