@@ -281,3 +281,15 @@ class PublishLocalChangeTests(TestCase):
         self.assertEqual(event.writer, str(self.alice.pk))
         self.assertEqual(event.data["revision"], "r1")
         self.assertEqual(event.data["time"], "2026-01-01T00:00:00.000Z")
+
+    async def test_deletion_is_named_once(self):
+        """The user who deleted a document is not named for a later deletion of a document with the same id."""
+        hub = get_change_hub()
+        hub.set_local_publishing(asyncio.get_running_loop())
+        remember_writer("hosts", "a", None, str(self.alice.pk))
+        with hub.subscribe() as subscription:
+            for _ in range(2):
+                self.assertTrue(await sync_to_async(publish_local_change)("delete", "hosts", "a", None))
+            await subscription.wait(1)
+            users = [event.data["user"] for event in subscription.drain()]
+        self.assertEqual(users, ["alice", None])
