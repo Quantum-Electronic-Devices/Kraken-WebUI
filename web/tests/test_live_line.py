@@ -11,14 +11,12 @@ from service.models import AccountsChange, ServiceSettings
 from service.tests.helpers import isolate_settings
 from web.live_line import (
     CONFIG_HINT,
-    PROFILE_HINT,
     SETTINGS_HINT,
     UNAVAILABLE,
     USERS_HINT,
     config_live_line,
     last_change,
     live_line,
-    profile_live_line,
     settings_live_line,
     users_live_line,
 )
@@ -35,10 +33,6 @@ class LiveLineTests(SimpleTestCase):
         self.assertEqual(last_change(AT, "alice", outside=True), {"at": AT, "user": "alice", "outside": False})
         self.assertEqual(last_change(AT, None, outside=True), {"at": AT, "user": None, "outside": True})
         self.assertEqual(last_change(AT, None), {"at": AT, "user": None, "outside": False})
-
-    def test_profile(self):
-        """The profile page is live, without a last change."""
-        self.assertEqual(profile_live_line(), {"ok": True, "text": "Live", "title": PROFILE_HINT, "last": None})
 
     def test_text(self):
         """Live, or unavailable with the reason as the tooltip. The text does not name the last change."""

@@ -71,5 +71,5 @@ class SameOriginTests(SimpleTestCase):
             headers = [(b"origin", origin), (b"host", b"kraken.example.com")]
             communicator = WebsocketCommunicator(SameOriginValidator(application), "/ws/live/", headers)
             self.assertEqual(await communicator.connect(), accepted)
-            await communicator.wait()
+            await communicator.disconnect()
         self.assertEqual(len(seen), 1)

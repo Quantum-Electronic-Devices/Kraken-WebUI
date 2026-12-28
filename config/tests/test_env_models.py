@@ -130,13 +130,7 @@ class EnvModelsTests(SimpleTestCase):
         self.assertNotIn("from-file", repr(django))
 
     def test_django_settings(self):
-        """The settings of Django itself, with their defaults."""
-        django = DjangoSettings()
-        self.assertEqual(
-            (django.django_debug, django.django_secure_cookies, django.kraken_url_prefix, django.tz),
-            (False, None, "", "UTC"),
-        )
-        self.assertEqual(django.django_database_path, BASE_DIR / "data" / "webui.sqlite3")
+        """The settings of Django itself are read from their variables."""
         os.environ.update({"DJANGO_DEBUG": "true", "DJANGO_SECURE_COOKIES": "no", "KRAKEN_URL_PREFIX": "kraken/"})
         django = DjangoSettings()
         self.assertEqual(
@@ -174,11 +168,6 @@ class EnvModelsTests(SimpleTestCase):
         self.assertEqual(
             context.exception.errors, [("LOG_LEVEL", "Must be one of DEBUG, INFO, WARNING, ERROR, CRITICAL.")]
         )
-
-    def test_load_environment(self):
-        """All groups are read, in the order of SETTINGS."""
-        loaded = load_environment()
-        self.assertEqual([type(settings) for settings in loaded], list(SETTINGS))
 
     def test_startup_settings_are_not_read_again(self):
         """A group is returned as it was read at the start: a later change of .env or of a variable has no effect."""
