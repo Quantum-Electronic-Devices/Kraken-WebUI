@@ -108,11 +108,23 @@ def _parse_host_port(host: str, invalid: str) -> tuple[str, int]:
         if address is None or ":" not in address:
             raise ValueError(f"'{host}' is not a valid IPv6 address.")
         return address, port
-    hostname = match.group("hostname")
-    address = ip_address(hostname)
-    if address is None and not is_hostname(hostname):
+    hostname = checked_host(match.group("hostname"))
+    if hostname is None:
         raise ValueError(invalid)
-    return address or hostname, port
+    return hostname, port
+
+
+def checked_host(host: str) -> str | None:
+    """
+    Return `host` if it is a valid hostname (see :func:`is_hostname`), an IP address in its normal form, None if it is
+    neither. The check of all servers: MQTT, SMTP and PostgreSQL.
+
+    Raises
+    ------
+    ValueError
+        If `host` is the unspecified address, see :func:`ip_address`.
+    """
+    return ip_address(host) or (host if is_hostname(host) else None)
 
 
 def ip_address(text: str) -> str | None:
@@ -135,13 +147,14 @@ def ip_address(text: str) -> str | None:
 
 def is_hostname(hostname: str) -> bool:
     """
-    Return whether `hostname` is a valid hostname: labels of letters, digits and hyphens (see
-    :data:`HOSTNAME_LABEL_REGEX`), at most 253 characters, a trailing dot allowed. The last label is not all digits,
-    so that an invalid IPv4 address like 999.1.1.1 is no hostname either.
+    Return whether `hostname` is a valid hostname (RFC 952 and RFC 1123, the length of RFC 1035): labels of letters,
+    digits and hyphens (see :data:`HOSTNAME_LABEL_REGEX`), at most 253 characters, a trailing dot allowed. The last
+    label is not all digits (RFC 3696), so that an invalid IPv4 address like 999.1.1.1 is no hostname either.
     """
     name = hostname[:-1] if hostname.endswith(".") else hostname
     labels = name.split(".")
-    return len(name) <= 253 and all(HOSTNAME_LABEL_REGEX.match(label) for label in labels) and not labels[-1].isdigit()
+    valid = all(HOSTNAME_LABEL_REGEX.fullmatch(label) for label in labels)
+    return len(name) <= 253 and valid and not labels[-1].isdigit()
 
 
 def parse_server(server: str) -> tuple[str, int | None]:
