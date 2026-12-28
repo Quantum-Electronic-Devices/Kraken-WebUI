@@ -156,11 +156,13 @@ def _text(value: Any) -> str | None:
 def _address(doc: Mapping[str, Any]) -> str | None:
     """
     Return the address of a host: ``hostname:port``, an IPv6 address in brackets, so that the port can be told from the
-    address, or the GPIB address of a host on a board, ``board 0 · pad 5``. None if it has neither.
+    address, or the GPIB address of a host on a board, ``board 0 · pad 5``, with its secondary address
+    ``board 0 · pad 5 · sad 96`` (0 is none). None if it has neither.
     """
     hostname, port, board = doc.get("hostname"), doc.get("port"), doc.get("board")
     if hostname is None:
-        return None if board is None else f"board {board} · pad {doc.get('pad')}"
+        secondary = f" · sad {doc['sad']}" if doc.get("sad") else ""
+        return None if board is None else f"board {board} · pad {doc.get('pad')}{secondary}"
     host = str(hostname)
     return f"[{host}]:{port}" if ":" in host and not host.startswith("[") else f"{host}:{port}"
 

@@ -3,6 +3,7 @@
 import { copyButton } from "../lib/clipboard.js";
 import { alertBox, h, icon, s, stateBadge, warningIcon } from "../lib/dom.js";
 import {
+  addressText,
   formatDateTime,
   formatDuration,
   formatEngineering,
@@ -106,11 +107,8 @@ export function nodeSubtitle(node) {
       const count = hostCountLabel(node);
       return node.mqttOnly ? `${count} · MQTT only` : count;
     }
-    case "host": {
-      const address = sensorHostAddress(data) || (data.driver ?? "");
-      const text = data.pad === null || data.pad === undefined ? address : `${address} · pad ${data.pad}`;
-      return text;
-    }
+    case "host":
+      return addressText(data) || (data.driver ?? "");
     case "orphans":
       return "host not found";
     default:
@@ -407,9 +405,10 @@ export function panelFields(node, parents) {
         field("Driver", text(data.driver), { mono: true }),
         modified,
         field("Address", sensorHostAddress(data) || "–", { mono: true }),
+        // A SAD of 0 is disabled
         ...(data.pad === null || data.pad === undefined
           ? []
-          : [field("PAD / SAD", `${data.pad} / ${text(data.sad)}`, { mono: true })]),
+          : [field(data.sad ? "PAD / SAD" : "PAD", `${data.pad}${data.sad ? ` / ${data.sad}` : ""}`, { mono: true })]),
         // The label of the node if it published one, otherwise its id. No node, or the zero UUID of the daemon: any
         knownNode(data.node_id ?? "")?.label
           ? field("Kraken node", knownNode(data.node_id).label)
