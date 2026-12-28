@@ -419,7 +419,7 @@ describe("channel grouping", () => {
       { id: "channel:t", kind: "channel", label: "t", enabled: true, data: { topic: "lab/t" } },
       { id: "channel:h", kind: "channel", label: "h", enabled: true, data: { topic: "lab/h" } },
       { id: "channel:p", kind: "channel", label: "p", enabled: false, data: { topic: "lab/p" } },
-      { id: "channel:x", kind: "channel", label: "x", enabled: true, data: { topic: "lab/x" } },
+      { id: "channel:x", kind: "channel", label: "x", enabled: true, data: { topic: "lab/x", unit: "V" } },
     ],
     edges: [
       { source: "sensor:b", target: "channel:v", kind: "publishes" },
@@ -433,8 +433,14 @@ describe("channel grouping", () => {
 
   it("indexes the channels of the graph", () => {
     const index = indexGraph(graph);
-    assert.deepEqual(index.get("lab/p"), { group: "PID", enabled: false, inConfig: true, uuids: [] });
-    assert.deepEqual(index.get("lab/x"), { group: NOT_IN_CONFIG, enabled: true, inConfig: true, uuids: [] });
+    assert.deepEqual(index.get("lab/p"), { group: "PID", enabled: false, inConfig: true, unit: null, uuids: [] });
+    assert.deepEqual(index.get("lab/x"), {
+      group: NOT_IN_CONFIG,
+      enabled: true,
+      inConfig: true,
+      unit: "V",
+      uuids: [],
+    });
     assert.equal(indexGraph(null).size, 0);
   });
 

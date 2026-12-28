@@ -15,7 +15,7 @@ export class ChannelStore {
   constructor(capacity) {
     this.capacity = capacity;
     this.meta = new Map(); // topic -> {uuid, unit, value, timestamp, rate} from the channels API
-    this.index = new Map(); // topic -> {group, enabled, uuids} from the topology graph, see indexGraph()
+    this.index = new Map(); // topic -> {group, enabled, unit, uuids} from the topology graph, see indexGraph()
     this.selected = [];
     this.colours = new Map(); // topic -> colour, also of the first SID of the topic
     this.sidColours = new Map(); // topic -> Map(sid -> colour) of the further SIDs of the topic
@@ -55,8 +55,9 @@ export class ChannelStore {
     return this.index.get(topic)?.enabled ?? true;
   }
 
+  /** The unit of the messages of a topic, until there is one the configured unit. */
   unitOf(topic) {
-    return this.meta.get(topic)?.unit ?? null;
+    return this.meta.get(topic)?.unit ?? this.index.get(topic)?.unit ?? null;
   }
 
   /** The UUIDs of the sensors of a topic, also that of the last message: it may be missing in the configuration. */
