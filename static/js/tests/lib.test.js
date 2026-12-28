@@ -54,17 +54,25 @@ import {
   renderRole,
   renderStatus,
 } from "../pages/header.js";
-import { FakeLiveSocket, FakeWebSocket, fakeFetch, fakeHistory, fakeLocation, jsonResponse, tick } from "./helpers.js";
+import {
+  csrfDocument,
+  FakeLiveSocket,
+  FakeWebSocket,
+  fakeFetch,
+  fakeHistory,
+  fakeLocation,
+  jsonResponse,
+  tick,
+} from "./helpers.js";
 
 describe("api", () => {
   it("reads the CSRF token from the cookie", () => {
-    assert.equal(csrfToken({ cookie: "a=b; csrftoken=other; kraken_csrftoken=abc%3D" }), "abc=");
-    // Below a sub-path, next to the cookie of a web interface at the root of the host
-    const documentElement = { dataset: { csrfCookie: "kraken_1f3a09bc_csrftoken" } };
-    const cookie = "kraken_csrftoken=root; kraken_1f3a09bc_csrftoken=own";
-    assert.equal(csrfToken({ documentElement, cookie }), "own");
-    assert.equal(csrfToken({ cookie: "csrftoken=other" }), "");
-    assert.equal(csrfToken({ cookie: "" }), "");
+    // Only its own: the other ones are of other applications on the host
+    const doc = csrfDocument("abc%3D");
+    const others = "a=b; csrftoken=other; kraken_00000000_csrftoken=other";
+    assert.equal(csrfToken({ ...doc, cookie: `${others}; ${doc.cookie}` }), "abc=");
+    assert.equal(csrfToken({ ...doc, cookie: others }), "");
+    assert.equal(csrfToken({ ...doc, cookie: "" }), "");
   });
 
   it("gets JSON", async () => {
@@ -107,13 +115,13 @@ describe("api", () => {
 
   it("sends JSON with the CSRF token", async () => {
     const fetchFn = fakeFetch({ "/x": { ok: true } });
-    await sendJSON("/x", "POST", { a: 1 }, { fetchFn, doc: { cookie: "kraken_csrftoken=t" } });
+    await sendJSON("/x", "POST", { a: 1 }, { fetchFn, doc: csrfDocument("t") });
     const { init } = fetchFn.calls[0];
     assert.equal(init.method, "POST");
     assert.equal(init.headers["X-CSRFToken"], "t");
     assert.equal(init.headers["Content-Type"], "application/json");
     assert.equal(init.body, '{"a":1}');
-    await sendJSON("/x", "DELETE", undefined, { fetchFn, doc: { cookie: "" } });
+    await sendJSON("/x", "DELETE", undefined, { fetchFn, doc: csrfDocument("") });
     assert.equal(fetchFn.calls[1].init.body, undefined);
   });
 
@@ -126,7 +134,7 @@ describe("api", () => {
       "/x",
       "PUT",
       {},
-      { fetchFn, doc: { cookie: "kraken_csrftoken=t" }, headers: { "If-Match": '"r2"', "X-CSRFToken": "forged" } },
+      { fetchFn, doc: csrfDocument("t"), headers: { "If-Match": '"r2"', "X-CSRFToken": "forged" } },
     );
     assert.equal(fetchFn.calls[1].init.headers["If-Match"], '"r2"');
     assert.equal(fetchFn.calls[1].init.headers["X-CSRFToken"], "t");
@@ -186,13 +194,13 @@ describe("api files", () => {
   it("posts a file unchanged with the CSRF token", async () => {
     const fetchFn = fakeFetch({ "/restore/": { token: "t" } });
     const text = { name: "backup.json.gz", size: 3 };
-    const answer = await postFile("/restore/", text, { fetchFn, doc: { cookie: "kraken_csrftoken=secret" } });
+    const answer = await postFile("/restore/", text, { fetchFn, doc: csrfDocument("secret") });
     assert.deepEqual(answer, { token: "t" });
     const [{ init }] = fetchFn.calls;
     assert.equal(init.method, "POST");
     assert.equal(init.body, text);
     assert.equal(init.headers["X-CSRFToken"], "secret");
-    await assert.rejects(postFile("/other/", text, { fetchFn, doc: { cookie: "" } }), ApiError);
+    await assert.rejects(postFile("/other/", text, { fetchFn, doc: csrfDocument("") }), ApiError);
   });
 
   it("gets a file with the name the server gives it", async () => {

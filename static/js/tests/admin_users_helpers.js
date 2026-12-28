@@ -2,7 +2,7 @@
 
 import { mount } from "../pages/admin_users.js";
 import { ADMIN_ID, USERS_URL, data } from "./admin_fixtures.js";
-import { FakeLiveSocket, fakeLocation, jsonResponse } from "./helpers.js";
+import { csrfDocument, FakeLiveSocket, fakeLocation, jsonResponse } from "./helpers.js";
 
 /** The data of the stream "users": the users and their last change. */
 export function stream(users, updated_at = null, updated_by = null) {
@@ -68,7 +68,7 @@ export const deps = (fetchFn, extra = {}) => ({
   fetchFn,
   location: fakeLocation("/admin/users/"),
   confirmDelete: async () => [],
-  document: { cookie: "kraken_csrftoken=t" },
+  document: csrfDocument("t"),
   window: { addEventListener: () => {} },
   ...extra,
 });

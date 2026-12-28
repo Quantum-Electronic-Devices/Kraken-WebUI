@@ -221,3 +221,9 @@ export function changeStream(socket) {
     },
   };
 }
+
+/** What csrfToken() reads of a document: the CSRF cookie and its name, see templates/base.html. */
+export const csrfDocument = (token) => ({
+  documentElement: { dataset: { csrfCookie: "kraken_1f3a09bc_csrftoken" } },
+  cookie: `kraken_1f3a09bc_csrftoken=${token}`,
+});

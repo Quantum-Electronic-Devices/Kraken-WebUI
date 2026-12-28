@@ -33,7 +33,17 @@ function emailField(name, label, value = null) {
     env_var: name.toUpperCase(),
   };
 }
-import { FakeLiveSocket, click, fakeFetch, fakeLocation, fakeWindow, jsonResponse, tick, type } from "./helpers.js";
+import {
+  csrfDocument,
+  FakeLiveSocket,
+  click,
+  fakeFetch,
+  fakeLocation,
+  fakeWindow,
+  jsonResponse,
+  tick,
+  type,
+} from "./helpers.js";
 
 /** The server-rendered page: the title, with the "Live" line if `line` has its attributes, and the mount element. */
 function page(line = null) {
@@ -70,7 +80,7 @@ function page(line = null) {
 const deps = (fetchFn, extra = {}) => ({
   fetchFn,
   location: fakeLocation("/admin/settings/"),
-  document: { cookie: "kraken_csrftoken=t" },
+  document: csrfDocument("t"),
   window: fakeWindow(),
   ...extra,
 });

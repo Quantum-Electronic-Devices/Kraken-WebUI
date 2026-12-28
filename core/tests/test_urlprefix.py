@@ -59,10 +59,9 @@ class CookiePrefixTests(SimpleTestCase):
     """The start of the names of the cookies."""
 
     def test_cookie_prefix(self):
-        """Another one for every sub-path and key, none of them that of a web interface at the root of the host."""
-        prefixes = {cookie_prefix(*args) for args in (("/a", "key"), ("/b", "key"), ("/a", "other"), ("/a", ""))}
-        self.assertEqual(len(prefixes | {cookie_prefix(None, "key")}), 5)
-        self.assertEqual(cookie_prefix(None, "key"), cookie_prefix("", "other"))
+        """Another one for every sub-path and key."""
+        installations = (("", "key"), ("/a", "key"), ("/b", "key"), ("/a", "other"), ("/a", ""))
+        self.assertEqual(len({cookie_prefix(*args) for args in installations}), 5)
         self.assertEqual(cookie_prefix("/a", "key"), cookie_prefix("/a", "key"))
 
 
