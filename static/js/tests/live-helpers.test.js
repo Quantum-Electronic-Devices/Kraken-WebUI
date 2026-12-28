@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { engineeringExponent, formatEngineering, notationExponent } from "../lib/format.js";
+import { engineeringExponent, formatDuration, formatEngineering, notationExponent } from "../lib/format.js";
 import { DEFAULT_CAPACITY, RingBuffer, TopicBuffer } from "../live/buffer.js";
 import { NOT_IN_CONFIG, groupTopics, indexGraph, matchesFilter } from "../live/channels.js";
 import { csvField, csvFilename, toCSV } from "../live/csv.js";
@@ -25,7 +25,7 @@ import {
   statExponent,
 } from "../live/stats.js";
 
-import { AHEAD_TOLERANCE, formatDuration, plotWarning, unplottedReason } from "../live/unplotted.js";
+import { AHEAD_TOLERANCE, plotWarning, unplottedReason } from "../live/unplotted.js";
 
 const columns = (buffer) => buffer.range(-Infinity, Infinity);
 

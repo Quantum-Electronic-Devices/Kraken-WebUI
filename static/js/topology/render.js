@@ -2,7 +2,14 @@
 
 import { copyButton } from "../lib/clipboard.js";
 import { alertBox, h, icon, s, stateBadge, warningIcon } from "../lib/dom.js";
-import { formatDateTime, formatEngineering, sensorHostAddress, isoTime, plural } from "../lib/format.js";
+import {
+  formatDateTime,
+  formatDuration,
+  formatEngineering,
+  sensorHostAddress,
+  isoTime,
+  plural,
+} from "../lib/format.js";
 import { MAX_PLOTTED } from "../live/channels.js";
 import { newConfigUrl } from "../config/unconfigured.js";
 import { COLUMNS, edgePath, edgeTrunks, sparklinePoints } from "./layout.js";
@@ -127,13 +134,7 @@ export function formatAge(timestamp, now) {
   if (seconds < 1) {
     return "just now";
   }
-  const units = [
-    [86400, "d"],
-    [3600, "h"],
-    [60, "min"],
-  ];
-  const [size, name] = units.find(([unit]) => seconds >= unit) ?? [1, "s"];
-  return `${Math.floor(seconds / size)} ${name} ago`;
+  return `${formatDuration(seconds)} ago`;
 }
 
 /** The tooltip of a channel value: "Last value 3 h ago", or null without a timestamp or clock. */
