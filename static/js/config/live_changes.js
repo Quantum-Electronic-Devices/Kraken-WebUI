@@ -11,7 +11,7 @@ import { h, setAlert } from "../lib/dom.js";
 import { sentenceSubject } from "../lib/format.js";
 import { sameValue, threeWay } from "../lib/merge.js";
 import { hiddenAlert } from "./editor_panels.js";
-import { keepDataDb } from "./form.js";
+import { keepDataDb } from "./data_db.js";
 
 /** The name of whoever changed the document if the server does not know it (written outside the web UI). */
 export const OUTSIDE = "someone outside the web UI";

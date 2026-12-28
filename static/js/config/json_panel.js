@@ -2,7 +2,7 @@
 
 import { copyText } from "../lib/clipboard.js";
 import { h } from "../lib/dom.js";
-import { withoutDataDb } from "./form.js";
+import { withoutDataDb } from "./data_db.js";
 import { jsonIntegerError } from "./integers.js";
 
 /** The JSON of a document as the configuration database stores it: without the database sections of the channels. */
