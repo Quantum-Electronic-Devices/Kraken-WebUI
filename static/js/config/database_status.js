@@ -5,7 +5,7 @@
 
 import { setAlert } from "../lib/dom.js";
 import { hiddenAlert } from "./editor_panels.js";
-import { DATA_DB_AVAILABLE } from "./form.js";
+import { DATA_DB_AVAILABLE } from "./data_db.js";
 
 /** That a database is read-only, with the reason if the server sends it: only admins get it. */
 const readOnlyText = (database, reason) => `The ${database} is read-only${reason ? `: ${reason}` : "."}`;

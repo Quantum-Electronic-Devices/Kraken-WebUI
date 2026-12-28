@@ -17,7 +17,7 @@ import { NO_CHANGES, changedFields } from "../lib/merge.js";
 import { deleteDialog } from "./delete_question.js";
 import { deleteEffects, removeSensors, storedData } from "./delete_requests.js";
 import { applyClientErrors, applyDuplicate, applyErrors } from "./errors.js";
-import { hasDataDbField, keepDataDb } from "./form.js";
+import { hasDataDbField, keepDataDb } from "./data_db.js";
 import { SOMEONE } from "./live_changes.js";
 
 export class EditorRequests {

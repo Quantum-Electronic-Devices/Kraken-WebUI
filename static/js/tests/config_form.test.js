@@ -1,18 +1,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { DATA_DB_AVAILABLE, copyDataDb, hasDataDbField, keepDataDb, withoutDataDb } from "../config/data_db.js";
 import { applyClientErrors, applyErrors, fieldMessage, locText, relevantErrors } from "../config/errors.js";
-import {
-  DATA_DB_AVAILABLE,
-  buildControl,
-  buildForm,
-  clearMarks,
-  copyDataDb,
-  hasDataDbField,
-  keepDataDb,
-  markControl,
-  withoutDataDb,
-} from "../config/form.js";
+import { buildControl, buildForm, clearMarks, markControl } from "../config/form.js";
 import { setKnownNodes } from "../config/nodes.js";
 import { FIELD_TOOLTIPS, FUNCTION_CALL_TOOLTIPS, fieldTitle, fieldTooltip } from "../config/present.js";
 import { NODE_ID, collectionOf, data, documentsOf, fakeCollection, field, schema } from "./config_fixtures.js";
