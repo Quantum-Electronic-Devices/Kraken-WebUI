@@ -22,6 +22,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, AnyStr
 
 from django.conf import settings
+from django.utils.crypto import salted_hmac
 
 Scope = dict[str, Any]
 Receive = Callable[[], Awaitable[Mapping[str, Any]]]
@@ -47,6 +48,27 @@ def url_prefix(value: str) -> str:
     """
     path = value.strip().strip("/")
     return f"/{path}" if path else ""
+
+
+def cookie_prefix(prefix: str, key: str) -> str:
+    """
+    Return the start of the names of the cookies: ``kraken`` and a hash of the sub-path and the secret key, so that
+    every web interface has its own. Cookies of the whole host, e.g. of another Kraken web interface at its root, are
+    sent below a sub-path, too: with the same name, they would take precedence over those of the sub-path.
+
+    Parameters
+    ----------
+    prefix: str
+        The sub-path, see :func:`url_prefix`, or an empty string.
+    key: str
+        The secret key. It cannot be found out from the hash.
+
+    Returns
+    -------
+    str
+        e.g. ``kraken_1f3a09bc``.
+    """
+    return f"kraken_{salted_hmac('core.urlprefix.cookies', prefix, key, algorithm='sha256').hexdigest()[:8]}"
 
 
 def _with_prefix(path: AnyStr, server_root: AnyStr, prefix: AnyStr, slash: AnyStr) -> AnyStr:

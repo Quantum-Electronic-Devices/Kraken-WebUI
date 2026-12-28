@@ -2,11 +2,13 @@
 
 import os
 import sys
+from urllib.parse import quote
 
 from django.core.management.utils import get_random_secret_key
 from django.utils.csp import CSP
 
 from config.env_models import BASE_DIR, load_environment, secret, variable_source
+from core.urlprefix import cookie_prefix
 
 # The variables are read from the environment, from Docker secret files (NAME_FILE) and from an optional .env file next
 # to manage.py, e.g. for local development, see config.env_models. Variables that are already set in the environment
@@ -264,11 +266,17 @@ SECURE_REFERRER_POLICY = "same-origin"
 SESSION_COOKIE_SECURE = not DEBUG if django_env.django_secure_cookies is None else django_env.django_secure_cookies
 CSRF_COOKIE_SECURE = SESSION_COOKIE_SECURE
 SESSION_COOKIE_HTTPONLY = True
-# Own cookie names. Browsers share cookies between all ports of a host, so another Django site on the same host (e.g.
-# on localhost during development) would otherwise overwrite the session or shadow the CSRF token, and every API
-# request that changes something would fail with 403.
-SESSION_COOKIE_NAME = "kraken_sessionid"
-CSRF_COOKIE_NAME = "kraken_csrftoken"
+# Own cookie names, generated from the secret key. Browsers share cookies between all ports of a host, so another site
+# on the same host (e.g. on localhost during development) would otherwise overwrite the session or shadow the CSRF
+# token, and every API request that changes something would fail with 403. The last one of the earlier keys counts, so
+# that the sessions stay valid after a change of the key, but no random key: it would leave other cookies in the
+# browsers after every restart.
+COOKIE_KEY = (SECRET_KEY_FALLBACKS or [secret(django_env.django_secret_key) or ""])[-1]
+COOKIE_PREFIX = cookie_prefix(django_env.kraken_url_prefix, COOKIE_KEY)
+SESSION_COOKIE_NAME = f"{COOKIE_PREFIX}_sessionid"
+CSRF_COOKIE_NAME = f"{COOKIE_PREFIX}_csrftoken"
+# Below a sub-path, the browser only sends the cookies to the web interface, not to the other applications of the host
+SESSION_COOKIE_PATH = CSRF_COOKIE_PATH = quote(FORCE_SCRIPT_NAME or "/")
 # API requests get a JSON error with the reason instead of Django's HTML page.
 CSRF_FAILURE_VIEW = "core.api.csrf_failure"
 X_FRAME_OPTIONS = "DENY"

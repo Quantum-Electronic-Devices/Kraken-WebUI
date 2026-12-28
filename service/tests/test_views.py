@@ -7,6 +7,7 @@ import logging
 import os
 from unittest import mock
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core import mail
 from django.test import Client, override_settings
@@ -85,7 +86,7 @@ class PermissionTests(ApiTestCase):
             self.assertFalse(ServiceSettings.objects.exists())
 
             client.get(reverse("web:topology"))  # Sets the CSRF cookie
-            token = client.cookies["kraken_csrftoken"].value
+            token = client.cookies[settings.CSRF_COOKIE_NAME].value
             response = self.send("patch", SETTINGS_URL, {"mqtt_hosts": "broker"}, client=client, HTTP_X_CSRFTOKEN=token)
             self.assertEqual(response.status_code, 200)
             response = self.send(

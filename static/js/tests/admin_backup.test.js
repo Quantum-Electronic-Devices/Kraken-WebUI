@@ -84,7 +84,8 @@ const groups = (card) => [...card.slot.querySelectorAll("[data-group]")].map((el
 const confirmButton = (card) => card.slot.querySelector(".button--danger");
 
 beforeEach(() => {
-  document.cookie = "kraken_csrftoken=secret";
+  document.documentElement.dataset.csrfCookie = "kraken_1f3a09bc_csrftoken";
+  document.cookie = "kraken_1f3a09bc_csrftoken=secret";
 });
 
 describe("backup helpers", () => {
