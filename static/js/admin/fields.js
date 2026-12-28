@@ -6,11 +6,10 @@
  * `restore()` puts back, e.g. into the control of a newer version of the settings (pages/admin_settings.js); `reset()`
  * shows the stored value again, `markUpdated(user)` marks a field another admin changed (see lib/conflicts.js). A
  * value set on this page can be reset to the default ("Reset to default"): the field then shows the default and sends
- * null.
- * `value()` is the value sent with `PATCH settings/`: a string or number sets the field, null clears it (the default
- * is used again). `setOverride(text)` locks the field while another field replaces its value (the credentials in the
- * host URI replace the username and password, the parts of a PostgreSQL URL also the database name, the user and the
- * password of the SMTP URL their fields, see `linkHostCredentials`); null unlocks it again. A password also has
+ * null. `value()` is the value sent with `PATCH settings/`: a string or number sets the field, null clears it (the
+ * default is used again). `setOverride(text)` locks the field while another field replaces its value (the credentials
+ * in the host URI replace the username and password, the parts of a PostgreSQL URL also the database name, the user and
+ * the password of the SMTP URL their fields, see `linkHostCredentials`); null unlocks it again. A password also has
  * `overridden()`, whether the host URI replaces it.
  *
  * A password is only sent to the server it was stored for (`sent_to` of the password field, see

@@ -17,8 +17,9 @@
  * A user who must change the password an admin set (service/password_change.py) sees a notice above the form; it is
  * removed once the password is changed, and the other pages can be opened again.
  *
- * A new email address needs the current password (web.forms.ProfileForm): its field is shown only while the address
- * differs from the saved one, ignoring the case, and is cleared when it is hidden or saved.
+ * A new email address needs the current password (web.forms.ProfileForm): "Save changes" asks for it in a dialog
+ * (lib/password_dialog.js) while the address differs from the saved one, see needsPassword(). The field of the form is
+ * for pages without the script and is hidden.
  *
  * The "Live" line under the title shows whether the page follows the changes.
  */

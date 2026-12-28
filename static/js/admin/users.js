@@ -64,9 +64,8 @@ export function splitName(text) {
 
 /**
  * The fields of the edit form (`data`: {username, first_name, last_name, email}) that differ from `user`, for the
- * `PATCH`. A full
- * name can be split in several ways ("Mary Ann" + "Smith" or "Mary" + "Ann Smith"), so the first and last name are
- * only sent if the full name changed. Fields that are not given are not changed.
+ * `PATCH`. A full name can be split in several ways ("Mary Ann" + "Smith" or "Mary" + "Ann Smith"), so the first and
+ * last name are only sent if the full name changed. Fields that are not given are not changed.
  */
 export function changedDetails(user, data) {
   const changes = {};
@@ -190,8 +189,8 @@ function actionButton(label, onClick, extra = null) {
  * The table row of a user.
  *
  * `staged` is the staged role or undefined, `isSelf` marks the logged-in admin, `roleLocked` disables the role select
- * (the own role while no other active admin is left). The callbacks: `onRole(role)`, `onEdit()` (name and email),
- * `onPassword()`, `onActive(active)` and `onDelete()`.
+ * (the own role while no other active admin is left). The callbacks: `onRole(role)`, `onEdit()` (username, name
+ * and email), `onPassword()`, `onActive(active)` and `onDelete()`.
  */
 export function userRow(
   user,

@@ -48,7 +48,6 @@
   /* Live updates of the configuration: values changed by someone else, flashed table rows */
   --info: #7fb6ff;
   --info-tint: rgba(80, 160, 255, 0.14);
-  /* Kraken nodes of the topology. The same blue as the config diff, but changeable on its own. */
   --kraken: var(--info);
   --kraken-tint: var(--info-tint);
   --ok: #4ade80;

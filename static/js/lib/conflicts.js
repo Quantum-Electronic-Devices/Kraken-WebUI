@@ -1,8 +1,8 @@
 /**
  * The handling of a version saved elsewhere while a form is edited, after its three-way merge (lib/merge.js): the
  * banner "… changed … while you were editing" with its buttons, the box of the other value below a field both changed,
- * the conflicts that are open (fieldConflicts) and the mark of a field that took the new value.
- * Used by the configuration editor (pages/config_edit.js), the service settings (pages/admin_settings.js), the users
+ * the conflicts that are open (fieldConflicts) and the mark of a field that took the new value. Used by the
+ * configuration editor (pages/config_edit.js), the service settings (pages/admin_settings.js), the users
  * (pages/admin_users.js) and the profile (pages/profile.js).
  *
  * The elements are styled by the classes `merge-…` of css/kraken.css. Each also gets the class `<prefix>-…` of its
