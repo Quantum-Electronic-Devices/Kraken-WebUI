@@ -52,7 +52,7 @@ def parse_host(host: str) -> Broker:
     Parameters
     ----------
     host: str
-        The host to parse, e.g. "example.com:1883", "mqtt_broker", "192.168.1.2:1883" or "[::1]:1883", optionally with
+        The host to parse, e.g. "example.com:1883", "mqtt-broker", "192.168.1.2:1883" or "[::1]:1883", optionally with
         a scheme: "mqtts://example.com" connects with TLS, "mqtt://example.com" without, like no scheme.
 
     Returns

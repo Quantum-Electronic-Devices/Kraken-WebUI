@@ -17,6 +17,8 @@ class ParseTests(SimpleTestCase):
         """hostname or hostname:port, with the default port 5432."""
         self.assertEqual(postgres.parse_host(" db-timescale "), Target("db-timescale", 5432))
         self.assertEqual(postgres.parse_host("192.0.2.1:5433"), Target("192.0.2.1", 5433))
+        longest = ("a" * 63 + ".") * 3 + "a" * 61  # 253 characters, the labels 63
+        self.assertEqual(postgres.parse_host(longest), Target(longest, 5432))
 
     def test_schemes(self):
         """Every scheme for PostgreSQL is accepted, in any letter case."""
@@ -123,7 +125,9 @@ class ParseTests(SimpleTestCase):
             "-db",
             "a..b",
             "999.1.1.1",
-            f"{'a' * 64}.example.com",
+            "a" * 64 + ".example.com",  # A label of more than 63 characters
+            "db." + "a" * 64 + ".example.com",
+            ("a" * 63 + ".") * 3 + "a" * 62,  # 254 characters, one too many
             "pg:0",
             "pg:65536",
             "pg:",

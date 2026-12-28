@@ -137,6 +137,7 @@ class HostParsingTests(SimpleTestCase):
             "[::1]": ("::1", 1883),
             "[::1]:1884": ("::1", 1884),
             "a" * 63 + ".com": ("a" * 63 + ".com", 1883),
+            ("a" * 63 + ".") * 3 + "a" * 61: (("a" * 63 + ".") * 3 + "a" * 61, 1883),  # 253 characters
         }
         for host, parsed in good.items():
             self.assertEqual(parse_host(host), (*parsed, False), msg=host)
@@ -151,7 +152,8 @@ class HostParsingTests(SimpleTestCase):
             "example.123",
             "[192.168.1.2]",
             "a" * 64 + ".com",  # A label of more than 63 characters
-            ("a" * 63 + ".") * 4 + "com",  # More than 253 characters
+            "mqtt." + "a" * 64 + ".example.com",
+            ("a" * 63 + ".") * 3 + "a" * 62,  # 254 characters, one too many
             "a..com",
             "a:b:c",
             "broker:65536",
@@ -191,7 +193,8 @@ class HostParsingTests(SimpleTestCase):
             "smtp://example.com",
             "smtp.example.com:65536",
             "a" * 64 + ".example.com",  # A label of more than 63 characters
-            ("a" * 63 + ".") * 4 + "com",  # More than 253 characters
+            "mail." + "a" * 64 + ".example.com",
+            ("a" * 63 + ".") * 3 + "a" * 62,  # 254 characters, one too many
         )
         for server in bad:
             with self.assertRaisesRegex(ValueError, "not a valid|invalid port", msg=server):
