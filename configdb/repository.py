@@ -9,7 +9,8 @@ Documents in the database that do not validate are still returned, but carry the
 The sensors of all types share the collection ``Sensor`` with the daemon and other programs. A slug of the sensors only
 reads and writes the documents of its ``type`` (see :attr:`configdb.schema.CollectionSpec.filter`). A document is
 updated with ``$set`` of the fields that changed, never replaced, so that the fields of the other programs survive:
-unknown fields of a sensor, and unknown fields of a channel that keeps its sid.
+unknown fields of a sensor, and unknown fields of a channel that keeps its sid. Any other unknown field is refused
+(:class:`ValidationFailed`): it is a typo, that would be lost without a message.
 
 Every document returned carries its revision in the key ``"_revision"``, a hash of the document as stored (see
 :func:`compute_revision`). Updates and deletions can be made conditional on the revision (optimistic locking): they
@@ -80,7 +81,7 @@ from .errors import (  # pylint: disable=unused-import  # RepositoryError: from 
 from .schema import COLLECTIONS, CollectionSpec, DeviceDocument, UniqueIndex
 
 # Fields set by the server. They are ignored in the data passed to create and update.
-SERVER_FIELDS = ("id", "date_created", "date_modified", "_revision", "_data_db")
+SERVER_FIELDS = ("id", "date_created", "date_modified", "_revision", "_data_db", "_invalid")
 # The number of hex digits of a revision.
 REVISION_LENGTH = 16
 
@@ -244,6 +245,18 @@ def same_value(stored: Any, value: Any) -> bool:
     return bool(stored == value)
 
 
+def field_paths(value: Any, path: tuple[str, ...] = ()) -> set[tuple[str, ...]]:
+    """
+    Return the paths of all fields of a document. The entries of a list share a path, e.g. ``("channels", "sid")``: they
+    may have been moved.
+    """
+    if isinstance(value, Mapping):
+        return {(*path, key) for key in value}.union(*(field_paths(item, (*path, key)) for key, item in value.items()))
+    if isinstance(value, list):
+        return set().union(*(field_paths(item, path) for item in value))
+    return set()
+
+
 def keep_foreign_channel_fields(document: dict[str, Any], stored: Mapping[str, Any]) -> None:
     """
     Copy the fields of the stored channels, that the models do not know, to the channels with the same sid of a
@@ -376,10 +389,29 @@ class ConfigRepository:
         return cls._read(cls.spec(slug), dict(raw))
 
     @staticmethod
-    def _validate(spec: CollectionSpec, data: dict[str, Any]) -> DeviceDocument:
+    def _validate(
+        spec: CollectionSpec, data: dict[str, Any], stored: Mapping[str, Any] | None = None
+    ) -> DeviceDocument:
+        """
+        Validate the data of a document to be written. Fields the model does not know are refused, unless the `stored`
+        document has them as well: they belong to another program.
+        """
+        try:
+            # By name only: the alias "_id" is a name of the database, not of the API
+            return spec.model.model_validate(data, extra="forbid", by_alias=False, by_name=True)
+        except ValidationError as exc:
+            foreign = field_paths(stored)
+            errors = [
+                error | {"msg": "Unknown field"} if error["type"] == "extra_forbidden" else error
+                for error in json_safe_errors(exc)
+                if error["type"] != "extra_forbidden"
+                or tuple(part for part in error["loc"] if isinstance(part, str)) not in foreign
+            ]
+        if errors:
+            raise ValidationFailed(errors)
         try:
             return spec.model.model_validate(data)
-        except ValidationError as exc:
+        except ValidationError as exc:  # e.g. a validator that only runs if the fields are accepted
             raise ValidationFailed(json_safe_errors(exc)) from None
 
     @staticmethod
@@ -683,8 +715,8 @@ class ConfigRepository:
         slug: str
             The slug of the collection.
         data: dict
-            The fields of the document. ``date_created``, ``date_modified`` and ``_revision`` are ignored, ``id`` too,
-            unless the collection takes it from the device.
+            The fields of the document. The :data:`SERVER_FIELDS` are ignored, except for the ``id`` if the collection
+            takes it from the device. Other unknown fields are refused.
         user: str or None, default=None
             The id of the user of the web interface who creates the document, see
             :func:`configdb.changes.remember_writer`.
@@ -733,7 +765,8 @@ class ConfigRepository:
         doc_id: UUID or str
             The id of the document.
         data: dict
-            The fields of the document. ``id``, ``date_created``, ``date_modified`` and ``_revision`` are ignored.
+            The fields of the document. The :data:`SERVER_FIELDS` are ignored. Unknown fields are refused, unless the
+            stored document has them.
         partial: bool
             If True, only the (top level) fields given in ``data`` are changed, otherwise ``data`` replaces the
             fields of the schema: those it does not give get their default.
@@ -777,7 +810,7 @@ class ConfigRepository:
             data["date_created"] = existing["date_created"]
         data["date_modified"] = datetime.now(UTC)
         # Without a revision, the document is updated whatever happened since it was read above.
-        return self._write(spec, self._validate(spec, data), user, raw, conditional=revision is not None)
+        return self._write(spec, self._validate(spec, data, existing), user, raw, conditional=revision is not None)
 
     def delete(self, slug: str, doc_id: UUID | str, *, revision: str | None = None, user: str | None = None) -> None:
         """

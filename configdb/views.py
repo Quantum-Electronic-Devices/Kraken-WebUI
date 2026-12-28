@@ -11,8 +11,9 @@ The JSON API of the configuration database.
     Read, replace, partially update or delete (``204``) a document.
 
 Every document carries its revision in the key ``"_revision"`` (see :func:`configdb.repository.compute_revision`).
-``_revision``, like ``id``, ``date_created`` and ``date_modified``, is ignored in request bodies. The responses with a
-single document (``GET``, ``PUT``, ``PATCH`` and ``POST``) set the header ``ETag: "<revision>"``.
+``_revision``, like ``id``, ``date_created`` and ``date_modified``, is ignored in request bodies. Other fields the
+model does not know are refused, unless the stored document has them. The responses with a single document (``GET``,
+``PUT``, ``PATCH`` and ``POST``) set the header ``ETag: "<revision>"``.
 
 ``POST stored-data/`` with ``{"ids": ["<uuid>", ...]}``
     Whether the sensor data database has stored data of each of the sensors, for editors and admins only, see

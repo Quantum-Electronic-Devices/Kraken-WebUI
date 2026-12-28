@@ -371,6 +371,19 @@ describe("config form: real collections", () => {
     form.el.remove();
   });
 
+  it("keeps the unknown keys of channels and function calls, for the server to refuse them", () => {
+    const [sensor] = documentsOf("tinkerforge-sensors");
+    const [channel] = sensor.channels;
+    const call = { function: "f", kwargs: {}, timeout: 1, tmeout: 2 };
+    const doc = { ...sensor, channels: [{ ...channel, unti: "K" }], on_connect: [call] };
+    const form = buildForm(collectionOf("tinkerforge-sensors"), doc);
+    type(form.el.querySelector("[name=topic]"), "sensors/new");
+    const { value } = form.read();
+    assert.equal(value.channels[0].unti, "K");
+    assert.equal(value.channels[0].topic, "sensors/new");
+    assert.equal(value.on_connect[0].tmeout, 2);
+  });
+
   it("is read-only for non-staff users", () => {
     const form = buildForm(collectionOf("tinkerforge-sensors"), documentsOf("tinkerforge-sensors")[0], {
       readOnly: true,

@@ -621,6 +621,15 @@ function nullToggle(desc, value, head, body) {
 const BLOCK_WIDGETS = new Set(["fieldset", "list", "keyed-map"]);
 
 /**
+ * The entries of `value` whose keys are not described, e.g. a typo in the raw JSON. They are kept, so that the server
+ * can refuse them, instead of getting lost.
+ */
+function unknownKeys(desc, value) {
+  const described = new Set(desc.fields.map((field) => field.name));
+  return Object.fromEntries(Object.entries(value).filter(([key]) => !described.has(key) && !SERVER_KEYS.has(key)));
+}
+
+/**
  * The fields of an object descriptor, appended to `grid`. Returns {read, locate}; errors that do not match a field are
  * located at `owner`. `call` tells that the object is a function call on the device (see functionInput()): its args are
  * left out, unless it was stored with some (see argsInput()).
@@ -649,9 +658,10 @@ function objectFields(desc, value, grid, ctx, owner, call = false) {
     children.set(field.name, control);
     grid.append(control.el);
   }
+  const extras = unknownKeys(desc, source);
   const object = {
     read(errors, path) {
-      const out = {};
+      const out = { ...extras };
       for (const [name, control] of children) {
         const result = control.read(errors, [...path, name]);
         if (result !== undefined) {
@@ -1134,7 +1144,10 @@ function isKeyedList(desc) {
 
 function keyedListControl(desc, value, ctx) {
   const keyOf = (item) => String((isPlainObject(item) ? item[desc.key] : null) ?? "");
-  const entries = Array.isArray(value) ? value.map((item) => [keyOf(item), item]) : value === null ? null : [];
+  // The key is not part of the item, it has a field of its own
+  const itemOf = (item) =>
+    isPlainObject(item) ? Object.fromEntries(Object.entries(item).filter(([name]) => name !== desc.key)) : item;
+  const entries = Array.isArray(value) ? value.map((item) => [keyOf(item), itemOf(item)]) : value === null ? null : [];
   const childDesc = { ...desc.items, fields: desc.items.fields.filter((field) => field.name !== desc.key) };
   return collectionControl(desc, entries, ctx, { labels: listLabels(desc), childDesc, keyed: true, keyName: desc.key });
 }
@@ -1300,10 +1313,7 @@ export function buildForm(collection, doc, options = {}) {
     },
     lock,
   );
-  const described = new Set(collection.form.fields.map((field) => field.name));
-  const extras = Object.fromEntries(
-    Object.entries(value).filter(([key]) => !described.has(key) && !SERVER_KEYS.has(key)),
-  );
+  const extras = unknownKeys(collection.form, value);
   return {
     el,
     /** The control of a top level field, or undefined. */
