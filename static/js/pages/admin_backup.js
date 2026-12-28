@@ -13,6 +13,7 @@
 import { getFile, handleAuthError, postFile } from "../lib/api.js";
 import { alertBox, clear, errorAlert, h } from "../lib/dom.js";
 import { formatDateTime, plural } from "../lib/format.js";
+import { saveBlob } from "../lib/save_file.js";
 import { adminTabs } from "../admin/common.js";
 
 /** The lists of a section of a preview: key and heading. */
@@ -35,16 +36,6 @@ export function countsText(counts) {
     .filter(([, count]) => count > 0)
     .map(([name, count]) => `${count} ${name}`);
   return parts.length ? parts.join(", ") : "nothing";
-}
-
-/** Save `blob` as the file `filename` with a temporary link. */
-export function saveBlob(blob, filename, { doc = globalThis.document, urlApi = globalThis.URL } = {}) {
-  const href = urlApi.createObjectURL(blob);
-  const link = h("a", { href, download: filename, hidden: true });
-  doc.body.append(link);
-  link.click();
-  link.remove();
-  urlApi.revokeObjectURL(href);
 }
 
 /** The message of an error, with the documents the server names in its details ([{section, id, label, messages}]). */

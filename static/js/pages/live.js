@@ -23,6 +23,7 @@ import { getJSON } from "../lib/api.js";
 import { reportConnection } from "../lib/connection.js";
 import { alertBox, errorAlert, h, setAlert } from "../lib/dom.js";
 import { findInSearchField, replaceQuery } from "../lib/page.js";
+import { saveBlob } from "../lib/save_file.js";
 import { sharedSocket } from "../lib/socket.js";
 import { DEFAULT_CAPACITY } from "../live/buffer.js";
 import { MAX_PLOTTED, indexGraph } from "../live/channels.js";
@@ -427,12 +428,8 @@ class LivePage {
   exportCSV() {
     const { BlobClass, urlApi, doc, setTimeoutFn, now } = this.deps;
     const series = this.store.visibleSeries(this.view()).map((item) => ({ ...item, unit: item.unit ?? "" }));
-    const url = urlApi.createObjectURL(new BlobClass([toCSV(series)], { type: "text/csv;charset=utf-8" }));
-    const link = h("a", { href: url, download: csvFilename(new Date(now())), class: "visually-hidden" });
-    doc.body.append(link);
-    link.click();
-    link.remove();
-    setTimeoutFn(() => urlApi.revokeObjectURL(url), 1000);
+    const blob = new BlobClass([toCSV(series)], { type: "text/csv;charset=utf-8" });
+    saveBlob(blob, csvFilename(new Date(now())), { doc, urlApi, setTimeoutFn });
   }
 
   tick() {
