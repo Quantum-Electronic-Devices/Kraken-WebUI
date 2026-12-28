@@ -68,11 +68,12 @@ WRITE_CHECK = (
 )
 # The privileges the web interface needs on the table "sensors", see configdb.datadb. Only if the table exists: the
 # functions fail otherwise.
-PRIVILEGES_CHECK = (
-    "SELECT has_table_privilege('sensors', 'SELECT') AND has_table_privilege('sensors', 'INSERT') "
+WRITE_PRIVILEGES = (
+    "has_table_privilege('sensors', 'SELECT') AND has_table_privilege('sensors', 'INSERT') "
     "AND has_table_privilege('sensors', 'UPDATE') "
     "AND has_sequence_privilege(pg_get_serial_sequence('sensors', 'id'), 'USAGE')"
 )
+PRIVILEGES_CHECK = f"SELECT {WRITE_PRIVILEGES}"
 # Whether the user may read the table "sensor_data"; false also without the table
 DATA_READ_PRIVILEGE = "COALESCE(has_table_privilege(to_regclass('sensor_data'), 'SELECT'), false)"
 DATA_READ_CHECK = f"SELECT {DATA_READ_PRIVILEGE}"
