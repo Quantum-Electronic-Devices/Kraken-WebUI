@@ -41,7 +41,7 @@ export function editableFields(form) {
   return form.fields.filter((field) => !field.read_only);
 }
 
-/** The server managed fields (id, timestamps). */
+/** The server managed fields (id, timestamps, the type of a sensor). */
 export function readOnlyFields(form) {
   return form.fields.filter((field) => field.read_only);
 }

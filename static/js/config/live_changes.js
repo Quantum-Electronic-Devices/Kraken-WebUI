@@ -48,7 +48,10 @@ export class LiveChanges {
     });
   }
 
-  /** Saving is blocked while conflicts are unresolved, the document was deleted, a change waits for the raw JSON. */
+  /**
+   * Saving is blocked while conflicts are unresolved, the document was deleted, a change waits for the raw JSON or a
+   * request is running.
+   */
   get blocked() {
     return this.conflicts.size > 0 || this.deleted || this.pending !== null || this.saving;
   }
