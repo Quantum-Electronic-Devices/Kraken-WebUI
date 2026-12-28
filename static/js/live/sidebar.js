@@ -1,11 +1,11 @@
 /** The sidebar of the live page: the channels grouped by sensor, with their latest values, a search and filters. */
 
 import { h, icon, searchBox } from "../lib/dom.js";
-import { filterMenu } from "../lib/filter_menu.js";
+import { filterMenu, filterParams, readFilters } from "../lib/filter_menu.js";
 import { formatEngineering, formatRate } from "../lib/format.js";
 import { replaceQuery } from "../lib/page.js";
 import { groupTopics, matchesFilter } from "./channels.js";
-import { DEFAULT_FILTERS, readFilters } from "./options.js";
+import { DEFAULT_FILTERS } from "./options.js";
 import { formatTime } from "./stats.js";
 
 export class Sidebar {
@@ -26,7 +26,7 @@ export class Sidebar {
      * matches are shown, and `folded` applies again, when the filter text is cleared.
      */
     this.foldedWhileFiltering = null;
-    this.filters = readFilters(win.location.search);
+    this.filters = readFilters(win.location.search, DEFAULT_FILTERS);
 
     this.countEl = h("span", { class: "live-side__count" });
     const filter = searchBox("Filter channels", {
@@ -146,7 +146,7 @@ export class Sidebar {
   setFilter(name, checked) {
     this.filters[name] = checked;
     this.filterMenu.showCount(this.filters);
-    replaceQuery({ [name]: checked === DEFAULT_FILTERS[name] ? null : String(Number(checked)) }, this.win);
+    replaceQuery(filterParams(this.filters, DEFAULT_FILTERS), this.win);
     this.applyFilter();
   }
 

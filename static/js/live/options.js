@@ -24,17 +24,6 @@ export function readWindow(search) {
   return WINDOWS.find((option) => String(option.seconds) === value)?.seconds ?? DEFAULT_WINDOW;
 }
 
-/** The filters of the query string `search` (?<filter>=1 or 0); missing and invalid values give the defaults. */
-export function readFilters(search) {
-  const params = new URLSearchParams(search);
-  return Object.fromEntries(
-    Object.entries(DEFAULT_FILTERS).map(([name, fallback]) => {
-      const value = params.get(name);
-      return [name, value === "1" ? true : value === "0" ? false : fallback];
-    }),
-  );
-}
-
 /** The query string ?topic=a&topic=b[&since=t] (without "?") of a request to the history API. */
 export function topicQuery(topics, since = null) {
   const params = new URLSearchParams();

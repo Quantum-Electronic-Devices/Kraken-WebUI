@@ -6,6 +6,27 @@
 import { h, icon } from "./dom.js";
 import { plural } from "./format.js";
 
+/** The filters of the query string `search` (?<filter>=1 or 0); missing and invalid values give the `defaults`. */
+export function readFilters(search, defaults) {
+  const params = new URLSearchParams(search);
+  return Object.fromEntries(
+    Object.entries(defaults).map(([name, fallback]) => {
+      const value = params.get(name);
+      return [name, value === "1" ? true : value === "0" ? false : fallback];
+    }),
+  );
+}
+
+/** The query parameters of the filters `values` for replaceQuery(); those with the default are removed. */
+export function filterParams(values, defaults) {
+  return Object.fromEntries(
+    Object.entries(defaults).map(([name, fallback]) => [
+      name,
+      values[name] === fallback ? null : values[name] ? "1" : "0",
+    ]),
+  );
+}
+
 /**
  * Build the dropdown.
  * @param {Document} doc the page, for the clicks outside

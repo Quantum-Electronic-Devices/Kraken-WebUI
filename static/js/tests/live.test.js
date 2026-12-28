@@ -2,17 +2,11 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
 
 import { CONNECTION_EVENT } from "../lib/connection.js";
+import { readFilters } from "../lib/filter_menu.js";
 import { toCSV } from "../live/csv.js";
 import { FakeLiveSocket, fakeFetch, fakeHistory, fakeLocation, jsonResponse, tick } from "./helpers.js";
 import { CHART_HEIGHT, NO_DATA_TEXT } from "../live/charts.js";
-import {
-  DEFAULT_FILTERS,
-  DEFAULT_WINDOW,
-  readFilters,
-  readSelectedTopics,
-  readWindow,
-  topicQuery,
-} from "../live/options.js";
+import { DEFAULT_FILTERS, DEFAULT_WINDOW, readSelectedTopics, readWindow, topicQuery } from "../live/options.js";
 import { formatTime } from "../live/stats.js";
 import { breakableTopic } from "../live/stats_table.js";
 import { MAX_AGE, TICK_INTERVAL, autoMount, loadUPlot, mount } from "../pages/live.js";
@@ -590,10 +584,10 @@ describe("live page sidebar", () => {
   });
 
   it("reads the filters of the URL, else the defaults", () => {
-    assert.deepEqual(readFilters(""), DEFAULT_FILTERS);
-    assert.deepEqual(readFilters("?hideDisabled=0"), { hideDisabled: false });
-    assert.deepEqual(readFilters("?hideDisabled=1"), { hideDisabled: true });
-    assert.deepEqual(readFilters("?hideDisabled=x"), { hideDisabled: true });
+    assert.deepEqual(readFilters("", DEFAULT_FILTERS), DEFAULT_FILTERS);
+    assert.deepEqual(readFilters("?hideDisabled=0", DEFAULT_FILTERS), { hideDisabled: false });
+    assert.deepEqual(readFilters("?hideDisabled=1", DEFAULT_FILTERS), { hideDisabled: true });
+    assert.deepEqual(readFilters("?hideDisabled=x", DEFAULT_FILTERS), { hideDisabled: true });
   });
 
   it("follows the pushed channels and adds new topics", async () => {
