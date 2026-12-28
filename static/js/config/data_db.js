@@ -94,6 +94,14 @@ export function copyDataDb(target, source, loaded = null) {
 }
 
 /**
+ * The form value `value` with a database section in each channel. The form leaves out the unchanged ones: they are
+ * those of the version of the document it was loaded with (`docs`, the first one that has the section).
+ */
+export function withDataDb(value, ...docs) {
+  return [value, ...docs].reduceRight((filled, doc) => copyDataDb(filled, doc), value);
+}
+
+/**
  * The document without its database sections: they are rows of the sensor data database, not part of the document
  * in the configuration database (the JSON preview and raw editing).
  */

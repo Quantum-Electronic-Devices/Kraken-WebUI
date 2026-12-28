@@ -11,7 +11,7 @@ import { h, setAlert } from "../lib/dom.js";
 import { sentenceSubject } from "../lib/format.js";
 import { sameValue, threeWay } from "../lib/merge.js";
 import { hiddenAlert } from "./editor_panels.js";
-import { keepDataDb } from "./data_db.js";
+import { hasDataDbField, keepDataDb, withDataDb } from "./data_db.js";
 
 /** The name of whoever changed the document if the server does not know it (written outside the web UI). */
 export const OUTSIDE = "someone outside the web UI";
@@ -97,7 +97,6 @@ export class LiveChanges {
    */
   apply(newer, name, user, time) {
     const { editor } = this;
-    // The database sections are not stored in the configuration database: the change stream does not change them
     const theirsDoc = keepDataDb(newer, editor.doc);
     const at = this.clock(time);
     if (editor.json.raw && !editor.setRaw(false)) {
@@ -107,8 +106,10 @@ export class LiveChanges {
       return;
     }
     const theirs = editor.normalize(theirsDoc);
-    const mine = editor.form.read().value;
-    const merge = threeWay(editor.base, theirs, mine);
+    const { value } = editor.form.read();
+    const mine = withDataDb(value, editor.doc, theirsDoc);
+    const theirsFull = withDataDb(theirs, theirsDoc);
+    const merge = threeWay(withDataDb(editor.base, editor.doc, theirsDoc), theirsFull, mine);
     for (const key of merge.take) {
       this.fields.drop(key);
       const control = editor.form.replace(key, theirsDoc[key]);
@@ -118,7 +119,9 @@ export class LiveChanges {
       }
     }
     // Both changed it alike, or the user typed in the other version of a conflict
-    for (const key of [...merge.same, ...this.conflicts.keys()].filter((name) => sameValue(mine[name], theirs[name]))) {
+    for (const key of [...merge.same, ...this.conflicts.keys()].filter((name) =>
+      sameValue(mine[name], theirsFull[name]),
+    )) {
       this.fields.drop(key);
     }
     for (const key of merge.conflicts) {
@@ -168,11 +171,26 @@ export class LiveChanges {
     editor.refresh();
   }
 
-  /** Reload the document after events may have been missed, and merge it if it changed. */
-  async reload() {
+  /**
+   * Merge a newer version of the document that comes from the configuration database: `change` is {document, name,
+   * user, time}, see apply(). The database sections of a sensor are not part of it, so a sensor is loaded again.
+   */
+  merge(change) {
+    if (hasDataDbField(this.editor.collection.form)) {
+      this.reload(change);
+    } else {
+      this.apply(change.document, change.name, change.user, change.time);
+    }
+  }
+
+  /**
+   * Load the document again and merge it if it changed: after events may have been missed, or for a `change` (see
+   * merge()), whose document is merged if the request fails.
+   */
+  async reload(change = null) {
     const { editor } = this;
     if (this.saving) {
-      this.queue.push(() => this.reload());
+      this.queue.push(() => this.reload(change));
       return;
     }
     const shown = editor.doc;
@@ -185,17 +203,18 @@ export class LiveChanges {
     }
     if (this.saving || editor.doc !== shown) {
       // A save or a change went past the request: its answer may be older than the document shown
-      await this.reload();
+      await this.reload(change);
       return;
     }
     if (failure) {
       if (failure instanceof ApiError && failure.status === 404 && !this.deleted) {
         this.markDeleted(SOMEONE, null);
+        return;
       }
-      return;
+      fresh = change?.document;
     }
-    if (!this.deleted && fresh._revision !== editor.doc._revision) {
-      this.apply(fresh, SOMEONE, null, null);
+    if (fresh && !this.deleted && fresh._revision !== editor.doc._revision) {
+      this.apply(fresh, change?.name ?? SOMEONE, change?.user ?? null, change?.time ?? null);
     }
   }
 
@@ -212,7 +231,8 @@ export class LiveChanges {
     if (change.op === "delete") {
       this.markDeleted(change.user ?? OUTSIDE, change.time);
     } else if (change.document && (change.revision ?? change.document._revision) !== doc._revision) {
-      this.apply(change.document, change.user ?? OUTSIDE, change.user, change.time);
+      const { document, user, time } = change;
+      this.merge({ document, name: user ?? OUTSIDE, user, time });
     }
   }
 

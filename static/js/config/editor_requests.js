@@ -50,7 +50,7 @@ export class EditorRequests {
     } else if (isStale(error) && error.details?.document) {
       // Someone else saved first: handled like a change event
       const { document, changed_by: user } = error.details;
-      this.changes.apply(document, user ?? SOMEONE, user ?? null, null);
+      this.changes.merge({ document, name: user ?? SOMEONE, user: user ?? null, time: null });
     } else {
       // e.g. the reason pymongo gave for an unavailable database
       editor.showAlert(
@@ -133,6 +133,7 @@ export class EditorRequests {
     try {
       saved = await this.send("PATCH", { enabled: false });
     } catch (error) {
+      changes.saving = false;
       stale = isStale(error);
       this.onError(error);
     }
