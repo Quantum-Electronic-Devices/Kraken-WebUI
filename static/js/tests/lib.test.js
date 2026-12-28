@@ -885,11 +885,20 @@ describe("copy button", () => {
   });
 
   it("uses the global timers by default", async () => {
-    const button = copyButton("abc", { clipboard: { writeText: async () => {} } });
+    const { setTimeout: setTimeoutFn, clearTimeout: clearTimeoutFn } = globalThis;
+    const t = timers();
+    Object.assign(globalThis, { setTimeout: t.setTimeoutFn, clearTimeout: t.clearTimeoutFn });
+    let button;
+    try {
+      button = copyButton("abc", { clipboard: { writeText: async () => {} } });
+    } finally {
+      Object.assign(globalThis, { setTimeout: setTimeoutFn, clearTimeout: clearTimeoutFn });
+    }
     button.click();
     await tick();
     assert.equal(button.title, "Copied");
-    await new Promise((resolve) => setTimeout(resolve, COPY_FEEDBACK_MS + 50));
+    const [reset] = t.pending.values();
+    reset.fn();
     assert.equal(button.title, "Copy");
   });
 });
