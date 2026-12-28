@@ -41,6 +41,7 @@ import {
 } from "../lib/format.js";
 import { findInSearchField, guardUnload, onPageRestore, replaceQuery } from "../lib/page.js";
 import { RETRY_INTERVAL, loadPage } from "../lib/retry.js";
+import { saveBlob } from "../lib/save_file.js";
 import { naturalCompare } from "../lib/sort.js";
 import { resetSharedSocket } from "../lib/socket.js";
 import {
@@ -1103,5 +1104,30 @@ describe("loadPage", () => {
     root.remove();
     assert.equal(await done(), undefined);
     assert.deepEqual(delays, [RETRY_INTERVAL]);
+  });
+});
+
+describe("saveBlob", () => {
+  it("saves a blob through a temporary link and keeps its URL until the download has started", () => {
+    const blob = {};
+    const revoked = [];
+    const timeouts = [];
+    const urlApi = {
+      createObjectURL: (data) => (assert.equal(data, blob), "blob:1"),
+      revokeObjectURL: (url) => revoked.push(url),
+    };
+    let clicked = null;
+    const onClick = (event) => {
+      clicked = { href: event.target.getAttribute("href"), name: event.target.getAttribute("download") };
+      event.preventDefault();
+    };
+    document.body.addEventListener("click", onClick);
+    saveBlob(blob, "backup.json", { urlApi, setTimeoutFn: (fn) => timeouts.push(fn) });
+    document.body.removeEventListener("click", onClick);
+    assert.deepEqual(clicked, { href: "blob:1", name: "backup.json" });
+    assert.equal(document.querySelector("a[download]"), null);
+    assert.deepEqual(revoked, []);
+    timeouts.forEach((fn) => fn());
+    assert.deepEqual(revoked, ["blob:1"]);
   });
 });

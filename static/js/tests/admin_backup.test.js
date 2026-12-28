@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
 
-import { autoMount, changeCount, countsText, mount, previewPanel, saveBlob } from "../pages/admin_backup.js";
+import { autoMount, changeCount, countsText, mount, previewPanel } from "../pages/admin_backup.js";
 import { click, fakeFetch, fakeLocation, jsonResponse } from "./helpers.js";
 
 const CONFIG_URL = "/api/service/backup/config/";
@@ -97,23 +97,6 @@ describe("backup helpers", () => {
   it("names the numbers of changes", () => {
     assert.equal(countsText({ added: 2, changed: 0, removed: 1 }), "2 added, 1 removed");
     assert.equal(countsText({ added: 0, changed: 0 }), "nothing");
-  });
-
-  it("saves a blob through a temporary link", () => {
-    const urlApi = fakeUrlApi();
-    const blob = {};
-    let clicked = null;
-    const onClick = (event) => {
-      clicked = { href: event.target.getAttribute("href"), name: event.target.getAttribute("download") };
-      event.preventDefault();
-    };
-    document.body.addEventListener("click", onClick);
-    saveBlob(blob, "backup.json", { urlApi });
-    document.body.removeEventListener("click", onClick);
-    assert.deepEqual(clicked, { href: "blob:1", name: "backup.json" });
-    assert.deepEqual(urlApi.created, [blob]);
-    assert.deepEqual(urlApi.revoked, ["blob:1"]);
-    assert.equal(document.querySelector("a[download]"), null);
   });
 
   it("renders a preview with its changes by section", () => {
