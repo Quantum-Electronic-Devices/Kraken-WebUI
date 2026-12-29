@@ -1,12 +1,12 @@
-{% extends "registration/layout.html" %}{% load modules %}
+{% extends "registration/layout.html" %}{% load modules static %}
 {% block title %}Sign in{% endblock %}
 {% block scripts %}{% module_script 'js/pages/login.js' %}{% endblock %}
 {% block card_title %}Sign in to configure sensors and watch live data.{% endblock %}
 {% block card_outer %}
-    <form class="card card--accent login__card" method="post" action="{% url 'login' %}">
+    <form class="card card--accent login__card" method="post" action="{% url 'login' %}" data-params-url="{% url 'login-params' %}" data-solver-url="{% static 'js/login/solver.js' %}" data-module-url="{% static 'vendor/hashwx/hashwx.wasm' %}">
         {% csrf_token %}
-        {% if form.errors %}
-        {% include "components/error_box.html" with message="Please enter a correct username or email address and password. The username and the password are case-sensitive." %}
+        {% if error %}
+        {% include "components/error_box.html" with message=error %}
         {% endif %}
         <label class="field">Username or email
             <input class="input login__input" type="text" name="username" autocomplete="username" autocapitalize="none" required autofocus value="{{ form.username.value|default:'' }}">

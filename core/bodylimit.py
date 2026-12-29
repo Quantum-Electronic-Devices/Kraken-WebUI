@@ -13,7 +13,8 @@ The views of the application read their data with ``request.body`` or ``request.
 so Django refuses larger bodies anyway, and the limit drops nothing that would have been accepted.
 
 The requests that restore a backup (:data:`RESTORE_PATHS`) carry a backup file, which may be as large as
-``RESTORE_MAX_SIZE``. Their views read it with :func:`read_file`.
+``RESTORE_MAX_SIZE``. Their views read it with :func:`read_file`. A sign-in attempt (:data:`LOGIN_PATH`) may only be as
+large as ``LOGIN_MAX_SIZE``: anyone can send them, and they wait in memory (see :mod:`core.login_queue`).
 """
 
 from collections.abc import Awaitable, Callable, Mapping
@@ -33,6 +34,8 @@ WrappedApp = Callable[..., Awaitable[None]]
 TOO_LARGE_BODY = b"Request body too large."
 # The paths, below the sub-path the web interface is served from, of the requests that restore a backup
 RESTORE_PATHS = frozenset({"/api/service/backup/config/restore/", "/api/service/backup/sensors/restore/"})
+# The path of the sign-in, below the same sub-path
+LOGIN_PATH = "/accounts/login/"
 
 
 def body_limit(path: str) -> int | None:
@@ -41,8 +44,11 @@ def body_limit(path: str) -> int | None:
     for no limit.
     """
     limit: int | None = settings.DATA_UPLOAD_MAX_MEMORY_SIZE
-    if limit is not None and path.removeprefix(settings.FORCE_SCRIPT_NAME or "") in RESTORE_PATHS:
+    path = path.removeprefix(settings.FORCE_SCRIPT_NAME or "")
+    if limit is not None and path in RESTORE_PATHS:
         return max(limit, settings.RESTORE_MAX_SIZE)
+    if limit is not None and path == LOGIN_PATH:
+        return min(limit, settings.LOGIN_MAX_SIZE)
     return limit
 
 

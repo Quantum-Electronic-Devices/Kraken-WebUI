@@ -26,6 +26,8 @@ dependencies = [
     "pymongo~=4.20.3",
     "servestatic[brotli]~=4.5.1",
     "tinkerforge-async~=3.4.0",
+    # Runs static/vendor/hashwx/hashwx.wasm, which checks the proofs of work of the sign-in (core/hashwx.py)
+    "wasmtime~=51.0.0",
 ]
 
 [project.scripts]

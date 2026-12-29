@@ -1,0 +1,7 @@
+{% extends "registration/layout.html" %}
+{% block title %}Too many sign-in attempts{% endblock %}
+{% block card_title %}Sign in to configure sensors and watch live data.{% endblock %}
+{% block card %}
+    {% include "components/error_box.html" with message=error %}
+    <a class="button button--primary login__submit" href="{% url 'login' %}">Back to the sign-in</a>
+{% endblock %}

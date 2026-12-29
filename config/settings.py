@@ -173,6 +173,26 @@ KRAKEN_DATA_DATABASE = {
 # The largest body in bytes of the requests that restore a backup, which may be larger than the other requests
 # (DATA_UPLOAD_MAX_MEMORY_SIZE), see core.bodylimit
 RESTORE_MAX_SIZE = django_env.kraken_restore_max_mb * 1024 * 1024
+
+# The sign-in: the attempts wait in one queue, sorted by the work they have proven (see core.login_queue)
+# The passwords checked per second, for all users together
+LOGIN_RATE = 1.0
+# The longest time in seconds an attempt waits, and the number of attempts that can be served in that time
+LOGIN_MAX_WAIT = 20.0
+LOGIN_QUEUE_CAPACITY = int(LOGIN_RATE * LOGIN_MAX_WAIT)
+# The smallest effort in hashes, a power of two: about 50 ms of work for a mid-range phone
+LOGIN_SMALLEST_EFFORT = 2**13
+# The time in seconds after which the seed of the puzzles is replaced
+LOGIN_SEED_LIFETIME = 10 * 60.0
+# The time in seconds for which the suggested effort stays the same
+LOGIN_EFFORT_WINDOW = 60.0
+# The time in seconds a browser spends on puzzles before it gives up
+LOGIN_SOLVING_BUDGET = 60.0
+# The time in seconds after which a browser sends a refused attempt again while it solves a harder puzzle
+LOGIN_RESEND_PAUSE = 2.0
+# The largest body in bytes of a sign-in attempt, see core.bodylimit
+LOGIN_MAX_SIZE = 16 * 1024
+
 # The web interface itself. Both can be overridden on the admin settings page, unless given in the environment.
 # Lifetime of a login with "keep me signed in". Without it, the session ends when the browser is closed.
 SESSION_DAYS = web_env.django_session_days

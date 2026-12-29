@@ -16,7 +16,8 @@ ENV PATH="$VIRTUAL_ENV/bin:$PATH"
 # fuzzy match, so 3.14 -> 3.14.x). The "Update Python version" workflow bumps PYTHON_VERSION to the latest patch.
 # The venv symlinks to /usr/bin/python3, so every stage needs this same package.
 # tzdata: the time zone database, for TZ (Django converts the times shown on the pages with zoneinfo, even for UTC).
-RUN apk --no-cache add "python3~=${PYTHON_VERSION}" tzdata
+# libgcc: needed by the wasmtime package.
+RUN apk --no-cache add "python3~=${PYTHON_VERSION}" tzdata libgcc
 
 # ============================================
 # Stage 1: Build stage

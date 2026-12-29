@@ -1189,6 +1189,31 @@ input[type="checkbox"] {
     opacity: 0.6;
   }
 }
+/* The puzzle the browser solves while there are many sign-in attempts, see static/js/pages/login.js */
+.login__puzzle {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.login__puzzle[hidden] {
+  display: none;
+}
+.login__progress {
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border: 0;
+  background: var(--info-tint);
+}
+.login__progress::-webkit-progress-bar {
+  background: var(--info-tint);
+}
+.login__progress::-webkit-progress-value {
+  background: var(--info);
+}
+.login__progress::-moz-progress-bar {
+  background: var(--info);
+}
 .login__text {
   margin: 0;
   font-size: 0.85rem;
