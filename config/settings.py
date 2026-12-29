@@ -181,8 +181,9 @@ LOGIN_RATE = 1.0
 # timeout of the reverse proxy must be longer.
 LOGIN_MAX_WAIT = 20.0
 LOGIN_QUEUE_CAPACITY = int(LOGIN_RATE * LOGIN_MAX_WAIT)
-# The smallest effort in hashes, a power of two: about 50 ms of work for a mid-range phone
-LOGIN_SMALLEST_EFFORT = 2**13
+# The smallest effort in hashes, a power of two: about 50 ms of work for a mid-range phone, which computes 0.6 to 0.8
+# million hashes per second on all cores (https://trycap.dev/guide/hashwx)
+LOGIN_SMALLEST_EFFORT = 2**15
 # The time in seconds after which the seed of the puzzles is replaced
 LOGIN_SEED_LIFETIME = 10 * 60.0
 # The time in seconds for which the suggested effort stays the same

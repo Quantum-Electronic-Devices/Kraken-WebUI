@@ -35,6 +35,7 @@ ALLOWED_VIEWS = frozenset(
         "profile-api",
         "profile-confirmation",
         "login",
+        "login-params",
         "logout",
         "confirm-email",
         "password-reset",

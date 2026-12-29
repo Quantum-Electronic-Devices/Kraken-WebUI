@@ -47,15 +47,16 @@ class HiddenSitemapMiddleware(MiddlewareMixin):
 
     def process_request(self, request: HttpRequest) -> HttpResponseBase | None:
         """Answer an unknown address of a visitor who is not signed in like a known one."""
-        if request.user.is_authenticated:  # type: ignore[union-attr]  # AuthenticationMiddleware runs first
-            return None
         try:
             resolve(request.path_info)
+            return None  # Without reading the user from the database: a flood of sign-in attempts must stay cheap
         except Resolver404:
-            if is_api_request(request):
-                return error_response("Authentication required.", status=401)
-            return redirect_to_login(request.get_full_path())
-        return None
+            pass
+        if request.user.is_authenticated:  # type: ignore[union-attr]  # AuthenticationMiddleware runs first
+            return None
+        if is_api_request(request):
+            return error_response("Authentication required.", status=401)
+        return redirect_to_login(request.get_full_path())
 
 
 class PasswordChangeMiddleware(MiddlewareMixin):

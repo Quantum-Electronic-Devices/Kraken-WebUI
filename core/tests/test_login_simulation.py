@@ -31,8 +31,7 @@ class SimulationTests(SimpleTestCase):
         """
         longest = settings.LOGIN_EFFORT_WINDOW + 2 * settings.LOGIN_MAX_WAIT
         for name in SCENARIOS:
-            # In the fifth window, the attacker is beyond what the user can afford
-            if name.startswith("inflated") or "5th" in name:
+            if name == "inflated suggestion":
                 continue
             for number, result in enumerate(simulate(name)):
                 with self.subTest(name, arrival=number):

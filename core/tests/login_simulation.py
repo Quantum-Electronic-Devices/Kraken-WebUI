@@ -204,11 +204,10 @@ async def inflated_suggestion(simulation):
 # The attack, and the first arrival after its start
 SCENARIOS = {
     "steady outbidder": (steady_outbidder, 0.0),
-    # Every window raises the suggestion, and with it the bid of the attacker
+    # Every window raises the suggestion, and with it the bid of the attacker. After the third one, the user cannot
+    # afford more than the attacker bids.
     "the same, 2nd window": (steady_outbidder, WINDOW),
     "the same, 3rd window": (steady_outbidder, 2 * WINDOW),
-    "the same, 4th window": (steady_outbidder, 3 * WINDOW),
-    "the same, 5th window": (steady_outbidder, 4 * WINDOW),
     "low suggestion, 2^17": (low_suggestion(2**17), 0.0),
     "low suggestion, 2^20": (low_suggestion(2**20), 0.0),
     "low suggestion, 2^22": (low_suggestion(2**22), 0.0),

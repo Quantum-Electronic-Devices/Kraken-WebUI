@@ -3,7 +3,6 @@
 from unittest import mock
 from uuid import uuid4
 
-from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.urls import reverse
@@ -18,7 +17,6 @@ from service import effective
 from service.backends import UsernameOrEmailBackend
 from service.models import ServiceSettings, User
 from service.tests.helpers import DEFAULT_CONFIG_DATABASE, DEFAULT_WEB, isolate_settings
-from web.views import LoginView
 
 
 class PageTests(TestCase):
@@ -302,24 +300,28 @@ class LoginTests(TestCase):
             self.assertEqual(self.client.post(url, data).status_code, 400)
         authenticate.assert_called_once()
 
-    async def test_only_served_attempts_read_the_database(self):
-        """An attempt that is refused neither checks a password nor looks up the user or the session."""
+    def test_only_served_attempts_read_the_database(self):
+        """
+        An attempt that is refused checks no password and causes no query, nor does the seed of the puzzle, also for a
+        browser with a session.
+        """
+        self.client.force_login(get_user_model().objects.get(username="alice"))
         url = reverse("login")
         data = {"username": "alice", "password": "pw-123456!"}
-        self.async_client.cookies[settings.SESSION_COOKIE_NAME] = "x" * 32
         for effort, status in (("0", 503), ("7", 400)):
             for accept in ("application/json", "text/html"):
                 with (
                     self.subTest(status=status, accept=accept),
                     mock.patch.object(LOGIN_QUEUE, "wait_turn", side_effect=Busy),
                     mock.patch.object(UsernameOrEmailBackend, "authenticate") as authenticate,
-                    mock.patch.object(LoginView, "dispatch") as dispatch,
+                    self.assertNumQueries(0),
                 ):
-                    response = await self.async_client.post(url, data | {"effort": effort}, headers={"Accept": accept})
+                    response = self.client.post(url, data | {"effort": effort}, headers={"Accept": accept})
                 self.assertEqual(response.status_code, status)
                 self.assertNotIn(b"pw-123456!", response.content)
                 authenticate.assert_not_called()
-                dispatch.assert_not_called()
+        with self.assertNumQueries(0):
+            self.client.get(reverse("login-params"))
 
     async def test_busy_suggests_the_effort(self):
         """The answer to an attempt that was crowded out tells the script the suggested effort."""
