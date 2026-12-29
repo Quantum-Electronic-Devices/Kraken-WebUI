@@ -196,31 +196,40 @@ class EffortPublisherTests(SimpleTestCase):
 
     def test_quiet(self):
         """Attempts that nobody had to wait for suggest no effort, whatever they proved."""
-        self.publisher.served(STEP, False, 1010)
+        self.publisher.served(STEP, 1010, False, 1010)
         self.assertEqual(self.publisher.suggested(1060), 0)
 
     def test_contended(self):
         """The suggestion is the first step above the median, for the whole window after the contended one."""
         with self.assertLogs("core.login_queue", "WARNING"):
             for effort in (0, STEP, STEP, 2 * STEP, 64 * STEP):
-                self.publisher.served(effort, False, 1010)
-            self.publisher.crowded_out(1010)
+                self.publisher.served(effort, 1010, False, 1010)
+            self.publisher.crowded_out(1010, 1010)
             self.assertEqual(self.publisher.suggested(1059), 0)
             self.assertEqual(self.publisher.suggested(1060), 2 * STEP)
-        self.publisher.served(8 * STEP, False, 1070)
+        self.publisher.served(8 * STEP, 1070, False, 1070)
         self.assertEqual(self.publisher.suggested(1119), 2 * STEP)
         self.assertEqual(self.publisher.suggested(1120), 0)  # The last window was quiet
 
     def test_waiting_is_contention(self):
         """An attempt that had to wait suggests an effort, until a window without any is over."""
         with self.assertLogs("core.login_queue", "WARNING"):
-            self.publisher.served(0, True, 1010)
+            self.publisher.served(0, 1010, True, 1010)
             self.assertEqual(self.publisher.suggested(1060), STEP)
-            self.publisher.served(0, True, 1070)
+            self.publisher.served(0, 1070, True, 1070)
             self.assertEqual(self.publisher.suggested(1180), 0)
 
     def test_nobody_served(self):
         """The smallest step is suggested if the attempts were crowded out but none was served in the window."""
         with self.assertLogs("core.login_queue", "WARNING"):
-            self.publisher.crowded_out(1010)
+            self.publisher.crowded_out(1010, 1010)
             self.assertEqual(self.publisher.suggested(1060), STEP)
+
+    def test_end_of_a_flood(self):
+        """The attempts that a flood left behind don't make the window after it a contended one."""
+        with self.assertLogs("core.login_queue", "WARNING"):
+            self.publisher.crowded_out(1059, 1059)
+            self.publisher.served(0, 1059, True, 1061)
+            self.publisher.crowded_out(1059, 1061)
+            self.assertEqual(self.publisher.suggested(1061), STEP)
+        self.assertEqual(self.publisher.suggested(1120), 0)

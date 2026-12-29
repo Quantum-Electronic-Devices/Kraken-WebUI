@@ -107,7 +107,7 @@ async def login_params(request: HttpRequest) -> JsonResponse:  # pylint: disable
 
 
 @csp_override(LOGIN_CSP)
-@sensitive_post_parameters("password")
+@sensitive_post_parameters()  # All of them: error reports contain nothing of the request
 async def login(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
     """
     The login page (:class:`LoginView`). Every attempt waits for its turn in :data:`core.login_queue.LOGIN_QUEUE`, so

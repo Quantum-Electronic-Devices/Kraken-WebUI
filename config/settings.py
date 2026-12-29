@@ -177,7 +177,8 @@ RESTORE_MAX_SIZE = django_env.kraken_restore_max_mb * 1024 * 1024
 # The sign-in: the attempts wait in one queue, sorted by the work they have proven (see core.login_queue)
 # The passwords checked per second, for all users together
 LOGIN_RATE = 1.0
-# The longest time in seconds an attempt waits, and the number of attempts that can be served in that time
+# The longest time in seconds an attempt waits, and the number of attempts that can be served in that time. The read
+# timeout of the reverse proxy must be longer.
 LOGIN_MAX_WAIT = 20.0
 LOGIN_QUEUE_CAPACITY = int(LOGIN_RATE * LOGIN_MAX_WAIT)
 # The smallest effort in hashes, a power of two: about 50 ms of work for a mid-range phone

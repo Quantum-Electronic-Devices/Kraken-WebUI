@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import { nextEffort, signIn } from "../login/client.js";
@@ -64,23 +65,13 @@ async function run(answers, { params = {}, solve = async () => 7, rate = 1000, w
 const efforts = (attempts) => attempts.map(({ effort }) => Number(effort));
 
 describe("next effort", () => {
-  const limits = { suggested: 0, smallest: 16, affordable: 1000 };
-
-  it("starts with the smallest step and doubles", () => {
-    assert.equal(nextEffort(0, limits), 16);
-    assert.equal(nextEffort(16, limits), 32);
-    assert.equal(nextEffort(16, { ...limits, suggested: 128 }), 128);
-  });
-
-  it("does not give up because of a suggestion alone", () => {
-    assert.equal(nextEffort(0, { ...limits, suggested: 2 ** 40 }), 128);
-    assert.equal(nextEffort(256, { ...limits, suggested: 2 ** 40 }), 512);
-  });
-
-  it("gives up when the next puzzle takes longer than the budget", () => {
-    assert.equal(nextEffort(512, limits), null);
-    assert.equal(nextEffort(16, { ...limits, suggested: 64, affordable: -1 }), null);
-  });
+  // The simulation of the server follows the same rule, see core/tests/login_simulation.py
+  const cases = JSON.parse(readFileSync(new URL("../../../core/tests/login_efforts.json", import.meta.url)));
+  for (const { last, next, ...limits } of cases) {
+    it(`is ${next} after ${last} with ${JSON.stringify(limits)}`, () => {
+      assert.equal(nextEffort(last, limits), next);
+    });
+  }
 });
 
 describe("sign-in", () => {

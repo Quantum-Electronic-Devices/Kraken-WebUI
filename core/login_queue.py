@@ -38,7 +38,8 @@ class EffortPublisher:
 
     The suggestion is the only thing a client learns about the others, so it stays the same for a whole window and
     describes the one before. It is 0 unless attempts were crowded out or had to wait, else the first step above the
-    median effort of the attempts that were served.
+    median effort of the attempts that were served. An attempt that arrived in the window before does not count as
+    crowded out or waiting: the end of a flood would be taken for another one.
 
     The windows are closed when the publisher is used, there is no timer.
 
@@ -60,7 +61,7 @@ class EffortPublisher:
         self._start: float | None = None
         self._served: list[int] = []
         self._busy = 0
-        self._waited = False
+        self._is_contended = False
         self._suggested = 0
 
     def suggested(self, now: float) -> int:
@@ -77,7 +78,7 @@ class EffortPublisher:
 
     def _close(self) -> None:
         """Set the suggestion from the window that has ended."""
-        if self._busy or self._waited:
+        if self._is_contended:
             typical = median_low(self._served) if self._served else 0
             self._suggested = next_step(typical, self.smallest_effort)
             logger.warning(
@@ -88,18 +89,23 @@ class EffortPublisher:
             )
         else:
             self._suggested = 0
-        self._served, self._busy, self._waited = [], 0, False
+        self._served, self._busy, self._is_contended = [], 0, False
 
-    def served(self, effort: int, waited: bool, now: float) -> None:
+    def served(self, effort: int, arrived: float, waited: bool, now: float) -> None:
         """Count an attempt that was served; `waited` if it had to wait for others."""
         self.suggested(now)
         self._served.append(effort)
-        self._waited = self._waited or waited
+        self._is_contended = self._is_contended or waited and self._is_new(arrived)
 
-    def crowded_out(self, now: float) -> None:
+    def crowded_out(self, arrived: float, now: float) -> None:
         """Count an attempt that was not served."""
         self.suggested(now)
         self._busy += 1
+        self._is_contended = self._is_contended or self._is_new(arrived)
+
+    def _is_new(self, arrived: float) -> bool:
+        """Whether an attempt arrived in the current window."""
+        return self._start is not None and arrived >= self._start
 
 
 @dataclass(order=True)
@@ -178,7 +184,7 @@ class LoginQueue:  # pylint: disable=too-many-instance-attributes
             if not self._waiting:
                 self._stop_timer()
         if not is_served:
-            self.publisher.crowded_out(loop.time())
+            self.publisher.crowded_out(attempt.arrived, loop.time())
             raise Busy
 
     def _serve(self) -> None:
@@ -192,7 +198,7 @@ class LoginQueue:  # pylint: disable=too-many-instance-attributes
             attempt.proof.use()
             self._next_slot = now + self.interval
             waited = now - attempt.arrived > 2 * self.interval
-            self.publisher.served(attempt.proof.effort, waited, now)
+            self.publisher.served(attempt.proof.effort, attempt.arrived, waited, now)
             attempt.turn.set_result(True)
         self._stop_timer()
         if self._waiting:

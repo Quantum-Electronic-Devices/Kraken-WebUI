@@ -1,0 +1,11 @@
+[
+  { "last": 0, "suggested": 0, "smallest": 16, "affordable": 1000, "next": 16 },
+  { "last": 16, "suggested": 0, "smallest": 16, "affordable": 1000, "next": 32 },
+  { "last": 16, "suggested": 128, "smallest": 16, "affordable": 1000, "next": 128 },
+  { "last": 64, "suggested": 64, "smallest": 16, "affordable": 1000, "next": 128 },
+  { "last": 0, "suggested": 1099511627776, "smallest": 16, "affordable": 1000, "next": 128 },
+  { "last": 256, "suggested": 1099511627776, "smallest": 16, "affordable": 1000, "next": 512 },
+  { "last": 512, "suggested": 0, "smallest": 16, "affordable": 1000, "next": null },
+  { "last": 0, "suggested": 64, "smallest": 16, "affordable": 20, "next": 16 },
+  { "last": 16, "suggested": 64, "smallest": 16, "affordable": -1, "next": null }
+]
