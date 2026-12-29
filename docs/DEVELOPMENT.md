@@ -130,10 +130,10 @@ scripts/update-config-models.sh 5.4.0    # a given release
 ```
 
 The sign-in puzzles use the WebAssembly file of [HashWX](https://github.com/tevador/hashwx), which is part of this
-repository (`static/vendor/hashwx/`). The "Update HashWX" workflow builds it from the latest release and opens a pull
-request. To do it by hand (needs Docker):
+repository (`static/vendor/hashwx/`). `.hashwx_version` pins its release, the commit and the SHA-256 of the file. The
+"Update HashWX" workflow opens a pull request for a new release. To build it by hand (needs Docker):
 
 ```bash
-scripts/update-hashwx.sh           # the latest release
-scripts/update-hashwx.sh v1.0.0    # a given release
+scripts/update-hashwx.sh              # the pinned release, fails if the result is another file
+scripts/update-hashwx.sh --upgrade    # move the pin to the newest release
 ```

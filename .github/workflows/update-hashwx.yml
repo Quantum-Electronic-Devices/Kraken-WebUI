@@ -26,12 +26,12 @@ jobs:
           persist-credentials: false
 
       # hashwx.wasm is not in any package Dependabot could update. This builds it from the source of the latest release.
-      # Without a new release, nothing is built.
+      # Without a new release, nothing is built. Fails if the tag of the pinned release has moved to another commit.
       - name: Build the latest release
         id: hashwx
         run: |
-          scripts/update-hashwx.sh
-          echo "tag=$(sed -n 's/^- Release: //p' static/vendor/hashwx/README.md)" >> "${GITHUB_OUTPUT}"
+          scripts/update-hashwx.sh --upgrade
+          sed -nE '/^(release|commit)=/p' .hashwx_version >> "${GITHUB_OUTPUT}"
 
       # Keeps one pull request (branch bot/update-hashwx) up to date. Runs even without an update, so that an obsolete
       # pull request is closed.
@@ -42,13 +42,14 @@ jobs:
           files: |
             static/vendor/hashwx/hashwx.wasm
             static/vendor/hashwx/LICENSE
-            static/vendor/hashwx/README.md
+            .hashwx_version
           branch: bot/update-hashwx
-          title: "[vendor] Update HashWX to ${{ steps.hashwx.outputs.tag }}"
+          title: "[vendor] Update HashWX to ${{ steps.hashwx.outputs.release }}"
           body: |
             Builds `hashwx.wasm`, the hash function of the sign-in puzzles, from release
-            [${{ steps.hashwx.outputs.tag }}](https://github.com/tevador/hashwx/releases/tag/${{ steps.hashwx.outputs.tag }})
-            of HashWX (`scripts/update-hashwx.sh`). The tests of HashWX passed.
+            [${{ steps.hashwx.outputs.release }}](https://github.com/tevador/hashwx/releases/tag/${{ steps.hashwx.outputs.release }})
+            of HashWX (`scripts/update-hashwx.sh --upgrade`), commit
+            https://github.com/tevador/hashwx/commit/${{ steps.hashwx.outputs.commit }}. The tests of HashWX passed.
 
             CI checks that the browser and the server still agree on the proofs, and that the hashes are still the ones of
             the specification.

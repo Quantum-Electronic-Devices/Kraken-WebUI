@@ -1,18 +1,24 @@
 """Tests of the puzzles of the sign-in (core.login_puzzle)."""
 
+import hashlib
 import json
 from unittest import mock
 
 from django.conf import settings
 from django.test import SimpleTestCase
 
-from core.hashwx import HASHWX
+from core.hashwx import HASHWX, MODULE
 from core.login_puzzle import InvalidProof, LoginPuzzle, is_step, next_step
 from core.tests.login_helpers import solve
 
 
 class HashWXTests(SimpleTestCase):
     """The hash function."""
+
+    def test_pinned_file(self):
+        """hashwx.wasm is the file that .hashwx_version pins, which scripts/update-hashwx.sh builds from the source."""
+        pin = (settings.BASE_DIR / ".hashwx_version").read_text("utf-8")
+        self.assertIn(f"wasm_sha256={hashlib.sha256(MODULE.read_bytes()).hexdigest()}\n", pin)
 
     def test_vectors(self):
         """The test vectors of the specification of HashWX, and a nonce that is negative as a signed number."""
