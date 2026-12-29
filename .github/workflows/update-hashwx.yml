@@ -1,0 +1,59 @@
+name: Update HashWX
+
+on:
+  # Daily, for new releases of HashWX
+  schedule:
+    - cron: "11 3 * * *"
+  workflow_dispatch:
+
+# The branch is pushed and the pull request is opened with QED_BOT_PAT, so the
+# workflow's own GITHUB_TOKEN only needs to read the repository.
+permissions:
+  contents: read
+
+concurrency:
+  group: update-hashwx
+  cancel-in-progress: false
+
+jobs:
+  update-hashwx:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout source repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # hashwx.wasm is not in any package Dependabot could update. This builds it from the source of the latest release.
+      # Without a new release, nothing is built.
+      - name: Build the latest release
+        id: hashwx
+        run: |
+          scripts/update-hashwx.sh
+          echo "tag=$(sed -n 's/^- Release: //p' static/vendor/hashwx/README.md)" >> "${GITHUB_OUTPUT}"
+
+      # Keeps one pull request (branch bot/update-hashwx) up to date. Runs even without an update, so that an obsolete
+      # pull request is closed.
+      - name: Create or update pull request
+        uses: Quantum-Electronic-Devices/create-pull-request@a4567059643f799db865c294a32a57010da8398f # v2.1.2
+        with:
+          github-token: ${{ secrets.QED_BOT_PAT }}
+          files: |
+            static/vendor/hashwx/hashwx.wasm
+            static/vendor/hashwx/LICENSE
+            static/vendor/hashwx/README.md
+          branch: bot/update-hashwx
+          title: "[vendor] Update HashWX to ${{ steps.hashwx.outputs.tag }}"
+          body: |
+            Builds `hashwx.wasm`, the hash function of the sign-in puzzles, from release
+            [${{ steps.hashwx.outputs.tag }}](https://github.com/tevador/hashwx/releases/tag/${{ steps.hashwx.outputs.tag }})
+            of HashWX (`scripts/update-hashwx.sh`). The tests of HashWX passed.
+
+            CI checks that the browser and the server still agree on the proofs, and that the hashes are still the ones of
+            the specification.
+
+            _Maintained automatically by the "Update HashWX" workflow._
+          labels: dependencies
+          commit-user-name: qed-bot
+          commit-user-id: 279461323

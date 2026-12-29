@@ -128,3 +128,12 @@ the pin to the latest release. To do it by hand:
 scripts/update-config-models.sh          # the latest release of the daemon
 scripts/update-config-models.sh 5.4.0    # a given release
 ```
+
+The sign-in puzzles use the WebAssembly file of [HashWX](https://github.com/tevador/hashwx), which is part of this
+repository (`static/vendor/hashwx/`). The "Update HashWX" workflow builds it from the latest release and opens a pull
+request. To do it by hand (needs Docker):
+
+```bash
+scripts/update-hashwx.sh           # the latest release
+scripts/update-hashwx.sh v1.0.0    # a given release
+```
