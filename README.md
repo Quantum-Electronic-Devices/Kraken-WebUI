@@ -358,6 +358,13 @@ the SQLite database: protect it like the `.env` file.
 See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for the development stack, the tests and linters, the Docker image and
 the dependency updates.
 
+The simulation of attacks on the sign-in is an optional test, which a normal test run skips. Run it after a change to the
+queue of the sign-in or its settings:
+
+```bash
+LOGIN_SIMULATION=true python manage.py test core.tests.test_login_simulation
+```
+
 ## License
 
 This project is licensed under the GPL v3 license - see the [LICENSE](LICENSE) file for details.
