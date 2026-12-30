@@ -85,7 +85,7 @@ packages = [ "config", "core", "configdb", "topology", "realtime", "web", "servi
 [tool.setuptools.package-data]
 "*" = ["*.html", "*.css", "*.js", "*.json"]
 
-# 100 % test coverage is enforced: `coverage run manage.py test && coverage report`
+# 100 % test coverage is enforced: `coverage run manage.py test --exclude-tag simulation && coverage report`
 [tool.coverage.run]
 branch = true
 source = ["config", "core", "configdb", "topology", "realtime", "web", "service"]

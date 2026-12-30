@@ -72,7 +72,7 @@ FROM builder_prod AS test
 RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
     cp -a $VIRTUAL_ENV /tmp/venv-test \
     && pip --python /tmp/venv-test/bin/python install --group test \
-    && /tmp/venv-test/bin/python -m coverage run manage.py test \
+    && /tmp/venv-test/bin/python -m coverage run manage.py test --exclude-tag simulation \
     && /tmp/venv-test/bin/python -m coverage report \
     && touch /tmp/tests-passed
 

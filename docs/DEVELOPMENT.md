@@ -73,7 +73,7 @@ on the host once. The container runs as UID 5556, so run commands that write to 
 tests need neither MongoDB nor an MQTT broker.
 
 ```bash
-coverage run manage.py test && coverage report
+coverage run manage.py test --exclude-tag simulation && coverage report
 isort --check-only config core configdb topology realtime web service
 black --check config core configdb topology realtime web service
 pylint config core configdb topology realtime web service

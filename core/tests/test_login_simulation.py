@@ -1,16 +1,14 @@
 """
 The sign-in passes the simulated attacks on the suggested effort (core.tests.login_simulation). The simulation is
-optional, it runs with ``LOGIN_SIMULATION=true``.
+optional, CI skips the tag ``simulation``.
 """
 
 import json
 import logging
-import os
 from pathlib import Path
-from unittest import skipUnless
 
 from django.conf import settings
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, tag
 
 from core.tests.login_simulation import HASH_RATE, SCENARIOS, next_effort, simulate
 
@@ -26,7 +24,7 @@ class ClientRuleTests(SimpleTestCase):
                 self.assertEqual(next_effort(**case), expected)
 
 
-@skipUnless(os.environ.get("LOGIN_SIMULATION") == "true", "optional, runs with LOGIN_SIMULATION=true")
+@tag("simulation")
 class SimulationTests(SimpleTestCase):
     """A slow phone signs in although an attacker outbids it, or drives the suggested effort down or up."""
 
