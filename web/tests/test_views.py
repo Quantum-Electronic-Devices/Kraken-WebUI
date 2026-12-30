@@ -1,6 +1,5 @@
 """Tests of the page shells and the login view."""
 
-import asyncio
 from unittest import mock
 from uuid import uuid4
 
@@ -9,13 +8,15 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from configdb.repository import reset_repository
-from core import ratelimit
 from core.dbstate import UNAVAILABLE_MESSAGE
+from core.login_puzzle import Proof
+from core.login_queue import LOGIN_QUEUE, Busy
+from core.tests.login_helpers import reset_login, solve
 from realtime.snapshots import MQTT_UNAVAILABLE
 from service import effective
+from service.backends import UsernameOrEmailBackend
 from service.models import ServiceSettings, User
 from service.tests.helpers import DEFAULT_CONFIG_DATABASE, DEFAULT_WEB, isolate_settings
-from web import views
 
 
 class PageTests(TestCase):
@@ -267,136 +268,94 @@ class LoginTests(TestCase):
 
     def setUp(self):
         isolate_settings(self)
-        # The key of alice in the sign-in limit
-        self.alice_key = f"user:{get_user_model().objects.get(username='alice').pk}"
-        ratelimit.reset_all()
-        self.addCleanup(ratelimit.reset_all)
-        # The clock of the sign-in gate: every reading is 10 s later, unless a test sets `step`
-        self.now, self.step = 0.0, 10.0
-        self.slept: list[float] = []
-        # How long a fake wait lets the other requests run, in real seconds
-        self.real_wait = 0.0
+        reset_login(self)
 
-        def clock():
-            self.now += self.step
-            return self.now
-
-        async def sleep(seconds):
-            until = self.now + seconds
-            self.slept.append(seconds)
-            await asyncio.sleep(self.real_wait)  # Let the other attempts run meanwhile
-            self.now = max(self.now, until)
-
-        for name, fake in (("_clock", clock), ("_sleep", sleep)):
-            patcher = mock.patch.object(ratelimit.LOGIN_ATTEMPTS, name, fake)
-            patcher.start()
-            self.addCleanup(patcher.stop)
-
-    def test_quick_attempt_waits(self):
-        """An attempt right after another of the same client waits for the second to end, and is then checked."""
+    def test_script(self):
+        """The script of the page gets the page to open next, or the error, as JSON."""
         url = reverse("login")
-        self.step = 0.0
-        self.client.post(url, {"username": "alice", "password": "wrong"})
-        self.now += 0.25
-        with self.assertLogs("web.views", "WARNING") as logs:
-            response = self.client.post(url, {"username": "alice", "password": "pw-123456!"})
-        self.assertRedirects(response, "/", fetch_redirect_response=False)  # Checked, and signed in
-        self.assertEqual(self.slept, [0.75])
-        self.assertEqual(
-            logs.output,
-            [f"WARNING:web.views:web: sign-in attempt for 'alice' ({self.alice_key}) from 127.0.0.1 delayed by 0.8 s"],
-        )
-        # Showing the login page is no sign-in attempt: it does not wait
-        self.client.logout()
-        self.assertEqual(self.client.get(url).status_code, 200)
-        self.assertEqual(self.slept, [0.75])
+        headers = {"Accept": "application/json"}
+        data = {"username": "alice", "password": "wrong", "next": reverse("web:live")}
+        response = self.client.post(url, data, headers=headers)
+        self.assertEqual((response.status_code, list(response.json())), (401, ["error"]))
+        response = self.client.post(url, data | {"password": "pw-123456!"}, headers=headers)
+        self.assertEqual((response.status_code, response.json()), (200, {"redirect": reverse("web:live")}))
+        # Signed in already, e.g. in another tab
+        response = self.client.post(url, data, headers=headers)
+        self.assertEqual((response.status_code, response.json()), (200, {"redirect": reverse("web:live")}))
 
-    def test_other_client_and_user_do_not_wait(self):
-        """Another username from another client is checked at once; the same username from elsewhere waits."""
+    def test_proof(self):
+        """A proof of work for the name as the form reads it is accepted for one check of a password."""
         url = reverse("login")
-        self.step = 0.0
-        self.client.post(url, {"username": "alice", "password": "wrong"})
-        with self.assertNoLogs("web.views", "WARNING"):
-            response = self.client.post(url, {"username": "bob", "password": "x"}, REMOTE_ADDR="192.0.2.8")
-        self.assertContains(response, "Please enter a correct username")
-        with self.assertLogs("web.views", "WARNING") as logs:
-            self.client.post(url, {"username": " alice ", "password": "x"}, REMOTE_ADDR="")
-        self.assertIn(f"for 'alice' ({self.alice_key}) from an unknown address delayed by 1.0 s", logs.output[0])
-        self.assertNotContains(self.client.get(url), "Too many")
+        params = self.client.get(reverse("login-params")).json()
+        self.assertEqual(params["suggested_effort"], 0)
+        # Full-width letters and spaces: normalized, the username is alice
+        data = {"username": " \uff41\uff4c\uff49\uff43\uff45 ", "password": "wrong"}
+        data |= solve(params["seed"], "alice", 4 * params["smallest_effort"])
+        with mock.patch.object(LOGIN_QUEUE, "wait_turn", side_effect=Busy) as wait_turn:
+            self.assertEqual(self.client.post(url, data).status_code, 503)
+        self.assertEqual(wait_turn.call_args.args[0].effort, 16)
+        # Not used up by the attempt above, as its password was not checked
+        with mock.patch.object(UsernameOrEmailBackend, "authenticate", return_value=None) as authenticate:
+            self.assertEqual(self.client.post(url, data).status_code, 401)
+            self.assertEqual(self.client.post(url, data).status_code, 400)
+        authenticate.assert_called_once()
 
-    def test_one_limit_per_account(self):
-        """The username, the email address and other spellings of them (NFKC, case of the email) share one limit."""
+    def test_only_served_attempts_read_the_database(self):
+        """
+        An attempt that is refused checks no password and causes no query, nor does the seed of the puzzle, also for a
+        browser with a session.
+        """
+        self.client.force_login(get_user_model().objects.get(username="alice"))
         url = reverse("login")
-        self.step = 0.0
-        self.client.post(url, {"username": "alice", "password": "wrong"})
-        for number, login in enumerate(("Alice@Example.COM", "\uff41\uff4c\uff49\uff43\uff45", "alice@example.com")):
-            with self.subTest(login), self.assertLogs("web.views", "WARNING") as logs:
-                response = self.client.post(
-                    url, {"username": login, "password": "wrong"}, REMOTE_ADDR=f"192.0.2.{number + 1}"
-                )
-            self.assertContains(response, "Please enter a correct username")
-            self.assertIn(f"({self.alice_key}) from 192.0.2.{number + 1} delayed by 1.0 s", logs.output[0])
-        self.assertEqual(self.slept, [1.0, 1.0, 1.0])
-        # The full-width spelling signs in alice like the form reads it
-        self.now += 1.0
-        response = self.client.post(url, {"username": "\uff41\uff4c\uff49\uff43\uff45", "password": "pw-123456!"})
-        self.assertRedirects(response, "/", fetch_redirect_response=False)
+        data = {"username": "alice", "password": "pw-123456!"}
+        for effort, status in (("0", 503), ("7", 400)):
+            for accept in ("application/json", "text/html"):
+                with (
+                    self.subTest(status=status, accept=accept),
+                    mock.patch.object(LOGIN_QUEUE, "wait_turn", side_effect=Busy),
+                    mock.patch.object(UsernameOrEmailBackend, "authenticate") as authenticate,
+                    self.assertNumQueries(0),
+                ):
+                    response = self.client.post(url, data | {"effort": effort}, headers={"Accept": accept})
+                self.assertEqual(response.status_code, status)
+                self.assertNotIn(b"pw-123456!", response.content)
+                authenticate.assert_not_called()
+        with self.assertNumQueries(0):
+            self.client.get(reverse("login-params"))
 
-    def test_unknown_names_are_limited_too(self):
-        """A name of no account is limited per name like an account, ignoring the case and other spellings."""
-        url = reverse("login")
-        self.step = 0.0
-        self.client.post(url, {"username": "nobody", "password": "wrong"})
-        for number, login in enumerate(("NOBODY", "\uff4e\uff4f\uff42\uff4f\uff44\uff59")):
-            with self.subTest(login), self.assertLogs("web.views", "WARNING") as logs:
-                self.client.post(url, {"username": login, "password": "wrong"}, REMOTE_ADDR=f"192.0.2.{number + 1}")
-            self.assertIn(f"(name:nobody) from 192.0.2.{number + 1} delayed by 1.0 s", logs.output[0])
-        # Another unknown name, and an unknown email address, have their own limits
-        with self.assertNoLogs("web.views", "WARNING"):
-            self.client.post(url, {"username": "nobody2", "password": "wrong"}, REMOTE_ADDR="192.0.2.8")
-            self.client.post(url, {"username": "nobody@example.com", "password": "x"}, REMOTE_ADDR="192.0.2.9")
-        self.assertEqual(self.slept, [1.0, 1.0])
-
-    def test_login_limit_key(self):
-        """The keys of the sign-in limit: of the account, else of the name."""
-        alice = get_user_model().objects.get(username="alice")
-        Alice = get_user_model().objects.create_user("Alice", password="pw-123456!")  # pylint: disable=invalid-name
-        self.assertEqual(views.login_limit_key("alice"), f"user:{alice.pk}")
-        self.assertEqual(views.login_limit_key("Alice"), f"user:{Alice.pk}")  # Usernames are case-sensitive
-        self.assertEqual(views.login_limit_key("ALICE"), "name:alice")
-        self.assertEqual(views.login_limit_key(""), "name:")
-        long = "\uff41" * 200  # Too long for the form, which checks no password: not normalized
-        self.assertEqual(views.login_limit_key(long), f"name:{long}")
-
-    async def test_only_the_latest_of_a_burst_is_checked(self):
-        """Of three quick attempts the middle one is dropped with an empty 429 and no password check."""
-        url = reverse("login")
-        key = self.alice_key
-        self.step = 0.0
-        self.real_wait = 0.3  # Long enough for the third attempt to arrive while the second waits
+    async def test_busy_suggests_the_effort(self):
+        """The answer to an attempt that was crowded out tells the script the suggested effort."""
         with (
-            mock.patch("django.contrib.auth.forms.authenticate", return_value=None) as authenticate,
-            self.assertLogs("web.views", "WARNING") as logs,
+            mock.patch.object(LOGIN_QUEUE, "wait_turn", side_effect=Busy),
+            mock.patch.object(LOGIN_QUEUE.publisher, "suggested", return_value=64),
         ):
-            first = await self.async_client.post(url, {"username": "alice", "password": "a"})
-            second, third = await asyncio.gather(
-                self.async_client.post(url, {"username": "alice", "password": "b"}),
-                self.async_client.post(url, {"username": "alice", "password": "c"}),
+            response = await self.async_client.post(
+                reverse("login"), {"username": "alice", "password": "x"}, headers={"Accept": "application/json"}
             )
-        # The two quick attempts may reach the gate in any order: the one that came first is dropped
-        self.assertEqual(first.status_code, 200)
-        (dropped,) = [response for response in (second, third) if response.status_code == 429]
-        (checked,) = [response for response in (second, third) if response.status_code == 200]
-        self.assertEqual(dropped.content, b"")
-        passwords = [call.kwargs["password"] for call in authenticate.call_args_list]
-        self.assertEqual(passwords, ["a", "c" if checked is third else "b"])
-        self.assertEqual(
-            logs.output,
-            [
-                f"WARNING:web.views:web: sign-in attempt for 'alice' ({key}) from 127.0.0.1 dropped for a newer one",
-                f"WARNING:web.views:web: sign-in attempt for 'alice' ({key}) from 127.0.0.1 delayed by 1.0 s",
-            ],
-        )
+        self.assertEqual((response.status_code, response.json()["suggested_effort"]), (503, 64))
+
+    def test_csp(self):
+        """Only the login page may run WebAssembly, which solves the puzzles."""
+        self.assertIn("'wasm-unsafe-eval'", self.client.get(reverse("login"))["Content-Security-Policy"])
+        self.client.force_login(get_user_model().objects.get(username="alice"))
+        self.assertNotIn("wasm", self.client.get(reverse("web:live"))["Content-Security-Policy"])
+
+    def test_unknown_user(self):
+        """
+        The name of no account waits in the same queue and gets the same answer as a wrong password. That it takes as
+        long is tested with the backend.
+        """
+        answers = set()
+        for username in ("alice", "nobody", "nobody@example.com"):
+            with mock.patch.object(LOGIN_QUEUE, "wait_turn", wraps=LOGIN_QUEUE.wait_turn) as wait_turn:
+                response = self.client.post(
+                    reverse("login"),
+                    {"username": username, "password": "wrong"},
+                    headers={"Accept": "application/json"},
+                )
+            wait_turn.assert_called_once_with(Proof())
+            answers.add((response.status_code, response.content))
+        self.assertEqual(len(answers), 1)
 
     def remember_me(self):
         """Log in with "keep me signed in" and return the session age in seconds."""
@@ -436,13 +395,13 @@ class LoginTests(TestCase):
     def test_wrong_password(self):
         """Wrong credentials show the error banner."""
         response = self.client.post(reverse("login"), {"username": "alice", "password": "wrong"})
-        self.assertContains(response, "alert--error")
+        self.assertContains(response, "alert--error", status_code=401)
 
     def test_email(self):
         """Users can sign in with their email address, ignoring the case; the input is kept on errors."""
         response = self.client.post(reverse("login"), {"username": "Alice@Example.com", "password": "wrong"})
-        self.assertContains(response, "alert--error")
-        self.assertContains(response, 'value="Alice@Example.com"')
+        self.assertContains(response, "alert--error", status_code=401)
+        self.assertContains(response, 'value="Alice@Example.com"', status_code=401)
         response = self.client.post(reverse("login"), {"username": "Alice@Example.com", "password": "pw-123456!"})
         self.assertRedirects(response, "/", fetch_redirect_response=False)
         self.assertEqual(self.client.session["_auth_user_id"], str(get_user_model().objects.get(username="alice").pk))
@@ -460,7 +419,7 @@ class LoginTests(TestCase):
         get_user_model().objects.filter(username="alice").update(is_active=False)
         for username in ("alice", "alice@example.com"):
             response = self.client.post(reverse("login"), {"username": username, "password": "pw-123456!"})
-            self.assertEqual(response.status_code, 200, username)
+            self.assertEqual(response.status_code, 401, username)
             self.assertNotIn("_auth_user_id", self.client.session)
 
     def test_session_ends_with_browser(self):

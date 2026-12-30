@@ -1,0 +1,7 @@
+{
+  "seed": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e",
+  "username": "alice",
+  "nonce": "0123456789abcdef0123456789abcdef",
+  "effort": 8192,
+  "counter": 10850
+}

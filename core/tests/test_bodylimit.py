@@ -8,7 +8,7 @@ from django.test import RequestFactory, SimpleTestCase, override_settings
 from django.urls import reverse
 
 from config.asgi import application
-from core.bodylimit import RESTORE_PATHS, TOO_LARGE_BODY, body_limit, limit_request_body, read_file
+from core.bodylimit import LOGIN_PATH, RESTORE_PATHS, TOO_LARGE_BODY, body_limit, limit_request_body, read_file
 from realtime.tests.communicator import WebsocketCommunicator
 
 LIMIT = 1000
@@ -154,6 +154,14 @@ class BodyLimitTests(SimpleTestCase):
             self.assertEqual(body_limit(reverse("service:restore-config")), LIMIT)
         with override_settings(DATA_UPLOAD_MAX_MEMORY_SIZE=None):
             self.assertIsNone(body_limit(reverse("service:restore-config")))
+
+    def test_login(self):
+        """A sign-in attempt has a smaller limit, also below a sub-path."""
+        self.assertEqual(LOGIN_PATH, reverse("login"))
+        with override_settings(LOGIN_MAX_SIZE=10):
+            self.assertEqual(body_limit(LOGIN_PATH), 10)
+            with override_settings(FORCE_SCRIPT_NAME="/kraken"):
+                self.assertEqual(body_limit(f"/kraken{LOGIN_PATH}"), 10)
 
     @override_settings(RESTORE_MAX_SIZE=3 * LIMIT)
     def test_read_file(self):

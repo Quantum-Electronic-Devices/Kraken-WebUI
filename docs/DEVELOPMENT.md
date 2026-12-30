@@ -73,7 +73,7 @@ on the host once. The container runs as UID 5556, so run commands that write to 
 tests need neither MongoDB nor an MQTT broker.
 
 ```bash
-coverage run manage.py test && coverage report
+coverage run manage.py test --exclude-tag simulation && coverage report
 isort --check-only config core configdb topology realtime web service
 black --check config core configdb topology realtime web service
 pylint config core configdb topology realtime web service
@@ -127,4 +127,13 @@ the pin to the latest release. To do it by hand:
 ```bash
 scripts/update-config-models.sh          # the latest release of the daemon
 scripts/update-config-models.sh 5.4.0    # a given release
+```
+
+The sign-in puzzles use the WebAssembly file of [HashWX](https://github.com/tevador/hashwx), which is part of this
+repository (`static/vendor/hashwx/`). `.hashwx_version` pins its release, the commit and the SHA-256 of the file. The
+"Update HashWX" workflow opens a pull request for a new release. To build it by hand (needs Docker):
+
+```bash
+scripts/update-hashwx.sh              # the pinned release, fails if the result is another file
+scripts/update-hashwx.sh --upgrade    # move the pin to the newest release
 ```

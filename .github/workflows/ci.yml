@@ -143,7 +143,7 @@ jobs:
     - name: Run tests
       # pyproject.toml enforces 100 % test coverage
       run: |
-        coverage run manage.py test
+        coverage run manage.py test --exclude-tag simulation
         coverage report
 
     - name: Run isort

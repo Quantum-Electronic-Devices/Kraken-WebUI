@@ -7,29 +7,37 @@ views stay thin and all data access goes through the tested API. The account pag
 Django forms rendered on the server.
 """
 
+import asyncio
 import logging
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any
 from uuid import UUID
 
 from asgiref.sync import sync_to_async
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import update_session_auth_hash
 from django.contrib.auth import views as auth_views
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
-from django.http import Http404, HttpRequest, HttpResponse, JsonResponse
+from django.http import Http404, HttpRequest, HttpResponse, HttpResponseRedirect, JsonResponse
 from django.http.response import HttpResponseBase
 from django.shortcuts import redirect, render
+from django.template.loader import render_to_string
 from django.urls import reverse
+from django.utils import timezone
+from django.utils.csp import CSP
+from django.views.decorators.cache import never_cache
+from django.views.decorators.csp import csp_override
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods, require_POST
 
 from configdb.schema import COLLECTIONS
 from core.api import api_login_required, error_response, json_body
-from core.ratelimit import LOGIN_ATTEMPTS
+from core.login_puzzle import NONCES_PER_FUNCTION, InvalidProof
+from core.login_queue import LOGIN_PUZZLE, LOGIN_QUEUE, Busy
 from service import effective, mail, verification
-from service.backends import UsernameOrEmailBackend
 from service.password_change import SESSION_FLAG, session_requires_change, set_must_change_password
 from service.users import record_change
 from web.forms import PROFILE_FIELDS, LimitedPasswordChangeForm, ProfileForm
@@ -38,6 +46,10 @@ from web.live_line import config_live_line, profile_live_line
 logger = logging.getLogger(__name__)
 
 SECONDS_PER_DAY = 24 * 60 * 60
+WRONG_CREDENTIALS = (
+    "Please enter a correct username or email address and password. The username and the password are case-sensitive."
+)
+LOGIN_BUSY = "Too many sign-in attempts at the moment. Your password was not checked. Please try again in a minute."
 
 
 class LoginView(auth_views.LoginView):
@@ -48,6 +60,9 @@ class LoginView(auth_views.LoginView):
     """
 
     redirect_authenticated_user = True
+
+    def form_invalid(self, form: Any) -> HttpResponse:
+        return self.render_to_response(self.get_context_data(form=form, error=WRONG_CREDENTIALS), status=401)
 
     def get_context_data(self, **kwargs: Any) -> dict[str, Any]:
         # "Forgot your password?" only while the web interface can send emails, see web.password_reset
@@ -64,44 +79,70 @@ class LoginView(auth_views.LoginView):
 
 _login_page = LoginView.as_view()
 
+# The browser solves the puzzles with WebAssembly (static/js/login/)
+LOGIN_CSP: dict[str, Any] = settings.SECURE_CSP | {"script-src": [CSP.SELF, CSP.WASM_UNSAFE_EVAL]}
 
-def login_limit_key(entered: str) -> str:
+
+@never_cache
+async def login_params(request: HttpRequest) -> JsonResponse:  # pylint: disable=unused-argument
     """
-    The key of the sign-in limit for the input of the login form (the username or the email address), see
-    :func:`login`.
-
-    The input is read as the form reads it (stripped, NFKC-normalized, e.g. full-width letters) and looked up like the
-    authentication backend looks it up (:meth:`service.backends.UsernameOrEmailBackend.find_user`). An input that
-    names an account gives the key of the account, so that its username, its email address and their other spellings
-    share one limit. Any other input gives a key per name, ignoring the case: it is limited the same, so that the
-    limit does not tell which accounts exist.
+    What the login page needs to solve a puzzle (:mod:`core.login_puzzle`): the seed, the suggested effort (0: no
+    puzzle needed) and the limits of the client.
     """
-    name = str(LoginView.form_class().fields["username"].to_python(entered))  # Never None: the empty value is ""
-    user = UsernameOrEmailBackend().find_user(name)
-    return f"user:{user.pk}" if user is not None else f"name:{name.casefold()}"
+    now = asyncio.get_running_loop().time()
+    seed = LOGIN_PUZZLE.seed(now)
+    expires = timezone.now() + timedelta(seconds=seed.created + LOGIN_PUZZLE.seed_lifetime - now)
+    return JsonResponse(
+        {
+            "algorithm": "hashwx",
+            "nonces_per_function": NONCES_PER_FUNCTION,
+            "seed": seed.value.hex(),
+            "seed_expires_at": expires.isoformat(),
+            "suggested_effort": LOGIN_QUEUE.publisher.suggested(now),
+            "smallest_effort": LOGIN_PUZZLE.smallest_effort,
+            "solving_budget": settings.LOGIN_SOLVING_BUDGET,
+            "resend_pause": settings.LOGIN_RESEND_PAUSE,
+        }
+    )
 
 
+@csp_override(LOGIN_CSP)
+@sensitive_post_parameters()  # All of them: error reports contain nothing of the request
 async def login(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
     """
-    The login page (:class:`LoginView`), with at most one sign-in attempt per second per client address and per
-    account (:data:`core.ratelimit.LOGIN_ATTEMPTS`, see :func:`login_limit_key`). A faster attempt is not refused: it
-    waits, without blocking other requests, and is then checked as usual. An attempt that is still waiting when a newer
-    one of the same client or account arrives is dropped with an empty ``429`` and no password check: in practice the
-    browser has already given it up for the newer one.
+    The login page (:class:`LoginView`). Every attempt waits for its turn in :data:`core.login_queue.LOGIN_QUEUE`, so
+    at most one password is checked per second. Nothing is looked up in the database before.
+
+    The script of the page asks for JSON: ``200`` with the page to open next, ``401`` for wrong credentials, ``503``
+    with the suggested effort if the password was not checked because there are too many attempts, and ``400`` for an
+    invalid proof of work. Without the script the browser sends the form itself, without a proof, and gets pages.
     """
-    if request.method == "POST":
-        client = request.META.get("REMOTE_ADDR", "")
-        login_input = request.POST.get("username", "")
-        account = await sync_to_async(login_limit_key)(login_input)
-        waited = await LOGIN_ATTEMPTS.wait(f"address:{client}", account)
-        where = client or "an unknown address"
-        name = login_input.strip()
-        if waited is None:
-            logger.warning("web: sign-in attempt for %r (%s) from %s dropped for a newer one", name, account, where)
-            return HttpResponse(status=429)
-        if waited:
-            logger.warning("web: sign-in attempt for %r (%s) from %s delayed by %.1f s", name, account, where, waited)
-    return await sync_to_async(_login_page)(request, *args, **kwargs)
+    if request.method != "POST":
+        return await sync_to_async(_login_page)(request, *args, **kwargs)
+    is_script = request.get_preferred_type(["text/html", "application/json"]) == "application/json"
+    now = asyncio.get_running_loop().time()
+    # Read like the form reads it (stripped, NFKC-normalized), as the client has done it for the proof
+    username = str(LoginView.form_class().fields["username"].to_python(request.POST.get("username", "")))
+    try:
+        await LOGIN_QUEUE.wait_turn(LOGIN_PUZZLE.check(username, request.POST, now))
+    except InvalidProof as exc:
+        return error_response(f"Invalid proof of work: {exc}.", status=400)
+    except Busy:
+        if not is_script:
+            # Without the request: the context of a page would look up the session
+            busy = HttpResponse(render_to_string("registration/login_busy.html", {"error": LOGIN_BUSY}), status=503)
+        else:
+            effort = LOGIN_QUEUE.publisher.suggested(asyncio.get_running_loop().time())
+            busy = JsonResponse({"error": LOGIN_BUSY, "suggested_effort": effort}, status=503)
+        # Django would log every one as an error. The queue logs once a minute how many there were.
+        busy._has_been_logged = True  # type: ignore[attr-defined]  # pylint: disable=protected-access
+        return busy
+    response = await sync_to_async(_login_page)(request, *args, **kwargs)
+    if not is_script:
+        return response
+    if isinstance(response, HttpResponseRedirect):
+        return JsonResponse({"redirect": response.url})
+    return error_response(WRONG_CREDENTIALS, status=401)
 
 
 # The fields of the password change, see LimitedPasswordChangeForm

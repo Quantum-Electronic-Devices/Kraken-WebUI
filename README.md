@@ -134,6 +134,15 @@ DJANGO_CSRF_TRUSTED_ORIGINS=https://kraken.example.com
 FORWARDED_ALLOW_IPS=172.18.0.0/16
 ```
 
+During a flood of sign-in attempts, an answer can take 20 s, so the proxy must wait longer than that. Traefik has no
+limit by default. If you set one in its static configuration (`traefik.yml`), use at least:
+
+```yaml
+serversTransport:
+  forwardingTimeouts:
+    responseHeaderTimeout: 30s
+```
+
 The cookies are only sent via HTTPS (`DJANGO_SECURE_COOKIES`, on by default). Any other proxy must pass WebSocket
 connections to `/ws/` (nginx needs the `Upgrade` and `Connection` headers). To serve the web interface below a path,
 e.g. `https://example.com/kraken/`, set `KRAKEN_URL_PREFIX=/kraken`; the proxy may forward the full path or strip the
@@ -348,6 +357,13 @@ the SQLite database: protect it like the `.env` file.
 
 See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for the development stack, the tests and linters, the Docker image and
 the dependency updates.
+
+The simulation of attacks on the sign-in is an optional test with the tag `simulation`, which CI skips. Run it after a
+change to the queue of the sign-in or its settings:
+
+```bash
+python manage.py test --tag simulation
+```
 
 ## License
 
