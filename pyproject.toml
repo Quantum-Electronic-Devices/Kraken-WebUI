@@ -118,7 +118,7 @@ lint = [
 ]
 test = [
     "black~=26.12.0",
-    "coverage[toml]~=7.18.0",
+    "coverage[toml]~=7.18.1",
     "isort~=9.0.2",
     "mongomock~=4.3.0",
     # `manage.py serve --reload` waits for file change notifications instead of polling every file. In the tests,
