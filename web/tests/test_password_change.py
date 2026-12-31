@@ -12,6 +12,7 @@ from service.password_change import (
     MUST_CHANGE_PASSWORD,
     SESSION_FLAG,
     must_change_password,
+    password_nonce,
     set_must_change_password,
 )
 from web import forms
@@ -135,6 +136,7 @@ class PasswordChangeRequiredTests(ProfileTestCase):
     def test_change_password_with_the_api(self):
         """The script of the page saves the new password; the API answers like for every user."""
         body = {"old_password": PASSWORD, "new_password1": NEW_PASSWORD, "new_password2": NEW_PASSWORD}
+        body["password_nonce"] = password_nonce(self.alice)
         response = self.client.patch(reverse("profile-api"), json.dumps(body), content_type="application/json")
         self.assertTrue(response.json()["password_changed"])
         self.assertFalse(must_change_password(get_user_model().objects.get(pk=self.alice.pk)))

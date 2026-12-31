@@ -50,6 +50,8 @@ export const CONFIRMED_STATUS = "Your email address is confirmed";
 const PASSWORDS = ["old_password", "new_password1", "new_password2"];
 /** The input of the current password, needed for a new email address; the script asks for it in a dialog. */
 const CURRENT_PASSWORD = "current_password";
+/** The hidden input sent with a new password; another one is needed after each change of the password. */
+const NONCE = "password_nonce";
 /** The tooltip of the "Live" line while it is green. */
 export const LIVE_HINT =
   "Changes saved elsewhere, e.g. by an admin, are merged into the form as soon as they are saved.";
@@ -363,7 +365,7 @@ export function mount(
       return null;
     }
     state.passwordErrors = null;
-    const names = [...FIELDS, ...FIELDS.map((name) => `base_${name}`), ...PASSWORDS, CURRENT_PASSWORD];
+    const names = [...FIELDS, ...FIELDS.map((name) => `base_${name}`), ...PASSWORDS, CURRENT_PASSWORD, NONCE];
     const body = Object.fromEntries(names.map((name) => [name, input(name).value]));
     state.saving = true;
     setStatus("");
@@ -377,6 +379,7 @@ export function mount(
     state.saving = false;
     if (result) {
       saved(result.values);
+      input(NONCE).value = result.password_nonce;
       setStatus(result.message);
       state.linkSent = !result.email_verified;
       showVerification(result.values.email, result.email_verified);
