@@ -5,6 +5,7 @@ import re
 from unittest import mock
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.hashers import make_password
 from django.core import mail
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
@@ -12,10 +13,12 @@ from django.urls import reverse
 from core import ratelimit
 from service import verification
 from service.models import User
+from service.password_change import nonce_is_valid, password_nonce
+from service.roles import role_of
 from service.tests.helpers import DEFAULT_WEB, isolate_settings
 from service.tests.test_mail import CONFIGURED, run_now
 from service.users import PASSWORD_INCORRECT, PASSWORD_TRIES_EXCEEDED, last_change
-from web import forms
+from web import forms, views
 
 PASSWORD = "Correct-Horse-42!"
 NEW_PASSWORD = "Another-Horse-17!"
@@ -50,6 +53,7 @@ class ProfileTestCase(TestCase):
         base = base or {"first_name": "Alice", "last_name": "", "email": "alice@example.com"}
         data = {
             "current_password": PASSWORD,
+            "password_nonce": password_nonce(get_user_model().objects.get(pk=self.alice.pk)),
             **base,
             **values,
             **{f"base_{name}": value for name, value in base.items()},
@@ -229,7 +233,7 @@ class ProfileTests(ProfileTestCase):
         response = self.save(last_name="Liddell")
         self.assertRedirects(response, self.url, fetch_redirect_response=False)
         self.client.force_login(self.bob)
-        response = self.change_password()
+        response = self.change_password(password_nonce=password_nonce(self.bob))
         self.assertRedirects(response, self.url, fetch_redirect_response=False)
 
     def test_invalid_new_password_costs_no_check(self):
@@ -480,6 +484,64 @@ class ProfileMergeTests(ProfileTestCase):
         self.assertEqual(self.alice.last_name, "")
 
 
+class PasswordNonceTests(ProfileTestCase):
+    """A new password needs the nonce of the page, which is void once the password or the active flag changes."""
+
+    def during_save(self, **values):
+        """Let an admin change the stored values right before the save takes its turn."""
+        turn = views.admin_change
+
+        def admin_first():
+            self.change_elsewhere(**values)
+            return turn()
+
+        patcher = mock.patch("web.views.admin_change", side_effect=admin_first)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def assert_refused(self, response, password):
+        """The new password was refused, `password` is still the stored one."""
+        self.assertContains(response, forms.ACCOUNT_CHANGED)
+        self.alice.refresh_from_db()
+        self.assertTrue(self.alice.check_password(password))
+
+    def test_role(self):
+        """A new password keeps the role an admin set at the same moment."""
+        self.change_elsewhere(is_staff=True, is_superuser=True)
+        self.during_save(is_staff=False, is_superuser=False)
+        self.assertRedirects(self.change_password(), self.url)
+        self.alice.refresh_from_db()
+        self.assertEqual(role_of(self.alice), "viewer")
+        self.assertTrue(self.alice.check_password(NEW_PASSWORD))
+
+    def test_deactivated(self):
+        """An account deactivated at the same moment stays deactivated and keeps its password."""
+        self.during_save(is_active=False)
+        self.assert_refused(self.change_password(), PASSWORD)
+        self.assertFalse(self.alice.is_active)
+
+    def test_password_of_the_admin(self):
+        """The password an admin hands out wins: whoever took the account over must lose access."""
+        self.during_save(password=make_password("Handed-Out-Horse-5!"))
+        self.assert_refused(self.change_password(), "Handed-Out-Horse-5!")
+
+    def test_deleted(self):
+        """An account deleted at the same moment is not created again."""
+        nonce = password_nonce(self.alice)
+        get_user_model().objects.filter(pk=self.alice.pk).delete()
+        self.assertFalse(nonce_is_valid(self.alice, nonce))
+
+    def test_wrong_nonce(self):
+        """Without the nonce, or with the one of another account, the password is not changed."""
+        for nonce in ("", password_nonce(self.bob)):
+            self.assert_refused(self.change_password(password_nonce=nonce), PASSWORD)
+
+    def test_page(self):
+        """The page has the nonce; the other fields are saved without it."""
+        self.assertContains(self.client.get(self.url), f'name="password_nonce" value="{password_nonce(self.alice)}"')
+        self.assertRedirects(self.save(first_name="Ally", password_nonce=""), self.url)
+
+
 class ProfileApiTests(ProfileTestCase):
     """The page saves the form with ``PATCH api/profile/`` without leaving the page."""
 
@@ -495,7 +557,8 @@ class ProfileApiTests(ProfileTestCase):
         """The fields of the page loaded with the stored values, with `values` entered."""
         base = {"first_name": "Alice", "last_name": "", "email": "alice@example.com"}
         passwords = dict.fromkeys(("old_password", "new_password1", "new_password2"), "") | {
-            "current_password": PASSWORD
+            "current_password": PASSWORD,
+            "password_nonce": password_nonce(self.alice),
         }
         return {**base, **{f"base_{name}": value for name, value in base.items()}, **passwords, **values}
 
@@ -510,6 +573,7 @@ class ProfileApiTests(ProfileTestCase):
                 "values": {"first_name": "Alice", "last_name": "Liddell", "email": "alice@example.org"},
                 "email_verified": True,
                 "password_changed": False,
+                "password_nonce": password_nonce(self.alice),
             },
         )
         self.assertEqual(
@@ -542,6 +606,8 @@ class ProfileApiTests(ProfileTestCase):
         self.assertTrue(response.json()["password_changed"])
         self.assertNotEqual(self.client.session.session_key, key)
         self.assertEqual(self.client.get(self.url).status_code, 200)
+        self.alice.refresh_from_db()
+        self.assertEqual(response.json()["password_nonce"], password_nonce(self.alice))
 
     def test_errors(self):
         """Nothing is saved; the errors per field, the values to show and the new base of the merge."""

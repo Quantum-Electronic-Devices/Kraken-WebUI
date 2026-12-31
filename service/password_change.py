@@ -19,6 +19,9 @@ at once. web.tests.test_password_change.AdminPasswordEndsSessionsTests guards it
 
 from typing import Any
 
+from django.contrib.auth import get_user_model
+from django.utils.crypto import constant_time_compare, salted_hmac
+
 from service.models import UserProfile
 
 # The key of the flag in the session, see the module docstring
@@ -45,6 +48,26 @@ ALLOWED_VIEWS = frozenset(
         "health_check",
     }
 )
+
+
+def password_nonce(user: Any) -> str:
+    """
+    The nonce a user sends with a new password on the profile page: a keyed hash of the stored password and of whether
+    the account is active, so it is void once one of them changes. Add other properties of the account here if a change
+    of them must refuse a new password, too. The link of "Forgot your password?" has Django's token instead, which is
+    built from the stored password and the active flag in the same way (:mod:`web.password_reset`).
+    """
+    account = f"{user.pk}|{user.password}|{user.is_active}"
+    return salted_hmac("service.password_change.nonce", account, algorithm="sha256").hexdigest()
+
+
+def nonce_is_valid(user: Any, nonce: str) -> bool:
+    """
+    Whether `nonce` is the one of the account as it is stored now. Call it inside :func:`service.users.admin_change`:
+    otherwise whoever took an account over could replace the password an admin hands out at the same moment.
+    """
+    stored = get_user_model().objects.filter(pk=user.pk).first()
+    return stored is not None and constant_time_compare(nonce, password_nonce(stored))
 
 
 def must_change_password(user: Any) -> bool:

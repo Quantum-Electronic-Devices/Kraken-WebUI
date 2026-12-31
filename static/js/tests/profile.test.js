@@ -46,7 +46,7 @@ function page({
     }
       ${Object.entries(base)
         .map(([name, value]) => `<input type="hidden" name="base_${name}" value="${value}">`)
-        .join("")}
+        .join("")}<input type="hidden" name="password_nonce" value="nonce1">
       <div class="page-head">
         <div><h1>Profile</h1>${liveLine}</div>
         <div class="tabbar__actions">${statusText}
@@ -320,7 +320,14 @@ describe("profile page", () => {
     const api = () =>
       new Promise((resolve) => {
         release = () =>
-          resolve(jsonResponse({ message: "Saved, the password was changed", values, password_changed: true }));
+          resolve(
+            jsonResponse({
+              message: "Saved, the password was changed",
+              values,
+              password_changed: true,
+              password_nonce: "nonce2",
+            }),
+          );
       });
     const { form, state, socket, fetchFn } = live({ api, errors: { email: ["Old error."] } });
     type(form, "first_name", "Ally");
@@ -343,6 +350,7 @@ describe("profile page", () => {
       new_password1: "",
       new_password2: "",
       current_password: "",
+      password_nonce: "nonce1",
     });
     // The own change arrives while saving, and a later one of someone else
     await socket.update("profile", values);
@@ -360,6 +368,8 @@ describe("profile page", () => {
     assert.equal(value(form, "base_last_name"), "Jones");
     assert.equal(value(form, "email"), "a@example.com");
     assert.equal(value(form, "old_password"), "");
+    // The next new password needs another nonce
+    assert.equal(value(form, "password_nonce"), "nonce2");
     assert.equal(changed(form, "first_name"), false);
     assert.equal(changed(form, "old_password"), false);
     // The new session key needs a new connection

@@ -20,7 +20,6 @@ from django.contrib import messages
 from django.contrib.auth import update_session_auth_hash
 from django.contrib.auth import views as auth_views
 from django.contrib.auth.decorators import login_required
-from django.db import transaction
 from django.http import Http404, HttpRequest, HttpResponse, HttpResponseRedirect, JsonResponse
 from django.http.response import HttpResponseBase
 from django.shortcuts import redirect, render
@@ -38,9 +37,15 @@ from core.api import api_login_required, error_response, json_body
 from core.login_puzzle import NONCES_PER_FUNCTION, InvalidProof
 from core.login_queue import LOGIN_PUZZLE, LOGIN_QUEUE, Busy
 from service import effective, mail, verification
-from service.password_change import SESSION_FLAG, session_requires_change, set_must_change_password
-from service.users import record_change
-from web.forms import PROFILE_FIELDS, LimitedPasswordChangeForm, ProfileForm
+from service.password_change import (
+    SESSION_FLAG,
+    nonce_is_valid,
+    password_nonce,
+    session_requires_change,
+    set_must_change_password,
+)
+from service.users import admin_change, record_change
+from web.forms import ACCOUNT_CHANGED, PROFILE_FIELDS, LimitedPasswordChangeForm, ProfileForm
 from web.live_line import config_live_line, profile_live_line
 
 logger = logging.getLogger(__name__)
@@ -165,6 +170,37 @@ class ProfileSave:
     password_changed: bool = False
 
 
+def _store_profile(
+    request: HttpRequest, profile_form: ProfileForm, password_form: LimitedPasswordChangeForm | None, nonce: str
+) -> list[str] | None:
+    """
+    Store the valid forms of :func:`save_profile`, the password if its form is given. Returns the changed profile
+    fields, or None if nothing was stored because the `nonce` of the new password is void.
+    """
+    user: Any = request.user
+    # One transaction: the WebSocket connections check the session and the admins get the users once it is committed
+    # (realtime.signals), with the new session key and the last change of the user accounts. It takes turns with the
+    # changes of the admins, so that neither undoes the other
+    with admin_change():
+        if password_form is not None and not nonce_is_valid(user, nonce):
+            return None
+        changed = profile_form.save()
+        if password_form is not None:
+            password_form.save()
+            update_session_auth_hash(request, password_form.user)  # Changing the password must not log out
+            set_must_change_password(user, False)  # The user chose this one
+            request.session.pop(SESSION_FLAG, None)
+        if "email" in changed:
+            # An address the user enters counts as confirmed only once the user opens the link mailed to it. That
+            # includes the own address in another case: the local part of an address is case-sensitive (RFC 5321), so
+            # it is another address that may reach another mailbox (it also needs the password, see
+            # ProfileForm.email_changes)
+            verification.set_verified(user, not user.email)
+        if changed or password_form is not None:
+            record_change(user)
+    return changed
+
+
 def save_profile(request: HttpRequest, data: Any) -> ProfileSave:
     """
     Save the profile of the signed-in user: the name and the email address, and a new password.
@@ -175,6 +211,8 @@ def save_profile(request: HttpRequest, data: Any) -> ProfileSave:
     needs the current one and must pass the password validators; changing it keeps the user signed in, and the user
     need no longer change a password an admin set (see :mod:`service.password_change`). Nothing is saved while a
     field is invalid, and only a save that would otherwise succeed costs a check of the old or the current password.
+    A new password also needs the nonce of the page (:func:`service.password_change.password_nonce`): nothing is saved
+    if the password was changed or the account deactivated since the page was loaded, up to the moment of the save.
 
     Parameters
     ----------
@@ -206,23 +244,11 @@ def save_profile(request: HttpRequest, data: Any) -> ProfileSave:
         password_form = LimitedPasswordChangeForm(user)
     if not valid:
         return ProfileSave(profile_form, password_form, None)
-    # One transaction: the WebSocket connections check the session and the admins get the users once it is committed
-    # (realtime.signals), with the new session key and the last change of the user accounts
-    with transaction.atomic():
-        changed = profile_form.save()
-        if wants_password:
-            password_form.save()
-            update_session_auth_hash(request, password_form.user)  # Changing the password must not log out
-            set_must_change_password(user, False)  # The user chose this one
-            request.session.pop(SESSION_FLAG, None)
-        if "email" in changed:
-            # An address the user enters counts as confirmed only once the user opens the link mailed to it. That
-            # includes the own address in another case: the local part of an address is case-sensitive (RFC 5321), so
-            # it is another address that may reach another mailbox (it also needs the password, see
-            # ProfileForm.email_changes)
-            verification.set_verified(user, not user.email)
-        if changed or wants_password:
-            record_change(user)
+    nonce = data.get("password_nonce", "")
+    changed = _store_profile(request, profile_form, password_form if wants_password else None, nonce)
+    if changed is None:
+        password_form.add_error(None, ACCOUNT_CHANGED)
+        return ProfileSave(profile_form, password_form, None)
     if changed:
         logger.info("web: %s changed their profile: %s", user.get_username(), ", ".join(changed))
     result = "Saved" if changed else "No changes to save"
@@ -270,6 +296,7 @@ def profile(request: HttpRequest) -> HttpResponse:
         "password_form": password_form,
         "status": status,
         "email_verified": verification.is_verified(user),
+        "password_nonce": password_nonce(user),
         "must_change_password": session_requires_change(request.session),
         "live": profile_live_line(),
         "breadcrumbs": [{"label": "Profile"}],
@@ -286,11 +313,13 @@ def profile_api(request: HttpRequest, body: dict[str, Any]) -> HttpResponse:
     """
     ``PATCH api/profile/`` with the fields of the profile page as a JSON object (see :func:`save_profile`): the
     profile fields, the values the page was loaded with (``base_<field>``), the current password for a new email
-    address (``current_password``) and the password fields, all strings. A profile field that is left out keeps its
+    address (``current_password``), the password fields and the nonce of a new password (``password_nonce``), all
+    strings. A profile field that is left out keeps its
     value.
 
-    Returns ``{"message": str, "values": {...}, "password_changed": bool}``: the text shown next to the save button,
-    the current values of the profile fields, and whether the password was changed, which changes the session key.
+    Returns ``{"message": str, "values": {...}, "password_changed": bool, "password_nonce": str}``: the text shown next
+    to the save button, the current values of the profile fields, whether the password was changed, which changes the
+    session key, and the nonce for the next new password.
     A ``422`` has the errors per field in ``details["errors"]`` (``__all__`` for the errors of no field), the values
     to show and the new base of the merge in ``details["values"]`` and ``details["base"]``, and the fields that took
     a value changed meanwhile in ``details["merged"]``.
@@ -315,6 +344,7 @@ def profile_api(request: HttpRequest, body: dict[str, Any]) -> HttpResponse:
             "values": profile_form.base,
             "email_verified": verification.is_verified(request.user),
             "password_changed": saved.password_changed,
+            "password_nonce": password_nonce(request.user),
         }
     )
 

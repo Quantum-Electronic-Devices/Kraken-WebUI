@@ -2,7 +2,8 @@
 "Forgot your password?": a link mailed to the address of an account sets a new password.
 
 The pages are shown like the login page. The link uses Django's one-time tokens (:mod:`django.contrib.auth.tokens`):
-it is void once the password or the last sign-in changes, and after ``settings.PASSWORD_RESET_TIMEOUT`` (30 minutes).
+it is void once the password, the email address or the last sign-in changes, while the account is deactivated, and
+after ``settings.PASSWORD_RESET_TIMEOUT`` (30 minutes).
 
 A link is only mailed to an active user whose address is confirmed (see :mod:`service.verification`) and belongs to
 no other user, ignoring the case. The page always tells that a link was sent "if an account exists", so it does not
@@ -17,7 +18,7 @@ from typing import Any
 from django import forms
 from django.contrib.auth import SESSION_KEY, get_user_model
 from django.contrib.auth import views as auth_views
-from django.contrib.auth.tokens import default_token_generator
+from django.contrib.auth.tokens import PasswordResetTokenGenerator
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse, reverse_lazy
@@ -27,6 +28,8 @@ from django.views.decorators.http import require_http_methods
 
 from core.ratelimit import PASSWORD_RESETS_PER_IP
 from service import mail, password_change, verification
+from service.users import admin_change
+from web.forms import SavePasswordForm
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +66,16 @@ class PasswordResetRequestForm(forms.Form):
         return users[0]
 
 
+class ResetTokenGenerator(PasswordResetTokenGenerator):
+    """Django's token, which is also void while the account is deactivated."""
+
+    def _make_hash_value(self, user: Any, timestamp: int) -> str:
+        return f"{super()._make_hash_value(user, timestamp)}{user.is_active}"
+
+
+TOKENS = ResetTokenGenerator()
+
+
 def send_link(request: HttpRequest, user: Any) -> bool:
     """Mail the link that sets a new password to the user, unless the limit of the address is reached."""
     if not verification.allow_mail(user.email):
@@ -71,7 +84,7 @@ def send_link(request: HttpRequest, user: Any) -> bool:
         "password-reset-confirm",
         kwargs={
             "uidb64": urlsafe_base64_encode(force_bytes(user.pk)),
-            "token": default_token_generator.make_token(user),
+            "token": TOKENS.make_token(user),
         },
     )
     body = BODY.format(
@@ -112,11 +125,21 @@ class PasswordResetConfirmView(auth_views.PasswordResetConfirmView):
     """
 
     template_name = "registration/password_reset_confirm.html"
+    form_class = SavePasswordForm
+    token_generator = TOKENS
+    validlink = False
     success_url = reverse_lazy("password-reset-complete")
 
     def form_valid(self, form: Any) -> HttpResponse:
-        response = super().form_valid(form)
-        password_change.set_must_change_password(form.user, False)  # The user chose this one
+        with admin_change():
+            # Check the token of the link again, with the account as it is stored now
+            token = self.request.session[auth_views.INTERNAL_RESET_SESSION_TOKEN]
+            stored = get_user_model().objects.filter(pk=form.user.pk).first()
+            if not self.token_generator.check_token(stored, token):
+                self.validlink = False
+                return self.render_to_response(self.get_context_data())
+            response = super().form_valid(form)
+            password_change.set_must_change_password(form.user, False)  # The user chose this one
         if self.request.session.get(SESSION_KEY) == str(form.user.pk):
             # The login of this browser ended with the new password: start a new session now, before the response
             # saves the old one, which another request of the browser may end meanwhile (SessionInterrupted)

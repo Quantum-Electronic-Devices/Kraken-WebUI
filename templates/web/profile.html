@@ -9,6 +9,9 @@
     <input type="text" name="username" value="{{ user.get_username }}" autocomplete="username" hidden>
     {# The values the page was loaded with: the base of the three-way merge, see web.forms.ProfileForm #}
     {% for name, value in profile_form.base.items %}<input type="hidden" name="base_{{ name }}" value="{{ value }}">{% endfor %}
+
+    {# Sent with a new password, see service.password_change.password_nonce #}
+    <input type="hidden" name="password_nonce" value="{{ password_nonce }}" autocomplete="off">
     <div class="page-head">
         <div>
             <h1>Profile</h1>

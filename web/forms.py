@@ -3,7 +3,7 @@
 from typing import Any
 
 from django import forms
-from django.contrib.auth.forms import PasswordChangeForm
+from django.contrib.auth.forms import PasswordChangeForm, SetPasswordForm
 from django.contrib.auth.models import AbstractUser
 
 from core.ratelimit import EMAIL_CHANGES_PER_USER, PASSWORD_CHECKS_PER_USER
@@ -19,6 +19,20 @@ EMAIL_CHANGES_LIMIT = "Too many email changes. Try again later."
 PASSWORD_REQUIRED = "Enter your current password to change your email address."
 # The error of a new password that is the old one entered
 SAME_PASSWORD = "The new password must differ from the old one."
+# The error of a new password with a void nonce, see service.password_change.password_nonce
+ACCOUNT_CHANGED = "Your password or your account was changed meanwhile. Nothing was saved. Reload the page."
+
+
+class SavePasswordForm(SetPasswordForm):
+    """
+    Stores only the password. Django's forms store the whole user as it was read at the start of the request, which
+    would undo a change an admin made since then, e.g. a demotion.
+    """
+
+    def save(self, *_args: Any, **_kwargs: Any) -> Any:
+        user = super().save(commit=False)
+        user.save(update_fields=["password"])
+        return user
 
 
 class ProfileForm(forms.Form):
@@ -134,7 +148,7 @@ class ProfileForm(forms.Form):
         return changed
 
 
-class LimitedPasswordChangeForm(PasswordChangeForm):
+class LimitedPasswordChangeForm(SavePasswordForm, PasswordChangeForm):  # pylint: disable=too-many-ancestors
     """
     The password change of the profile: the old password is checked at most ``PASSWORD_CHECKS_PER_USER`` times per
     user and window, also when it is correct, so that the form cannot be used to guess the password. Above the limit,

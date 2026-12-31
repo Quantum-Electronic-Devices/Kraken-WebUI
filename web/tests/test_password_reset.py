@@ -6,6 +6,7 @@ from datetime import datetime
 from unittest import mock
 
 from django.contrib.auth import SESSION_KEY, get_user_model
+from django.contrib.auth.hashers import make_password
 from django.contrib.sessions.models import Session
 from django.core import mail
 from django.test import TestCase, override_settings
@@ -114,6 +115,16 @@ class PasswordResetTests(TestCase):
                 self.client.get(self.link(), follow=True), "This link is invalid, has expired or was used already."
             )
 
+    def test_deactivated(self):
+        """The link is void while the account is deactivated, also one that was mailed before."""
+        self.ask()
+        users = get_user_model().objects.filter(pk=self.alice.pk)
+        users.update(is_active=False)
+        void = "This link is invalid, has expired or was used already."
+        self.assertContains(self.client.get(self.link(), follow=True), void)
+        users.update(is_active=True)
+        self.assertNotContains(self.client.get(self.link(), follow=True), void)
+
     def test_no_link(self):
         """Unknown, shared, unconfirmed and inactive addresses get no email, but the same answer."""
         users = get_user_model().objects
@@ -202,3 +213,28 @@ class PasswordResetTests(TestCase):
         self.assertRedirects(self.set_password(), reverse("password-reset-complete"), fetch_redirect_response=False)
         self.assertEqual(self.client.session.session_key, old_key)
         self.assertEqual(self.client.session[SESSION_KEY], str(bob.pk))
+
+    def test_admin_change_during_reset(self):
+        """A demotion made at the same moment stays; a new password and a deactivation by an admin void the link."""
+        users = get_user_model().objects.filter(pk=self.alice.pk)
+        users.update(is_staff=True, is_superuser=True)
+        self.ask()
+        form_url = self.client.get(self.link(), follow=True).redirect_chain[-1][0]
+        passwords = {"new_password1": NEW_PASSWORD, "new_password2": NEW_PASSWORD}
+        turn = password_reset.admin_change
+        before = users.get().password
+        changes = (
+            ({"password": make_password(PASSWORD)}, 200),
+            ({"is_active": False}, 200),
+            ({"is_superuser": False}, 302),
+        )
+        for values, code in changes:
+            with mock.patch("web.password_reset.admin_change") as admin_change:
+                # The admin is first, then the request takes its turn
+                admin_change.side_effect = lambda values=tuple(values.items()): users.update(**dict(values)) and turn()
+                self.assertEqual(self.client.post(form_url, passwords).status_code, code)
+            if code == 200:
+                self.assertTrue(users.get().check_password(PASSWORD))
+                users.update(password=before, is_active=True)  # The link is valid again
+        self.assertFalse(users.get().is_superuser)
+        self.assertTrue(users.get().check_password(NEW_PASSWORD))
