@@ -5,10 +5,12 @@
   "type": "module",
   "scripts": {
     "test": "node --import ./static/js/tests/setup.js --test --experimental-test-coverage --test-coverage-include='static/js/lib/**' --test-coverage-include='static/js/pages/**' --test-coverage-include='static/js/topology/**' --test-coverage-include='static/js/live/**' --test-coverage-include='static/js/config/**' --test-coverage-include='static/js/admin/**' --test-coverage-include='static/js/login/**' --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 'static/js/tests/**/*.test.js'",
+    "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },
   "devDependencies": {
+    "eslint": "10.17.0",
     "jsdom": "31.3.0",
     "prettier": "3.10.3"
   }

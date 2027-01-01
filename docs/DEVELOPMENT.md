@@ -24,7 +24,7 @@ python3 -m venv .venv
 python -m pip install --require-hashes -r requirements.txt
 python -m pip install --group dev -e .
 pre-commit install
-npm ci             # Prettier (pre-commit hook) and the JavaScript tests
+npm ci             # Prettier, ESLint (pre-commit hooks) and the JavaScript tests
 sync-git-assets    # the QED logos, see below
 ```
 
@@ -80,6 +80,7 @@ pylint config core configdb topology realtime web service
 mypy config core configdb topology realtime web service
 npm test
 npx prettier --check .
+npx eslint .
 ```
 
 The tests tagged `build-only` check that the logos exist. Without the logos, skip them with
