@@ -19,6 +19,7 @@ from configdb.datadb import (
     document_channels,
     insert_states,
     requested_states,
+    rows_revision,
 )
 from configdb.repository import (
     ConfigRepository,
@@ -179,9 +180,8 @@ class RowTests(RowTestCase):  # pylint: disable=too-many-public-methods
         self.server.rows[0].label = "Oldest"
         self.server.add("Old", True, 0, uuid)
         self.server.add("Newer", False, 0, uuid)
-        self.assertEqual(
-            self.repository.get("tinkerforge-sensors", sensor["id"])["channels"][0]["database"], store("Old")
-        )
+        sensor = self.repository.get("tinkerforge-sensors", sensor["id"])
+        self.assertEqual(sensor["channels"][0]["database"], store("Old"))
         self.update(sensor, channel(store("Current")))
         self.assertEqual(
             self.server.table(), [(1, "Oldest", False, 0), (2, "Current", True, 0), (3, "Newer", False, 0)]
@@ -191,6 +191,7 @@ class RowTests(RowTestCase):  # pylint: disable=too-many-public-methods
         """Duplicate enabled rows of a channel are all disabled."""
         sensor = self.create(channel(store("A")))
         self.server.add("B", True, 0, UUID(sensor["id"]))
+        sensor = self.repository.get("tinkerforge-sensors", sensor["id"])
         self.update(sensor, channel({"enabled": False, "label": "B"}))
         self.assertEqual(self.server.table(), [(1, "A", False, 0), (2, "B", False, 0)])
 
@@ -318,7 +319,79 @@ class RowTests(RowTestCase):  # pylint: disable=too-many-public-methods
         self.assertNotEqual(rows()["revision"], known)
         self.assertIsNone(rows()["changed_by"])
         self.assertEqual(save(bob, label="Renamed again"), (False, None))
+        # Based on the old rows
+        section = {"channels": [channel(store("Late"))], "_data_db": {"revision": known}}
+        with self.assertRaises(RevisionMismatch) as context:
+            save(alice, **section)
+        self.assertIsNone(context.exception.changed_by)
         self.assertEqual(save(bob, channels=[]), (True, "bob"))  # The row is disabled
+        with self.assertRaises(RevisionMismatch) as context:
+            save(alice, **section)
+        self.assertEqual(context.exception.changed_by, "bob")
+
+    def test_rows_changed_by_another_client(self):
+        """A section is only written if the rows are still those the caller has read. Nothing is saved otherwise."""
+        sensor = self.create(channel(store("T")), channel(sid=1))
+        self.server.rows[1].label = "Script"
+        with self.assertRaises(RevisionMismatch) as context:
+            self.update(sensor | {"label": "Mine"}, channel(store("Mine")), channel(DISABLED, sid=1))
+        self.assertEqual(self.server.table(), [(1, "T", True, 0), (2, "Script", False, 1)])
+        self.assertNotEqual(self.stored()["label"], "Mine")
+        current = context.exception.document
+        self.assertEqual(current["_revision"], sensor["_revision"])
+        self.assertNotEqual(current["_data_db"], sensor["_data_db"])
+        self.assertEqual(current["channels"][1]["database"], {"enabled": False, "label": "Script"})
+        # Based on the current rows, it is saved. The answer has the revision for the next change
+        saved = self.update(current, channel(store("Mine")), channel({"label": "Script"}, sid=1))
+        self.update(saved, channel(store("Again")), channel(sid=1))
+        self.assertEqual(self.server.table(), [(1, "Again", True, 0), (2, "Script", False, 1)])
+
+    def test_row_added_after_comparison(self):
+        """A row another client adds for a channel after the comparison is not overwritten: nothing is saved."""
+        sensor = self.create(channel(DISABLED))
+
+        def compare(rows):
+            self.server.add("Script", True, 0, UUID(sensor["id"]))
+            return rows_revision(rows)
+
+        with mock.patch("configdb.datadb.rows_revision", side_effect=compare):
+            with self.assertRaises(RevisionMismatch) as context:
+                self.update(sensor | {"label": "Mine"}, channel(store("Mine")))
+        self.assertEqual(context.exception.document["channels"][0]["database"], store("Script"))
+        self.assertNotEqual(self.stored()["label"], "Mine")
+
+    def test_row_added_before_write(self):
+        """
+        A row another client adds right before the write is refused by the other unique index, of the enabled rows of a
+        channel: nothing is saved. Without the revision of the rows, the sensor is saved without its rows.
+        """
+        sensor = self.create(channel(DISABLED))
+        violation = psycopg.errors.UniqueViolation("Another enabled row of the channel")
+        with mock.patch("service.tests.fake_postgres.FakeConnection.check_label", side_effect=violation):
+            with self.assertRaises(RevisionMismatch):
+                self.update(sensor | {"label": "Mine"}, channel(store("Mine")))
+            self.assertNotEqual(self.stored()["label"], "Mine")
+            saved = self.update(sensor | {"label": "Mine", "_data_db": None}, channel(store("Mine")))
+        self.assertFalse(saved["_data_db"]["available"])
+        self.assertEqual(self.stored()["label"], "Mine")
+
+    def test_rows_locked_before_compared(self):
+        """The rows are locked first: another client cannot change them between the comparison and the write."""
+        sensor = self.create(channel(store("T")))
+        self.server.statements.clear()
+        self.update(sensor, channel(store("Mine")))
+        lock, compared = self.server.statements[:2]
+        self.assertTrue(lock.endswith("FOR UPDATE"))
+        self.assertTrue(compared.startswith("SELECT sensor_sid, label, enabled"))
+
+    def test_rows_not_compared(self):
+        """Without a section or the revision of the rows, a change of another client does not matter."""
+        sensor = self.create(channel(store("T")))
+        self.server.rows[0].label = "Script"
+        saved = self.update(sensor, channel(interval=5))
+        self.assertEqual(saved["channels"][0]["database"], store("Script"))
+        self.update(sensor | saved | {"_data_db": None}, channel(store("Mine")))
+        self.assertEqual(self.server.table(), [(1, "Mine", True, 0)])
 
     def test_list_without_sections(self):
         """The list and the stream do not read the rows."""
@@ -330,7 +403,7 @@ class RowTests(RowTestCase):  # pylint: disable=too-many-public-methods
         self.assertEqual(len(self.server.connections), connections)
 
     def test_server_fields_ignored(self):
-        """``_data_db`` in the data is ignored."""
+        """``_data_db`` in the data is ignored, except for its revision."""
         sensor = self.create(channel())
         sensor = self.update(sensor | {"_data_db": {"available": False}}, *sensor["channels"])
         self.assertEqual(sensor["_data_db"], AVAILABLE)

@@ -30,7 +30,10 @@ export class EditorRequests {
   /** Send a change of the document, based on the revision the edits started from (none without a revision). */
   send(method, body) {
     const { doc, docUrl, deps } = this.editor;
-    return sendJSON(docUrl, method, body, { fetchFn: deps.fetchFn, doc: deps.doc, headers: ifMatch(doc._revision) });
+    // The rows of the database sections have a revision of their own
+    const rows = doc._data_db?.revision;
+    const data = body && rows ? { ...body, _data_db: { revision: rows } } : body;
+    return sendJSON(docUrl, method, data, { fetchFn: deps.fetchFn, doc: deps.doc, headers: ifMatch(doc._revision) });
   }
 
   setSaving(saving) {

@@ -25,7 +25,9 @@ by :meth:`ConfigRepository.get`, :meth:`ConfigRepository.create` and :meth:`Conf
 ``"_data_db"``: ``{"available": bool, "configured": bool, "reason": str or None}``. If the sensor data database is not
 available, the sections are left out and the rows are not changed; the configuration is saved all the same. While it is
 available, ``"_data_db"`` also has the ``"revision"`` of the rows and the user who wrote them with the web interface
-(``"changed_by"``, None if unknown).
+(``"changed_by"``, None if unknown). An update that sends the revision back with a section only changes the rows if they
+still have it, otherwise it fails with :class:`RevisionMismatch`: the rows can be changed without the sensor, e.g. by a
+script.
 
 UUIDs are stored as BSON binary subtype 4, like the daemon does with ``uuidRepresentation="standard"``. They are
 converted explicitly, so that the repository works independent of the UUID representation configured for the client.
@@ -62,6 +64,7 @@ from .datadb import (
     DataDatabaseError,
     DataDatabaseNotConfigured,
     DuplicateLabel,
+    RowsChanged,
     duplicate_labels,
     has_channels,
     insert_states,
@@ -469,6 +472,7 @@ class ConfigRepository:
         stored: dict[str, Any] | None = None,
         *,
         conditional: bool = False,
+        rows: str | None = None,
     ) -> dict[str, Any]:
         """
         Insert or update a validated document, in the transaction that writes the rows of its channels in the sensor
@@ -489,6 +493,8 @@ class ConfigRepository:
             If True, the document is only updated if it still is `stored`, see :func:`version_filter`. If nothing
             matches, :class:`DocumentNotFound` or :class:`RevisionMismatch` is raised, depending on whether the
             document still exists.
+        rows: str or None, default=None
+            The revision the rows must have if a section is written, see :func:`configdb.datadb.rows_revision`.
         """
         document = model.model_dump(mode="python")
         document["_id"] = document.pop("id")
@@ -530,7 +536,7 @@ class ConfigRepository:
                 raise database_error(exc, self.database_name) from exc
             publish_local_change("insert" if stored is None else "update", spec.slug, result["id"], result)
 
-        return self._save_with_rows(spec, model, result, save, user)
+        return self._save_with_rows(spec, model, result, save, user, rows)
 
     def _save_with_rows(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self,
@@ -539,14 +545,18 @@ class ConfigRepository:
         result: dict[str, Any],
         save: Callable[[], None],
         user: str | None,
+        expected: str | None,
     ) -> dict[str, Any]:
         """
         Run ``save``, which writes the configuration ``result`` of ``model``, in the transaction that writes the rows
         of its channels, and return the document with its sections. Without the sensor data database, the
         configuration is saved without its rows. ``user`` is remembered as the writer of the rows if they change.
+        ``expected`` is the revision the rows must have, see :meth:`configdb.datadb.DataDatabase.writing`.
 
         Raises
         ------
+        RevisionMismatch
+            If the rows have another revision than expected. Nothing is saved.
         ValidationFailed
             If a channel would store its data with the label of another channel that does so. Nothing is saved.
         """
@@ -561,7 +571,7 @@ class ConfigRepository:
             raise self._duplicate_labels(spec, model, states, conflicts)
         saved = False
         try:
-            with self.data_database.writing(model.id, states) as (rows, changed):
+            with self.data_database.writing(model.id, states, expected) as (rows, changed):
                 if changed:
                     # Before the commit: its notification can arrive before this method returns
                     remember_writer(ROWS, str(model.id), rows_revision(rows), user)
@@ -569,6 +579,10 @@ class ConfigRepository:
                 saved = True
         except DuplicateLabel as exc:
             raise self._duplicate_labels(spec, model, states, exc.conflicts) from None
+        except RowsChanged as exc:
+            newer = exc.states
+            current = self._with_rows(spec, self._read(spec, self._find_raw(spec, model.id)), lambda: newer)
+            raise RevisionMismatch(current, current["_data_db"]["changed_by"]) from None
         except DataDatabaseError as exc:
             # Unavailable: the sensor is saved without its rows. Not undone: a commit that fails after the save.
             if not saved:
@@ -735,8 +749,8 @@ class ConfigRepository:
         doc_id: UUID or str
             The id of the document.
         data: dict
-            The fields of the document. The :data:`SERVER_FIELDS` are ignored. Unknown fields are refused, unless the
-            stored document has them.
+            The fields of the document. The :data:`SERVER_FIELDS` are ignored, except for the ``revision`` of
+            ``_data_db``, see the module docstring. Unknown fields are refused, unless the stored document has them.
         partial: bool
             If True, only the (top level) fields given in ``data`` are changed, otherwise ``data`` replaces the
             fields of the schema: those it does not give get their default.
@@ -772,6 +786,8 @@ class ConfigRepository:
         self._check_revision(spec, raw, revision)
         existing = from_bson(raw)
         existing.pop("_id")
+        data_db = data.get("_data_db")
+        rows = data_db.get("revision") if isinstance(data_db, dict) else None
         data = {key: value for key, value in data.items() if key not in SERVER_FIELDS}
         if partial:
             data = {key: value for key, value in existing.items() if key not in SERVER_FIELDS} | data
@@ -780,7 +796,8 @@ class ConfigRepository:
             data["date_created"] = existing["date_created"]
         data["date_modified"] = datetime.now(UTC)
         # Without a revision, the document is updated whatever happened since it was read above.
-        return self._write(spec, self._validate(spec, data, existing), user, raw, conditional=revision is not None)
+        model = self._validate(spec, data, existing)
+        return self._write(spec, model, user, raw, conditional=revision is not None, rows=rows)
 
     def delete(self, slug: str, doc_id: UUID | str, *, revision: str | None = None, user: str | None = None) -> None:
         """
