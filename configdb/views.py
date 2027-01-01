@@ -38,7 +38,10 @@ allowed.
 The sensors returned by ``GET <slug>/<uuid>/``, ``PUT``, ``PATCH`` and ``POST`` carry the ``database`` section of each
 channel, its row in the sensor data database, and ``"_data_db"``: whether that database was available (the ``reason``
 why not is null for users who are no admins). If it is not, the sections are left out and a save does not change the
-rows, see :mod:`configdb.repository`.
+rows, see :mod:`configdb.repository`. Otherwise ``"_data_db"`` has the ``revision`` of the rows. A request that sends it
+back (``{"_data_db": {"revision": "..."}, "channels": [...]}``) with a ``database`` section gets a ``412`` if the rows
+were changed in the meantime, without the sensor, with the current ones in the document. ``changed_by`` is null if they
+were not changed with the web interface.
 
 A database label is unique among the channels that store their data. A sensor with a label that another such channel
 has is not saved: ``422`` with an error of the type ``duplicate_label`` at the label, e.g. at

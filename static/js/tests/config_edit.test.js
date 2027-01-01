@@ -1702,6 +1702,46 @@ describe("config editor: sensor data database", () => {
       assert.equal(await rows(TF_ID), 0, "deleted");
     });
 
+    it("asks if a script changed them without the sensor", async () => {
+      const loaded = { ...sensor({ ...AVAILABLE, revision: "a" }), _revision: "r1" };
+      const [first, ...others] = loaded.channels;
+      const theirs = {
+        ...loaded,
+        channels: [{ ...first, database: { enabled: true, label: "Script" } }, ...others],
+        _data_db: { ...AVAILABLE, revision: "b" },
+      };
+      let stored = loaded;
+      const sent = [];
+      const answer = (requestUrl, init) => {
+        if (init.method !== "PATCH") {
+          return jsonResponse(stored);
+        }
+        const body = JSON.parse(init.body);
+        sent.push(body);
+        return body._data_db.revision === stored._data_db.revision
+          ? jsonResponse({ ...stored, ...body, _data_db: { ...AVAILABLE, revision: "c" }, _revision: "r2" })
+          : jsonResponse({ error: "Changed", details: { document: stored, changed_by: null } }, 412);
+      };
+      const root = page("tinkerforge-sensors", TF_ID);
+      const state = await mount(root, { fetchFn: fakeFetch(sensorRoutes(loaded, { [url]: answer })), document });
+      stored = theirs;
+      type(labels(root)[0], "Mine");
+      await state.requests.save();
+      await tick();
+      assert.deepEqual([...state.changes.conflicts.keys()], ["channels"]);
+      assert.equal(state.saveButton.disabled, true);
+      click(root.querySelector(".config-keep-mine"));
+      await state.requests.save();
+      assert.deepEqual(
+        sent.map((body) => [body._data_db.revision, body.channels[0].database.label]),
+        [
+          ["a", "Mine"],
+          ["b", "Mine"],
+        ],
+      );
+      assert.equal(state.doc._data_db.revision, "c");
+    });
+
     it("keeps an edited section while the others change something else", async () => {
       const { root, state, change } = await editor();
       type(labels(root)[0], "Mine");

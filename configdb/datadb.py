@@ -24,6 +24,8 @@ A label is unique among the enabled rows, compared as stored: stripped (see the 
 decides: the unique index :data:`LABEL_INDEX` of its schema refuses a row that would store data with the label of
 another enabled row. A sensor is saved in this order (:meth:`DataDatabase.writing`):
 
+0. If the caller tells which state of the rows its sections are based on (:func:`rows_revision`), the rows are locked
+   and compared. If something else changed them, e.g. a script, this is a :class:`RowsChanged`: nothing is saved.
 1. The rows are written in a transaction. A row that the index refuses is a :class:`DuplicateLabel`: nothing is saved.
 2. The configuration database is written. If that fails, the rows are rolled back.
 3. The transaction is committed.
@@ -66,6 +68,7 @@ __all__ = [
     "DataDatabaseError",
     "DataDatabaseNotConfigured",
     "DuplicateLabel",
+    "RowsChanged",
     "document_channels",
     "has_channels",
     "insert_states",
@@ -110,6 +113,21 @@ class DuplicateLabel(DataDatabaseError):
         sids = ", ".join(str(sid) for sid in conflicts)
         super().__init__(f"Another enabled row has the database label of channel {sids}.")
         self.conflicts = conflicts
+
+
+class RowsChanged(DataDatabaseError):
+    """
+    The rows of a sensor are not in the state the caller expected.
+
+    Parameters
+    ----------
+    states: dict
+        The current state of the rows by sid.
+    """
+
+    def __init__(self, states: dict[int, ChannelState]) -> None:
+        super().__init__("The database settings of the sensor were changed by someone else.")
+        self.states = states
 
 
 def has_channels(model: type[BaseModel]) -> bool:
@@ -171,6 +189,9 @@ FIND_LABEL = "SELECT uuid, sensor_sid FROM sensors WHERE enabled AND label = %s"
 
 # The rows of a sensor. Of several rows of a channel the last one counts: the enabled one, otherwise the newest.
 READ_ROWS = "SELECT sensor_sid, label, enabled FROM sensors WHERE uuid = %s ORDER BY sensor_sid, enabled, id"
+
+# Keeps the rows of a sensor from being changed until the end of the transaction
+LOCK_ROWS = "SELECT id FROM sensors WHERE uuid = %s ORDER BY id FOR UPDATE"
 
 FIND_ROW = """
     SELECT id, label, enabled FROM sensors WHERE uuid = %s AND sensor_sid = %s
@@ -312,14 +333,17 @@ class DataDatabase:
 
     @contextmanager
     def writing(
-        self, uuid: UUID, states: Mapping[int, ChannelState | None]
+        self, uuid: UUID, states: Mapping[int, ChannelState | None], expected: str | None = None
     ) -> Iterator[tuple[dict[int, ChannelState], bool]]:
         """
         Write the rows of a sensor, see :func:`write_rows`, and yield their state by sid and whether it changed. The
-        rows are committed if the block succeeds and rolled back if it raises: the block writes the configuration.
+        rows are committed if the block succeeds and rolled back if it raises: the block writes the configuration. If
+        ``expected`` is given and a state is written, the rows must have this revision, see :func:`rows_revision`.
 
         Raises
         ------
+        RowsChanged
+            Before the block is run.
         DuplicateLabel
             Before the block is run.
         DataDatabaseError
@@ -327,7 +351,12 @@ class DataDatabase:
         """
         try:
             with self.connection() as connection:
+                compare = expected is not None and any(state is not None for state in states.values())
+                if compare:
+                    connection.execute(LOCK_ROWS, (uuid,))
                 before = read_rows(connection, uuid)
+                if compare and rows_revision(before) != expected:
+                    raise RowsChanged(before)
                 write_rows(connection, uuid, states)
                 rows = read_rows(connection, uuid)
                 yield rows, rows != before
