@@ -4,12 +4,16 @@ import asyncio
 import json
 from unittest import mock
 
-from django.test import RequestFactory, SimpleTestCase, override_settings
+from asgiref.sync import sync_to_async
+from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.test import Client, RequestFactory, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
 from config.asgi import application
 from core.bodylimit import LOGIN_PATH, RESTORE_PATHS, TOO_LARGE_BODY, body_limit, limit_request_body, read_file
 from realtime.tests.communicator import WebsocketCommunicator
+from service.models import User
 
 LIMIT = 1000
 
@@ -129,24 +133,6 @@ class BodyLimitTests(SimpleTestCase):
         status, body, _ = await request(limit_request_body(echo), http_scope("/"), [b"x" * 600] * 5)
         self.assertEqual((status, len(body)), (200, 3000))
 
-    @override_settings(RESTORE_MAX_SIZE=3 * LIMIT)
-    async def test_restore(self):
-        """The requests that restore a backup may be as large as a backup file, also below a sub-path."""
-        echo_body = limit_request_body(echo)
-        for path in RESTORE_PATHS:
-            with self.subTest(path=path):
-                status, body, _ = await request(echo_body, http_scope(path), [b"x" * 600] * 5)
-                self.assertEqual((status, len(body)), (200, 3000))
-                too_large = http_scope(path, headers=[(b"content-length", b"3001")])
-                status, _, _ = await request(echo_body, too_large, [b"x" * 3001])
-                self.assertEqual(status, 413)
-                with override_settings(FORCE_SCRIPT_NAME="/kraken"):
-                    status, _, _ = await request(echo_body, http_scope(f"/kraken{path}"), [b"x" * 600] * 5)
-                self.assertEqual(status, 200)
-        other = http_scope("/api/service/backup/config/")
-        status, _, _ = await request(limit_request_body(read_all), other, [b"x" * 600] * 5)
-        self.assertEqual(status, 413)
-
     def test_restore_paths(self):
         """The larger limit is that of the views that restore a backup, and never smaller than the general one."""
         self.assertEqual(RESTORE_PATHS, {reverse("service:restore-config"), reverse("service:restore-sensors")})
@@ -186,6 +172,98 @@ class BodyLimitTests(SimpleTestCase):
         await communicator.send_to(text_data="x" * (LIMIT + 1))
         await communicator.wait()
         self.assertEqual(received, [{"type": "websocket.receive", "text": "x" * (LIMIT + 1)}])
+
+
+@override_settings(DATA_UPLOAD_MAX_MEMORY_SIZE=LIMIT, RESTORE_MAX_SIZE=3 * LIMIT)
+class RestoreTests(TestCase):
+    """Only the body of an admin is read by the requests that restore a backup, up to the size of a backup file."""
+
+    # Created in setUpTestData()
+    admin: User
+    editor: User
+    inactive: User
+
+    @classmethod
+    def setUpTestData(cls):
+        create_user = get_user_model().objects.create_user
+        cls.admin = create_user("alice", is_staff=True, is_superuser=True)
+        cls.editor = create_user("bob", is_staff=True)
+        cls.inactive = create_user("carol", is_staff=True, is_superuser=True, is_active=False)
+
+    @staticmethod
+    def sign_in(user):
+        """Sign in a user and return the key of the session."""
+        client = Client()
+        client.force_login(user)
+        return client.session.session_key
+
+    @staticmethod
+    def scope(path, session=None, headers=()):
+        """The scope of a request with a session cookie."""
+        cookie = [(b"cookie", f"other=1; {settings.SESSION_COOKIE_NAME}={session}".encode())] if session else []
+        return http_scope(path, headers=[*cookie, *headers])
+
+    async def size(self, path, session):
+        """The size of the body the application gets from one of 3000 bytes."""
+        status, body, _ = await request(limit_request_body(echo), self.scope(path, session), [b"x" * 600] * 5)
+        self.assertEqual(status, 200)
+        return len(body)
+
+    async def test_admin(self):
+        """An admin may send a file up to the larger limit, also below a sub-path."""
+        session = await sync_to_async(self.sign_in)(self.admin)
+        for path in RESTORE_PATHS:
+            with self.subTest(path=path):
+                self.assertEqual(await self.size(path, session), 3000)
+                too_large = self.scope(path, session, [(b"content-length", b"3001")])
+                status, _, _ = await request(limit_request_body(echo), too_large, [b"x" * 3001])
+                self.assertEqual(status, 413)
+                with override_settings(FORCE_SCRIPT_NAME="/kraken"):
+                    self.assertEqual(await self.size(f"/kraken{path}", session), 3000)
+        other = self.scope("/api/service/backup/config/", session)
+        status, _, _ = await request(limit_request_body(read_all), other, [b"x" * 600] * 5)
+        self.assertEqual(status, 413)
+
+    async def test_others(self):
+        """The application gets nothing of the body of anyone else."""
+        editor, inactive = [await sync_to_async(self.sign_in)(user) for user in (self.editor, self.inactive)]
+        for name, session in (("none", None), ("unknown", "x" * 32), ("editor", editor), ("inactive", inactive)):
+            with self.subTest(session=name):
+                self.assertEqual(await self.size(reverse("service:restore-config"), session), 0)
+
+    async def test_answer_of_the_view(self):
+        """Without an admin, Django stores nothing and the view answers as usual."""
+        for user, expected in ((None, 401), (self.editor, 403)):
+            with self.subTest(user=user):
+                session = user and await sync_to_async(self.sign_in)(user)
+                token = b"a" * 32
+                headers = [(b"x-csrftoken", token), (b"cookie", settings.CSRF_COOKIE_NAME.encode() + b"=" + token)]
+                scope = self.scope(reverse("service:restore-config"), session, headers)
+                status, _, _ = await request(application, scope, [b"x" * 600] * 5)
+                self.assertEqual(status, expected)
+
+    async def test_dropped_body(self):
+        """An application that waits until the client is gone gets none of its body."""
+        messages = [{"type": "http.request", "body": b"x", "more_body": True}, {"type": "http.disconnect"}]
+        received = []
+
+        async def receive():
+            return messages.pop(0)
+
+        async def wait(scope, receive, send):  # pylint: disable=unused-argument
+            received.extend([await receive(), await receive()])
+
+        await limit_request_body(wait)(self.scope(reverse("service:restore-config")), receive, mock.AsyncMock())
+        self.assertEqual(
+            received, [{"type": "http.request", "body": b"", "more_body": False}, {"type": "http.disconnect"}]
+        )
+
+    async def test_changed_secret_key(self):
+        """A session signed with an old secret key keeps its id: only the view may send the cookie of a new one."""
+        session = await sync_to_async(self.sign_in)(self.admin)
+        with override_settings(SECRET_KEY="new", SECRET_KEY_FALLBACKS=[settings.SECRET_KEY]):
+            for _ in range(2):
+                self.assertEqual(await self.size(reverse("service:restore-config"), session), 3000)
 
 
 async def echo(scope, receive, send):  # pylint: disable=unused-argument

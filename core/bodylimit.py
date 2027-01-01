@@ -13,15 +13,21 @@ The views of the application read their data with ``request.body`` or ``request.
 so Django refuses larger bodies anyway, and the limit drops nothing that would have been accepted.
 
 The requests that restore a backup (:data:`RESTORE_PATHS`) carry a backup file, which may be as large as
-``RESTORE_MAX_SIZE``. Their views read it with :func:`read_file`. A sign-in attempt (:data:`LOGIN_PATH`) may only be as
-large as ``LOGIN_MAX_SIZE``: anyone can send them, and they wait in memory (see :mod:`core.login_queue`).
+``RESTORE_MAX_SIZE``. Their views read it with :func:`read_file`. Only an admin may send one: the body of anyone else is
+dropped while it arrives, and the view refuses the request as usual (``401`` or ``403``), see :func:`_sent_by_admin`.
+A sign-in attempt (:data:`LOGIN_PATH`) may only be as large as ``LOGIN_MAX_SIZE``: anyone can send them, and they wait
+in memory (see :mod:`core.login_queue`).
 """
 
 from collections.abc import Awaitable, Callable, Mapping
+from importlib import import_module
 from typing import Any
 
+from channels.db import database_sync_to_async
 from django.conf import settings
-from django.http import HttpRequest
+from django.contrib.auth import get_user
+from django.contrib.sessions.backends import signed_cookies
+from django.http import HttpRequest, parse_cookie
 
 Scope = dict[str, Any]
 Message = Mapping[str, Any]
@@ -38,16 +44,25 @@ RESTORE_PATHS = frozenset({"/api/service/backup/config/restore/", "/api/service/
 LOGIN_PATH = "/accounts/login/"
 
 
+def _below_prefix(path: str) -> str:
+    """The path of a request without the sub-path the web interface is served from."""
+    return path.removeprefix(settings.FORCE_SCRIPT_NAME or "")
+
+
+def _restores_backup(path: str) -> bool:
+    """True for the path of a request that restores a backup."""
+    return _below_prefix(path) in RESTORE_PATHS
+
+
 def body_limit(path: str) -> int | None:
     """
     Return the largest body in bytes of a request to `path` (with the sub-path the web interface is served from), None
     for no limit.
     """
     limit: int | None = settings.DATA_UPLOAD_MAX_MEMORY_SIZE
-    path = path.removeprefix(settings.FORCE_SCRIPT_NAME or "")
-    if limit is not None and path in RESTORE_PATHS:
+    if limit is not None and _restores_backup(path):
         return max(limit, settings.RESTORE_MAX_SIZE)
-    if limit is not None and path == LOGIN_PATH:
+    if limit is not None and _below_prefix(path) == LOGIN_PATH:
         return min(limit, settings.LOGIN_MAX_SIZE)
     return limit
 
@@ -71,6 +86,40 @@ def _content_length(scope: Scope) -> int | None:
             except ValueError:
                 return None
     return None
+
+
+@database_sync_to_async
+def _sent_by_admin(scope: Scope) -> bool:
+    """
+    True if the session cookie of the request is that of an active admin. Only used to decide if the body is read: the
+    view checks the user again, with the CSRF token.
+    """
+    cookies = b"; ".join(value for name, value in scope.get("headers", ()) if name.lower() == b"cookie")
+    key = parse_cookie(cookies.decode("latin-1")).get(settings.SESSION_COOKIE_NAME)
+    if not key:
+        return False
+    request = HttpRequest()
+    # A copy of the session that is not stored: get_user() gives a session signed with an old secret key a new id, which
+    # only the response of the view may do, because it also sends the new cookie
+    request.session = signed_cookies.SessionStore()
+    request.session.update(import_module(settings.SESSION_ENGINE).SessionStore(key).load())
+    return bool(get_user(request).is_superuser)
+
+
+def _without_body(receive: Receive) -> Receive:
+    """Return a `receive` that gives the application an empty body and drops the one of the client."""
+    answered = False
+
+    async def receive_nothing() -> Message:
+        nonlocal answered
+        if not answered:
+            answered = True
+            return {"type": "http.request", "body": b"", "more_body": False}
+        while (message := await receive())["type"] != "http.disconnect":
+            pass
+        return message
+
+    return receive_nothing
 
 
 async def _send_too_large(send: Send) -> None:
@@ -103,6 +152,9 @@ def limit_request_body(app: WrappedApp) -> ASGIApp:
         content_length = _content_length(scope)
         if content_length is not None and content_length > limit:
             await _send_too_large(send)
+            return
+        if _restores_backup(scope["path"]) and not await _sent_by_admin(scope):
+            await app(scope, _without_body(receive), send)
             return
 
         received = 0
