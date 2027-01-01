@@ -25,7 +25,8 @@ decides: the unique index :data:`LABEL_INDEX` of its schema refuses a row that w
 another enabled row. A sensor is saved in this order (:meth:`DataDatabase.writing`):
 
 0. If the caller tells which state of the rows its sections are based on (:func:`rows_revision`), the rows are locked
-   and compared. If something else changed them, e.g. a script, this is a :class:`RowsChanged`: nothing is saved.
+   and compared, and each row once more when it is written. If something else changed them, e.g. a script, this is a
+   :class:`RowsChanged`: nothing is saved.
 1. The rows are written in a transaction. A row that the index refuses is a :class:`DuplicateLabel`: nothing is saved.
 2. The configuration database is written. If that fails, the rows are rolled back.
 3. The transaction is committed.
@@ -241,7 +242,12 @@ def duplicate_labels(states: Mapping[int, ChannelState | None]) -> dict[int, int
     }
 
 
-def write_rows(connection: Any, uuid: UUID, states: Mapping[int, ChannelState | None]) -> None:
+def write_rows(
+    connection: Any,
+    uuid: UUID,
+    states: Mapping[int, ChannelState | None],
+    before: Mapping[int, ChannelState] | None = None,
+) -> None:
     """
     Write the rows of a sensor in the current transaction of ``connection``.
 
@@ -257,9 +263,14 @@ def write_rows(connection: Any, uuid: UUID, states: Mapping[int, ChannelState | 
         The id of the configuration document, the uuid of the sensor.
     states: Mapping
         The result of :func:`requested_states`. The rows of the other channels are disabled.
+    before: Mapping or None, default=None
+        The state the rows must still have when they are written, by sid. Locked rows do not change, but a row can be
+        added for a channel that does not store its data. None overwrites any state.
 
     Raises
     ------
+    RowsChanged
+        If a row does not have the state `before`. The transaction must be rolled back.
     DuplicateLabel
         If another enabled row has the label of a channel that stores its data. The transaction must be rolled back.
     """
@@ -267,6 +278,8 @@ def write_rows(connection: Any, uuid: UUID, states: Mapping[int, ChannelState | 
     enabling: list[tuple[str, int, int]] = []
     for sid, state in states.items():
         row = connection.execute(FIND_ROW, (uuid, sid)).fetchone()
+        if before is not None and before.get(sid) != (ChannelState(row[2], row[1]) if row else None):
+            raise RowsChanged(read_rows(connection, uuid))
         if row is None:
             state = state or DEFAULT_STATE
             row = (*connection.execute(INSERT_ROW, (state.label, False, sid, uuid)).fetchone(), state.label, False)
@@ -284,7 +297,10 @@ def write_rows(connection: Any, uuid: UUID, states: Mapping[int, ChannelState | 
                 connection.execute(UPDATE_ROW, (label, True, row_id))
         except psycopg.errors.UniqueViolation as exc:
             if exc.diag.constraint_name != LABEL_INDEX:
-                raise
+                if before is None:
+                    raise
+                # Another enabled row of the channel, added since the row was found above
+                raise RowsChanged(read_rows(connection, uuid)) from exc
             conflicts[sid] = connection.execute(FIND_LABEL, (label,)).fetchone()
     if conflicts:
         raise DuplicateLabel(conflicts)
@@ -357,7 +373,7 @@ class DataDatabase:
                 before = read_rows(connection, uuid)
                 if compare and rows_revision(before) != expected:
                     raise RowsChanged(before)
-                write_rows(connection, uuid, states)
+                write_rows(connection, uuid, states, before if compare else None)
                 rows = read_rows(connection, uuid)
                 yield rows, rows != before
         except psycopg.Error as exc:

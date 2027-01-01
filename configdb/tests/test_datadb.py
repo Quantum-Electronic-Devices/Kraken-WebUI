@@ -19,6 +19,7 @@ from configdb.datadb import (
     document_channels,
     insert_states,
     requested_states,
+    rows_revision,
 )
 from configdb.repository import (
     ConfigRepository,
@@ -344,6 +345,35 @@ class RowTests(RowTestCase):  # pylint: disable=too-many-public-methods
         saved = self.update(current, channel(store("Mine")), channel({"label": "Script"}, sid=1))
         self.update(saved, channel(store("Again")), channel(sid=1))
         self.assertEqual(self.server.table(), [(1, "Again", True, 0), (2, "Script", False, 1)])
+
+    def test_row_added_after_comparison(self):
+        """A row another client adds for a channel after the comparison is not overwritten: nothing is saved."""
+        sensor = self.create(channel(DISABLED))
+
+        def compare(rows):
+            self.server.add("Script", True, 0, UUID(sensor["id"]))
+            return rows_revision(rows)
+
+        with mock.patch("configdb.datadb.rows_revision", side_effect=compare):
+            with self.assertRaises(RevisionMismatch) as context:
+                self.update(sensor | {"label": "Mine"}, channel(store("Mine")))
+        self.assertEqual(context.exception.document["channels"][0]["database"], store("Script"))
+        self.assertNotEqual(self.stored()["label"], "Mine")
+
+    def test_row_added_before_write(self):
+        """
+        A row another client adds right before the write is refused by the other unique index, of the enabled rows of a
+        channel: nothing is saved. Without the revision of the rows, the sensor is saved without its rows.
+        """
+        sensor = self.create(channel(DISABLED))
+        violation = psycopg.errors.UniqueViolation("Another enabled row of the channel")
+        with mock.patch("service.tests.fake_postgres.FakeConnection.check_label", side_effect=violation):
+            with self.assertRaises(RevisionMismatch):
+                self.update(sensor | {"label": "Mine"}, channel(store("Mine")))
+            self.assertNotEqual(self.stored()["label"], "Mine")
+            saved = self.update(sensor | {"label": "Mine", "_data_db": None}, channel(store("Mine")))
+        self.assertFalse(saved["_data_db"]["available"])
+        self.assertEqual(self.stored()["label"], "Mine")
 
     def test_rows_locked_before_compared(self):
         """The rows are locked first: another client cannot change them between the comparison and the write."""
