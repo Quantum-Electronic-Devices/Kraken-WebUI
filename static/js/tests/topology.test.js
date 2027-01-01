@@ -2867,10 +2867,19 @@ describe("topology page", () => {
     assert.equal(controller.state.selected, null);
     assert.equal(root.querySelector(".topo-panel").hidden, true);
     assert.equal(root.querySelector(".topo-panel").childElementCount, 0);
+    // A change made before the changes were followed
+    next = graph();
+    const timers = delays.length;
+    source.emit("open");
+    assert.equal(delays.length, timers + 1);
+    delays.at(-1).fn();
+    await tick();
+    await tick();
+    assert.ok(nodeEl(root, TF));
     // A failing reload keeps the graph
     next = null;
     await controller.reloadGraph();
-    assert.equal(nodeEl(root, TF), null);
+    assert.ok(nodeEl(root, TF));
     assert.ok(nodeEl(root, DMM));
     controller.stop();
     assert.equal(source.subscribed, false);

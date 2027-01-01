@@ -143,6 +143,17 @@ describe("config list: live updates", () => {
     assert.equal(modified.live.textContent, `Live · last change ${formatDateTime(T2)}`);
   });
 
+  it("shows a change made after the documents were loaded and before the changes were followed", async () => {
+    let documents = [host(0)];
+    const { root, source } = await list("hosts", {
+      routes: { "/api/config/hosts/": () => jsonResponse({ documents }) },
+    });
+    documents = [host(0, { label: "AAA bench" })];
+    source.emit("open");
+    await tick();
+    assert.deepEqual(labels(root), ["AAA bench"]);
+  });
+
   it("applies updates, inserts and deletes and flashes the rows", async () => {
     const { root, source, live, timer } = await list();
     source.emit("status", { live: true });

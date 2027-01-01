@@ -104,6 +104,15 @@ describe("config editor: live updates", () => {
     assert.equal(state.changes.note.hidden, true);
   });
 
+  it("shows a change made after the document was loaded and before the changes were followed", async () => {
+    let current = host();
+    const { root, source } = await editor({ doc: () => jsonResponse(current) });
+    current = host({ _revision: "r2", label: "Recalibrated" });
+    source.emit("open");
+    await tick();
+    assert.equal(input(root, "label").value, "Recalibrated");
+  });
+
   it("silently updates an unchanged form", async () => {
     const { root, source, state } = await editor();
     source.emit("change", change(host({ _revision: "r2", label: "DMM lab 101 – recalibrated", port: 5030 })));

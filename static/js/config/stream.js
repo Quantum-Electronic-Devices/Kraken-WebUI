@@ -8,8 +8,9 @@
  *  - `rows` {id}: the database sections of a sensor changed (id null: those of any sensor may have changed),
  *  - `reset` {}: events may have been missed, the page must reload its data.
  *
- * The socket reconnects on its own. While it is disconnected, events are lost, so a reconnect is reported like a
- * `reset`.
+ * Events are lost until the server follows the changes for the page: between loading the data and the first connection,
+ * and while the socket is disconnected (it reconnects on its own). The first `status` of each connection tells that the
+ * server does, so it is reported like a `reset`, too.
  */
 
 /** The tooltip of the "Live" line of the configuration and topology pages while it is green. */
@@ -27,7 +28,8 @@ export const CONFIG_CHANGES = "config-changes";
  * socket.
  *
  * `onStatus({live, reason})` is called for `status` events and when the connection is lost; `onChange(change)` for
- * every `change` event; `onRows(id)` for every `rows` event; `onReset()` for `reset` events and after a reconnect.
+ * every `change` event; `onRows(id)` for every `rows` event; `onReset()` for `reset` events and once
+ * the server follows the changes, at first and after each reconnect.
  */
 export function openConfigStream(
   socket,
@@ -36,19 +38,20 @@ export function openConfigStream(
   if (!socket) {
     return null;
   }
-  let lost = false;
+  let missed = true; // whether changes may have been missed since the page was loaded
   const removeState = socket.onState((state) => {
     if (state === "lost" || state === "expired") {
-      lost = true;
+      missed = true;
       onStatus({ live: false, reason: state === "expired" ? CLOSED_REASON : LOST_REASON });
-    } else if (state === "open" && lost) {
-      lost = false;
-      onReset();
     }
   });
   const unsubscribe = socket.listen(CONFIG_CHANGES, (event, data) => {
     if (event === "status" && data) {
       onStatus(data);
+      if (missed) {
+        missed = false;
+        onReset();
+      }
     } else if (event === "change" && data?.op && data.slug) {
       onChange(data);
     } else if (event === "rows" && data) {

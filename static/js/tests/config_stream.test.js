@@ -34,7 +34,7 @@ describe("config stream client", () => {
       onReset: () => seen.push(["reset"]),
     });
     assert.deepEqual(socket.listens, [[CONFIG_CHANGES, {}]]);
-    socket.setState("open"); // not after a loss: no reset
+    socket.setState("open");
     socket.emit(CONFIG_CHANGES, "status", { live: true });
     socket.emit(CONFIG_CHANGES, "status", null);
     socket.emit(CONFIG_CHANGES, "change", { op: "update", slug: "hosts", id: "x" });
@@ -44,24 +44,32 @@ describe("config stream client", () => {
     socket.emit(CONFIG_CHANGES, "rows", null);
     socket.emit(CONFIG_CHANGES, "reset", {});
     socket.emit(CONFIG_CHANGES, "other", {});
-    assert.deepEqual(seen, [["status", { live: true }], ["change", "update"], ["rows", "x"], ["reset"]]);
+    assert.deepEqual(seen, [["status", { live: true }], ["reset"], ["change", "update"], ["rows", "x"], ["reset"]]);
     stream.close();
     assert.equal(socket.listeners.size, 0);
     assert.equal(socket.stateListeners.size, 0);
   });
 
-  it("reports a lost connection and treats the reconnect as a reset", () => {
+  it("loads again once the server follows the changes, at first and after each loss", () => {
     const socket = new FakeLiveSocket();
     const seen = [];
     openConfigStream(socket, {
-      onStatus: (status) => seen.push(status),
+      onStatus: ({ live, reason }) => seen.push(live || reason),
       onReset: () => seen.push("reset"),
     });
+    const status = (live, reason) => socket.emit(CONFIG_CHANGES, "status", { live, reason });
+    socket.setState("open");
+    assert.deepEqual(seen, []); // the server answers the subscription with the status
+    status(true);
+    status(false, "MongoDB");
+    status(true);
+    assert.deepEqual(seen.splice(0), [true, "reset", "MongoDB", true]);
     socket.setState("lost");
     socket.setState("open");
-    socket.setState("open"); // no second reset
+    status(true);
+    assert.deepEqual(seen.splice(0), [LOST_REASON, true, "reset"]);
     socket.setState("expired");
-    assert.deepEqual(seen, [{ live: false, reason: LOST_REASON }, "reset", { live: false, reason: CLOSED_REASON }]);
+    assert.deepEqual(seen, [CLOSED_REASON]);
   });
 
   it("has no-op callbacks by default", () => {
