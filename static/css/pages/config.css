@@ -85,10 +85,13 @@
 }
 .config-unconfigured summary {
   cursor: pointer;
-  list-style: none; /* the arrow is on the right, see below */
+  list-style: none; /* replaced by the arrow icon, see below */
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 8px;
+}
+.config-unconfigured__body > summary {
+  justify-content: space-between; /* the arrow is on the right */
   gap: 12px;
 }
 .config-unconfigured summary::-webkit-details-marker {
@@ -100,15 +103,21 @@
   height: 16px;
   transition: transform 0.15s;
 }
-.config-unconfigured details[open] summary .icon {
+.config-unconfigured__body[open] > summary .icon {
   transform: rotate(180deg);
 }
-.config-unconfigured details[open] summary {
+.config-unconfigured__body[open] > summary {
   margin-bottom: 6px;
 }
+.config-unconfigured__group + .config-unconfigured__group {
+  margin-top: 6px;
+}
+.config-unconfigured__group:not([open]) > summary .icon {
+  transform: rotate(-90deg);
+}
 .config-unconfigured__list {
-  margin: 0;
-  padding: 0;
+  margin: 4px 0 0;
+  padding: 0 0 0 24px; /* below the name of the device */
   list-style: none;
   display: grid;
   gap: 4px;

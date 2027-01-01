@@ -21,7 +21,7 @@ import { NODE_ID, collectionOf, data, documentsOf, schema } from "./config_fixtu
 import { h } from "../lib/dom.js";
 import { FakeLiveSocket, fakeFetch, jsonResponse } from "./helpers.js";
 import { hostSensors, sensorsCell, withSensorsColumn } from "../config/sensors.js";
-import { newConfigUrl, unconfiguredDevices, unconfiguredNote } from "../config/unconfigured.js";
+import { closedNote, newConfigUrl, unconfiguredDevices, unconfiguredNote } from "../config/unconfigured.js";
 
 const SLUGS = ["hosts", "generic-sensors", "tinkerforge-sensors", "labnode-sensors"];
 
@@ -507,8 +507,61 @@ describe("config list page", () => {
     const labnode = page("labnode-sensors", "false");
     labnode.dataset.devicesUrl = "/api/live/devices/";
     await mount(labnode, { fetchFn: fakeFetch(routes({ "/api/live/devices/": found })), document, socket: null });
-    assert.match(labnode.querySelector(".config-unconfigured").textContent, /PID ControllerUID 1042Labnode bus$/);
+    assert.match(labnode.querySelector(".config-unconfigured").textContent, /PID Controller1UID 1042Labnode bus$/);
     assert.equal(labnode.querySelector(".config-unconfigured a"), null); // viewers cannot create configs
+  });
+
+  it("groups the devices without a config by name and keeps the groups open that the user opened", async () => {
+    const device = (host, uid, driver) => ({
+      host_uuid: host,
+      device_uuid: `d-${uid}`,
+      driver,
+      uid,
+      configured: false,
+    });
+    const found = {
+      hosts: [
+        { host_uuid: "h-1", label: "room 10", driver: "labnode" },
+        { host_uuid: "h-2", label: "room 2", driver: "labnode" },
+      ],
+      devices: [
+        device("h-1", 1, "PID"),
+        device("h-2", 3, "PID"),
+        device("h-2", 2, "PID"),
+        device("h-1", 4, "Humidity"),
+      ],
+    };
+    const socket = new FakeLiveSocket();
+    const root = page("labnode-sensors");
+    root.dataset.devicesUrl = "/api/live/devices/";
+    await mount(root, { fetchFn: fakeFetch(routes({ "/api/live/devices/": found })), document, socket });
+    const groups = () => [...root.querySelectorAll(".config-unconfigured__group")];
+    const shown = () =>
+      groups().map((group) => [
+        group.querySelector("summary").textContent,
+        group.open,
+        [...group.querySelectorAll(".mono")].map((uid) => uid.textContent),
+      ]);
+    assert.deepEqual(shown(), [
+      ["Humidity1", false, ["UID 4"]],
+      ["PID3", false, ["UID 2", "UID 3", "UID 1"]], // by the label of the host, then by UID
+    ]);
+    const toggle = (index, open) => {
+      groups()[index].open = open;
+      groups()[index].dispatchEvent(new Event("toggle"));
+    };
+    toggle(0, true);
+    toggle(1, true);
+    toggle(0, false);
+    await socket.update("devices", { ...found, devices: [...found.devices, device("h-2", 5, "Air")] });
+    assert.deepEqual(
+      shown().map(([name, open]) => [name, open]),
+      [
+        ["Air1", false],
+        ["Humidity1", false],
+        ["PID3", true],
+      ],
+    );
   });
 
   it("shows no devices without a config if they cannot be loaded", async () => {
@@ -566,11 +619,12 @@ describe("config list page", () => {
       { configUrl: "/config/", canEdit: true },
     );
     assert.match(note.textContent, /^3 Tinkerforge devices were found without a config\. They send no data/);
-    assert.equal(note.querySelector("li").textContent, "Unknown deviceUID –aCreate config");
-    // Collapsed by default, open if asked; toggling without a callback does nothing
+    const unknown = note.querySelector("details details:last-child");
+    assert.equal(unknown.textContent, "Unknown device1UID –aCreate config");
+    // Collapsed by default, open if asked
     assert.equal(note.querySelector("details").open, false);
-    note.querySelector("details").dispatchEvent(new Event("toggle"));
-    const open = unconfiguredNote(found, "tinkerforge", { configUrl: "/config/", canEdit: true, open: true });
+    const state = { ...closedNote(), open: true };
+    const open = unconfiguredNote(found, "tinkerforge", { configUrl: "/config/", canEdit: true, state });
     assert.equal(open.querySelector("details").open, true);
   });
 
