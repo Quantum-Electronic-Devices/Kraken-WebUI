@@ -20,7 +20,7 @@ import { locText } from "../config/errors.js";
 import { listColumns } from "../config/columns.js";
 import { loadKnownNodes, setKnownNodes } from "../config/nodes.js";
 import { fetchDocuments } from "../config/urls.js";
-import { DISCOVERED_KINDS, unconfiguredDevices, unconfiguredNote } from "../config/unconfigured.js";
+import { DISCOVERED_KINDS, closedNote, unconfiguredDevices, unconfiguredNote } from "../config/unconfigured.js";
 import { hostSensors, withSensorsColumn } from "../config/sensors.js";
 import { LIVE_HINT, applyChange, debounce, openConfigStream } from "../config/stream.js";
 import { findLiveLine, newerChange, readLast, readStatus, showLive, showRendered } from "../lib/live_line.js";
@@ -353,7 +353,7 @@ export async function mount(
     store: {},
     graph: null,
     devices: { devices: [], hosts: [] },
-    unconfiguredOpen: false, // the list of the devices without a config is opened by the user
+    unconfigured: closedNote(), // the list of the devices without a config is opened by the user
     flashing: new Set(),
     status,
     last: readLast(liveEl),
@@ -399,11 +399,7 @@ export async function mount(
     const note = unconfiguredNote(found, subkind, {
       configUrl: root.dataset.configUrl,
       canEdit: root.dataset.canEdit === "true",
-      // Collapsed by default; a repaint (e.g. a device found) keeps the list open if the user opened it
-      open: page.unconfiguredOpen,
-      onToggle: (open) => {
-        page.unconfiguredOpen = open;
-      },
+      state: page.unconfigured, // a repaint (e.g. a device found) keeps open what the user opened
     });
     // Unchanged parts stay, e.g. the table when only the devices without a config were pushed: a new table would make
     // the hover outline of the row under the mouse flicker
