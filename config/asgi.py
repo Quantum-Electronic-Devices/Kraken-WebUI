@@ -21,6 +21,7 @@ from channels.auth import AuthMiddlewareStack  # noqa: E402
 from channels.routing import ProtocolTypeRouter, URLRouter  # noqa: E402
 
 from core.bodylimit import limit_request_body  # noqa: E402
+from core.coredump import disable_core_dumps  # noqa: E402
 from core.lifespan import lifespan  # noqa: E402
 from core.origin import SameOriginValidator  # noqa: E402
 from core.urlprefix import UrlPrefixMiddleware  # noqa: E402
@@ -39,6 +40,9 @@ application = UrlPrefixMiddleware(
         }
     )
 )
+
+# The memory of the server holds passwords
+disable_core_dumps()
 
 # The apps are ready now: apply the log level stored on the admin settings page.
 apply_startup_settings()
