@@ -202,7 +202,7 @@ export class FakeLiveSocket {
 
 /**
  * The change stream "config-changes" of a FakeLiveSocket, driven like an event source: `emit("change", data)` sends an
- * event, `emit("error")` loses the connection and `emit("open")` opens it again.
+ * event, `emit("error")` loses the connection and `emit("open")` opens it, also the first time.
  */
 export function changeStream(socket) {
   return {
@@ -211,6 +211,7 @@ export function changeStream(socket) {
         socket.setState("lost");
       } else if (type === "open") {
         socket.setState("open");
+        socket.emit("config-changes", "status", { live: true }); // the answer to the subscription
       } else {
         socket.emit("config-changes", type, data);
       }
