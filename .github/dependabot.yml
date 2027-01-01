@@ -52,7 +52,7 @@ updates:
       prefix: "[docker] "
 
   - package-ecosystem: "npm"
-    # Prettier and the JavaScript test dependencies, see package.json
+    # Prettier, ESLint and the JavaScript test dependencies, see package.json
     directory: "/"
     schedule:
       interval: "weekly"

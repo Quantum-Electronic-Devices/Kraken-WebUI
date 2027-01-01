@@ -55,6 +55,12 @@ repos:
         language: system
         types: [text]
         require_serial: true
+      # Looks for unused JavaScript code, see eslint.config.js
+      - id: eslint
+        name: eslint
+        entry: npx --no-install eslint
+        language: system
+        types: [javascript]
       # Prettier wraps the code, but not comments and strings: no line of the JavaScript and CSS files may be longer
       # than its print width.
       - id: line-length
