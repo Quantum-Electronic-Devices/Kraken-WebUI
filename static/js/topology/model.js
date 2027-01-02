@@ -11,12 +11,12 @@
  * while they run (see filterGraph()).
  *
  * The nodes also publish whether they are connected to each host they serve
- * (`nodes/<node_id>/hosts/<host_uuid>/online`, GET /api/live/devices/, `hosts`). A host is shown as offline if no node
+ * (`nodes/<node_id>/hosts`, GET /api/live/devices/, `hosts`). A host is shown as offline if no node
  * is connected to it.
  *
  * A Kraken node of the configuration database that never published its status is shown as offline (`unseen`).
  *
- * A running Kraken node also counts the hosts it reports to serve (`nodes/<node_id>/hosts/<host_uuid>/info`), not the
+ * A running Kraken node also counts the hosts it reports to serve (`nodes/<node_id>/hosts`), not the
  * hosts the configuration database assigns to it: a node serves the unassigned hosts as well, see reportedHostCounts().
  *
  * The devices a host found without a sensor config (`configured: false`, e.g. a Tinkerforge bricklet or a LabNode that
