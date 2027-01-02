@@ -891,6 +891,20 @@ describe("config form: lists and keyed maps", () => {
     );
   });
 
+  it("adds channels with negative sids if the sids must be negative", () => {
+    const labnodes = collectionOf("labnode-sensors");
+    const channels = labnodes.form.fields.find((item) => item.name === "channels");
+    channels.items.fields.find((item) => item.name === "sid").constraints = { exclusiveMaximum: 0 };
+    const form = buildForm(labnodes, { channels: [{ sid: -2, topic: "sensors/labnode", interval: 1, timeout: 1 }] });
+    const add = form.el.querySelector(".config-groups .config-add");
+    click(add);
+    click(add);
+    assert.deepEqual(
+      [...form.el.querySelectorAll("[name='channels.key']")].map((input) => input.value),
+      ["-2", "-1", "-3"],
+    );
+  });
+
   it("renders channels that are no list of objects with a sid", () => {
     const read = (channels) => buildForm(tf(), { ...documentsOf("tinkerforge-sensors")[0], channels }).read();
     // Only possible in an invalid document: the entries are shown, without a sid if they have none

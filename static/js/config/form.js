@@ -778,17 +778,18 @@ function toolButton(label, title, onClick) {
 
 /**
  * The first unused key of a keyed map or list: the first unused channel of the device type, if the channels are named,
- * else the first unused integer ("0", "1", ...).
+ * else the first unused integer: 0, 1, ..., or -1, -2, ... if the key must be below 0 (`limit`, its exclusive maximum).
  */
-function nextKey(items, channels = []) {
+function nextKey(items, channels, limit) {
   const used = new Set(items.map((item) => item.keyInput.value.trim()));
   const channel = channels.find((item) => !used.has(String(item.sid)));
   if (channel) {
     return String(channel.sid);
   }
-  let key = 0;
+  const negative = limit <= 0;
+  let key = negative ? limit - 1 : 0;
   while (used.has(String(key))) {
-    key += 1;
+    key += negative ? -1 : 1;
   }
   return String(key);
 }
@@ -875,10 +876,10 @@ const INTEGER_PATTERN = /^-?\d+$/;
 /**
  * Lists and keyed maps: a fieldset of item boxes with buttons to add and remove items, and to reorder list items.
  * `entries` are [key, value] pairs (the key is null for lists), or null if the value is null. The items of a keyed
- * list (`keyName`, the integer field that tells them apart, e.g. the sid of a channel) are shown like the entries of
- * a keyed map, with that field as their key, and read as a list.
+ * list (`keyName`, the integer field that tells them apart, e.g. the sid of a channel, and `keyLimit`, its exclusive
+ * maximum, if any) are shown like the entries of a keyed map, with that field as their key, and read as a list.
  */
-function collectionControl(desc, entries, ctx, { labels, childDesc, keyed, keyName = null }) {
+function collectionControl(desc, entries, ctx, { labels, childDesc, keyed, keyName = null, keyLimit }) {
   const itemsEl = h("div", { class: "config-items" });
   const head = legend(labels.legend, labels.sub, fieldTooltip(desc));
   // The channels of a Tinkerforge device or LabNode are named by the type of the device, see config/channels.js
@@ -960,7 +961,7 @@ function collectionControl(desc, entries, ctx, { labels, childDesc, keyed, keyNa
   if (!ctx.readOnly) {
     const add = () => {
       const channels = named && ctx.channels ? ctx.channels.channels : [];
-      const item = makeItem(initialValue(childDesc), keyed ? nextKey(items, channels) : null);
+      const item = makeItem(initialValue(childDesc), keyed ? nextKey(items, channels, keyLimit) : null);
       items.push(item);
       changed();
       item.control.focus();
@@ -1052,7 +1053,9 @@ function keyedListControl(desc, value, ctx) {
     isPlainObject(item) ? Object.fromEntries(Object.entries(item).filter(([name]) => name !== desc.key)) : item;
   const entries = Array.isArray(value) ? value.map((item) => [keyOf(item), itemOf(item)]) : value === null ? null : [];
   const childDesc = { ...desc.items, fields: desc.items.fields.filter((field) => field.name !== desc.key) };
-  return collectionControl(desc, entries, ctx, { labels: listLabels(desc), childDesc, keyed: true, keyName: desc.key });
+  const keyLimit = desc.items.fields.find((field) => field.name === desc.key).constraints.exclusiveMaximum;
+  const labels = listLabels(desc);
+  return collectionControl(desc, entries, ctx, { labels, childDesc, keyed: true, keyName: desc.key, keyLimit });
 }
 
 function mapControl(desc, value, ctx) {
