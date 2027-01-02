@@ -485,8 +485,8 @@ class SensorTests(RepositoryTestCase):
         """
         self.repository.create("tinkerforge-sensors", tinkerforge_data())
         channels = [
-            {"sid": 1, "interval": 1, "topic": "sensors/labnode", "timeout": 1},
-            {"sid": 2, "interval": 1, "topic": "sensors/t", "timeout": 1},
+            {"sid": -1, "interval": 1, "topic": "sensors/labnode", "timeout": 1},
+            {"sid": -2, "interval": 1, "topic": "sensors/t", "timeout": 1},
         ]
         with self.assertRaises(DuplicateKey) as context:
             self.repository.create("labnode-sensors", labnode_data(channels=channels))

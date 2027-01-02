@@ -51,7 +51,7 @@ def labnode_data(**changes: Any) -> dict[str, Any]:
     data = {
         "uid": 42,
         "label": "LabNode",
-        "channels": [{"sid": 16, "interval": 1000, "topic": "sensors/labnode", "unit": "V", "timeout": 1.5}],
+        "channels": [{"sid": -1, "interval": 1000, "topic": "sensors/labnode", "unit": "V", "timeout": 1.5}],
     }
     return data | changes
 
