@@ -1,6 +1,7 @@
 """Tests of the presence registry (which Kraken nodes are online, which hosts they serve and the devices found)."""
 
 import json
+from typing import Any
 
 from django.test import SimpleTestCase
 
@@ -50,6 +51,42 @@ def host_topic(node=NODE, host=HOST, kind="info"):
 def device_topic(node=NODE, host=HOST, device_uuid=SENSOR, kind="info"):
     """The info or online topic of a device."""
     return f"nodes/{node}/hosts/{host}/devices/{device_uuid}/{kind}"
+
+
+def node_hosts(**extra):
+    """The hosts of a node with their devices, as published in a single message. `extra` changes the first device."""
+    return {
+        HOST: {
+            "label": "Tinkerforge lab",
+            "driver": "tinkerforge2",
+            "address": "192.168.1.60:4223",
+            "enabled": True,
+            "online": True,
+            "started": STARTED + 1,
+            "devices": {
+                SENSOR: {
+                    "label": "Humidity",
+                    "driver": "Humidity Bricklet 2.0",
+                    "enabled": True,
+                    "configured": True,
+                    "online": True,
+                    "uid": 125633,
+                    "device_type": 283,
+                    "started": 1700000000.5,
+                    **extra,
+                }
+            },
+        },
+        OTHER_HOST: {
+            "label": None,
+            "driver": "labnode",
+            "address": "192.168.1.61:4223",
+            "enabled": False,
+            "online": False,
+            "started": STARTED + 2,
+            "devices": {},
+        },
+    }
 
 
 def log_entry(**extra):
@@ -390,6 +427,129 @@ class PresenceRegistryTests(SimpleTestCase):
         self.assertEqual(self.registry.logs(NODE), NO_LOGS)
         # The logs are not part of the node list
         self.assertEqual(self.registry.as_dict()["nodes"], [])
+
+
+class NodeHostsTests(SimpleTestCase):
+    """The hosts of a node and their devices in a single message."""
+
+    def setUp(self):
+        self.changes: list[str] = []
+        self.registry = PresenceRegistry(on_change=self.changes.append)
+        self.publish(node_hosts())
+        self.registry.handle(f"nodes/{NODE}/online", b"true")
+
+    def publish(self, data, node=NODE):
+        """Apply the message of a node."""
+        self.registry.handle(f"nodes/{node}/hosts", json.dumps(data).encode())
+
+    def test_hosts_and_devices(self):
+        """The hosts and devices are those of the message."""
+        self.assertEqual(
+            self.registry.hosts(),
+            [
+                Host(
+                    NODE,
+                    HOST,
+                    None,
+                    "Tinkerforge lab",
+                    "tinkerforge2",
+                    "192.168.1.60:4223",
+                    True,
+                    STARTED + 1,
+                    online=True,
+                ),
+                Host(NODE, OTHER_HOST, None, "", "labnode", "192.168.1.61:4223", False, STARTED + 2, online=False),
+            ],
+        )
+        self.assertEqual(
+            self.registry.devices(),
+            [
+                Device(
+                    NODE,
+                    HOST,
+                    SENSOR,
+                    None,
+                    "Humidity",
+                    "Humidity Bricklet 2.0",
+                    True,
+                    1700000000.5,
+                    uid=125633,
+                    device_type=283,
+                )
+            ],
+        )
+
+    def test_lost_and_removed(self):
+        """A lost device is not present. A host that is not in the next message is gone with its devices."""
+        self.publish(node_hosts(online=False))
+        self.assertEqual((len(self.registry.hosts()), self.registry.devices()), (2, []))
+        self.publish({OTHER_HOST: node_hosts()[OTHER_HOST]})
+        self.assertEqual([host.host_uuid for host in self.registry.hosts()], [OTHER_HOST])
+
+    def test_stopped_node(self):
+        """The hosts and devices are gone when the node is offline or its message was deleted, e.g. by its last will."""
+        self.registry.handle(f"nodes/{NODE}/online", b"false")
+        self.assertEqual((self.registry.hosts(), self.registry.devices()), ([], []))
+        self.registry.handle(f"nodes/{NODE}/online", b"true")
+        self.assertEqual(len(self.registry.hosts()), 2)
+        self.registry.handle(f"nodes/{NODE}/hosts", b"")
+        self.assertEqual((self.registry.hosts(), self.registry.devices()), ([], []))
+
+    def test_updated_node(self):
+        """
+        The messages an older daemon left behind are ignored after the update. A node that still runs an older daemon is
+        shown as well.
+        """
+        for node, node_started in ((NODE, STARTED), (OTHER_NODE, STARTED + 60)):
+            self.registry.handle(f"nodes/{node}/info", info(started=STARTED + 60))
+            self.registry.handle(host_topic(node=node, host=SENSOR), host_info(node_started=node_started))
+            self.registry.handle(device_topic(node=node, device_uuid=dev(2)), device(node_started=node_started))
+            self.registry.handle(device_topic(node=node, device_uuid=dev(2), kind="online"), b"true")
+        self.registry.handle(f"nodes/{OTHER_NODE}/online", b"true")
+        self.assertEqual(
+            [(host.node_id, host.host_uuid) for host in self.registry.hosts()],
+            [(NODE, HOST), (NODE, OTHER_HOST), (OTHER_NODE, SENSOR)],
+        )
+        self.assertEqual(
+            [(item.node_id, item.device_uuid) for item in self.registry.devices()],
+            [(NODE, SENSOR), (OTHER_NODE, dev(2))],
+        )
+
+    def test_invalid(self):
+        """An invalid message raises InvalidPresenceError and changes nothing."""
+        before = self.registry.as_dict()
+        host = node_hosts()[HOST]
+        cases: list[Any] = [
+            [],
+            {HOST: None},
+            {"x": host},
+            {HOST: host | {"label": 1}},
+            {HOST: host | {"online": "yes"}},
+            {HOST: host | {"devices": None}},
+            {HOST: host | {"devices": {SENSOR: True}}},
+            {HOST: host | {"devices": {"125633": host["devices"][SENSOR]}}},
+            node_hosts(online=1),
+            node_hosts(uid=-1),
+        ]
+        for data in cases:
+            with self.subTest(data=data), self.assertRaises(InvalidPresenceError):
+                self.publish(data)
+        with self.assertRaises(InvalidPresenceError):
+            self.publish({}, node="x")
+        self.assertEqual(self.registry.as_dict(), before)
+
+    def test_changes(self):
+        """A message that changes what is shown changes the devices stream; repeats do not."""
+        self.changes.clear()
+        for data in (node_hosts(), node_hosts(label="New"), node_hosts(label="New"), node_hosts(online=False)):
+            self.publish(data)
+        self.assertEqual(self.changes, ["devices"] * 2)
+        self.registry.handle(f"nodes/{NODE}/online", b"")
+        self.changes.clear()
+        self.registry.clear()
+        self.assertEqual(self.changes, ["devices"])
+        self.registry.handle(f"nodes/{NODE}/online", b"true")
+        self.assertEqual(self.registry.hosts(), [])
 
 
 class PresenceChangeTests(SimpleTestCase):
