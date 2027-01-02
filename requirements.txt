@@ -430,8 +430,8 @@ h11==0.16.0 \
     # via
     #   uvicorn
     #   wsproto
-kraken-config-models @ https://github.com/PatrickBaus/sensorDaemon/archive/refs/tags/5.6.0.tar.gz#subdirectory=models \
-    --hash=sha256:7c0da015dd51157dc6ea878a3a2a0671f64599e781184eeb91cf227bdf24e8bf
+kraken-config-models @ https://github.com/PatrickBaus/sensorDaemon/archive/refs/tags/5.6.1.tar.gz#subdirectory=models \
+    --hash=sha256:a45d871e66cd58eec85ab350d544a5d2e8bd7f4c094591e6dc864c645fb19ba5
     # via kraken-webui (pyproject.toml)
 labnode-async==1.4.0 \
     --hash=sha256:4b9d7650b76bead0836a52c6b44dd38164d1c8446fcf177b862d1cb96620b868 \
